@@ -4,41 +4,41 @@ title: Contract deployment runbook (operator)
 
 # Contract deployment runbook (operator)
 
-Two on-chain deploy jobs for the **mainnet** (chain 1) bring-up, run locally by a single funded
+Two on-chain deployment jobs for **mainnet** (chain 1), run locally by a single funded
 operator EOA (the one that holds the funds):
 
 1. **L2 Obsidion contracts** — the admin account, the App-Attest `obsidionFPC`, and the OIDC key
    registry, via the unified deployer (`pnpm run:deploy:mainnet`).
 2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
    account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
-   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float.
+   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to fund.
 
-Both write their addresses into **one** file —
-`packages/backend/address-registry/deployed-contracts.json` — so the whole handoff is that single
-file: run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
-Nothing here needs AWS access.
+Both write their addresses to
+`packages/backend/address-registry/deployed-contracts.json`. Run both jobs and send that file to the
+project team. The team adds the addresses to SSM and restarts the services. These steps do not
+require AWS access.
 
 ## Setup (from a fresh clone)
 
 **Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
-**Foundry** (`forge`). The last two are the non-obvious ones — building the vendored oxide contracts
-shells out to `yarn install` + `forge build`.
+**Foundry** (`forge`). Yarn and Foundry are required because the vendored Oxide contract build runs
+`yarn install` and `forge build`.
 
 ```sh
-git clone --recurse-submodules -b v4-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch ships from v4-mainnet, NOT the default branch
+git clone --recurse-submodules -b v4-mainnet <repo-url> && cd obsidion-wallet   # branch matters: the launch uses v4-mainnet, not the default branch
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
-node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
+node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts with yarn + forge; ~1-2 min on the first run
 ```
 
-That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem +
-`@oxide/l1-contracts`, so it needs no Aztec toolchain and no SDK build.
+Part 2 requires no other setup. The L1 ERC-4337 script imports only viem and
+`@oxide/l1-contracts`, so it does not require the Aztec toolchain or an SDK build.
 
-Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec toolchain
+Part 1 **compiles Noir contracts**, so it requires the Aztec toolchain
 pinned to the SDK version (`v4.3.0`); a mismatched `aztec-nargo` / `bb` produces different bytecode
 and class-ids.
 
 ```sh
-aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — MUST match the pinned @aztec/* SDK
+aztec-up -v 4.3.0     # aztec-nargo + bb at v4.3.0 — must match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
 ```
@@ -47,13 +47,13 @@ pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generat
 on a fresh clone it fails until `pnpm build-contracts` has run. See
 `packages/backend/scripts/README.md` for the deployer's full env/flag reference.
 
-## What you provide vs. what we provide
+## Operator and project-team inputs
 
 - **You (operator):** a funded EOA. Its L1 key pays gas for every deploy and funds the L2 admin's
   fee-juice bridge. You become the on-chain owner of whatever you deploy.
-- **Us:** the L2 admin secret + OAuth config — handed to you out of band. You never hold our runtime
-  signing keys, and the ERC-4337 sponsorship credentials (the Pimlico API key + policy) live on our
-  side.
+- **Project team:** the L2 admin secret and OAuth configuration, provided out of band. The operator
+  does not receive the runtime signing keys or the ERC-4337 sponsorship credentials (the Pimlico
+  API key and policy).
 
 ---
 
@@ -72,10 +72,10 @@ export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-ju
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 ```
 
-> **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
-> gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
-> **not** mint fee juice. Hold it beforehand — the run warns loudly if the L1 fee-juice balance is
-> short.
+> **Your L1 account must already hold the fee-juice asset** (the L2 gas token). ETH for
+> gas is not sufficient. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
+> **not** mint fee juice. The account must hold it before deployment. The command displays a warning
+> if the L1 fee-juice balance is insufficient.
 
 ### 1.2 Preview (no transactions)
 
@@ -94,9 +94,9 @@ runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current Goog
 pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
-key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
-doesn't touch them (their registry slots are filled by `sync-from-oxide`).
+The admin account funds its initial deployments by bridging fee juice from L1. The deployer writes
+addresses under the version key in `deployed-contracts.json`. Oxide deploys the L1 token and portal;
+the deployer does not modify them. `sync-from-oxide` fills their registry entries.
 
 - **No `sponsorFPC`** — it is an ungated (drainable) FPC, and on device the runtime fee payer is
   `obsidionFPC`, not `sponsorFPC`, so mainnet skips it. The admin pays every deploy directly from
@@ -106,11 +106,11 @@ doesn't touch them (their registry slots are filled by `sync-from-oxide`).
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
   it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
 
-`GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
+`GOOGLE_CLIENT_ID` (the mainnet OAuth client ID) is required. `oidcKeyRegistry` stores it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to those
 endpoints.
 
-> **Fail-loud:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
+> **Required URLs:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
 > refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without `--l1RpcUrl` (or
 > `L1_RPC_URL_MAINNET`). Pass oxide's mainnet node and your mainnet L1 RPC.
 
@@ -121,7 +121,7 @@ endpoints.
 Run from `packages/backend/account-service`. Sponsorship and bundling are Pimlico-hosted, so the
 factory is the only L1 contract the operator deploys — no paymaster, no funding, no bundler EOA.
 (The script's other modes — the default paymaster deploy+fund, `--fund-only`, `--verify` — serve the
-self-mode dev stack on anvil/sandbox and are not part of the mainnet bring-up.)
+self-mode development environment on Anvil or sandbox and are not part of the mainnet deployment.)
 
 ### 2.1 Configure
 
@@ -159,16 +159,17 @@ The deployer EOA must hold:
 - **L2 fee-juice** (Part 1) — your L1 account's fee-juice-asset balance (not ETH); bridged to the
   admin so it pays for its own deploys. It is not minted — hold it beforehand.
 
-Onboarding gas is Pimlico's: we cap it with a sponsorship policy in the Pimlico dashboard, so no
-on-chain float or deposit is funded here.
+Pimlico pays onboarding gas. A sponsorship policy in the Pimlico dashboard sets the limit, so this
+procedure does not fund an on-chain balance or deposit.
 
-## Hand off
+## Deployment output
 
-Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM and roll the
-services.
+Send the project team **`deployed-contracts.json`**. The file contains the L2 addresses under the
+version key and the L1 factory under `l1Addresses`. The team adds the addresses to SSM and restarts
+the services.
 
 ---
 
-This is the operator (on-chain deploy + funding) slice. The env-parameterized KMS / CI bring-up
-(secrets, DB bootstrap, cutover, incident response) lives in `iac/docs/staging-deploy-runbook.md`.
+This document covers the operator deployment and funding procedure. The environment-parameterized
+KMS and CI deployment procedure (secrets, database initialization, cutover, and incident response)
+is in `iac/docs/staging-deploy-runbook.md`.

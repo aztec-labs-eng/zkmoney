@@ -4,45 +4,45 @@ title: "Mainnet migration checklist"
 
 # Mainnet migration checklist
 
-The single source of truth for turning on mainnet. The codebase is prepped so that bring-up is
-**publish a manifest, fill in values, and flip a flag** — not a code scramble. Every mainnet code
-path is already compiled and gated off in shipped testnet builds; this document enumerates the
-values that gate it on, who owns each, and where each is set. See
+This checklist defines the requirements for enabling mainnet. Enablement requires publishing a
+manifest, setting the required values, and enabling the mainnet flag. Every mainnet code path is
+already compiled and disabled in shipped testnet builds. This document lists the values that enable
+each path, the owner of each value, and where to set it. See
 [DESIGN.md → Mainnet migration](../DESIGN.md#57-mainnet-migration) for the network/config model
 behind it.
 
-The per-service `.env.mainnet.example` templates are the **executable form** of this checklist — one
-present-and-blank slot per var, per process. This document is the human-readable master and
-references those templates rather than re-listing every var, so the two can't drift. Real secrets
-never live in either — they flow through the existing KMS / Secrets-Manager IaC.
+The per-service `.env.mainnet.example` templates contain one blank entry per variable and process.
+This document references those templates instead
+of listing every variable again, which avoids duplicate definitions. Neither location contains real
+secrets. The existing KMS and Secrets Manager infrastructure supplies them.
 
-Nothing here is a deploy. Filling a slot with a real mainnet address/key/URL is the cutover; until
+This checklist does not deploy anything. Setting a real mainnet address, key, or URL performs the cutover; until
 then every slot stays blank and testnet/sandbox behavior is byte-for-byte unchanged.
 
 ---
 
 ## 1. Coordination with oxide
 
-Most questions resolved 2026-07-13; oxide's `prod.json` is published, so only value-fetches from it
-and the operator-side deploys remain.
+Most questions were resolved on 2026-07-13. Oxide's `prod.json` is published, so the remaining work
+is to retrieve its values and complete the operator deployments.
 
-**Resolved — no further oxide ask:**
+**Resolved — no further information required from Oxide:**
 
 - **Manifest supply** → Design B: the mainnet oxide profile is **env-supplied**
-  (`EXPO_PUBLIC_OXIDE_*_MAINNET`), not a bundled default. There is no baked mainnet manifest URL.
-- **Version + gitSha** → **v4, same gitSha** as the pinned cut. No new cut ⇒ no re-vendor, no
-  re-pin, no class-id regen, no allowlist widening. The `v4` version string is already allowlisted.
-- **Manifest-drift tolerance** → same-sha means no drift; mainnet keeps `manifest-incompatible`
+  (`EXPO_PUBLIC_OXIDE_*_MAINNET`), not a bundled default. The binary contains no default mainnet manifest URL.
+- **Version + gitSha** → **v4, same gitSha** as the pinned release. No new release means no vendor
+  update, pin update, class-id regeneration, or allowlist expansion. The `v4` version string is already allowlisted.
+- **Manifest mismatch tolerance** → matching SHA values prevent a version mismatch; mainnet keeps `manifest-incompatible`
   **fatal** (a wrong manifest fails closed rather than degrading to empty registry rows with real
   funds).
 - **L1 token + decimals** → **BOLD** `0x6440f144b7e50d6a8439336510312d2f54beb01d`, **18 dp**
-  (owner-asserted; not an in-repo source today). Already wired flat-18 on every network — the
-  manifest supplies the token address, `tokenDecimalsForNetwork` supplies the base. **Source of
-  truth for the address:** the published mainnet manifest `token`. **Cutover verification:** read
+  (owner-asserted; not defined in this repository). Every network currently uses 18 decimal places.
+  The manifest supplies the token address, and `tokenDecimalsForNetwork` supplies the base. **Address
+  definition:** the `token` field in the published mainnet manifest. **Cutover verification:** read
   the live mainnet token `decimals()` and assert the manifest `token` equals the expected BOLD
   address before enabling flows — extend `packages/sdk/scripts/verify-live-decimals.ts`.
 - **P256 / EIP-7951 precompile** → **confirmed live on mainnet**; the account-service
-  gasless-onboarding gate is satisfied.
+  gasless-onboarding requirement is satisfied.
 - **zkPassport cert-root posture** → **N/A** (not used on mainnet).
 - **Chain-confirmation / reorg** → deferred (the `TX_CONFIRMATIONS` security item), not actioned
   here.
@@ -51,32 +51,33 @@ and the operator-side deploys remain.
 
 - **Mainnet manifest URL** — published at `https://d9eqr2iob6msp.cloudfront.net/prod.json` and
   filled into the `.env.mainnet.example` templates (Design B, env-supplied).
-- **`prod.json` field coverage** — the live manifest carries a **numeric `rollupVersion`**,
+- **`prod.json` field coverage** — the live manifest includes a **numeric `rollupVersion`**,
   `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
   `token`/`portal`/`l2Token`. `accountFactory`/`entryPoint`/`ensDomain` are zero/empty **by
-  design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain`
+  design**: the app defines `entryPoint` (the canonical ERC-4337 singleton) and `ensDomain` in code
   (`zk.money`) and reads the self-deployed factory from the registry, so the mainnet prod-schema
-  gate does NOT require those three. It DOES require every other field present and **non-zero**, so
-  a broken/partial manifest fails closed at boot rather than mid-flow. `resolverProofVerifier` is
-  parsed but has no live consumer.
-- **OxideAccountFactory** — deployed by the operator runbook (#629), NOT oxide-supplied. Its address
+  validation does not require those three. It requires every other field to be present and **non-zero**, so
+  an incomplete manifest fails closed at startup rather than during an operation. The parser reads
+  `resolverProofVerifier`, but no component uses it.
+- **OxideAccountFactory** — deployed by the operator runbook (#629), not supplied by Oxide. Its address
   is published into the registry `l1Addresses.mainnet.factory`; onboarding reads it from there and
-  every deploying op's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
+  every deployment operation's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
   OxidePaymaster on mainnet).
-- **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
+- **Mainnet resolver preferred owner (optional)** — the first mainnet build includes **none** and
   fails closed on more than one resolver candidate (anti-squatter). If oxide designates a canonical
-  mainnet resolver owner, provide it and thread it through the mainnet resolver-selection policy.
+  mainnet resolver owner, provide it and add it to the mainnet resolver-selection policy.
 
-**Gate:** every value question above has a recorded answer or a named owner before the cutover
+**Requirement:** every value question above has a recorded answer or a named owner before the cutover
 change is attempted.
 
 ---
 
-## 2. Value slots — where each is set
+## 2. Configuration values
 
-Four kinds of slot, by how you change them. Each service's blank template is the fill-in form.
+There are four kinds of value, based on how they are changed. Each service template contains the
+required blank entries.
 
-### 2a. Build-baked (mobile) — needs a build + App Store review
+### 2a. Compiled into mobile — requires a build and App Store review
 
 Bundle-time `EXPO_PUBLIC_*` reads (see `packages/mobile/wallet-mobile/.env.mainnet.example`). These
 are compiled into the binary; changing one means a new build.
@@ -88,21 +89,22 @@ are compiled into the binary; changing one means a new build.
 - mainnet backend URLs (`EXPO_PUBLIC_*_URL`, incl. `EXPO_PUBLIC_ACCOUNT_SERVICE_URL`)
 - `EXPO_PUBLIC_ROLLUP_ID` — checklist/warning-level (consumers catch/fallback), not a boot blocker
 
-Each **hard-required** build-baked pointer (`NODE_URL`, `L1_RPC_URL`, `ACCOUNT_SERVICE_URL`, the
-oxide profile pointers) is covered by the Release non-empty assertion at config load — a forgotten
-var fails the build, it does not ship misconfigured.
+Each required compiled pointer (`NODE_URL`, `L1_RPC_URL`, `ACCOUNT_SERVICE_URL`, and the Oxide
+profile pointers) has a non-empty assertion when Release configuration loads. A missing variable
+fails the build instead of producing a misconfigured release.
 
-**Production-safety gates that MUST be off in a real mainnet build:**
+**Production safety settings that must be disabled in a mainnet build:**
 
 - `EXPO_PUBLIC_USE_SPONSOR_FPC` unset / `false` — it bypasses the App-Attest / ZK-sponsor fee path.
   It is auto-`true` on the simulator, so a **device** build is required to exercise the real fee
   path.
 - `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=false`
-- The deferred **binary-baked security flags** (RNG, `FORCE_TEST_EXPIRY`, `TX_CONFIRMATIONS`) must
-  land in **this same binary** before mainnet submission — they cannot be flipped post-build.
+- The deferred security flags compiled into the binary (RNG, `FORCE_TEST_EXPIRY`, and
+  `TX_CONFIRMATIONS`) must be included in **this same binary** before mainnet submission. They cannot
+  be changed after the build.
 
-Class-id / artifact parity and token decimals need **no** per-build check: parity holds by the v4
-same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are flat-18 everywhere.
+Class-id and artifact parity and token decimals need **no** per-build check. The v4 release uses the
+same SHA, enforced by the manifest `gitSha` check, and every network uses 18 decimal places.
 
 > Residual precision note (not a mainnet blocker): `useSIPADepositFlow.ts:493` and
 > `useReceiveFromEth.ts:510` still compute fee floors with `Number(amount) * 10 ** TOKEN_DECIMALS`
@@ -131,7 +133,7 @@ Per-service templates: `packages/backend/{address-registry,account-service}/`
   **mandatory** on mainnet — the sync runs a strict prod-schema + fatal same-sha preflight before
   any write.
 
-### 2d. Cutover blockers NOT covered by sync — must have owners
+### 2d. Cutover blockers not covered by sync; owners required
 
 `sync-from-oxide` writes only `assertedToken.address[mainnet]` and
 `l1Addresses[mainnet].{token, portal}`. It does **not** write these mainnet L2 contract slots, all
@@ -149,21 +151,21 @@ Without `sponsorFPC` the mobile boot's `initFPC()` throws — "manifest publish 
 insufficient. (`l1Addresses.mainnet.factory` is a separate onboarding blocker — the self-deployed
 OxideAccountFactory must be published there, or onboarding fails closed.)
 
-- **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
-  wallet-side arm.
+- **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Verify it during cutover; no
+  wallet-side setting enables it.
 
 ---
 
-## 3. Shadow dry run — what it proves, what it can't
+## 3. Shadow dry run coverage
 
 A **shadow** build is a mainnet-active binary pointed at **testnet** infrastructure. It exercises
-the baked mainnet code path as far as a testnet-pointed build can.
+the compiled mainnet code path as far as a testnet configuration allows.
 
 **Build it** the same way as any dev build — an `.env` with `EXPO_PUBLIC_NETWORK=mainnet` +
 `EXPO_PUBLIC_ENABLE_MAINNET=true` and all pointers (node, L1 RPC, rollup id, shadow registry, oxide
 manifest) aimed at **testnet**, then `expo run:ios --device`.
 
-**Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract slots,
+**Startup prerequisite:** a mainnet-active build reads the **mainnet** L2 contract entries,
 which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
 registry whose **mainnet** L2 slots — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `passwordFPC`,
 `assertedToken`, `adminAccount` — hold the **testnet** addresses (a served shadow registry via
@@ -173,29 +175,29 @@ testnet values).
 **Reliably validates:** config-boot → oxide-profile resolution → tag-resolution →
 deposit-**address** generation.
 
-**Coverage boundary — do not overclaim:**
+**Coverage limits:**
 
-- `TARGET_CHAIN` is compile-derived from `NETWORK`, so a mainnet build is hardwired to chain **1**
+- `TARGET_CHAIN` is compile-derived from `NETWORK`, so a mainnet build is compiled for chain **1**
   regardless of the testnet pointers.
-- **The L2 send is best-effort only:** a mainnet build's PXE is stamped chain 1 but runs against a
+- **The L2 send is best-effort only:** a mainnet build's PXE is configured for chain 1 but runs against a
   Sepolia-backed node, so account setup / send may fail or prove against a mismatched chain context.
-  Treat a green L2 send as a bonus, not a gate.
+  A successful L2 send may provide additional evidence, but it is not a required validation result.
 - It **cannot** validate the L1 legs: the deposit switch-chain request and withdrawal message-hash
-  bind chain-1, which won't line up with a Sepolia `L1_RPC_URL`.
+  bind chain 1, which does not match a Sepolia `L1_RPC_URL`.
 - It cannot exercise real BOLD-token L1 contract behavior, gas / finality / reorg, the mainnet
-  fee/FPC path (the simulator forces `USE_SPONSOR_FPC`), or the actual mainnet oxide profile arm (it
-  runs a testnet-ish oxide arm).
+  fee/FPC path (the simulator forces `USE_SPONSOR_FPC`), or the actual mainnet Oxide profile (it
+  runs the testnet profile).
 
-**Shadow-uncovered residue → validated at cutover:**
+**Not covered by the shadow build:**
 
-| Residue                                                        | How it's validated                                                                                                                                                                                                                            |
+| Gap                                                            | Validation                                                                                                                                                                                                                                    |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L1 deposit / withdrawal legs (chain-1 bound)                   | staged-mainnet smoke on real chain-1                                                                                                                                                                                                          |
 | Real BOLD-token L1 behavior, gas / finality / reorg            | staged-mainnet smoke                                                                                                                                                                                                                          |
 | Mainnet fee / FPC path                                         | device build with the real `USE_SPONSOR_FPC` path                                                                                                                                                                                             |
 | Real L2 send                                                   | staged-mainnet smoke                                                                                                                                                                                                                          |
 | Token address == expected BOLD + live decimals                 | on-chain `decimals()` read (`verify-live-decimals`)                                                                                                                                                                                           |
-| Boot read vs oxide-tuple-apply ordering on empty registry rows | staged-mainnet smoke: with the manifest live but registry rows not yet synced, confirm the boot L1-address read resolves _after_ the tuple overlay applies rather than throwing-then-wedging — populate the rows (sync) before enabling flows |
+| Boot read vs oxide-tuple-apply ordering on empty registry rows | staged-mainnet smoke: with the manifest available but registry rows not yet synchronized, confirm that the boot L1-address read occurs _after_ the tuple overlay. Synchronize the rows before enabling flows so startup does not fail. |
 
 ---
 
@@ -203,6 +205,6 @@ deposit-**address** generation.
 
 - The mobile mainnet binary must clear **App Store review before** oxide cutover — sequence the
   shadow build early enough to leave review lead time.
-- The deferred binary-baked security items (§2a) must be in that **same** reviewed binary.
-- "Values-and-a-flag" is bounded by the §3 coverage boundary: the L1 legs and real fee path are only
+- The deferred security items compiled into the binary (§2a) must be in that **same** reviewed binary.
+- Configuration-only enablement is subject to the §3 coverage limits: the L1 operations and real fee path are only
   proven at the staged-mainnet smoke, not by the shadow.
