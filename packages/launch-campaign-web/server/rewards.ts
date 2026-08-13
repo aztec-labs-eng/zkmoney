@@ -1,0 +1,76 @@
+// Reward actions: one row per point-earning thing a user did. Point values live in
+// reward_action_type (seeded by migration 0005, mirrored in lib/rewards/constants); the sum feeds
+// the queue position function. Awarding is idempotent: the dedupe index on
+// (user, type, invited-user) makes a repeat award a no-op, so callers never need to check first.
+// Pure domain module: no h3/auth imports, so auth.ts hooks can use it without cycles.
+
+import { randomUUID } from "node:crypto"
+import {
+  ELIGIBLE_ADDRESS_CATEGORY_ID,
+  type EligibleAddressCategoryId,
+} from "../lib/eligibility/constants"
+import type { RewardActionTypeId } from "../lib/rewards/constants"
+import { dbAll, dbRun, type Db } from "./db"
+
+export interface RewardAward {
+  userId: string
+  typeId: RewardActionTypeId
+  /** Inlined for add-email: the address the user entered. */
+  email?: string
+  /** Inlined for invite-signup: who signed up via the user's link. */
+  invitedUserId?: string
+  invitedUserHandle?: string
+}
+
+/** Reward type awarded when a verified eligibility proof grants the category. */
+export const CATEGORY_REWARD_TYPE: Record<EligibleAddressCategoryId, RewardActionTypeId> = {
+  [ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER]: "past-zkmoney-user",
+  [ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT]: "aztec-token-sale-participant",
+}
+
+/** True when the action was recorded; false when it was already awarded. */
+export async function awardReward(db: Db, award: RewardAward): Promise<boolean> {
+  const changes = await dbRun(
+    db,
+    `insert into "reward_action" ("id", "user_id", "type_id", "email", "invited_user_id", "invited_user_handle", "created_at")
+     values (?, ?, ?, ?, ?, ?, ?) on conflict do nothing`,
+    [
+      randomUUID(),
+      award.userId,
+      award.typeId,
+      award.email ?? null,
+      award.invitedUserId ?? null,
+      award.invitedUserHandle ?? null,
+      new Date().toISOString(),
+    ],
+  )
+  return changes > 0
+}
+
+export interface RewardActionRow {
+  typeId: RewardActionTypeId
+  label: string
+  points: number
+  email: string | null
+  invitedUserId: string | null
+  invitedUserHandle: string | null
+  createdAt: string
+}
+
+export async function listRewardActions(db: Db, userId: string): Promise<RewardActionRow[]> {
+  return dbAll<RewardActionRow>(
+    db,
+    `select ra."type_id" as "typeId", rat."label", rat."points", ra."email",
+            ra."invited_user_id" as "invitedUserId", ra."invited_user_handle" as "invitedUserHandle",
+            ra."created_at" as "createdAt"
+     from "reward_action" ra
+     join "reward_action_type" rat on rat."id" = ra."type_id"
+     where ra."user_id" = ?
+     order by ra."created_at"`,
+    [userId],
+  )
+}
+
+export function totalPoints(actions: RewardActionRow[]): number {
+  return actions.reduce((sum, action) => sum + action.points, 0)
+}

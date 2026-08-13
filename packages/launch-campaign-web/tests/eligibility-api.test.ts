@@ -80,20 +80,29 @@ describe("POST /api/eligibility/claim", () => {
         .prepare('SELECT past_zkmoney_user, aztec_token_sale_participant FROM "user"')
         .get() as { past_zkmoney_user: number; aztec_token_sale_participant: number }
     expect(userFlags()).toEqual({ past_zkmoney_user: 0, aztec_token_sale_participant: 0 })
+    const rewardTypes = () =>
+      (
+        backend.db.database
+          .prepare('SELECT type_id FROM "reward_action" ORDER BY type_id')
+          .all() as { type_id: string }[]
+      ).map((r) => r.type_id)
 
     const claim1 = await proveClaim(signature, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
     const first = await postClaim(backend, cookie, claim1)
     expect(first.status).toBe(200)
     expect(await first.json()).toMatchObject({ verified: true, awarded: true, category: 1 })
 
-    // An awarded category-1 claim marks the user a past zk.money user, and only that.
+    // An awarded category-1 claim marks the user a past zk.money user, and only that, plus the
+    // matching reward action.
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
+    expect(rewardTypes()).toEqual(["past-zkmoney-user"])
 
     // Same proof again: still verifies, awards nothing (nullifier burned for category 1).
     const replay = await postClaim(backend, cookie, claim1)
     expect(replay.status).toBe(200)
     expect(await replay.json()).toMatchObject({ verified: true, awarded: false })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
+    expect(rewardTypes()).toEqual(["past-zkmoney-user"])
 
     // The same wallet claims its other category with a second proof; the nullifier is the same
     // but (category 2, nullifier) is fresh.
@@ -105,6 +114,7 @@ describe("POST /api/eligibility/claim", () => {
     expect(second.status).toBe(200)
     expect(await second.json()).toMatchObject({ verified: true, awarded: true, category: 2 })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 1 })
+    expect(rewardTypes()).toEqual(["aztec-token-sale-participant", "past-zkmoney-user"])
 
     const claims = await backend.handler(
       new Request(`${backend.baseURL}/api/eligibility/claims`, { headers: { cookie } }),

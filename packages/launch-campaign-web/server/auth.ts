@@ -4,13 +4,19 @@ import { createError, type H3Event } from "h3"
 import type { Db } from "./db"
 import { createDb } from "./db"
 import { loadServerEnv } from "./env"
+import { handleSignUp, type SignedUpUser } from "./invites"
 import { migrate } from "./migrate"
+import { createOgImageService, type OgImageService } from "./og-image"
+import { awardReward } from "./rewards"
 
 export interface AuthConfig {
   db: Db
   baseURL: string
   secret: string
   x: { clientId: string; clientSecret: string }
+  /** Runs after a first sign-up creates the user row (invite attribution, invite links, OG
+   * card). Failures are logged and never block the sign-up. */
+  onUserCreated?: (user: SignedUpUser, requestHeaders: Headers | null) => Promise<void>
 }
 
 export type Auth = ReturnType<typeof createAuth>
@@ -72,6 +78,13 @@ export const authSchemaOptions = {
         type: "boolean",
         required: false,
         fieldName: "aztec_token_sale_participant",
+      },
+      // Set by the sign-up hook (raw SQL, server/invites.ts) from the invite cookie; frozen
+      // against client writes like the flags above.
+      referredByInviteCode: {
+        type: "string",
+        required: false,
+        fieldName: "referred_by_invite_code",
       },
     },
   },
@@ -218,6 +231,24 @@ export function createAuth(config: AuthConfig) {
     },
     databaseHooks: {
       user: {
+        create: {
+          // Post-sign-up work (invite attribution, invite links, OG card) must
+          // never break the OAuth callback; the request headers carry the
+          // invite cookie the attribution reads.
+          after: async (user, ctx) => {
+            if (!config.onUserCreated) return
+            const headers = ctx?.request?.headers ?? ctx?.headers ?? null
+            const handle = (user as Record<string, unknown>).handle
+            try {
+              await config.onUserCreated(
+                { id: user.id, handle: typeof handle === "string" ? handle : null },
+                headers,
+              )
+            } catch (error) {
+              console.error("post-sign-up hook failed:", error)
+            }
+          },
+        },
         update: {
           // The X snapshot comes only from the OAuth profile at account
           // creation; reject any update that touches it (hook results merge,
@@ -233,6 +264,18 @@ export function createAuth(config: AuthConfig) {
               })
             }
           },
+          // Saving a contact email is the add-email reward action; awarding is
+          // idempotent, so re-fires on later updates are no-ops.
+          after: async (user) => {
+            const contactEmail = (user as Record<string, unknown>).contactEmail
+            if (typeof contactEmail === "string" && contactEmail) {
+              await awardReward(config.db, {
+                userId: user.id,
+                typeId: "add-email",
+                email: contactEmail,
+              }).catch((error) => console.error("add-email reward failed:", error))
+            }
+          },
         },
       },
     },
@@ -240,9 +283,19 @@ export function createAuth(config: AuthConfig) {
   })
 }
 
+/** Per-request wiring for the invite/OG endpoints, injected by createApiApp. */
+export interface CampaignContext {
+  /** Where the invite landing page sends humans (the main site). */
+  siteUrl: string
+  inviteBaseUrl: string
+  inviteCookieDomain: string | undefined
+  og: OgImageService | null
+}
+
 export interface ServerContext {
   auth: Auth
   db: Db
+  campaign: CampaignContext
 }
 
 let contextPromise: Promise<ServerContext> | undefined
@@ -255,13 +308,21 @@ export function getServerContext(): Promise<ServerContext> {
     const env = loadServerEnv()
     const db = await createDb(env.db)
     if (db.kind === "sqlite") await migrate(db)
+    const og = createOgImageService(env.og)
     const auth = createAuth({
       db,
       baseURL: env.baseURL,
       secret: env.authSecret,
       x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
+      onUserCreated: (user, headers) => handleSignUp(db, og, user, headers),
     })
-    return { auth, db }
+    const campaign: CampaignContext = {
+      siteUrl: env.baseURL,
+      inviteBaseUrl: env.inviteBaseUrl,
+      inviteCookieDomain: env.inviteCookieDomain,
+      og,
+    }
+    return { auth, db, campaign }
   })())
 }
 
@@ -270,4 +331,17 @@ export function useAuth(event: H3Event): Auth {
   const auth = event.context.auth as Auth | undefined
   if (!auth) throw createError({ statusCode: 500, statusMessage: "auth not initialized" })
   return auth
+}
+
+export function useCampaign(event: H3Event): CampaignContext {
+  const campaign = event.context.campaign as CampaignContext | undefined
+  if (!campaign) throw createError({ statusCode: 500, statusMessage: "campaign not initialized" })
+  return campaign
+}
+
+/** The signed-in user's id, or a 401. */
+export async function requireUserId(event: H3Event): Promise<string> {
+  const session = await useAuth(event).api.getSession({ headers: event.headers })
+  if (!session) throw createError({ statusCode: 401, statusMessage: "Unauthorized" })
+  return session.user.id
 }

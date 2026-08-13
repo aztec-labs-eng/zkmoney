@@ -68,6 +68,10 @@ iac/
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
+  launch-campaign/            # launch-campaign OG-image S3 bucket + writer IAM user; one root,
+                              # `-var environment=dev|staging|prod`, one AWS account + state per
+                              # environment (see launch-campaign/README.md). Not a tier: it backs
+                              # the Vercel-hosted campaign site, not the backend stack.
 ```
 
 ### Module layering

@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { OG_IMAGE_WIDTH, XAI_IMAGE_EDIT_URL, ogImageKey } from "../lib/invite/constants"
+import type { OgImageEnv } from "../server/env"
+import {
+  createOgImageService,
+  generateCardImage,
+  loadOgTemplate,
+  type OgObjectStore,
+} from "../server/og-image"
+
+afterEach(() => vi.unstubAllGlobals())
+
+const OG_ENV: OgImageEnv = {
+  xaiApiKey: "xai-test-key",
+  xaiModel: "grok-imagine-image-quality",
+  bucket: undefined,
+  region: undefined,
+  accessKeyId: undefined,
+  secretAccessKey: undefined,
+  publicBaseUrl: undefined,
+}
+
+function memoryStore(): OgObjectStore & { objects: Map<string, Uint8Array> } {
+  const objects = new Map<string, Uint8Array>()
+  return {
+    objects,
+    exists: async (key) => objects.has(key),
+    put: async (key, body) => {
+      objects.set(key, body)
+    },
+    publicUrl: (key) => `https://cards.example/${key}`,
+  }
+}
+
+describe("loadOgTemplate", () => {
+  it("finds the checked-in 1200x630 PNG", async () => {
+    const template = await loadOgTemplate()
+    // PNG magic + IHDR width at offset 16.
+    expect([...template.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
+    const width = new DataView(template.buffer, template.byteOffset).getUint32(16)
+    expect(width).toBe(OG_IMAGE_WIDTH)
+  })
+})
+
+describe("createOgImageService", () => {
+  it("is disabled until S3 and xAI are both configured", () => {
+    expect(createOgImageService(OG_ENV)).toBeNull() // xAI key but no bucket
+    expect(
+      createOgImageService({ ...OG_ENV, xaiApiKey: undefined, bucket: "b", region: "r" }),
+    ).toBeNull()
+  })
+
+  it("generates once per handle and reuses the stored card afterwards", async () => {
+    const store = memoryStore()
+    const generate = vi.fn(async () => new Uint8Array([1, 2, 3]))
+    const service = createOgImageService(OG_ENV, { store, generate })!
+
+    const key = await service.ensure("HonkTheG00se")
+    expect(key).toBe(ogImageKey("HonkTheG00se"))
+    expect(key).toBe("og/honktheg00se.png")
+    expect(store.objects.get(key)).toEqual(new Uint8Array([1, 2, 3]))
+
+    await service.ensure("HonkTheG00se")
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(service.publicUrl(key)).toBe(`https://cards.example/${key}`)
+  })
+})
+
+describe("generateCardImage", () => {
+  it("posts the template and handle prompt to the xAI edit endpoint, decoding b64_json", async () => {
+    const image = Buffer.from("png-bytes")
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(url)).toBe(XAI_IMAGE_EDIT_URL)
+      const headers = init?.headers as Record<string, string>
+      expect(headers.authorization).toBe("Bearer xai-test-key")
+      const body = JSON.parse(init?.body as string) as {
+        model: string
+        prompt: string
+        image: { type: string; url: string }
+        response_format: string
+      }
+      expect(body.model).toBe("grok-imagine-image-quality")
+      expect(body.prompt).toContain("honktheg00se.zk.money")
+      expect(body.prompt).not.toContain("{handle}")
+      expect(body.image.type).toBe("image_url")
+      expect(body.image.url).toMatch(/^data:image\/png;base64,iVBOR/)
+      expect(body.response_format).toBe("b64_json")
+      return Response.json({ data: [{ b64_json: image.toString("base64") }] })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    const bytes = await generateCardImage(OG_ENV, "honktheg00se")
+    expect(Buffer.from(bytes)).toEqual(image)
+  })
+
+  it("falls back to downloading a returned URL", async () => {
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url) === XAI_IMAGE_EDIT_URL) {
+        return Response.json({ data: [{ url: "https://img.example/card.png" }] })
+      }
+      expect(String(url)).toBe("https://img.example/card.png")
+      return new Response(Buffer.from("downloaded"))
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    const bytes = await generateCardImage(OG_ENV, "honktheg00se")
+    expect(Buffer.from(bytes).toString()).toBe("downloaded")
+  })
+
+  it("surfaces xAI errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("quota exceeded", { status: 429 })),
+    )
+    await expect(generateCardImage(OG_ENV, "honktheg00se")).rejects.toThrow(
+      /xAI image edit failed: 429/,
+    )
+  })
+})

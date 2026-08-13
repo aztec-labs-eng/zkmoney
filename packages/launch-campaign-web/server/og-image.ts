@@ -1,0 +1,138 @@
+// OpenGraph card images for invite links: the base template edited by xAI Imagine to carry the
+// user's payment tag, generated once per handle and stored in S3 under a public-read key. The
+// service is null when the env is not configured (local dev without S3/xAI), and invite links
+// simply carry no card then.
+
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import {
+  OG_IMAGE_PROMPT,
+  OG_TEMPLATE_PATH,
+  XAI_IMAGE_EDIT_URL,
+  ogImageKey,
+} from "../lib/invite/constants"
+import type { OgImageEnv } from "./env"
+
+export interface OgObjectStore {
+  exists(key: string): Promise<boolean>
+  put(key: string, body: Uint8Array, contentType: string): Promise<void>
+  publicUrl(key: string): string
+}
+
+export interface OgImageService {
+  /** S3 key of the handle's card; generates and uploads it when absent. */
+  ensure(handle: string): Promise<string>
+  publicUrl(key: string): string
+}
+
+function createS3Store(env: OgImageEnv): OgObjectStore {
+  const bucket = env.bucket!
+  const client = new S3Client({
+    region: env.region,
+    credentials:
+      env.accessKeyId && env.secretAccessKey
+        ? { accessKeyId: env.accessKeyId, secretAccessKey: env.secretAccessKey }
+        : undefined,
+  })
+  const publicBase =
+    env.publicBaseUrl?.replace(/\/$/, "") ?? `https://${bucket}.s3.${env.region}.amazonaws.com`
+  return {
+    async exists(key) {
+      try {
+        await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+        return true
+      } catch (error) {
+        const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+          ?.httpStatusCode
+        if (status === 404 || (error as Error).name === "NotFound") return false
+        throw error
+      }
+    },
+    async put(key, body, contentType) {
+      await client.send(
+        new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }),
+      )
+    },
+    publicUrl(key) {
+      return `${publicBase}/${key}`
+    },
+  }
+}
+
+// The template ships beside the code; candidates cover the source layout (tests, `vercel dev`,
+// import.meta-relative) and the deployed bundle (cwd-relative with and without the monorepo
+// package prefix).
+export async function loadOgTemplate(): Promise<Uint8Array> {
+  const candidates = [
+    fileURLToPath(new URL("../lib/invite/og-template.png", import.meta.url)),
+    join(process.cwd(), OG_TEMPLATE_PATH),
+    join(process.cwd(), "packages/launch-campaign-web", OG_TEMPLATE_PATH),
+  ]
+  for (const path of candidates) {
+    try {
+      return await readFile(path)
+    } catch {
+      // try the next layout
+    }
+  }
+  throw new Error(`OG template not found; looked in: ${candidates.join(", ")}`)
+}
+
+/** One xAI Imagine edit call: template in, finished card PNG out. */
+export async function generateCardImage(env: OgImageEnv, handle: string): Promise<Uint8Array> {
+  const template = await loadOgTemplate()
+  const res = await fetch(XAI_IMAGE_EDIT_URL, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.xaiApiKey}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: env.xaiModel,
+      prompt: OG_IMAGE_PROMPT.replaceAll("{handle}", handle),
+      image: {
+        type: "image_url",
+        url: `data:image/png;base64,${Buffer.from(template).toString("base64")}`,
+      },
+      response_format: "b64_json",
+    }),
+  })
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "")
+    throw new Error(`xAI image edit failed: ${res.status} ${detail.slice(0, 300)}`)
+  }
+  const payload = (await res.json()) as { data?: { b64_json?: string; url?: string }[] }
+  const image = payload.data?.[0]
+  if (image?.b64_json) return Buffer.from(image.b64_json, "base64")
+  if (image?.url) {
+    const download = await fetch(image.url)
+    if (!download.ok) throw new Error(`xAI image download failed: ${download.status}`)
+    return new Uint8Array(await download.arrayBuffer())
+  }
+  throw new Error("xAI image edit returned no image")
+}
+
+export interface OgImageDeps {
+  store?: OgObjectStore
+  generate?: (handle: string) => Promise<Uint8Array>
+}
+
+/** Null when S3 or xAI is unconfigured (overridable per piece for tests). */
+export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): OgImageService | null {
+  const store = deps.store ?? (env.bucket && env.region ? createS3Store(env) : null)
+  const generate =
+    deps.generate ?? (env.xaiApiKey ? (handle: string) => generateCardImage(env, handle) : null)
+  if (!store || !generate) return null
+  return {
+    async ensure(handle) {
+      const key = ogImageKey(handle)
+      if (await store.exists(key)) return key
+      const image = await generate(handle)
+      await store.put(key, image, "image/png")
+      return key
+    },
+    publicUrl: (key) => store.publicUrl(key),
+  }
+}

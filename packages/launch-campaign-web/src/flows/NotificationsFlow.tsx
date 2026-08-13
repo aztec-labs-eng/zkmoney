@@ -4,6 +4,7 @@ import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
 import { enablePushNotifications } from "../mocks"
+import { postRewardAction } from "../rewards"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
@@ -27,8 +28,10 @@ export function NotificationsFlow() {
   // the button.
   const enablePush = async () => {
     const permission = await enablePushNotifications()
-    if (permission === "granted") setPushState("enabled")
-    else if (permission === "denied") setPushState("denied")
+    if (permission === "granted") {
+      setPushState("enabled")
+      postRewardAction("enable-push-notifications")
+    } else if (permission === "denied") setPushState("denied")
     else setPushState("idle")
   }
 

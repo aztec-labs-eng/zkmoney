@@ -6,9 +6,11 @@ import "../../design-system/src/styles/styles.css"
 import "./app.css"
 import { App } from "./App"
 import { prefetchEligibilityTree } from "./eligibility"
+import { captureInviteParam } from "./invites"
 import { preloadImages } from "./preloadImages"
 import { wagmiAdapter } from "./wallet/config"
 
+captureInviteParam()
 preloadImages()
 prefetchEligibilityTree()
 

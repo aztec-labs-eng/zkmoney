@@ -9,6 +9,7 @@ import {
 } from "react"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
+import { prefetchInviteLinks } from "../invites"
 import {
   getVerifiedRoles,
   initialScreenParam,
@@ -136,6 +137,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (sessionUser) {
           if (isJoined()) setUser(sessionUser)
           else join(sessionUser)
+          // Warm the invite-link cache so share buttons have the real link on first click.
+          void prefetchInviteLinks()
           // Server-recorded eligibility claims are the durable verified state; merge them so a
           // new device or cleared cache still shows claimed roles.
           void fetchClaimedRoles()

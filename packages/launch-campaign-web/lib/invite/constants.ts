@@ -1,0 +1,59 @@
+// Shared invite-link + OG-card constants. Imported by the server, the Vite client, and the edge
+// middleware, so keep this file dependency-free.
+
+/**
+ * 27 symbols: lowercase consonants (no l) + digits 2-9. No vowels, so codes cannot spell words;
+ * no 0/1/l, so they are visually unambiguous and safe to read aloud. 27^7 of the 7-char codes
+ * below is ~10.5 billion possibilities.
+ */
+export const INVITE_CODE_ALPHABET = "bcdfghjkmnpqrstvwxz23456789"
+
+export const INVITE_CODE_LENGTH = 7
+
+export const INVITE_CODE_RE = new RegExp(`^[${INVITE_CODE_ALPHABET}]{${INVITE_CODE_LENGTH}}$`)
+
+/** Where a sign-up came from: the link pre-filled into the share-on-X compose, or the
+ * general-purpose link the user copies and shares anywhere. */
+export const INVITE_LINK_SOURCE_TYPE = {
+  SHARE_TAG_ON_X: "share-tag-on-x",
+  GENERAL_INVITE: "general-invite",
+} as const
+
+export type InviteLinkSourceType =
+  (typeof INVITE_LINK_SOURCE_TYPE)[keyof typeof INVITE_LINK_SOURCE_TYPE]
+
+export const INVITE_LINK_SOURCE_TYPES: InviteLinkSourceType[] =
+  Object.values(INVITE_LINK_SOURCE_TYPE)
+
+/** Cookie carrying the last visited invite code so the X OAuth callback can attribute the
+ * sign-up server-side. */
+export const INVITE_COOKIE_NAME = "lcw_invite"
+
+export const INVITE_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
+
+// ---------------------------------------------------------------------------
+// OpenGraph card image (one per user, shared by both of their invite links).
+// ---------------------------------------------------------------------------
+
+export const OG_IMAGE_WIDTH = 1200
+export const OG_IMAGE_HEIGHT = 630
+
+/** S3 key for a handle's card; one image per handle, generated once. */
+export function ogImageKey(handle: string): string {
+  return `og/${handle.toLowerCase()}.png`
+}
+
+/** Base template the xAI edit starts from, relative to the package root. */
+export const OG_TEMPLATE_PATH = "lib/invite/og-template.png"
+
+/** Prompt sent to the xAI image edit API; "{handle}" is replaced with the user's X handle. */
+export const OG_IMAGE_PROMPT =
+  "Edit the attached zk.money invitation card template. Keep the layout, background, colors and " +
+  "branding exactly as they are. Render the payment tag \"{handle}.zk.money\" prominently in the " +
+  "card's central tag area, in the same clean sans-serif style as the template. Do not add any " +
+  "other text, logos or decorations. The result must be a crisp 1200x630 social share card."
+
+export const XAI_IMAGE_EDIT_URL = "https://api.x.ai/v1/images/edits"
+
+/** Edit-capable Imagine model; override per environment with XAI_IMAGE_MODEL. */
+export const XAI_IMAGE_MODEL_DEFAULT = "grok-imagine-image-quality"

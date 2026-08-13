@@ -7,10 +7,13 @@
   "installCommand": "",
   "functions": {
     "api/index.ts": {
-      "includeFiles": "node_modules/@aztec/bb.js/dest/node/**/*.wasm.gz"
+      "includeFiles": "{node_modules/@aztec/bb.js/dest/node/**/*.wasm.gz,lib/invite/og-template.png}"
     }
   },
-  "rewrites": [{ "source": "/api/:apiPath*", "destination": "/api/index" }],
+  "rewrites": [
+    { "source": "/api/:apiPath*", "destination": "/api/index" },
+    { "source": "/invite/:code", "destination": "/api/index?apiPath=invite-visit/:code" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

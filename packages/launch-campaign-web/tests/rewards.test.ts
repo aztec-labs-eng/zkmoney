@@ -1,0 +1,127 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
+import { awardReward, listRewardActions, totalPoints } from "../server/rewards"
+import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
+
+afterEach(() => vi.unstubAllGlobals())
+
+async function signedInBackend(): Promise<{ backend: TestBackend; cookie: string }> {
+  const backend = await createTestBackend()
+  mockXOAuth()
+  const jar = await signInWithMockedX(backend)
+  vi.unstubAllGlobals()
+  return { backend, cookie: jar.header() }
+}
+
+const post = (backend: TestBackend, path: string, cookie: string) =>
+  backend.handler(new Request(`${backend.baseURL}${path}`, { method: "POST", headers: { cookie } }))
+
+describe("reward action types", () => {
+  it("migration seed matches lib/rewards/constants", async () => {
+    const { backend } = await signedInBackend()
+    const rows = backend.db.database
+      .prepare('SELECT id, label, points FROM "reward_action_type"')
+      .all() as { id: string; label: string; points: number }[]
+    expect(rows).toHaveLength(REWARD_ACTION_TYPES.length)
+    for (const type of REWARD_ACTION_TYPES) {
+      expect(rows).toContainEqual({ id: type.id, label: type.label, points: type.points })
+    }
+  })
+})
+
+describe("POST /api/actions/:action", () => {
+  it("awards a client-asserted action exactly once", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const first = await post(backend, "/api/actions/share-tag-on-x", cookie)
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({ awarded: true })
+
+    const repeat = await post(backend, "/api/actions/share-tag-on-x", cookie)
+    expect(await repeat.json()).toEqual({ awarded: false })
+
+    const push = await post(backend, "/api/actions/enable-push-notifications", cookie)
+    expect(await push.json()).toEqual({ awarded: true })
+  })
+
+  it("rejects unknown and non-client-assertable actions", async () => {
+    const { backend, cookie } = await signedInBackend()
+    for (const action of ["add-email", "invite-signup", "past-zkmoney-user", "nope"]) {
+      const res = await post(backend, `/api/actions/${action}`, cookie)
+      expect(res.status).toBe(400)
+    }
+  })
+
+  it("rejects without a session", async () => {
+    const backend = await createTestBackend()
+    const res = await post(backend, "/api/actions/share-tag-on-x", "")
+    expect(res.status).toBe(401)
+  })
+})
+
+describe("GET /api/rewards", () => {
+  it("lists the user's actions with points from the type table", async () => {
+    const { backend, cookie } = await signedInBackend()
+    await post(backend, "/api/actions/share-tag-on-x", cookie)
+    await post(backend, "/api/actions/enable-push-notifications", cookie)
+
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/api/rewards`, { headers: { cookie } }),
+    )
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      actions: { typeId: string; points: number }[]
+      totalPoints: number
+    }
+    expect(body.actions.map((a) => a.typeId).sort()).toEqual([
+      "enable-push-notifications",
+      "share-tag-on-x",
+    ])
+    expect(body.totalPoints).toBe(250)
+  })
+})
+
+describe("add-email reward via update-user", () => {
+  it("awards once with the address inlined", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const save = (email: string) =>
+      backend.handler(
+        new Request(`${backend.baseURL}/api/auth/update-user`, {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie },
+          body: JSON.stringify({ contactEmail: email }),
+        }),
+      )
+    expect((await save("goose@pond.example")).status).toBe(200)
+    expect((await save("other@pond.example")).status).toBe(200)
+
+    const rows = backend.db.database
+      .prepare('SELECT type_id, email FROM "reward_action" WHERE type_id = \'add-email\'')
+      .all() as { type_id: string; email: string }[]
+    expect(rows).toEqual([{ type_id: "add-email", email: "goose@pond.example" }])
+  })
+})
+
+describe("awardReward invite-signup dedupe", () => {
+  it("allows one reward per invited user, not one total", async () => {
+    const { backend } = await signedInBackend()
+    const db = { kind: "sqlite" as const, database: backend.db.database }
+    const insertUser = backend.db.database.prepare(
+      `INSERT INTO "user" ("id", "name", "sign_in_identifier", "email_verified", "created_at", "updated_at")
+       VALUES (?, ?, ?, 0, datetime('now'), datetime('now'))`,
+    )
+    insertUser.run("inviter", "Inviter", "inviter@x.invalid")
+    insertUser.run("friend-1", "Friend One", "f1@x.invalid")
+    insertUser.run("friend-2", "Friend Two", "f2@x.invalid")
+
+    const award = (invitedUserId: string, invitedUserHandle: string) =>
+      awardReward(db, { userId: "inviter", typeId: "invite-signup", invitedUserId, invitedUserHandle })
+
+    expect(await award("friend-1", "friend1")).toBe(true)
+    expect(await award("friend-1", "friend1")).toBe(false)
+    expect(await award("friend-2", "friend2")).toBe(true)
+
+    const actions = await listRewardActions(db, "inviter")
+    expect(actions.map((a) => a.invitedUserHandle).sort()).toEqual(["friend1", "friend2"])
+    expect(totalPoints(actions)).toBe(500)
+  })
+})

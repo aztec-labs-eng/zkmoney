@@ -15,8 +15,9 @@ import { eligibilityPublicInputs } from "../lib/eligibility/prover/public-inputs
 import { verifyEligibilityProof } from "../lib/eligibility/prover/prove"
 import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
 import treeJson from "../lib/eligibility/data/eligible-addresses-tree.json"
-import { useAuth } from "./auth"
+import { requireUserId } from "./auth"
 import type { Db } from "./db"
+import { awardReward, CATEGORY_REWARD_TYPE } from "./rewards"
 
 export const ELIGIBILITY_TREE = treeJson as EligibleAddressTreeJson
 
@@ -29,12 +30,6 @@ export function useDb(event: { context: Record<string, unknown> }): Db {
   const db = event.context.db as Db | undefined
   if (!db) throw createError({ statusCode: 500, statusMessage: "db not initialized" })
   return db
-}
-
-async function requireUserId(event: Parameters<typeof useAuth>[0]): Promise<string> {
-  const session = await useAuth(event).api.getSession({ headers: event.headers })
-  if (!session) throw createError({ statusCode: 401, statusMessage: "Unauthorized" })
-  return session.user.id
 }
 
 /** True when inserted; false when this (category, nullifier) was already claimed. */
@@ -179,6 +174,10 @@ export const eligibilityClaimPost = defineEventHandler(async (event) => {
   })
   if (awarded) {
     await setUserCategoryFlag(db, userId, category as EligibleAddressCategoryId)
+    await awardReward(db, {
+      userId,
+      typeId: CATEGORY_REWARD_TYPE[category as EligibleAddressCategoryId],
+    })
   }
   return {
     verified: true,

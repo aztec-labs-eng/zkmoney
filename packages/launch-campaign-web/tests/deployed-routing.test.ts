@@ -37,20 +37,24 @@ function runRoutingExpectations(request: (path: string, init?: RequestInit) => P
     expectBackendResponse(res, await res.text())
   })
 
-  it("GET /api/invites/test-token parses the dynamic segment", async () => {
+  it("GET /api/invites/test-token parses the dynamic segment (unknown invite)", async () => {
     const res = await request("/api/invites/test-token")
-    expect(res.status).toBe(501)
+    expect(res.status).toBe(404)
     const body = await res.text()
     expectBackendResponse(res, body)
-    expect(JSON.parse(body)).toEqual({ error: "not_implemented", token: "test-token" })
+    expect(body).toContain("Unknown invite")
   })
 
-  it("POST /api/invites/test-token/accept routes the nested action", async () => {
-    const res = await request("/api/invites/test-token/accept", { method: "POST" })
-    expect(res.status).toBe(501)
-    const body = await res.text()
-    expectBackendResponse(res, body)
-    expect(JSON.parse(body)).toEqual({ error: "not_implemented", token: "test-token" })
+  it("POST /api/actions/test-action routes the dynamic segment behind auth", async () => {
+    const res = await request("/api/actions/test-action", { method: "POST" })
+    expect(res.status).toBe(401)
+    expectBackendResponse(res, await res.text())
+  })
+
+  it("GET /invite/<unknown> redirects to the site without tracking", async () => {
+    const res = await request("/invite/test-token", { redirect: "manual" })
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBeTruthy()
   })
 
   it("unknown /api routes get the API 404, not the SPA", async () => {
@@ -92,7 +96,13 @@ describe("deployed runtime (simulated Vercel launcher)", () => {
   describe("rewrite-destination URLs (/api/index?apiPath=...)", () => {
     runRoutingExpectations((path, init) => {
       const url = new URL(`${base}${path}`)
-      url.searchParams.set("apiPath", url.pathname.replace(/^\/api\/?/, ""))
+      // Mirror vercel.json: /invite/:code rewrites to apiPath=invite-visit/:code.
+      url.searchParams.set(
+        "apiPath",
+        url.pathname.startsWith("/invite/")
+          ? url.pathname.replace(/^\/invite\//, "invite-visit/")
+          : url.pathname.replace(/^\/api\/?/, ""),
+      )
       url.pathname = "/api/index"
       return fetch(url, init)
     })
@@ -107,8 +117,8 @@ describe("deployed runtime (simulated Vercel launcher)", () => {
     const viaIndexed = await fetch(`${base}/api/index`, {
       headers: { "x-now-route-matches": "1=invites%2Ftest-token" },
     })
-    expect(viaIndexed.status).toBe(501)
-    expect(await viaIndexed.json()).toEqual({ error: "not_implemented", token: "test-token" })
+    expect(viaIndexed.status).toBe(404)
+    expect(await viaIndexed.text()).toContain("Unknown invite")
   })
 
   it("a literal /api/index request without match info falls through to the API 404", async () => {

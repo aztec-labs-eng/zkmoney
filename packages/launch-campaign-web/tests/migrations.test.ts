@@ -11,6 +11,8 @@ const ALL_MIGRATIONS = [
   "0002_contact_email.sql",
   "0003_eligibility_claims.sql",
   "0004_user_eligibility_flags.sql",
+  "0005_reward_actions.sql",
+  "0006_invite_links.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -43,7 +45,19 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
   const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
 
   async function dropAll() {
-    for (const table of ["verification", "account", "session", "user", "schema_migrations"]) {
+    for (const table of [
+      "invite_link_visit",
+      "invite_referral",
+      "invite_link",
+      "reward_action",
+      "reward_action_type",
+      "eligibility_claim",
+      "verification",
+      "account",
+      "session",
+      "user",
+      "schema_migrations",
+    ]) {
       await pool!.query(`DROP TABLE IF EXISTS "${table}" CASCADE`)
     }
   }

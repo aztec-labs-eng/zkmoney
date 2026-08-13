@@ -4,13 +4,13 @@ import coinRight from "../assets/card-coin-right.png"
 import { referralLink, type WaitlistUser } from "../mocks"
 
 /**
- * Preview of the dynamically generated X share card ("I joined zk.money"), used on the Verified
- * screen and inside the Share-your-tag modal. The gradient backdrop and static card copy are a
- * Figma export; the tag chip is live so the card always shows the user's actual @tag. At
- * integration the real card image is produced server-side and served as the invite link's OG
- * image.
+ * Preview of the X share card ("I joined zk.money"), used on the Verified screen and inside the
+ * Share-your-tag modal. The gradient backdrop and static card copy are a Figma export; the tag
+ * chip is live so the card always shows the user's actual @tag. The real card image is produced
+ * server-side (xAI edit of the OG template) and served as the invite link's OG image; `link` is
+ * that invite link's display form.
  */
-export function ShareCard({ user }: { user: WaitlistUser }) {
+export function ShareCard({ user, link }: { user: WaitlistUser; link?: string }) {
   return (
     <div className="lcw-sharecard">
       <div className="lcw-sharecard__canvas">
@@ -23,7 +23,7 @@ export function ShareCard({ user }: { user: WaitlistUser }) {
           <p className="lcw-sharecard__domain">.zk.money</p>
         </div>
       </div>
-      <p className="lcw-sharecard__from">From {referralLink(user)}</p>
+      <p className="lcw-sharecard__from">From {link ?? referralLink(user)}</p>
     </div>
   )
 }

@@ -1,0 +1,276 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  INVITE_CODE_ALPHABET,
+  INVITE_CODE_RE,
+  INVITE_COOKIE_NAME,
+  INVITE_LINK_SOURCE_TYPE,
+} from "../lib/invite/constants"
+import { inviteDomainRewrite } from "../middleware"
+import { generateInviteCode } from "../server/invites"
+import type { OgImageService } from "../server/og-image"
+import {
+  createTestBackend,
+  mockXOAuth,
+  signInWithMockedX,
+  type TestBackend,
+} from "./helpers"
+
+afterEach(() => vi.unstubAllGlobals())
+
+interface LinkInfo {
+  code: string
+  sourceType: string
+  url: string
+  ogImageUrl: string | null
+}
+
+async function myLinks(backend: TestBackend, cookie: string): Promise<LinkInfo[]> {
+  const res = await backend.handler(
+    new Request(`${backend.baseURL}/api/invites/mine`, { headers: { cookie } }),
+  )
+  expect(res.status).toBe(200)
+  return ((await res.json()) as { links: LinkInfo[] }).links
+}
+
+async function signIn(
+  backend: TestBackend,
+  user: { id: string; username: string; name: string } | undefined = undefined,
+  extraCookies?: string,
+): Promise<string> {
+  mockXOAuth(user ? { user } : {})
+  const jar = await signInWithMockedX(backend, { extraCookies })
+  vi.unstubAllGlobals()
+  return jar.header()
+}
+
+describe("generateInviteCode", () => {
+  it("draws 7 chars from the 27-symbol alphabet, without obvious collisions", () => {
+    expect(INVITE_CODE_ALPHABET).toHaveLength(27)
+    const codes = new Set(Array.from({ length: 500 }, generateInviteCode))
+    for (const code of codes) expect(code).toMatch(INVITE_CODE_RE)
+    expect(codes.size).toBe(500)
+  })
+})
+
+describe("GET /api/invites/mine", () => {
+  it("creates one link per source type at sign-up and keeps them stable", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signIn(backend)
+
+    const links = await myLinks(backend, cookie)
+    expect(links.map((l) => l.sourceType).sort()).toEqual([
+      INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+      INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X,
+    ])
+    for (const link of links) {
+      expect(link.code).toMatch(INVITE_CODE_RE)
+      expect(link.url).toBe(`${backend.baseURL}/invite/${link.code}`)
+      expect(link.ogImageUrl).toBeNull()
+    }
+    expect(new Set(links.map((l) => l.code)).size).toBe(2)
+
+    expect(await myLinks(backend, cookie)).toEqual(links)
+  })
+
+  it("rejects without a session", async () => {
+    const backend = await createTestBackend()
+    const res = await backend.handler(new Request(`${backend.baseURL}/api/invites/mine`))
+    expect(res.status).toBe(401)
+  })
+})
+
+describe("GET /invite/:code", () => {
+  it("tracks the visit, sets the attribution cookie, and serves the OG landing page", async () => {
+    const backend = await createTestBackend()
+    const cookie = await signIn(backend)
+    const [link] = await myLinks(backend, cookie)
+
+    const res = await backend.handler(
+      new Request(`${backend.baseURL}/invite/${link.code}`, {
+        headers: {
+          "user-agent": "test-browser/1.0",
+          referer: "https://x.com/",
+          "accept-language": "en-AU",
+          "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+          "x-vercel-ip-country": "AU",
+          "x-vercel-ip-city": "Sydney",
+        },
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-type")).toContain("text/html")
+    const setCookie = res.headers.getSetCookie().join("; ")
+    expect(setCookie).toContain(`${INVITE_COOKIE_NAME}=${link.code}`)
+
+    const html = await res.text()
+    expect(html).toContain("og:title")
+    expect(html).toContain(`?invite=${link.code}`)
+    expect(html).not.toContain("og:image") // no OG service configured
+
+    const visits = backend.db.database
+      .prepare('SELECT ip, user_agent, referer, accept_language, country, city FROM "invite_link_visit"')
+      .all()
+    expect(visits).toEqual([
+      {
+        ip: "203.0.113.7",
+        user_agent: "test-browser/1.0",
+        referer: "https://x.com/",
+        accept_language: "en-AU",
+        country: "AU",
+        city: "Sydney",
+      },
+    ])
+  })
+
+  it("redirects unknown codes to the site without tracking", async () => {
+    const backend = await createTestBackend()
+    const res = await backend.handler(new Request(`${backend.baseURL}/invite/bcdfghk`))
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBe(backend.baseURL)
+    const count = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_link_visit"')
+      .get() as { n: number }
+    expect(count.n).toBe(0)
+  })
+})
+
+describe("sign-up attribution", () => {
+  it("attributes the referral from the invite cookie and rewards the inviter", async () => {
+    const backend = await createTestBackend()
+    const inviterCookie = await signIn(backend)
+    const general = (await myLinks(backend, inviterCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+
+    await signIn(
+      backend,
+      { id: "9000000000000000001", username: "friendo", name: "Friend O" },
+      `${INVITE_COOKIE_NAME}=${general.code}`,
+    )
+
+    const users = backend.db.database
+      .prepare('SELECT id, handle, referred_by_invite_code FROM "user" ORDER BY created_at')
+      .all() as { id: string; handle: string; referred_by_invite_code: string | null }[]
+    expect(users).toHaveLength(2)
+    const [inviter, invited] = users
+    expect(inviter.referred_by_invite_code).toBeNull()
+    expect(invited.handle).toBe("friendo")
+    expect(invited.referred_by_invite_code).toBe(general.code)
+
+    const referrals = backend.db.database
+      .prepare('SELECT inviter_user_id, invited_user_id FROM "invite_referral"')
+      .all()
+    expect(referrals).toEqual([{ inviter_user_id: inviter.id, invited_user_id: invited.id }])
+
+    const rewards = backend.db.database
+      .prepare(
+        'SELECT user_id, type_id, invited_user_id, invited_user_handle FROM "reward_action"',
+      )
+      .all()
+    expect(rewards).toEqual([
+      {
+        user_id: inviter.id,
+        type_id: "invite-signup",
+        invited_user_id: invited.id,
+        invited_user_handle: "friendo",
+      },
+    ])
+
+    // The invited user got their own pair of links at sign-up.
+    const linkOwners = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_link" WHERE user_id = ?')
+      .get(invited.id) as { n: number }
+    expect(linkOwners.n).toBe(2)
+  })
+
+  it("does not re-attribute on a later sign-in with the cookie still set", async () => {
+    const backend = await createTestBackend()
+    const inviterCookie = await signIn(backend)
+    const [link] = await myLinks(backend, inviterCookie)
+
+    const friend = { id: "9000000000000000002", username: "again", name: "Again" }
+    await signIn(backend, friend, `${INVITE_COOKIE_NAME}=${link.code}`)
+    await signIn(backend, friend, `${INVITE_COOKIE_NAME}=${link.code}`)
+
+    const counts = backend.db.database
+      .prepare(
+        `SELECT (SELECT count(*) FROM "user") AS users,
+                (SELECT count(*) FROM "invite_referral") AS referrals,
+                (SELECT count(*) FROM "reward_action") AS rewards`,
+      )
+      .get() as { users: number; referrals: number; rewards: number }
+    expect(counts).toEqual({ users: 2, referrals: 1, rewards: 1 })
+  })
+
+  it("a sign-up without the cookie is not attributed", async () => {
+    const backend = await createTestBackend()
+    await signIn(backend)
+    const referrals = backend.db.database
+      .prepare('SELECT count(*) AS n FROM "invite_referral"')
+      .get() as { n: number }
+    expect(referrals.n).toBe(0)
+  })
+})
+
+describe("OG card wiring", () => {
+  it("stamps the generated card on the links and serves it in the landing page", async () => {
+    const ensure = vi.fn(async (handle: string) => `og/${handle.toLowerCase()}.png`)
+    const og: OgImageService = {
+      ensure,
+      publicUrl: (key) => `https://cards.example/${key}`,
+    }
+    const backend = await createTestBackend("http://localhost:3000", { og })
+    const cookie = await signIn(backend)
+
+    // Generation runs off-request; wait for the key to land on the links.
+    await vi.waitFor(() => {
+      const row = backend.db.database
+        .prepare('SELECT og_image_key FROM "invite_link" LIMIT 1')
+        .get() as { og_image_key: string | null }
+      expect(row.og_image_key).toBe("og/goosetavo.png")
+    })
+    expect(ensure).toHaveBeenCalledTimes(1)
+
+    const links = await myLinks(backend, cookie)
+    for (const link of links) {
+      expect(link.ogImageUrl).toBe("https://cards.example/og/goosetavo.png")
+    }
+
+    const page = await backend.handler(
+      new Request(`${backend.baseURL}/invite/${links[0].code}`),
+    )
+    const html = await page.text()
+    expect(html).toContain('property="og:image" content="https://cards.example/og/goosetavo.png"')
+    expect(html).toContain("summary_large_image")
+  })
+})
+
+describe("invite domain middleware rewrite", () => {
+  const request = (url: string) => new Request(url)
+
+  it("rewrites <invite-domain>/<code> to the invite-visit function route", () => {
+    const res = inviteDomainRewrite(
+      request("https://invite.zk.money/k7mv2xq"),
+      "https://invite.zk.money",
+    )
+    expect(res?.headers.get("x-middleware-rewrite")).toBe(
+      "https://invite.zk.money/api/index?apiPath=invite-visit%2Fk7mv2xq",
+    )
+  })
+
+  it("leaves other hosts, path-flavor bases, and non-codes alone", () => {
+    expect(
+      inviteDomainRewrite(request("https://zk.money/k7mv2xq"), "https://invite.zk.money"),
+    ).toBeUndefined()
+    expect(
+      inviteDomainRewrite(
+        request("http://localhost:3000/k7mv2xq"),
+        "http://localhost:3000/invite",
+      ),
+    ).toBeUndefined()
+    expect(
+      inviteDomainRewrite(request("https://invite.zk.money/about"), "https://invite.zk.money"),
+    ).toBeUndefined()
+    expect(inviteDomainRewrite(request("https://invite.zk.money/k7mv2xq"), undefined)).toBeUndefined()
+  })
+})

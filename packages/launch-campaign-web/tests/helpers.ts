@@ -2,9 +2,11 @@ import { DatabaseSync } from "node:sqlite"
 import { toWebHandler } from "h3"
 import { vi } from "vitest"
 import { createApiApp } from "../server/app"
-import { createAuth } from "../server/auth"
+import { createAuth, type CampaignContext } from "../server/auth"
 import type { Db } from "../server/db"
+import { handleSignUp } from "../server/invites"
 import { migrate } from "../server/migrate"
+import type { OgImageService } from "../server/og-image"
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret-1234"
 
@@ -14,17 +16,32 @@ export interface TestBackend {
   baseURL: string
 }
 
-/** In-memory SQLite backend, fully isolated per call. */
-export async function createTestBackend(baseURL = "http://localhost:3000"): Promise<TestBackend> {
+/** In-memory SQLite backend, fully isolated per call; sign-up hooks wired like production. */
+export async function createTestBackend(
+  baseURL = "http://localhost:3000",
+  options: { og?: OgImageService | null; campaign?: Partial<CampaignContext> } = {},
+): Promise<TestBackend> {
   const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
   await migrate(db)
+  const og = options.og ?? null
   const auth = createAuth({
     db,
     baseURL,
     secret: TEST_SECRET,
     x: { clientId: "test-x-client-id", clientSecret: "test-x-client-secret" },
+    onUserCreated: (user, headers) => handleSignUp(db, og, user, headers),
   })
-  return { handler: toWebHandler(createApiApp(auth, db)), db: db as TestBackend["db"], baseURL }
+  const campaign: Partial<CampaignContext> = {
+    siteUrl: baseURL,
+    inviteBaseUrl: `${baseURL}/invite`,
+    og,
+    ...options.campaign,
+  }
+  return {
+    handler: toWebHandler(createApiApp(auth, db, campaign)),
+    db: db as TestBackend["db"],
+    baseURL,
+  }
 }
 
 export const X_USER = {
@@ -46,7 +63,11 @@ export const X_USER = {
  * refresh token is issued and userinfo answers the full user.fields snapshot
  * the custom getUserInfo requests.
  */
-export function mockXOAuth({ tokenStatus = 200 }: { tokenStatus?: number } = {}) {
+export function mockXOAuth({
+  tokenStatus = 200,
+  user = {},
+}: { tokenStatus?: number; user?: Partial<typeof X_USER> } = {}) {
+  const xUser = { ...X_USER, ...user }
   const calls: string[] = []
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
     const url =
@@ -67,10 +88,10 @@ export function mockXOAuth({ tokenStatus = 200 }: { tokenStatus?: number } = {})
     if (url.startsWith("https://api.x.com/2/users/me")) {
       return Response.json({
         data: {
-          id: X_USER.id,
-          name: X_USER.name,
-          username: X_USER.username,
-          profile_image_url: X_USER.image,
+          id: xUser.id,
+          name: xUser.name,
+          username: xUser.username,
+          profile_image_url: xUser.image,
           verified: true,
           verified_type: X_USER.verifiedType,
           is_identity_verified: false,
@@ -121,8 +142,12 @@ export class CookieJar {
   }
 }
 
-/** Runs the mocked sign-in round trip and returns the session cookie jar. */
-export async function signInWithMockedX(backend: TestBackend): Promise<CookieJar> {
+/** Runs the mocked sign-in round trip and returns the session cookie jar. `extraCookies` rides
+ * along on the callback request, the way a browser would send the invite cookie. */
+export async function signInWithMockedX(
+  backend: TestBackend,
+  { extraCookies }: { extraCookies?: string } = {},
+): Promise<CookieJar> {
   const jar = new CookieJar()
   const signIn = await backend.handler(
     new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
@@ -135,10 +160,11 @@ export async function signInWithMockedX(backend: TestBackend): Promise<CookieJar
   jar.store(signIn)
   const { url } = (await signIn.json()) as { url: string }
   const state = new URL(url).searchParams.get("state")
+  const cookie = [jar.header(), extraCookies].filter(Boolean).join("; ")
   const callback = await backend.handler(
     new Request(
       `${backend.baseURL}/api/auth/callback/twitter?state=${state}&code=mock-oauth-code`,
-      { headers: { cookie: jar.header() } },
+      { headers: { cookie } },
     ),
   )
   jar.store(callback)

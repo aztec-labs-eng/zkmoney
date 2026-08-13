@@ -1,10 +1,23 @@
 // Server-only environment validation. Never import from src/ (the Vite client
 // bundle); secrets live in unprefixed vars that Vite never exposes.
 
+import { XAI_IMAGE_MODEL_DEFAULT } from "../lib/invite/constants"
+
 export interface DbEnv {
   /** PostgreSQL connection string; unset selects SQLite. */
   databaseUrl: string | undefined
   sqlitePath: string
+}
+
+export interface OgImageEnv {
+  xaiApiKey: string | undefined
+  xaiModel: string
+  bucket: string | undefined
+  region: string | undefined
+  accessKeyId: string | undefined
+  secretAccessKey: string | undefined
+  /** Overrides the derived S3 URL (e.g. a CloudFront domain in front of the bucket). */
+  publicBaseUrl: string | undefined
 }
 
 export interface ServerEnv {
@@ -15,6 +28,13 @@ export interface ServerEnv {
   xClientId: string
   xClientSecret: string
   db: DbEnv
+  /** Base invite links are shared under: a dedicated domain (https://invite.zk.money) in
+   * deployed envs, the /invite path on the app origin locally. */
+  inviteBaseUrl: string
+  /** Cookie Domain for invite attribution across subdomains (e.g. ".zk.money" lets the cookie
+   * set on invite.zk.money reach the OAuth callback on zk.money); unset = host-only. */
+  inviteCookieDomain: string | undefined
+  og: OgImageEnv
 }
 
 export function loadDbEnv(env: NodeJS.ProcessEnv = process.env): DbEnv {
@@ -53,8 +73,36 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     problems.push("DATABASE_URL (PostgreSQL) is required in deployed environments")
   }
 
+  const inviteBaseUrl =
+    env.INVITE_LINK_BASE_URL?.trim().replace(/\/$/, "") || (baseURL ? `${baseURL}/invite` : "")
+
+  // OG generation is a feature flag by presence: all-or-nothing per concern (S3, xAI), and a
+  // missing concern only disables card images, never the deploy.
+  const og: OgImageEnv = {
+    xaiApiKey: env.XAI_API_KEY?.trim() || undefined,
+    xaiModel: env.XAI_IMAGE_MODEL?.trim() || XAI_IMAGE_MODEL_DEFAULT,
+    bucket: env.OG_IMAGE_BUCKET?.trim() || undefined,
+    region: env.OG_IMAGE_S3_REGION?.trim() || undefined,
+    accessKeyId: env.OG_IMAGE_S3_ACCESS_KEY_ID?.trim() || undefined,
+    secretAccessKey: env.OG_IMAGE_S3_SECRET_ACCESS_KEY?.trim() || undefined,
+    publicBaseUrl: env.OG_IMAGE_PUBLIC_BASE_URL?.trim() || undefined,
+  }
+  if (og.bucket && !og.region) {
+    problems.push("OG_IMAGE_S3_REGION is required when OG_IMAGE_BUCKET is set")
+  }
+
   if (problems.length > 0) {
     throw new Error(`Invalid server environment:\n  - ${problems.join("\n  - ")}`)
   }
-  return { deployed, baseURL, authSecret, xClientId, xClientSecret, db }
+  return {
+    deployed,
+    baseURL,
+    authSecret,
+    xClientId,
+    xClientSecret,
+    db,
+    inviteBaseUrl,
+    inviteCookieDomain: env.INVITE_COOKIE_DOMAIN?.trim() || undefined,
+    og,
+  }
 }

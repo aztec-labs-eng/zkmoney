@@ -7,7 +7,8 @@ import socialDiscord from "../assets/social-discord.svg"
 import socialReddit from "../assets/social-reddit.svg"
 import { GradientButton, XGlyph } from "../components/Chrome"
 import { Modal } from "../components/Modal"
-import { referralLink } from "../mocks"
+import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
+import { displayInviteUrl, useInviteUrl } from "../invites"
 import { sharePlatform, type SharePlatform } from "../share"
 import { useApp } from "../state/app"
 
@@ -93,6 +94,7 @@ export function InviteFlow() {
   const [platformNote, setPlatformNote] = useState<{ id: SharePlatform; label: string } | null>(
     null,
   )
+  const inviteUrl = useInviteUrl(INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE, user)
   const revertTimer = useRef<number>(undefined)
   const noteTimer = useRef<number>(undefined)
   useEffect(
@@ -104,13 +106,13 @@ export function InviteFlow() {
   )
   if (!user) return null
 
-  const link = referralLink(user)
+  const link = displayInviteUrl(inviteUrl)
 
   // Revert timing is not specified in the frames; 2s pending eng confirmation (ULT-566).
   const copy = async () => {
     clearTimeout(revertTimer.current)
     try {
-      await navigator.clipboard.writeText(`https://${link}`)
+      await navigator.clipboard.writeText(inviteUrl)
       setCopyState("copied")
     } catch {
       setCopyState("failed")
@@ -119,7 +121,7 @@ export function InviteFlow() {
   }
 
   const onPlatform = async (platform: SharePlatform) => {
-    const result = await sharePlatform(platform, user)
+    const result = await sharePlatform(platform, inviteUrl)
     const label =
       result === "copied" ? "✓ Copied!" : result === "copy-failed" ? "Copy failed" : null
     if (label) {

@@ -51,3 +51,35 @@ export async function closeDb(db: Db): Promise<void> {
   if (db.kind === "postgres") await db.pool.end()
   else db.database.close()
 }
+
+// Single-source SQL helpers: statements are written once with `?` placeholders
+// and rewritten to $n for Postgres, so both dialects run the same string.
+function toPgSql(sql: string): string {
+  let n = 0
+  return sql.replace(/\?/g, () => `$${++n}`)
+}
+
+type SqlParam = string | number | null
+
+/** Runs a statement; returns the number of affected rows. */
+export async function dbRun(db: Db, sql: string, params: SqlParam[] = []): Promise<number> {
+  if (db.kind === "sqlite") {
+    return Number(db.database.prepare(sql).run(...params).changes)
+  }
+  const res = await db.pool.query(toPgSql(sql), params)
+  return res.rowCount ?? 0
+}
+
+/** Runs a query; returns all rows. Alias result columns with double quotes to keep casing. */
+export async function dbAll<T>(db: Db, sql: string, params: SqlParam[] = []): Promise<T[]> {
+  if (db.kind === "sqlite") {
+    return db.database.prepare(sql).all(...params) as T[]
+  }
+  const res = await db.pool.query(toPgSql(sql), params)
+  return res.rows as T[]
+}
+
+export async function dbGet<T>(db: Db, sql: string, params: SqlParam[] = []): Promise<T | null> {
+  const rows = await dbAll<T>(db, sql, params)
+  return rows[0] ?? null
+}
