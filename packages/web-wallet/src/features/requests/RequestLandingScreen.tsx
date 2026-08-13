@@ -16,7 +16,13 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type PublicClient } from "viem"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { AuroraBackground, Card, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
+import {
+  AuroraBackground,
+  Card,
+  PrimaryGradientButton,
+  ScreenNavBar,
+  Spinner,
+} from "@obsidion/web-ds"
 import { renderSVG } from "uqr"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
@@ -25,7 +31,6 @@ import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
-import { sandboxCcipRequest } from "./sandboxCcip"
 
 const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
   expired: "This payment request has expired.",
@@ -36,7 +41,9 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
 }
 
 async function fetchRollupAddress(): Promise<string> {
-  const { rollupAddress } = await createAztecNodeClient(getConfig().nodeUrl).getL1ContractAddresses()
+  const { rollupAddress } = await createAztecNodeClient(
+    getConfig().nodeUrl,
+  ).getL1ContractAddresses()
   return rollupAddress.toString()
 }
 
@@ -65,11 +72,7 @@ export function RequestLandingScreen() {
       </div>
     )
   }
-  return hasIdentity ? (
-    <SignedInRequest packet={packet} />
-  ) : (
-    <AccountlessRequest packet={packet} />
-  )
+  return hasIdentity ? <SignedInRequest packet={packet} /> : <AccountlessRequest packet={packet} />
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state. */
@@ -82,7 +85,10 @@ function SignedInRequest({ packet }: { packet: RequestInlinePacket }) {
     let cancelled = false
     ;(async () => {
       try {
-        const [rollupAddress, tuple] = await Promise.all([fetchRollupAddress(), getOxideTuple(getConfig())])
+        const [rollupAddress, tuple] = await Promise.all([
+          fetchRollupAddress(),
+          getOxideTuple(getConfig()),
+        ])
         if (cancelled) return
         const found = validateRequestPacket(packet, {
           rollupAddress,
@@ -159,7 +165,10 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
     ;(async () => {
       try {
         const config = getConfig()
-        const [rollupAddress, tuple] = await Promise.all([fetchRollupAddress(), getOxideTuple(config)])
+        const [rollupAddress, tuple] = await Promise.all([
+          fetchRollupAddress(),
+          getOxideTuple(config),
+        ])
         if (cancelled) return
         const problem = validateRequestPacket(packet, {
           rollupAddress,
@@ -173,7 +182,6 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
-          ...(config.network === "sandbox" ? { ccipRead: { request: sandboxCcipRequest } } : {}),
         }) as PublicClient
         const result = await resolveAccountlessRequest(packet, {
           tuple,
@@ -280,15 +288,23 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
               </button>
               <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
                 {amountDisplay
-                  ? `Send ${formatUnits(state.result.grossAtomic, decimals)} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(state.result.feeAtomic)} network deposit fee.`
-                  : `Send any amount above ${feeDisplay(state.result.feeAtomic)} — that much is kept as the deposit fee, and anything at or below it is lost.`}
+                  ? `Send ${formatUnits(
+                      state.result.grossAtomic,
+                      decimals,
+                    )} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(
+                      state.result.feeAtomic,
+                    )} network deposit fee.`
+                  : `Send any amount above ${feeDisplay(
+                      state.result.feeAtomic,
+                    )} — that much is kept as the deposit fee, and anything at or below it is lost.`}
                 {amountDisplay && state.result.feeAtomic >= packet.amountAtomic && (
                   <> Note: the deposit fee exceeds the requested amount.</>
                 )}
               </div>
               <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
                 One-time address — send once, from any Ethereum wallet. This leg is public on
-                Ethereum, and the requester won&apos;t see this request marked as paid automatically.
+                Ethereum, and the requester won&apos;t see this request marked as paid
+                automatically.
               </div>
             </div>
           )}
