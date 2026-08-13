@@ -142,8 +142,8 @@ const networkSchema = z.enum(NETWORKS)
  * Fetch the profile and reduce it to the fields resolveConfig would otherwise default.
  *
  * `versionId` is resolved ONCE and handed to both the version lookup and the snapshot translator —
- * the translator falls back to canonical when its second argument is omitted, which would take the
- * scalars from an overridden version and the contract addresses from a different one.
+ * the translator falls back to the highest version when its second argument is omitted, which would
+ * take the scalars from an overridden version and the contract addresses from a different one.
  */
 async function resolveFromProfile(
   profileUrl: string,

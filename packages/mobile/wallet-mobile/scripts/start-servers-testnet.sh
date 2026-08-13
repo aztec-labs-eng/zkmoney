@@ -60,7 +60,7 @@ echo "Ensuring DB tables exist..."
 echo ""
 echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
-echo "  Config Service     → localhost:8083 (committed profiles/staging.json)"
+echo "  Config Service     → localhost:8083 (committed profiles/staging-v5.json)"
 echo "  OIDC JWK cron      → hourly OidcKeyRegistry sync (no port)"
 echo "  Account Service    → localhost:5060 (opt-in; set OXIDE_ACCOUNT_REGISTRY)"
 echo ""
@@ -78,7 +78,7 @@ sleep 1
 PID_ADDR=$!
 sleep 2
 
-# 3b. Config service — serves the committed profiles/staging.json, so a device
+# 3b. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
 # The leaf's package entry points at gitignored dist/, so build before serving: a clean checkout
 # has none, and after a leaf edit the server would otherwise run code the checkout no longer has.
@@ -93,11 +93,11 @@ PID_CONFIG=$!
 # Probe the document itself, not just the port: a server that exits during boot would otherwise
 # leave the launcher reporting every service started.
 for _ in $(seq 1 20); do
-  curl -sf -m 3 http://localhost:8083/profiles/staging.json >/dev/null 2>&1 && break
+  curl -sf -m 3 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1 && break
   sleep 1
 done
-curl -sf -m 3 http://localhost:8083/profiles/staging.json >/dev/null 2>&1 || {
-  echo "config-service did not serve profiles/staging.json on 8083"
+curl -sf -m 3 http://localhost:8083/profiles/staging-v5.json >/dev/null 2>&1 || {
+  echo "config-service did not serve profiles/staging-v5.json on 8083"
   # Everything started so far, not just this one: the cleanup trap is installed further down.
   kill $PID_CONFIG $PID_ADDR 2>/dev/null
   exit 1; }

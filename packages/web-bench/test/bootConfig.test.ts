@@ -9,11 +9,9 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
     profileId: "sandbox",
     network: "sandbox",
     publishedAt: "2026-08-01T10:00:00.000Z",
-    canonical: "v5",
-    shared: { l1ChainId: 31337, xmtpEnv: "local" },
+    shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
     versions: {
       v5: {
-        rollupVersion: "1",
         // Deliberately NOT the @obsidion/core default, so a probe still pointed at the hardcoded
         // URL fails this fixture rather than passing by coincidence.
         nodeUrl: "http://localhost:9999",
@@ -37,7 +35,7 @@ const serving = (body: unknown): typeof fetch =>
     })) as unknown as typeof fetch
 
 describe("resolveBenchConfig", () => {
-  it("takes the node URL from the profile's canonical version", async () => {
+  it("takes the node URL from the profile's live version", async () => {
     const boot = await resolveBenchConfig(DEFAULT_PROFILE_URL, serving(sandboxProfile()))
 
     expect(boot.nodeUrl).toBe("http://localhost:9999")
@@ -52,7 +50,7 @@ describe("resolveBenchConfig", () => {
     const staging = sandboxProfile({
       profileId: "staging",
       network: "testnet",
-      shared: { l1ChainId: 11155111, xmtpEnv: "dev" },
+      shared: { l1ChainId: 11155111, xmtpEnv: "dev", rollupVersion: "1" },
       versions: {
         v5: {
           ...sandboxProfile().versions.v5,
