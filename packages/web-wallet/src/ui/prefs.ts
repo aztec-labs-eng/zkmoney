@@ -7,11 +7,11 @@ function emit() {
   listeners.forEach((l) => l())
 }
 
-export function loadHideBalances(): boolean {
+function loadHideBalances(): boolean {
   return localStorage.getItem(HIDE_BALANCES_KEY) === "true"
 }
 
-export function saveHideBalances(hidden: boolean): void {
+function saveHideBalances(hidden: boolean): void {
   localStorage.setItem(HIDE_BALANCES_KEY, String(hidden))
   emit()
 }

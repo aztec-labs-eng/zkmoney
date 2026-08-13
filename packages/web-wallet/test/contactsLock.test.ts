@@ -20,8 +20,9 @@ Object.defineProperty(navigator, "locks", {
   },
 })
 
-const { CONTACTS_WRITE_LOCK, contactsWriteLock, REQUESTS_WRITE_LOCK, requestsWriteLock } =
-  await import("../src/platform/storage/contactsLock")
+const { contactsWriteLock, requestsWriteLock } = await import(
+  "../src/platform/storage/contactsLock"
+)
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
@@ -60,8 +61,7 @@ describe("contactsWriteLock", () => {
   it("returns the critical section's value and uses the contacts-write lock name", async () => {
     const result = await contactsWriteLock(async () => 42)
     expect(result).toBe(42)
-    expect(requestedNames).toEqual([CONTACTS_WRITE_LOCK])
-    expect(CONTACTS_WRITE_LOCK).toBe("contacts-write")
+    expect(requestedNames).toEqual(["contacts-write"])
   })
 
   it("propagates a rejection and releases the lock for the next holder", async () => {
@@ -102,7 +102,6 @@ describe("requestsWriteLock", () => {
     releaseA()
     await Promise.all([pA, pB])
     expect(events).toEqual(["a-start", "a-end", "b-start"])
-    expect(REQUESTS_WRITE_LOCK).toBe("requests-write")
-    expect(requestedNames).toEqual([REQUESTS_WRITE_LOCK, REQUESTS_WRITE_LOCK])
+    expect(requestedNames).toEqual(["requests-write", "requests-write"])
   })
 })

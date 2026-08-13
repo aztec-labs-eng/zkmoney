@@ -11,7 +11,7 @@ export function EmailStep({
 }: {
   handle: string
   busy: boolean
-  onSubmit: (email: string) => void
+  onSubmit: () => void
   onSkip: () => void
 }) {
   const [email, setEmail] = useState("")
@@ -24,7 +24,7 @@ export function EmailStep({
             title="Add email"
             isLoading={busy}
             isDisabled={!valid}
-            onClick={() => onSubmit(email)}
+            onClick={onSubmit}
           />
           <PrimaryGradientButton title="Skip for now" buttonStyle="dark" onClick={onSkip} />
         </>
@@ -56,7 +56,7 @@ export function EmailStep({
         inputMode="email"
         value={email}
         onChange={setEmail}
-        onSubmit={() => valid && onSubmit(email)}
+        onSubmit={() => valid && onSubmit()}
       />
     </OnboardingFrame>
   )

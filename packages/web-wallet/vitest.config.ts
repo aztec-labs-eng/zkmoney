@@ -9,7 +9,6 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
       "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
     },
   },

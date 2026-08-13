@@ -12,7 +12,6 @@ import {
   type ChatMessage,
   type ChatMessageRole,
   type Contact,
-  type PaylinkChatItem,
   type PaymentRequest,
   type SIPADepositRecord,
   type SelectedContact,
@@ -43,12 +42,11 @@ export function l2TxUrlFor(network: Network, nodeUrl: string): (txHash: string) 
   return (txHash) => `${base}${txHash}`
 }
 
-/** The R15 record kinds. Withdrawals are absent by construction — web has no withdraw flow. */
+/** The web data sources the contact chat merges. Paylink rows arrive through `transactions`. */
 export interface ContactChatSources {
   transactions?: Transaction[]
   requests?: PaymentRequest[]
   sipaDeposits?: SIPADepositRecord[]
-  paylinks?: PaylinkChatItem[]
 }
 
 export function buildContactChat(
@@ -62,7 +60,6 @@ export function buildContactChat(
       transactions: sources.transactions,
       requests: sources.requests,
       bridge: { sipaDeposits: sources.sipaDeposits },
-      paylinks: sources.paylinks,
     },
     txUrl,
   )

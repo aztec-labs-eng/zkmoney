@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
-import type {
-  Contact,
-  PaylinkChatItem,
-  PaymentRequest,
-  SIPADepositRecord,
-  Transaction,
-} from "@obsidion/front-core"
+import type { Contact, PaymentRequest, SIPADepositRecord, Transaction } from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
@@ -129,27 +123,18 @@ describe("l2TxUrlFor", () => {
 describe("buildContactChat", () => {
   const txUrl = (hash: string) => `https://l2.example/tx/${hash}`
 
-  it("merges transactions, requests, and paylinks for an L2 contact in timestamp order", () => {
+  it("merges transactions and requests for an L2 contact in timestamp order", () => {
     const t0 = 1_700_000_000_000
-    const paylink: PaylinkChatItem = {
-      id: "link-1",
-      contactTag: "maria",
-      amount: 7,
-      direction: "outgoing",
-      status: "confirmed",
-      createdAt: t0 + 1_000,
-    }
     const messages = buildContactChat(
       l2Entry,
       {
         transactions: [tokenTx({ action: "send", to: L2_ADDR, timestamp: t0 + 2_000 })],
         requests: [request({ createdAt: t0 })],
-        paylinks: [paylink],
       },
       txUrl,
     )
-    expect(messages.map((m) => m.id)).toEqual(["req-1", "link-1", "0xtxhash"])
-    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed", "sent-confirmed"])
+    expect(messages.map((m) => m.id)).toEqual(["req-1", "0xtxhash"])
+    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed"])
   })
 
   it("renders an incoming pending request as a request-in chat row, and hides it once declined", () => {

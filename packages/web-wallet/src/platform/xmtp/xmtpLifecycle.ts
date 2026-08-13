@@ -12,7 +12,7 @@ import type { IXmtpSender } from "@obsidion/front-core"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
-export const XMTP_LOCK_NAME = "xmtp-client"
+const XMTP_LOCK_NAME = "xmtp-client"
 
 /** Bound on leader client construction; on expiry the tab lands on "error" and frees the lock. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000

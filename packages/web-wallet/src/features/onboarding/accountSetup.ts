@@ -76,7 +76,7 @@ const subscriptionKey = (account: ObsidionAccount, fpcAddress: AztecAddress) =>
   `${account.getAddress().toString()}|${fpcAddress.toString()}`
 
 /** True when this account has no subscription note in the ClaimFPC instance currently deployed. */
-export async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
+async function needsSubscription(deps: SponsorLegDeps): Promise<boolean> {
   const key = subscriptionKey(deps.account, deps.fpcAddress)
   const cached = subscriptionChecks.get(key)
   if (cached) return cached

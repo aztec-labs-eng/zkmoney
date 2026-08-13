@@ -23,9 +23,6 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "src/*"
-      ],
       "@obsidion/web-ds": [
         "../design-system/src/index.ts"
       ]
