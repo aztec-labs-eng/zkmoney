@@ -85,8 +85,9 @@ export async function runRegisterSandbox(opts: RegisterSandboxOptions): Promise<
   }
 
   const tuple = await loadOxideManifestTuple({
-    manifestUrl: opts.config.oxideManifestUrl,
-    version: opts.config.oxideManifestVersion,
+    manifestUrl: opts.config.oxidePointer.manifestUrl,
+    version: opts.config.oxidePointer.version,
+    expectedGitSha: opts.config.oxidePointer.expectedGitSha,
     network: opts.config.network as Network,
   })
   if (!tuple.registry || !tuple.ensDomain || !/^\d+$/.test(tuple.rollupVersion ?? "")) {

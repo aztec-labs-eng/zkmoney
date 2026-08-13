@@ -17,8 +17,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function makeConfig() {
-  return resolveConfig({
+async function makeConfig() {
+  return await resolveConfig({
     home,
     ensGatewayUrl: "http://test.local:8082",
     aztecNodeUrl: "http://test.local:8080",
@@ -45,7 +45,7 @@ describe("runSendPayment guards", () => {
         tag: "alice",
         recipient: "bob",
         amount: "0",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive number/)
 
@@ -64,7 +64,7 @@ describe("runSendPayment guards", () => {
         tag: "alice",
         recipient: "ghost",
         amount: "100",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow()
   })

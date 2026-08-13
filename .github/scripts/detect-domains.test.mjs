@@ -31,6 +31,24 @@ test("account-service sources set backend", () => {
   assert.equal(flags.backend, true)
 })
 
+test("xmtp-bot and web-bench route to the sandbox job that has the sdk chain", () => {
+  // Not ci-unit: both resolve @obsidion/sdk, whose dist needs the contract artifacts only
+  // ci-sandbox's build-contracts job produces.
+  assert.equal(computeFlags(["packages/cli/xmtp-bot/src/config.ts"]).sbx_profile_consumers, true)
+  assert.equal(computeFlags(["packages/web-bench/src/bootConfig.ts"]).sbx_profile_consumers, true)
+})
+
+test("front-core routes to profile-consumers, which typechecks xmtp-bot against it", () => {
+  // The job builds front-core's dist for xmtp-bot; a breaking export must reach that typecheck.
+  assert.equal(computeFlags(["packages/front-core/src/index.ts"]).sbx_profile_consumers, true)
+})
+
+test("xmtp-bot and web-bench no longer book the whole unit matrix", () => {
+  // Their ci-unit rows moved to ci-sandbox, so `app` would start unrelated suites for nothing.
+  assert.equal(computeFlags(["packages/cli/xmtp-bot/src/config.ts"]).app, false)
+  assert.equal(computeFlags(["packages/web-bench/src/bootConfig.ts"]).app, false)
+})
+
 test("a docs-only change sets neither app nor backend", () => {
   const flags = computeFlags(["DESIGN.md", "docs/mobile/README.md"])
 

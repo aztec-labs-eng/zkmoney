@@ -41,6 +41,7 @@ import {
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { ContractSource, EffectiveOxidePointer } from "./config.ts"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
@@ -88,11 +89,13 @@ export interface GetOrCreateWalletOptions {
   identity: Identity
   nodeUrl: string
   network: string
+  /** Registry mode only; ignored when contractSource is a profile. */
   addressRegistryUrl: string
-  /** L1 + manifest config for the TEE co-signer (sends dispatch through it). */
+  contractSource: ContractSource
+  /** One pointer for every manifest reader, so they cannot land on different documents. */
+  oxidePointer: EffectiveOxidePointer
+  /** L1 config for the TEE co-signer (sends dispatch through it). */
   l1RpcUrl: string
-  oxideManifestUrl: string
-  oxideManifestVersion: string
 }
 
 /**
@@ -158,15 +161,32 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
-  const contractService = ContractService.getInstance(
-    csStorage,
-    aztecNode,
-    backend.pxe,
-    networkType,
-    { useHardcodedArtifact: true },
-    addressRegistryUrl,
-  )
-  await contractService.fetchAddressesForRegistry()
+  // Profile mode passes the pointer explicitly so the TEE signer, tag resolution and this service
+  // all overlay the SAME manifest. Registry mode must keep passing none — omitting it selects the
+  // per-network default, while supplying one wins outright and would change today's behaviour.
+  const contractService =
+    opts.contractSource.kind === "profile"
+      ? ContractService.getInstance(csStorage, aztecNode, backend.pxe, networkType, {
+          useHardcodedArtifact: true,
+          source: "profile",
+          config: opts.contractSource.snapshot,
+          oxideEnvProfile: {
+            manifestUrl: opts.oxidePointer.manifestUrl,
+            version: opts.oxidePointer.version,
+            expectedGitSha: opts.oxidePointer.expectedGitSha,
+          },
+        })
+      : ContractService.getInstance(
+          csStorage,
+          aztecNode,
+          backend.pxe,
+          networkType,
+          { useHardcodedArtifact: true },
+          addressRegistryUrl,
+        )
+  if (opts.contractSource.kind === "registry") {
+    await contractService.fetchAddressesForRegistry()
+  }
 
   const sponsoredFeePaymentMethod = await resolveFeePaymentMethod(backend, contractService)
 
@@ -198,8 +218,9 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // clear error if a send runs without one.
   try {
     const tuple = await loadOxideManifestTuple({
-      manifestUrl: opts.oxideManifestUrl,
-      version: opts.oxideManifestVersion,
+      manifestUrl: opts.oxidePointer.manifestUrl,
+      version: opts.oxidePointer.version,
+      expectedGitSha: opts.oxidePointer.expectedGitSha,
       network: network as Network,
     })
     // Read-only viem surface; the mnemonic is anvil's public dev one (sandbox) and

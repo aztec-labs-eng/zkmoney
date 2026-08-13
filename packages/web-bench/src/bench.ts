@@ -19,7 +19,8 @@ import {
   saveStoredAccount,
   StoredAccount,
 } from "./alphaAuth"
-import { NODE_URL, REGISTRY_URL, TRANSFER_AMOUNT, TRANSFER_RECIPIENT } from "./constants"
+import { TRANSFER_AMOUNT, TRANSFER_RECIPIENT } from "./constants"
+import type { BenchBootConfig } from "./bootConfig"
 
 export interface BenchContext {
   wallet: ObsidionWallet
@@ -34,31 +35,26 @@ export interface BenchContext {
  *
  * Runs once per page load; does not touch the account.
  */
-export async function initBench(): Promise<BenchContext> {
+// Takes the already-resolved config rather than resolving again: two resolutions can land on
+// different documents, and the probe would then report one node while the PXE used another.
+export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   console.log("[bench] initializing...")
 
-  const node = createAztecNodeClient(NODE_URL)
+  const node = createAztecNodeClient(boot.nodeUrl)
   // PXE fork defaults to WASM prover + WASM simulator in the bundle entrypoint.
   // See packages/pxe/src/entrypoints/client/bundle/utils.ts.
   const wallet = await ObsidionWallet.create(node, { proverEnabled: true })
 
-  // Reset ContractService singleton in case of a hot reload — then seed it
-  // for sandbox with the local registry URL.
+  // Reset ContractService singleton in case of a hot reload — then seed it from the profile
+  // snapshot. No registry fetch: the addresses arrived with the document.
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    Network.SANDBOX,
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, Network.SANDBOX, {
     // Bundled artifacts — the sandbox PXE is cold, and it is the only other source.
-    { useHardcodedArtifact: true },
-    REGISTRY_URL,
-  )
-
-  // Force the registry fetch up-front so addresses are cached before any
-  // service call hits getContractAddress().
-  await contractService.fetchAddressesForRegistry()
+    useHardcodedArtifact: true,
+    source: "profile",
+    config: boot.snapshot,
+  })
 
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
