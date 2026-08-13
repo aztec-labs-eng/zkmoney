@@ -20,7 +20,6 @@ import { render, waitFor, act } from "@testing-library/react"
 
 const {
   CANONICAL,
-  REGISTRY_URL,
   ADDR,
   refs,
   env,
@@ -40,7 +39,6 @@ const {
   fetchMock,
 } = vi.hoisted(() => {
   const CANONICAL = "2.5.5"
-  const REGISTRY_URL = "https://registry.invalid/addresses"
   // Leading zero nibble keeps every fixture below the BN254 field modulus.
   const address = (nibble: string) => `0x0${nibble.repeat(63)}`
   const ADDR = {
@@ -132,8 +130,6 @@ const {
       getNetwork: () => env.network,
       getVersion: async () => env.storedVersion,
       setVersion: setVersionMock,
-      getFetchFunction: () => fetchMock,
-      getAddressRegistryURL: () => REGISTRY_URL,
       getL1Addresses: getL1AddressesMock,
       registerContractWithName: registerContractMock,
       // Profile mode identifies a deployment by classId, so registry artifact hashes are absent.
@@ -191,7 +187,6 @@ const {
 
   return {
     CANONICAL,
-    REGISTRY_URL,
     ADDR,
     refs,
     env,
@@ -380,34 +375,17 @@ beforeEach(() => {
   })
 })
 
-describe("registry mode (characterization — the fence profile mode must not move)", () => {
-  it("patch bump fetches the registry and lists the contracts whose address moved", async () => {
+describe("non-profile construction", () => {
+  it("patch bump has no reconciliation source — no dialog, no fetch, nothing recorded", async () => {
     env.storedVersion = "2.5.4"
     env.registryMap.set(DEFAULT_CONTRACTS.paylinkDirect, ADDR.paylinkDirect)
     env.registryMap.set(DEFAULT_CONTRACTS.oidcKeyRegistry, ADDR.oidcKeyRegistry)
-    fetchMock.mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({
-            [CANONICAL]: {
-              [DEFAULT_CONTRACTS.paylinkDirect]: {
-                address: { testnet: ADDR.movedPaylinkDirect },
-              },
-              [DEFAULT_CONTRACTS.oidcKeyRegistry]: { address: { testnet: ADDR.oidcKeyRegistry } },
-            },
-          }),
-        ),
-    )
 
     const { probe } = boot({ useHardcodedArtifact: true })
 
-    await waitFor(() => expect(probe.current.resetConfirmation.isOpen).toBe(true))
-    expect(fetchMock).toHaveBeenCalledWith(REGISTRY_URL)
-    expect(probe.current.resetConfirmation.type).toBe("patch")
-    expect(probe.current.resetConfirmation.contractsChanged).toEqual([
-      DEFAULT_CONTRACTS.paylinkDirect,
-    ])
-    // Registry mode records nothing: the persisted address map is its own anchor.
+    await settle()
+    expect(probe.current.resetConfirmation.isOpen).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(recordWrites()).toHaveLength(0)
   })
 
@@ -606,8 +584,6 @@ describe("profile-boot reconciliation", () => {
       setVersion: setVersionMock,
       getContractAddress: async () => refs.toAddress!(ADDR.sponsorFPC),
       registerContractWithName: registerContractMock,
-      getFetchFunction: () => fetchMock,
-      getAddressRegistryURL: () => REGISTRY_URL,
     }
 
     const { probe } = boot(profileOptions(snapshotContracts()))

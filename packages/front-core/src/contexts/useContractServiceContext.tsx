@@ -81,11 +81,6 @@ export const ContractServiceProvider = ({
   }, [])
 
   useEffect(() => {
-    // Set once this run commits to constructing, so the failure routing below reaches only the
-    // profile construction path — an adopted instance, whose props may still say profile, keeps
-    // today's behaviour.
-    let profileConstruction = false
-
     const initializeContractService = async () => {
       if (!obsidionWallet || !currentNetwork) return
 
@@ -114,7 +109,6 @@ export const ContractServiceProvider = ({
       }
 
       const profileMode = options.source === "profile"
-      profileConstruction = profileMode
       if (profileMode) {
         // Provider-level backstop: the composition root resolves the profile against this same
         // network before it ever builds these options.
@@ -129,23 +123,13 @@ export const ContractServiceProvider = ({
         )
       }
 
-      const newContractService = profileMode
-        ? // The snapshot answers every address read, so no registry URL applies.
-          ContractService.getInstance(
-            storage,
-            obsidionWallet.node,
-            obsidionWallet.pxe,
-            network.type as any,
-            options,
-          )
-        : ContractService.getInstance(
-            storage,
-            obsidionWallet.node,
-            obsidionWallet.pxe,
-            network.type as any,
-            options,
-            options.addressRegistryURL,
-          )
+      const newContractService = ContractService.getInstance(
+        storage,
+        obsidionWallet.node,
+        obsidionWallet.pxe,
+        network.type as any,
+        options,
+      )
 
       logger.log("contract service created: ", newContractService?.getNetwork())
 
@@ -160,14 +144,11 @@ export const ContractServiceProvider = ({
           options.onL1AddressesLoaded(l1Addresses)
         }
       } catch (err) {
-        logger.warn("Failed to load L1 addresses from registry:", err)
+        logger.warn("Failed to load L1 addresses:", err)
       }
     }
     initializeContractService().catch((error) => {
-      // Rethrowing leaves registry mode with the unhandled rejection it produces today; profile
-      // mode instead reaches the error boundary, which nothing in this fire-and-forget effect
-      // would otherwise do.
-      if (!profileConstruction) throw error
+      // The error boundary renders this; a fire-and-forget effect would otherwise swallow it.
       logger.error("Failed to construct the contract service from the config snapshot:", error)
       if (mounted.current) setFatalError(error as Error)
     })
@@ -430,67 +411,18 @@ export const ContractServiceProvider = ({
         return
       }
       if (versionToBump === "patch") {
-        // Profile mode's diff runs on every boot and owns any reset it opens, and there is no
-        // registry document behind getAddressRegistryURL() to fetch.
+        // The profile diff runs on every boot and owns any reset it opens. An adopted instance
+        // (the v4-restore boot installs the frozen generation's service) reads immutable
+        // version-pinned documents, so a patch bump has nothing to reconcile there.
         if (profileService.current === contractService) {
           await reconcileProfileAddresses(contractService)
           return
         }
-        await showPatchVersionBumpConfirmation(contractService)
+        logger.log("patch version bump on an adopted instance — nothing to reconcile")
       }
     }
     performVersionBump()
   }, [versionToBump, contractService, storageAdapter])
-
-  const showPatchVersionBumpConfirmation = async (contractService: ContractService) => {
-    try {
-      const fetchFunction = contractService.getFetchFunction()
-      const response = await fetchFunction(contractService.getAddressRegistryURL())
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch registry: ${response.statusText}`)
-      }
-
-      const data = await response.json()
-      const contractsData = data[canonicalContractServiceVersion()]
-
-      if (!contractsData) {
-        throw new Error(
-          `No data found for version ${canonicalContractServiceVersion()} in registry`,
-        )
-      }
-
-      const contractsChanged: ContractName[] = []
-
-      for (const contract of DEFAULT_CONTRACTS_NAME) {
-        const contractData = contractsData[contract]
-        const rawAddress = contractData?.address?.[contractService.getNetwork()]
-        if (rawAddress && typeof rawAddress === "string") {
-          const address = AztecAddress.fromStringUnsafe(rawAddress)
-          // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
-          // active, getContractAddress returns the manifest l2Token for
-          // assertedToken/BOLD, which would flag a bogus "changed" against
-          // an unchanged registry on every launch.
-          const currentAddress = await contractService.getRegistryContractAddress(contract)
-          if (currentAddress && !currentAddress.equals(address)) {
-            contractsChanged.push(contract)
-          }
-        }
-        const artifactHash = contractData?.artifactHash
-        if (artifactHash) {
-          const currentArtifactHash = await contractService.getArtifactHashForContract(contract)
-          if (currentArtifactHash && currentArtifactHash !== artifactHash) {
-            contractsChanged.push(contract)
-          }
-        }
-      }
-
-      openReset({ isOpen: true, type: "patch", contractService, contractsChanged })
-    } catch (error) {
-      logger.error("Error fetching contract registry:", error)
-      throw error
-    }
-  }
 
   const showMinorVersionBumpConfirmation = async () => {
     openReset({ isOpen: true, type: "minor" })
