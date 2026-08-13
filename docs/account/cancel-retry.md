@@ -3,7 +3,7 @@ title: Cancel & Retry (alpha)
 ---
 # Cancel & Retry (alpha)
 
-How a user gets out of a stuck Aztec tx, and what alpha actually ships.
+How a user cancels a stalled Aztec transaction and what the alpha release includes.
 
 ## TL;DR
 
@@ -15,25 +15,22 @@ How a user gets out of a stuck Aztec tx, and what alpha actually ships.
   bumped-fee re-submit of the original payload) instead of a no-op cancel.
 - For alpha, only **Cancel** is exposed in the iOS app. The SDK speed-up
   primitives (`proveSpeedUp`, `buildSpeedUpTxRequest`) are kept and
-  test-exercised, ready to be re-lit by a future silent auto-retry feature
+  covered by tests and reserved for a future silent auto-retry feature
   (see [§Speed-up in alpha](#speed-up-in-alpha)).
 
-## Why this exists
+## Purpose
 
 Sending a tx on Aztec from `wallet-mobile` takes ~20-30s of local proving
 plus a 30-60s mining window today (longer when the network is congested).
-Without a remediation surface, the user has no way out: Back / force-quit
-does not stop the proof, does not stop the submission, gives no signal about
-the outcome, and offers no recourse if the tx is stuck in the mempool because
-gas spiked.
+Without cancellation support, leaving the screen or closing the app does not stop the proof or
+submission and does not show the outcome. It also does not replace a transaction that remains in
+the mempool after gas prices increase.
 
-Cancel maps cleanly to a trad-finance mental model ("I changed my mind").
-Speed Up does not — it leaks crypto-native concepts (RBF, fee multipliers,
-mempool re-broadcast) that the alpha's neo-bank UX target should hide. The
-alpha decision is to ship Cancel as user-facing and defer Speed Up to a
-silent backend-driven retry.
+Cancel represents "I changed my mind." Speed Up exposes replacement fees, fee multipliers, and
+mempool rebroadcasting, which require additional explanation. The alpha release provides Cancel to
+users and reserves Speed Up for a future automatic backend retry.
 
-## How cancel works on Aztec
+## Aztec cancellation behavior
 
 Aztec has no native "replace by nonce" mempool semantic. Cancel is
 synthesized at the contract level via a deterministic `tx_nonce` nullifier:
@@ -55,19 +52,19 @@ pub fn push_tx_nullifier_if_cancellable(
 }
 ```
 
-Every regular alpha-account `entrypoint{,_with_intent}` call funnels through
+Every regular alpha-account `entrypoint{,_with_intent}` call uses
 this helper with `cancellable=true`. So does `entrypoint_cancel`. Two txs
 that share a `tx_nonce` therefore push **bit-identical nullifiers**. Aztec's
 nullifier-uniqueness invariant guarantees only one of them can mine — the
 other reverts with a duplicate-nullifier rejection.
 
-That's the whole protocol primitive. Cancel is just "submit a competing tx
-with the same `tx_nonce` and a bumped fee." Speed Up is the same shape with
+This nullifier collision implements cancellation. Cancel submits a competing transaction with the
+same `tx_nonce` and a higher fee. Speed Up uses the same mechanism with
 a different payload (re-run the original work) and a user-picked multiplier.
 
 ### Terminal states of a same-nonce race
 
-Once both legs are in flight, polling resolves to one of four outcomes
+Once both transactions have been submitted, polling resolves to one of four outcomes
 (see `TxLifecycleService.classifyRaceTerminal`):
 
 | Outcome                | Meaning                                                              |
@@ -118,7 +115,7 @@ fn entrypoint_cancel(
 }
 ```
 
-Three properties make this cheap:
+Three properties reduce the work:
 
 - **No app payload.** The body emits the nullifier and pays the fee. No
   `execute_calls`.
@@ -127,10 +124,10 @@ Three properties make this cheap:
   holds the master secret keys without the original passkey. (See the
   [Recovery section of README.md](./README.md#recovery) for the
   derivation and security argument; cancel reuses the same primitive.)
-- **FPC fee path only.** `handle_recovery_fee` covers fee setup; the rest
-  of the kernel work is just the nullifier push.
+- **FPC fee path only.** `handle_recovery_fee` covers fee setup; the remaining
+  kernel work is the nullifier push.
 
-Speed Up does NOT use this entrypoint — it executes real work, so it goes
+Speed Up does not use this entrypoint. It executes calls, so it goes
 through the regular `entrypoint` with the same payload + bumped fee.
 
 ### `PendingTxStore` — pending transaction storage
@@ -173,9 +170,8 @@ interface PendingTxRecord {
 | Mobile (iOS)      | `AsyncStorageAdapter` wrapped by `EncryptedStorageAdapter` (AES-256-GCM, MSK-derived). Records are encrypted at rest because `executionPayload` reveals recipient + amount. |
 | Web / Node / tests | `InMemoryPendingTxStore` (Map; non-persistent).                |
 
-The wallet writes the record from inside `ObsidionWallet.sendTx` immediately
-around `node.sendTx` — persistence is enforced by construction, not by every
-caller. Records past `expiresAtMs` are filtered on read and swept by
+`ObsidionWallet.sendTx` writes the record immediately before or after
+`node.sendTx`, so callers do not persist it separately. Records past `expiresAtMs` are filtered on read and removed by
 `TxLifecycleService.expireAndTerminalize`.
 
 ### `proveCancel` — read, probe, prove
@@ -188,16 +184,15 @@ public async proveCancel(originalTxHash: string): Promise<
 >
 ```
 
-Single-arg surface: the SDK reads the persisted record, probes the node,
-bumps the fee, resolves master-key scalars, builds the
-`entrypoint_cancel` request, and proves it. The caller (`TxLifecycleService.startRace`)
-owns submission.
+The method takes the original transaction hash. The SDK reads the persisted record, checks the
+node, increases the fee, resolves master-key scalars, builds the `entrypoint_cancel` request, and
+proves it. The caller (`TxLifecycleService.startRace`) submits it.
 
-Five things worth calling out:
+The method has five constraints:
 
 1. **R6 pre-mine probe is skip-only-on-positive-mined.** Only an explicit
    `receipt.isMined() === true` short-circuits to `skipped: "already-mined"`.
-   RPC errors, `undefined` receipts, dropped status, and tx-not-found shapes
+   RPC errors, `undefined` receipts, dropped status, and transaction-not-found responses
    all proceed to prove. With `CANCEL_VISIBLE_THRESHOLD_MS = 0`, the node
    may not yet have observed the original — those errors must not block
    the cancel.
@@ -208,9 +203,9 @@ Five things worth calling out:
    on `priorityFee = min(maxFee, maxPriority)`. If the original carried
    empty priority fees, scaling them by 2.5× still yields zero and the
    mempool rejects the cancel as un-replaceable. The wallet detects empty
-   priority and pins it to the bumped max so the cancel actually wins.
+   priority and sets it to the increased maximum so the replacement has nonzero priority.
 4. **`feeSetupCall` is reused, not re-resolved.** The persisted record
-   carries the FPC fee setup `FunctionCall` snapshot, since
+   contains the FPC fee setup `FunctionCall` snapshot, since
    `walletFeePaymentMethod` is a runtime instance dropped at encode time.
 5. **Master-key scalars come from a `MasterKeyProvider`.** Mobile injects
    `MobileMasterKeyProvider` (process-lifetime cached, biometric-gated on
@@ -240,11 +235,11 @@ The service:
 - Polls both legs' receipts and resolves to one of the four terminal states
   above. Submit-time duplicate-nullifier rejection triggers an immediate
   probe of both receipts in fence-precedence order.
-- On cold launch (and on `AppState → 'active'`), `resumeAll()` walks the
+- On cold launch (and on `AppState → 'active'`), `resumeAll()` reads the
   union of `TxRaceStorage` and `PendingTxStore` and reattaches one poller
   per non-terminal `originalTxHash`.
 
-Once a terminal state lands, the activity row renders the matching
+Once the record reaches a terminal state, the activity row renders the matching
 `TxRaceTerminalPill`:
 
 | Cancel terminal pill copy                                      | Outcome                  |
@@ -264,9 +259,9 @@ export const CANCEL_VISIBLE_THRESHOLD_MS = 0
 Cancel is shown immediately on any non-terminal activity row — no "give the
 original a chance first" delay. The user needs out-now, not after a wait;
 the worst case is a wasted fee paid for a tx that would have mined anyway,
-which is acceptable for alpha. The send screen does NOT offer a cancel
+which is acceptable for alpha. The send screen does not offer a cancel
 button after submission — once `node.sendTx` accepts, the app returns to
-home and on-chain remediation lives in activity / tx history.
+home and on-chain remediation is available in activity and transaction history.
 
 Cross-row mutex: while any local prove is active
 (`provingProgress.getCurrentOperationContext() !== undefined`), all
@@ -281,9 +276,9 @@ simulation/witness-gen/proving. That cancel:
 
 - Suspends the local prove rather than aborting it (cooperative
   AbortSignal at phase boundaries; no mid-JSI interruption).
-- Parks the resulting `ProvenTx` in a single in-memory slot for ~60s, so a
+- Stores the resulting `ProvenTx` in a single in-memory slot for about 60 seconds, so a
   follow-up `sendTx` with identical encoded `(executionPayload, feeOptions, txNonce)`
-  can reuse the parked promise and skip re-proving.
+  can reuse the stored promise and skip re-proving.
 - Does not write to `PendingTxStore` — activity rows do not appear until
   actual `node.sendTx` succeeds.
 
@@ -293,14 +288,12 @@ on-chain activity-row cancel.
 
 ## Speed-up in alpha
 
-Speed-up is **not user-facing in alpha**. The decision came from a
-brainstorm on 2026-05-06:
+Speed-up is **not user-facing in alpha**. The decision was recorded on 2026-05-06:
 
 - Aztec mainnet alpha will not be congested. Speed Up's product utility
   (RBF for fee races) is near-zero in the alpha window.
-- The "Speed Up" affordance leaks crypto-native mental models that conflict
-  with the wallet's neo-bank UX target. Cancel survives because cancel maps
-  to a real trad-finance intent ("I changed my mind"). Speed-up does not.
+- The "Speed Up" action exposes fee replacement and mempool behavior. Cancel represents "I changed
+  my mind"; Speed Up requires additional explanation.
 - A future **auto-retry** feature is planned: after the original finishes
   proving, the app will silently prove a second tx with the same nonce and
   payload but a higher fee, then send it to a backend for storage. The backend monitors
@@ -309,32 +302,30 @@ brainstorm on 2026-05-06:
   user never sees a fee multiplier or a retry button and is not asked for
   Face ID again.
 
-The full UI surface — SwiftUI button + sheet, RN hook action, bridge
-fields, visibility flags, threshold constant — was removed in the
-speed-up UI removal refactor (2026-05-06).
+The speed-up UI removal refactor on 2026-05-06 removed the SwiftUI button and sheet, React Native
+hook action, bridge fields, visibility flags, and threshold constant.
 
-What was **kept**, ready for auto-retry:
+The following code remains for auto-retry:
 
-- `ObsidionWallet.proveSpeedUp(originalTxHash, multiplier)` — same
-  read/probe/prove shape as `proveCancel`, but uses the regular
+- `ObsidionWallet.proveSpeedUp(originalTxHash, multiplier)` — uses the same
+  read, node check, and proof sequence as `proveCancel`, but uses the regular
   `entrypoint` with the original payload and a user-picked multiplier
   (1.5× / 2× / 3×).
 - `buildSpeedUpTxRequest` — pure helper, no PXE/node IO.
-- `TxLifecycleService.startRace(kind: "speedup")` arm and the shared
-  race-infrastructure scaffolding (`TxRaceStorage`, `withProvingScope`,
+- The `TxLifecycleService.startRace(kind: "speedup")` branch and shared
+  race infrastructure (`TxRaceStorage`, `withProvingScope`,
   `claimRaceInPrep` / `releaseRaceInPrep`).
 - SDK unit + testnet smoke tests
   (`packages/sdk/test/obsidion-wallet/speedup-tx-request.test.ts`,
   `packages/sdk/test/testnet/speedup-tx.testnet.test.ts`) keep the
-  primitives exercised in CI between now and auto-retry landing.
+  methods covered by CI until auto-retry is implemented.
 
-The kept SDK methods carry a breadcrumb comment naming the future use, so
-they don't get gardened away as orphan dead code.
+The retained SDK methods contain a comment that explains their future use so they are not removed
+as unused code.
 
-### What auto-retry will look like
+### Planned auto-retry behavior
 
-Out of scope for alpha, but the SDK keeps enough that the future feature
-should be a thin wrapper:
+Auto-retry is out of scope for alpha. The retained SDK code supports this planned sequence:
 
 1. After the initial transaction finishes proving, the app silently calls
    `proveSpeedUp` in the background with the same nonce and payload and a
@@ -347,13 +338,12 @@ should be a thin wrapper:
 3. If the original mines first, the backend drops the speed-up. If not,
    the backend submits the speed-up; the on-chain nullifier collision
    (the same primitive Cancel uses) ensures only one mines.
-4. The user sees nothing — no fee multiplier picker, no retry button,
-   just a tx that lands quickly even on a contested network.
+4. The user sees no fee multiplier picker or retry button. The backend submits the replacement with
+   the configured higher fee when the original remains unmined.
 
-The activity-row UI flow that previously rendered speed-up race terminal
-pills will be re-introduced in non-user-facing form (toasts, silent
-re-renders) when auto-retry lands; the exhaustive switch branches over
-`ActivityTxLegKind` will gain a `.speedup` arm again.
+When auto-retry is implemented, the activity row will report terminal results through notifications
+and updates that require no user action. The exhaustive switch over `ActivityTxLegKind` will add a
+`.speedup` branch again.
 
 ## File map
 
