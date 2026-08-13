@@ -111,7 +111,7 @@ same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are fl
 ### 2b. Backend runtime env — set + restart, no rebuild
 
 Per-service templates: `packages/backend/{address-registry,account-service}/`
-`.env.mainnet.example`.
+`.env.mainnet.example` (the address-registry one covers its `pnpm sync` of the ledger).
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
 - account-service: `OXIDE_ACCOUNT_{CHAIN_ID,L1_RPC_URL,FACTORY,REGISTRY}`, the domainOwner KMS ARN,
@@ -165,10 +165,10 @@ manifest) aimed at **testnet**, then `expo run:ios --device`.
 
 **Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract slots,
 which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
-registry whose **mainnet** L2 slots — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `passwordFPC`,
-`assertedToken`, `adminAccount` — hold the **testnet** addresses (a served shadow registry via
-`EXPO_PUBLIC_ADDRESS_REGISTRY_URL`, or a local `deployed-contracts.json` copy with mainnet :=
-testnet values).
+document whose **mainnet** L2 entries — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`,
+`passwordFPC`, `assertedToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
+served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, generated from a
+`deployed-contracts.json` copy with mainnet := testnet values).
 
 **Reliably validates:** config-boot → oxide-profile resolution → tag-resolution →
 deposit-**address** generation.

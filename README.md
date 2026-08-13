@@ -13,8 +13,8 @@ packages/
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services + workers
-                       (address-registry, account-service,
-                        oidc-jwk-cron)
+                       (config-service, account-service,
+                        oidc-jwk-cron) + the deployed-contracts ledger
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
@@ -128,7 +128,7 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 ## Backend Services
 
 ```shell
-cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
+cd packages/backend/config-service && pnpm start     # Config profiles + sandbox oxide manifest (localhost:8083)
 cd packages/backend/oidc-jwk-cron && pnpm start      # OidcKeyRegistry JWK sync cron (no port)
 ```
 
@@ -144,5 +144,5 @@ pnpm run:deploy:testnet --sponsoredFpcAddress <addr>
 
 Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, oidcKeyRegistry,
 paylink* contracts, obsidionAccountAlpha. Addresses are committed to
-`packages/backend/address-registry/deployed-contracts.json` and served by the local
-address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).
+`packages/backend/address-registry/deployed-contracts.json`, the ledger the config profiles are
+built from (point services at `CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

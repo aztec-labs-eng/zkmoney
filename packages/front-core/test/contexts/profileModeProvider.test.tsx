@@ -2,10 +2,9 @@
  * ContractServiceProvider × profile mode — provider-MOUNTED tests.
  *
  * Two jobs:
- *   1. Characterize the registry-mode behaviours the other context tests leave open — the patch
- *      bump's registry fetch and its address-driven contents, and the first-tuple anchor with
- *      nothing stored — so "registry mode is unchanged" is tested rather than asserted.
- *   2. Cover every profile-mode disposition: construction with no registry URL, the cross-boot
+ *   1. Pin the version-bump dispositions the other context tests leave open — the major/minor
+ *      catalog and storage-clear paths, and the first-tuple anchor with nothing stored.
+ *   2. Cover every profile-mode disposition: the cross-boot
  *      reconciliation and the record it writes, the confirm path that must not call
  *      removeContract, the adopted-instance carve-out, and the boot failure that must reach the
  *      error boundary instead of becoming an unhandled rejection.
@@ -698,7 +697,7 @@ describe("profile-mode reset confirmation", () => {
 })
 
 describe("profile mode version bumps", () => {
-  it("major behaves as in registry mode: whole catalog, no fetch", async () => {
+  it("major clears the whole catalog, without fetching", async () => {
     env.storedVersion = "1.5.5"
     const { probe } = boot(profileOptions(snapshotContracts()))
 
@@ -714,7 +713,7 @@ describe("profile mode version bumps", () => {
     expect(setVersionMock).toHaveBeenCalledWith(CANONICAL)
   })
 
-  it("minor behaves as in registry mode: storage clear, no fetch", async () => {
+  it("minor clears storage, without fetching", async () => {
     env.storedVersion = "2.4.5"
     const { probe } = boot(profileOptions(snapshotContracts()))
 

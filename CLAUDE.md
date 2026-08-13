@@ -116,7 +116,7 @@ cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration t
 Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
-cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
+cd packages/backend/config-service && pnpm start    # Config profiles + sandbox oxide manifest (localhost:8083)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest's distinct deposit/withdrawal SubsidyManagers feed --deposit-subsidy-manager and, in withdrawals mode, --withdrawal-subsidy-manager — both unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
@@ -153,7 +153,7 @@ packages/
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Express API server
     email-registry/  — Email verification (Mailgun)
-    address-registry/ — Contract deployer registry
+    address-registry/ — The deployed-contracts ledger (deploy tooling's source of truth; profile generator input) + sync-from-oxide. No server.
     config-service/  — Host for the leaf above (@obsidion/config-service-host): the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
     oxide-relayer/   — sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)

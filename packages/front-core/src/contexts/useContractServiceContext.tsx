@@ -64,8 +64,8 @@ export const ContractServiceProvider = ({
   // Mainnet-only hard boot error surfaced from the oxide manifest gate below.
   const [fatalError, setFatalError] = useState<Error | null>(null)
   // The profile-mode service THIS provider constructed. Every profile-mode behaviour keys on that
-  // identity rather than on props: the v4 exit path adopts a registry-mode instance the props do
-  // not describe, and an adopted instance keeps the adopted treatment whatever they say.
+  // identity rather than on props: the v4 exit path adopts the frozen generation's own service,
+  // which the props do not describe, and an adopted instance keeps that treatment whatever they say.
   const profileService = useRef<ContractService | null>(null)
   // One reconciliation in flight per service — StrictMode's double invocation and a tuple
   // arriving mid-run join the run already going rather than starting a second one.
@@ -585,7 +585,7 @@ const readEffectiveAddresses = async (
   return addresses
 }
 
-/** The map a registry-mode install persisted — what the first profile boot compares against. */
+/** The address map an install carries from before profile boot — what the first one compares against. */
 const registryEraAddresses = async (
   storage: IContractServiceStorage,
 ): Promise<EffectiveAddresses> => {
