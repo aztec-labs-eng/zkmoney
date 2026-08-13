@@ -16,7 +16,7 @@ import {
   Network,
   PasswordFPCPaymentMethod,
 } from "@obsidion/sdk"
-import { AZTEC_NODE_URL, NETWORK } from "../utils/constants.js"
+import { NETWORK, resolveAztecNodeUrl } from "../utils/constants.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
 import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
 
@@ -36,9 +36,10 @@ export async function placeholder(): Promise<Placeholder> {
   }
 
   const network = NETWORK as Network
-  console.log(`Network: ${network}, node: ${AZTEC_NODE_URL}`)
+  const nodeUrl = resolveAztecNodeUrl()
+  console.log(`Network: ${network}, node: ${nodeUrl}`)
 
-  const node = createAztecNodeClient(AZTEC_NODE_URL)
+  const node = createAztecNodeClient(nodeUrl)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })

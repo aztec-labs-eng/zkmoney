@@ -107,13 +107,12 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     Network.SANDBOX,
     {
       useHardcodedArtifact: isLocalArtifact,
+      // Sandbox tests run no address-registry backend, so the addresses this file writes are
+      // the whole truth. (useHardcodedArtifact above only affects artifact loading; it does
+      // NOT short-circuit the registry HTTP fetch on getContractAddress paths.)
+      source: "local-ledger",
+      oxideEnvProfile: null,
     },
-    // addressRegistryURL: "" disables `fetchAddressesForRegistry` (the
-    // useHardcodedArtifact flag above only affects artifact loading; it does
-    // NOT short-circuit the registry HTTP fetch on getContractAddress paths).
-    // Sandbox tests have no address-registry backend running, so default to
-    // "" and skip the network call entirely.
-    "",
   )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()

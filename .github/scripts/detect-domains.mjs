@@ -79,6 +79,7 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
+        "packages/config-service/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
@@ -155,7 +156,7 @@ export function computeFlags(rawFiles) {
         "packages/contracts/package.json",
       ),
 
-    backend: all || any("packages/backend/", "packages/core/src/constants/"),
+    backend: all || any("packages/backend/", "packages/config-service/", "packages/core/src/constants/"),
 
     // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
     // so tf-root.sh can derive the path (and environment flag) from the job id. The two app

@@ -22,6 +22,7 @@ import {
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import type {
+  ContractServiceConfig,
   ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
@@ -33,6 +34,49 @@ import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
+
+/**
+ * An empty registry URL is never a request to disable the registry — `source` expresses that.
+ * It reads as one, though, so the refusal names the option instead of failing later at `fetch("")`.
+ */
+function rejectEmptyRegistryURL(caller: string): never {
+  throw new Error(
+    `${caller}: addressRegistryURL: "" does not disable the address registry. Pass ` +
+      'source: "local-ledger" to answer addresses from a caller-written ledger (with ' +
+      "oxideEnvProfile: null to turn the oxide overlay off with it), or supply a real URL.",
+  )
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") Object.values(value).forEach(deepFreeze)
+  return Object.freeze(value)
+}
+
+/**
+ * A contract's `meta` is config carried verbatim from a profile document, so it is JSON and a
+ * round-trip reproduces it exactly. The type is wider than that (`unknown` values), and a
+ * hand-built snapshot holding a bigint or a Date would be mangled or rejected by the round-trip —
+ * so say which contract broke rather than surfacing a bare serializer error.
+ */
+function cloneMeta(contract: string, meta: Record<string, unknown>): Record<string, unknown> {
+  try {
+    return deepFreeze(JSON.parse(JSON.stringify(meta)) as Record<string, unknown>)
+  } catch (error) {
+    throw new Error(
+      `Config snapshot: ${contract}.meta must be JSON data (${(error as Error).message})`,
+    )
+  }
+}
+
+/** Two pointers at the same manifest stream — the client only needs rebuilding when they differ. */
+function sameOxideProfile(a: OxideEnvProfile | null, b: OxideEnvProfile | null): boolean {
+  if (!a || !b) return a === b
+  return (
+    a.manifestUrl === b.manifestUrl &&
+    a.version === b.version &&
+    a.expectedGitSha === b.expectedGitSha
+  )
+}
 
 /**
  * Simplified service for managing contract artifacts and instances
@@ -47,6 +91,14 @@ export class ContractService {
   private missRefetchDone = false
   private options: ContractServiceOptions
   private fetch: FetchFunction
+  /** Where addresses come from: the address registry, a config snapshot, or the caller's ledger. */
+  private readonly source: "registry" | "profile" | "local-ledger"
+  // Profile mode's truth. `config` and its derived address map swap together, last, in
+  // applyConfig — a reader between them would see a snapshot that disagrees with its own map.
+  private config: ContractServiceConfig | null = null
+  private configAddresses: ReadonlyMap<ContractName, AztecAddress> = new Map()
+  /** Bumped by every applied config. Reads that span an await use it to detect a swap under them. */
+  private configGeneration = 0
   // Oxide env-registry overlay: profile resolved at construction; client is
   // lazy (construction never fetches) and owns the applied tuple. Reads
   // overlay oxide-owned values at READ TIME — storage always keeps raw
@@ -107,10 +159,11 @@ export class ContractService {
       throw new Error("First call to getInstance requires at least storage or network parameter")
     }
 
-    // Distinguish "caller didn't pass" (undefined → fall back to defaults) from
-    // "caller explicitly passed empty" ("" → honor, disables remote registry
-    // auto-fetch in fetchAddressesForRegistry). The deploy script relies on the
-    // latter to avoid polluting local storage with stale remote addresses.
+    // A runtime guard, not a lint: an app that resolves its registry URL from an env var with a
+    // `?? ""` fallback can produce the empty string without any source literal to grep for.
+    if (addressRegistryURL === "") rejectEmptyRegistryURL("getInstance")
+    if (options?.addressRegistryURL === "") rejectEmptyRegistryURL("getInstance")
+
     const resolvedAddressRegistryURL =
       addressRegistryURL !== undefined
         ? addressRegistryURL
@@ -173,11 +226,222 @@ export class ContractService {
     }
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
-    this.oxideProfile = resolveOxideEnvProfile(
-      network,
-      this.options.oxideEnvProfile,
-      this.addressRegistryURL,
-    )
+    this.source = this.options.source ?? "registry"
+
+    if (this.source === "profile") {
+      const config = this.options.config
+      if (!config) {
+        throw new Error('source: "profile" requires a config snapshot')
+      }
+      this.requireMatchingNetwork(config)
+      this.config = ContractService.snapshotOf(config)
+      this.configAddresses = ContractService.addressesOf(this.config)
+    }
+
+    this.oxideProfile = resolveOxideEnvProfile(network, this.oxideOverride(this.config))
+  }
+
+  /**
+   * The oxide pointer to resolve from. An explicit option wins outright, `null` included; else a
+   * config snapshot decides for its version, `null` included; else the per-network default applies.
+   */
+  private oxideOverride(config: ContractServiceConfig | null): OxideEnvProfile | null | undefined {
+    if (this.options.oxideEnvProfile !== undefined) return this.options.oxideEnvProfile
+    return config ? config.oxide : undefined
+  }
+
+  /**
+   * The positional network gates mainnet strictness, so a snapshot for a different chain must
+   * never install silently.
+   */
+  private requireMatchingNetwork(config: ContractServiceConfig): void {
+    if (config.network !== this.network) {
+      throw new Error(
+        `Config snapshot is for network "${config.network}" but this ContractService is on ` +
+          `"${this.network}"`,
+      )
+    }
+  }
+
+  /**
+   * A private copy of the caller's snapshot. The caller keeps its own reference, and a later
+   * mutation through it would otherwise desync `config` from `configAddresses` and defeat the next
+   * `applyConfig` diff.
+   *
+   * `meta` gets a deep frozen copy rather than a shared reference. Both halves matter, and both
+   * exist because ClaimFPC's policy cache keys on the manifest object's identity: copying stops a
+   * caller's own mutation from reaching the cached object, and freezing stops one made through
+   * `getRegistryContractMetadata`, which hands the internal object straight out. Either would
+   * leave that cache serving a policy the metadata no longer states.
+   */
+  private static snapshotOf(config: ContractServiceConfig): ContractServiceConfig {
+    const contracts: ContractServiceConfig["contracts"] = {}
+    for (const [name, entry] of Object.entries(config.contracts)) {
+      if (!entry) continue
+      contracts[name as ContractName] = {
+        ...entry,
+        ...(entry.meta === undefined ? {} : { meta: cloneMeta(name, entry.meta) }),
+      }
+    }
+    return { ...config, contracts, l1: { ...config.l1 }, oxide: config.oxide && { ...config.oxide } }
+  }
+
+  private static addressesOf(
+    config: ContractServiceConfig,
+  ): ReadonlyMap<ContractName, AztecAddress> {
+    const addresses = new Map<ContractName, AztecAddress>()
+    for (const [name, entry] of Object.entries(config.contracts)) {
+      if (entry?.address) {
+        addresses.set(name as ContractName, AztecAddress.fromStringUnsafe(entry.address))
+      }
+    }
+    return addresses
+  }
+
+  /**
+   * Run a read that touches config-derived state more than once, and redo it if a config was
+   * applied while it was suspended — otherwise the pieces can come from either side of the swap.
+   * Any read that awaits between two such touches needs this; a single synchronous touch does not.
+   *
+   * Convergence, stated honestly: this settles once applies stop. v1 acquires config at boot, so
+   * they do. A future watcher applying without pause could starve a reader here.
+   */
+  private async sameGeneration<T>(read: () => Promise<T>): Promise<T> {
+    for (;;) {
+      const generation = this.configGeneration
+      const value = await read()
+      if (!this.config || generation === this.configGeneration) return value
+    }
+  }
+
+  /**
+   * Profile mode's address view: the snapshot plus the oxide overlay. The snapshot leaves
+   * oxide-owned contracts to the manifest, so the overlay supplies `assertedToken` outright
+   * rather than substituting an existing row. Name lookup, enumeration and reverse lookup all
+   * read this one map, so the three views cannot disagree.
+   */
+  private async configAddressMap(): Promise<ReadonlyMap<ContractName, AztecAddress>> {
+    return this.sameGeneration(async () => {
+      const addresses = this.configAddresses
+      const tuple = await this.resolveOxideTuple()
+      if (!tuple) return addresses
+      const overlaid = new Map(addresses)
+      overlaid.set(DEFAULT_CONTRACTS.assertedToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
+      return overlaid
+    })
+  }
+
+  /**
+   * A contract's address and metadata from one config generation. Read separately they can
+   * straddle an `applyConfig` and pair one config's policy manifest with another's address — a
+   * policy that parses cleanly and belongs to a different deployment. Metadata is read first
+   * because in registry mode that fetch is what populates the address.
+   */
+  public async getContractRecord(contract: ContractName): Promise<{
+    address: AztecAddress | undefined
+    meta: Record<string, unknown> | undefined
+  }> {
+    return this.sameGeneration(async () => {
+      const meta = await this.getRegistryContractMetadata(contract)
+      const address = await this.getContractAddress(contract)
+      return { address, meta }
+    })
+  }
+
+  /** Addresses in profile mode have one writer; anything else is a caller bug worth surfacing. */
+  private requireMutableAddresses(operation: string): void {
+    if (this.config) {
+      throw new Error(
+        `${operation} is unavailable in profile mode — addresses come from the config snapshot, ` +
+          "which only applyConfig replaces.",
+      )
+    }
+  }
+
+  private applyQueue: Promise<void> = Promise.resolve()
+
+  /**
+   * Replace the config snapshot. Applications run one at a time, and everything a reader can
+   * observe changes in one synchronous step at the end, so no read ever sees half of each config.
+   * Callers hold the acquisition side (D1) — nothing here polls.
+   *
+   * A failure before that step leaves the previous addresses and artifact caches untouched. What
+   * it can leave behind is a contract already re-registered in PXE, which is additive — the
+   * previous config's own registrations are still there and still what reads resolve.
+   */
+  public async applyConfig(config: ContractServiceConfig): Promise<void> {
+    const applied = this.applyQueue.then(() => this.apply(config))
+    // The queue must not carry a rejection into the next caller; it still reaches this one.
+    this.applyQueue = applied.catch(() => {})
+    return applied
+  }
+
+  private async apply(incoming: ContractServiceConfig): Promise<void> {
+    const previous = this.config
+    if (!previous) {
+      throw new Error('applyConfig requires source: "profile"')
+    }
+    this.requireMatchingNetwork(incoming)
+
+    const config = ContractService.snapshotOf(incoming)
+    const nextAddresses = ContractService.addressesOf(config)
+    const nextProfile = resolveOxideEnvProfile(this.network, this.oxideOverride(config))
+    const oxideMoved = !sameOxideProfile(this.oxideProfile, nextProfile)
+
+    const stale: ContractName[] = []
+    const toRegister: [ContractName, AztecAddress][] = []
+
+    const touched = new Set<ContractName>([
+      ...(Object.keys(previous.contracts) as ContractName[]),
+      ...(Object.keys(config.contracts) as ContractName[]),
+    ])
+    // A moved pointer changes the overlaid address even though neither snapshot carries a row for
+    // it — the manifest is where that address lives.
+    if (oxideMoved) touched.add(DEFAULT_CONTRACTS.assertedToken)
+
+    for (const name of touched) {
+      const before = previous.contracts[name]
+      const after = config.contracts[name]
+      // Whether an address comes from the manifest or from the snapshot row is itself something a
+      // config can change, so the comparison follows the source: switching source always changes
+      // the effective address, a manifest-governed one tracks the pointer, and only a
+      // snapshot-governed one tracks the row.
+      const wasOverlaid = this.oxideProfile !== null && name === DEFAULT_CONTRACTS.assertedToken
+      const isOverlaid = nextProfile !== null && name === DEFAULT_CONTRACTS.assertedToken
+      const addressChanged =
+        wasOverlaid !== isOverlaid
+          ? true
+          : isOverlaid
+            ? oxideMoved
+            : before?.address !== after?.address
+      if (!addressChanged && before?.classId === after?.classId) continue
+
+      // A new class means the bundled artifact no longer describes what is deployed.
+      stale.push(name)
+      // Pre-warm PXE with what reads will resolve. A manifest-governed address is not known until
+      // the client has fetched, so it is left to whoever registers the contract later.
+      const nextAddress = nextAddresses.get(name)
+      if (addressChanged && nextAddress && !isOverlaid) {
+        toRegister.push([name, nextAddress])
+      }
+    }
+
+    for (const [name, address] of toRegister) {
+      await this.registerContractWithAddress(address, name)
+    }
+
+    // Commit: no await below this line, so a reader cannot observe a partly-applied config or
+    // repopulate a cache entry from the outgoing one.
+    if (oxideMoved) {
+      this.oxideClient?.dispose()
+      this.oxideClient = null
+      this.oxideProfile = nextProfile
+    }
+    const artifactCache = this.storage.getArtifactCache()
+    for (const name of stale) artifactCache.delete(name)
+    this.config = config
+    this.configAddresses = nextAddresses
+    this.configGeneration += 1
   }
 
   /**
@@ -197,7 +461,9 @@ export class ContractService {
       this.oxideClient = new OxideEnvRegistryClient({
         profile: this.oxideProfile,
         fetchFunction: this.fetch,
-        storage: this.storage ?? undefined,
+        // Profile mode re-acquires its config every boot, so a persisted tuple could only ever
+        // serve a value the fresh manifest fetch is about to replace.
+        storage: this.config ? undefined : this.storage ?? undefined,
         requireProdSchema: this.network === Network.MAINNET,
       })
     }
@@ -241,6 +507,7 @@ export class ContractService {
   }
 
   public setAddressRegistryURL(url: string): void {
+    if (url === "") rejectEmptyRegistryURL("setAddressRegistryURL")
     this.addressRegistryURL = url
   }
 
@@ -325,16 +592,17 @@ export class ContractService {
   }
 
   /**
-   * Fetch registry data from the Obsidion registry or use hardcoded addresses
+   * Fetch registry data from the Obsidion registry or use hardcoded addresses.
+   *
+   * @deprecated Only `source: "registry"` fetches; the other sources own their addresses and
+   * get a no-op. The address getters load on demand, so no caller needs to prime them.
    */
   public async fetchAddressesForRegistry(): Promise<void> {
-    // When the caller explicitly sets addressRegistryURL to "" they're saying
-    // "the local storage is the source of truth — do not reach out to a remote
-    // registry." The deploy script needs this: auto-fetching from the canonical
-    // HTTPS registry during a fresh deploy pulls in stale addresses from a
-    // previous chain version and the deploy then "skips" contracts that aren't
-    // actually on-chain, leaving the registry inconsistent.
-    if (!this.addressRegistryURL) {
+    // Fetching under any other source would pull addresses from a chain version the caller did
+    // not choose: the deploy scripts would then "skip" contracts that aren't actually on-chain,
+    // and profile mode would mix registry rows into a snapshot.
+    if (this.source !== "registry") {
+      console.log(`fetchAddressesForRegistry skipped: addresses come from the ${this.source}`)
       return
     }
 
@@ -424,8 +692,10 @@ export class ContractService {
     factory: string
     resolver: string
   }> {
-    const l1 = await this.getRegistryL1Addresses()
-    const tuple = await this.resolveOxideTuple()
+    const { l1, tuple } = await this.sameGeneration(async () => ({
+      l1: await this.getRegistryL1Addresses(),
+      tuple: await this.resolveOxideTuple(),
+    }))
     if (!tuple) {
       if (this.network === Network.MAINNET) {
         // No oxide tuple and the registry values are the empty/zero placeholders →
@@ -455,6 +725,12 @@ export class ContractService {
     factory: string
     resolver: string
   }> {
+    // A profile carries only the obsidion-owned factory: `token`/`portal` come from the oxide
+    // manifest, and no profile field supplies `resolver`. They stay empty here, so getL1Addresses
+    // overlays the first two from a tuple and its mainnet guard rejects a read with no tuple.
+    if (this.config) {
+      return { token: "", portal: "", factory: this.config.l1.factory, resolver: "" }
+    }
     if (!this.registryData) {
       await this.fetchAddressesForRegistry()
     }
@@ -486,18 +762,23 @@ export class ContractService {
   public async getRegistryContractMetadata(
     contract: ContractName,
   ): Promise<Record<string, unknown> | undefined> {
+    // Snapshot meta is already per-version, so it needs none of the network-scoping below.
+    if (this.config) return this.config.contracts[contract]?.meta
     if (!this.registryData) await this.fetchAddressesForRegistry()
     const version = await this.storage.getLocalVersion()
     const metadata = this.registryData?.[version]?.[contract]
     if (!metadata || typeof metadata !== "object") return undefined
 
-    const record = metadata as Record<string, unknown>
+    // Frozen for the same reason the config snapshot's meta is: ClaimFPC caches its parsed policy
+    // under the manifest object's identity, so a caller mutating this in place would leave that
+    // cache serving a policy the record no longer states. Nothing here writes to it.
+    const record = deepFreeze(metadata as Record<string, unknown>)
     const manifests = record.policyManifest
     if (!manifests || typeof manifests !== "object") return record
 
     const manifestRecord = manifests as Record<string, unknown>
     if (!isNetworkScoped(manifestRecord)) return record
-    return { ...record, policyManifest: manifestRecord[this.network] }
+    return deepFreeze({ ...record, policyManifest: manifestRecord[this.network] })
   }
 
   /**
@@ -506,11 +787,13 @@ export class ContractService {
    * and need to be immediately available to other services
    */
   public async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
+    this.requireMutableAddresses("setContractAddress")
     // Store in the contract address map
     await this.storage.setContractAddress(name, address)
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
+    if (this.source !== "registry") return
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
       (contract) => contract !== DEFAULT_CONTRACTS.paylinkEmail,
@@ -523,6 +806,10 @@ export class ContractService {
   }
 
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
+    if (this.config) {
+      return (await this.configAddressMap()).get(contract)
+    }
+
     await this.loadContractsIfNeeded()
 
     // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
@@ -559,11 +846,14 @@ export class ContractService {
   public async getRegistryContractAddress(
     contract: ContractName,
   ): Promise<AztecAddress | undefined> {
+    if (this.config) return this.configAddresses.get(contract)
     await this.loadContractsIfNeeded()
     return (await this.storage.getContractAddress(contract)) ?? undefined
   }
 
   public async getContractAddresses(): Promise<AztecAddress[]> {
+    if (this.config) return Array.from((await this.configAddressMap()).values())
+
     const contractAddressMap = await this.storage.getContractAddressMap()
     const tuple = await this.resolveOxideTuple()
     if (!tuple) {
@@ -699,7 +989,9 @@ export class ContractService {
     // 1. Try to resolve contract name from address (if not provided)
     let resolvedName = contractName
     if (!resolvedName && address) {
-      const contractAddressMap = await this.storage.getContractAddressMap()
+      const contractAddressMap = this.config
+        ? await this.configAddressMap()
+        : await this.storage.getContractAddressMap()
       for (const [name, addr] of contractAddressMap.entries()) {
         if (addr.equals(address)) {
           resolvedName = name
@@ -765,7 +1057,9 @@ export class ContractService {
 
   public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
     // Reverse lookup: find contract name by address
-    const contractAddressMap = await this.storage.getContractAddressMap()
+    const contractAddressMap = this.config
+      ? await this.configAddressMap()
+      : await this.storage.getContractAddressMap()
     for (const [name, addr] of contractAddressMap.entries()) {
       if (addr.equals(address)) {
         // Delegate to name-based method (which has its own cache)
@@ -778,6 +1072,10 @@ export class ContractService {
   }
 
   public async getArtifactHashForContract(contract: ContractName): Promise<string | undefined> {
+    // Artifact hashes are a registry-document field with no profile counterpart — a snapshot
+    // identifies a deployment by classId instead.
+    if (this.config) return undefined
+
     const artifactHashCache = await this.storage.getArtifactHashCache()
     const hasAnyArtifactHash = artifactHashCache.size > 0
     const hasArtifactHash = artifactHashCache.has(contract)
@@ -919,6 +1217,7 @@ export class ContractService {
   }
 
   public async removeContract(name: ContractName): Promise<void> {
+    this.requireMutableAddresses("removeContract")
     await this.storage.removeContract(name)
   }
 
@@ -933,6 +1232,7 @@ export class ContractService {
   }
 
   public async clearContractAddressMap(): Promise<void> {
+    this.requireMutableAddresses("clearContractAddressMap")
     await this.storage.clearContractAddressMap()
   }
 

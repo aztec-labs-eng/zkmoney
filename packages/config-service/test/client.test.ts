@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.ts"
-import { stagingDoc, withVersions } from "./helpers.ts"
+import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.js"
+import { stagingDoc, withVersions } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
@@ -26,9 +26,10 @@ describe("fetchConfigProfile", () => {
     expect(profile.profileId).toBe("staging-v5")
     expect(profile.network).toBe("testnet")
 
-    expect(resolveVersion(profile).versionId).toBe("v1")
+    expect(resolveVersion(profile).versionId).toBe("v2")
+    // A pin holds while the document grows underneath it — the point of the override.
     expect(resolveVersion(profile, "v1").versionId).toBe("v1")
-    expect(() => resolveVersion(profile, "v2")).toThrow(ConfigProfileError)
+    expect(() => resolveVersion(profile, "v3")).toThrow(ConfigProfileError)
     // An override must not reach the prototype chain and hand back `Object` as a version.
     expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
@@ -39,13 +40,12 @@ describe("fetchConfigProfile", () => {
     })
     // Lexicographic ordering would pick v9 here, and would keep picking it past v100.
     expect(resolveVersion(profile).versionId).toBe("v10")
-    // A pin holds while the document grows underneath it — the point of the override.
     expect(resolveVersion(profile, "v2").versionId).toBe("v2")
   })
 
   it("a malformed document is fatal, not degraded", async () => {
     const doc = stagingDoc()
-    delete doc.versions.v1.l1RpcUrl
+    delete doc.versions.v2.l1RpcUrl
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
     )

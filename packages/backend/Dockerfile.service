@@ -161,6 +161,10 @@ COPY vendor vendor
 # fully materialized by the deps stage, so no store is needed here.
 RUN pnpm --filter @obsidion/sdk build
 
+# The config contract is a leaf outside the SDK chain, so it needs its own build:
+# services that resolve their addresses from a served profile import its dist.
+RUN pnpm --filter @obsidion/config-service build
+
 # ── Stage 4: runtime ─────────────────────────────────────────────────────────
 # Minimal final image. Same node base + tsx (already in node_modules); no
 # additional toolchain.

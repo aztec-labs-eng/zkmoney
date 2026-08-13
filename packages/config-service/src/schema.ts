@@ -52,7 +52,7 @@ const contractName = z
  * One entry per contract the wallet needs to know about, on either layer.
  *
  * On L2, `classId` is required and `address` is not: a contract can have a class without a
- * canonical instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
+ * single deployed instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
  * class is an entry the wallet cannot verify. On L1 the reverse holds — there is no class to
  * verify, only a deployed address — so the two shapes are separate rather than one shape with
  * everything optional, which would let an L2 entry omit its class and still validate.

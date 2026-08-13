@@ -243,6 +243,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.658.0
         version: 3.1063.0
+      '@obsidion/config-service':
+        specifier: workspace:*
+        version: link:../../config-service
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -286,6 +289,9 @@ importers:
       '@aztec/stdlib':
         specifier: v5.1.0
         version: 5.1.0(typescript@5.7.3)
+      '@obsidion/config-service':
+        specifier: workspace:*
+        version: link:../../config-service
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -308,6 +314,9 @@ importers:
       '@types/node-cron':
         specifier: ^3.0.11
         version: 3.0.11
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@1.21.7)(jsdom@25.0.1)(lightningcss@1.33.0)(tsx@4.22.4)
 
   packages/backend/zkmoney-api:
     dependencies:
@@ -445,6 +454,25 @@ importers:
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1)(lightningcss@1.33.0)
+
+  packages/config-service:
+    dependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@1.21.7)(jsdom@25.0.1)(lightningcss@1.33.0)(tsx@4.22.4)
 
   packages/contracts:
     dependencies:

@@ -14,14 +14,6 @@ export function stagingDoc(): any {
   return JSON.parse(JSON.stringify(loadProfileFile(STAGING_PROFILE_PATH).profile))
 }
 
-/** The shipped document carries one deployment; rules about several need a second one. */
-export function withVersions(...ids: string[]): any {
-  const doc = stagingDoc()
-  const seed = doc.versions.v1
-  doc.versions = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(seed))]))
-  return doc
-}
-
 export function writeProfilesDir(docs: any[], names?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "config-service-test-"))
   docs.forEach((doc, i) => {

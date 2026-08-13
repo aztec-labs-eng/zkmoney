@@ -1232,18 +1232,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Create ContractService with in-memory storage
   const storage = new NodeContractServiceStorage(version, network)
-  // addressRegistryURL: "" — deploy's local registry file is the source of truth;
-  // the service must never auto-fetch from a remote registry mid-deploy (stale
-  // addresses from a prior chain version would get loaded and mistaken for
-  // "already deployed").
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    network,
-    { useHardcodedArtifact },
-    "",
-  )
+  // Deploy's local registry file is the source of truth: the service must never auto-fetch from
+  // a remote registry mid-deploy (stale addresses from a prior chain version would get loaded
+  // and mistaken for "already deployed"), and an oxide overlay would report an address absent
+  // from that file for a contract this run is about to deploy.
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
+    useHardcodedArtifact,
+    source: "local-ledger",
+    oxideEnvProfile: null,
+  })
 
   // Load existing addresses from registry
   await loadRegistryIntoContractService(contractService, registryPath, version, network)

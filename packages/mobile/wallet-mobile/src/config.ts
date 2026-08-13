@@ -1,5 +1,4 @@
 import {
-  ADDRESS_REGISTRY_URL as CORE_ADDRESS_REGISTRY_URL,
   AZTEC_NODE_URL,
   L1_RPC_URL as CORE_L1_RPC_URL,
   Network,
@@ -209,18 +208,8 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
 
 // Resolve the oxide manifest profile through the SAME helper ContractService
-// uses at runtime, so these guards inspect the exact URL the app will fetch
-// rather than re-deriving it from constants.
-//
-// CRITICAL: "" must not reach the resolver here. The empty string is the
-// deploy script's "local registry file is the source of truth" sentinel and
-// DISABLES the profile — so a release build that merely forgot
-// EXPO_PUBLIC_ADDRESS_REGISTRY_URL would silently skip both the runtime
-// overlay and the dev.json crash below (guard false-negative). An unset env
-// var means "use the default registry" on mobile, never deploy mode; the
-// effective URL below matches what ContractService resolves when the
-// _layout option is undefined.
-const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+// uses at runtime, so these guards inspect the exact manifest the app will
+// fetch rather than re-deriving it from constants.
 
 // ─── Oxide env selector (dev | staging | local) ─────────────────────────────
 // EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
@@ -347,11 +336,7 @@ if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   )
 }
 
-const oxideEnvProfile = resolveOxideEnvProfile(
-  NETWORK as Network,
-  OXIDE_ENV_OVERRIDE,
-  effectiveAddressRegistryUrl,
-)
+const oxideEnvProfile = resolveOxideEnvProfile(NETWORK as Network, OXIDE_ENV_OVERRIDE)
 
 // Escape hatch for the dev.json guard below: local Release-mode device
 // smokes against the dev tier are legitimate (Release is required for

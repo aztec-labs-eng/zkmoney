@@ -99,14 +99,13 @@ async function main() {
 
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(version, network)
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    network,
-    { useHardcodedArtifact: true },
-    "",
-  )
+  // The sponsorFPC address below is the only one this script uses, so it writes its own ledger
+  // rather than reaching for a registry, and takes no oxide overlay with it.
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
+    useHardcodedArtifact: true,
+    source: "local-ledger",
+    oxideEnvProfile: null,
+  })
   await contractService.setContractAddress(
     DEFAULT_CONTRACTS.sponsorFPC,
     AztecAddress.fromStringUnsafe(sponsorHex),

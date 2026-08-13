@@ -43,11 +43,19 @@ export interface ContractServiceOptions {
   /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
   addressRegistryURL?: string
   /**
+   * Where contract addresses come from. Omitted → the address registry over HTTP.
+   * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller, with no
+   * registry fetch (the deploy scripts, whose local registry file is the source of truth).
+   * Independent of the oxide overlay — disable that with `oxideEnvProfile: null`.
+   */
+  source?: "profile" | "local-ledger"
+  /** The address snapshot backing `source: "profile"`. Required there, ignored elsewhere. */
+  config?: ContractServiceConfig
+  /**
    * Oxide env-registry profile override. An explicit profile forces it; `null`
-   * disables the oxide overlay entirely; omitted → resolved from
-   * `OXIDE_ENV_PROFILES[network]`. Regardless of this option, the overlay is
-   * unconditionally disabled when `addressRegistryURL === ""` (the deploy
-   * script's "local registry file is the source of truth" mode).
+   * disables the oxide overlay entirely; omitted → the `config` snapshot's own
+   * `oxide` pointer in profile mode, else `OXIDE_ENV_PROFILES[network]`.
    */
   oxideEnvProfile?: OxideEnvProfile | null
   /**
@@ -90,6 +98,36 @@ export interface OxideEnvProfile {
    * out of drift observability.
    */
   expectedGitSha?: string
+}
+
+// ── Config snapshot ──────────────────────────────────────────────────
+
+/** One contract's config-served facts. `classId` is always known; `address` only for contracts with a canonical instance. */
+export interface ContractServiceConfigEntry {
+  address?: string
+  classId: string
+  /** Per-contract payload whose shape belongs to whoever consumes it (ClaimFPC's policy manifest, for one). Consumers validate it themselves. */
+  meta?: Record<string, unknown>
+}
+
+/**
+ * The config a ContractService runs on, as data. Hand-written here rather than derived from the
+ * profile schema because core carries no zod and never imports the config package: the arrow
+ * points the other way, and `@obsidion/config-service` maps a fetched profile onto this shape.
+ *
+ * The composition root acquires it (fetch, verify, and later watch); ContractService only reacts —
+ * `getInstance(..., config)` at boot, `applyConfig(config)` on change.
+ */
+export interface ContractServiceConfig {
+  /** Must agree with the network the service was constructed for; a mismatch is rejected. */
+  network: Network
+  /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
+  contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
+  l1: {
+    factory: string
+  }
+  /** Oxide's manifest pointer for this snapshot, or null to run without the overlay. */
+  oxide: OxideEnvProfile | null
 }
 
 /**

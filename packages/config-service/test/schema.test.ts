@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest"
+import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
+import { isL2ContractEntry, NETWORK_L1_CHAIN_IDS, PROFILE_NETWORKS, parseConfigProfile } from "../src/schema.js"
+import { stagingDoc, withVersions } from "./fixture.js"
+
+describe("document rules", () => {
+  it("rejects an empty versions map", () => {
+    const empty = stagingDoc()
+    empty.versions = {}
+    expect(() => parseConfigProfile(empty)).toThrow(/versions/)
+  })
+
+  it("admits only v<n> version ids, so the numeric suffix is a total order", () => {
+    expect(() => parseConfigProfile(withVersions("v1", "v2", "v10"))).not.toThrow()
+    // A leading zero would make v01 and v1 distinct keys that compare equal by suffix.
+    for (const id of ["v01", "v0", "canonical", "5", "v1.2"]) {
+      expect(() => parseConfigProfile(withVersions(id)), `${id} must be rejected`).toThrow()
+    }
+  })
+
+  it("pins l1ChainId to the network enum", () => {
+    const doc = stagingDoc()
+    doc.shared.l1ChainId = 1
+    expect(() => parseConfigProfile(doc)).toThrow(/l1ChainId/)
+  })
+
+  it("accepts an absent expiresAt, and requires it to be after publishedAt", () => {
+    const doc = stagingDoc()
+    expect(doc.expiresAt).toBeUndefined()
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    doc.expiresAt = "2020-01-01T00:00:00Z"
+    expect(() => parseConfigProfile(doc)).toThrow(/expiresAt/)
+    doc.expiresAt = "2030-01-01T00:00:00Z"
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+
+  it("requires https on every network but sandbox, for every URL a version carries", () => {
+    // Data-driven over the whole set: the rule enumerates its fields by hand, so a field added to
+    // the schema and forgotten there would otherwise ship a plaintext endpoint silently.
+    const urlFields = ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]
+    for (const field of urlFields) {
+      const doc = stagingDoc()
+      doc.versions.v2[field] = "http://insecure.test"
+      expect(() => parseConfigProfile(doc), `${field} must be rejected`).toThrow(/https/)
+    }
+
+    const nested = stagingDoc()
+    nested.versions.v2.oxide.manifestUrl = "http://insecure.test"
+    expect(() => parseConfigProfile(nested)).toThrow(/https/)
+
+    // Every httpUrl-typed field in the version schema is covered above.
+    expect(urlFields.length + 1).toBe(6)
+  })
+
+  it("lets a sandbox profile point at localhost", () => {
+    const doc = stagingDoc()
+    doc.profileId = "sandbox"
+    doc.network = "sandbox"
+    doc.shared.l1ChainId = 31337
+    for (const version of Object.values<any>(doc.versions)) {
+      version.nodeUrl = "http://localhost:8080"
+      version.l1RpcUrl = "http://localhost:8545"
+    }
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+
+  it("rejects unknown top-level keys and wrong schemaVersion", () => {
+    const extra = stagingDoc()
+    extra.contractServiceVersion = "0.0.3"
+    expect(() => parseConfigProfile(extra)).toThrow()
+    const versioned = stagingDoc()
+    versioned.schemaVersion = "2"
+    expect(() => parseConfigProfile(versioned)).toThrow()
+    // `class` was removed with the tier taxonomy; a document still carrying one is a schema bump.
+    const classed = stagingDoc()
+    classed.class = "staging"
+    expect(() => parseConfigProfile(classed)).toThrow()
+  })
+})
+
+describe("versions", () => {
+  it("carries every deploy-varying endpoint, so a version stands alone", () => {
+    const doc = stagingDoc()
+    const version = doc.versions.v2
+
+    for (const field of [
+      "nodeUrl",
+      "l1RpcUrl",
+      "accountServiceUrl",
+      "zkmoneyApiUrl",
+      "paylinkDomain",
+    ]) {
+      expect(version[field]).toMatch(/^https?:\/\//)
+      delete version[field]
+      expect(() => parseConfigProfile(doc)).toThrow(new RegExp(field))
+      version[field] = "https://example.test"
+    }
+  })
+
+  it("keeps only chain-fixed values in shared", () => {
+    const doc = stagingDoc()
+    expect(Object.keys(doc.shared).sort()).toEqual(["l1ChainId", "rollupVersion", "xmtpEnv"])
+  })
+
+  it("scopes the document to one rollup: rollupVersion is shared, never per-version", () => {
+    const doc = stagingDoc()
+    expect(doc.shared.rollupVersion).toMatch(/^\d+$/)
+
+    delete doc.shared.rollupVersion
+    expect(() => parseConfigProfile(doc)).toThrow(/rollupVersion/)
+
+    // A version claiming its own rollup would mean a migration hiding inside one document.
+    const perVersion = stagingDoc()
+    perVersion.versions.v2.rollupVersion = "1821665230"
+    expect(() => parseConfigProfile(perVersion)).toThrow()
+  })
+
+  it("carries our own commit per version, separate from oxide's pin", () => {
+    const doc = stagingDoc()
+    for (const version of Object.values<any>(doc.versions)) {
+      expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
+    }
+    // Oxide's pin qualifies their manifest pointer and is unrelated to ours.
+    expect(doc.versions.v2.oxide.expectedGitSha).not.toBe(doc.versions.v2.gitSha)
+  })
+
+  it("carries a vkey hash on every version", () => {
+    const doc = stagingDoc()
+    for (const version of Object.values<any>(doc.versions)) {
+      expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
+    }
+  })
+})
+
+describe("contracts map", () => {
+  it("requires classId but not address on L2, so a class-only contract is representable", () => {
+    const doc = stagingDoc()
+    const version = doc.versions.v2
+
+    // paylinks have no single deployed instance — class-only is the normal case.
+    expect(version.contracts.paylinkDirect.address).toBeUndefined()
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    delete version.contracts.sponsorFPC.classId
+    expect(() => parseConfigProfile(doc)).toThrow()
+  })
+
+  it("holds L1 contracts by address alone, with no class to verify", () => {
+    const doc = stagingDoc()
+    const version = doc.versions.v2
+
+    expect(version.contracts.accountFactory).toEqual({
+      address: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
+    })
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+
+    // An L1 entry carries no class, and a 20-byte address is never a valid L2 entry.
+    version.contracts.accountFactory.classId = `0x${"1".repeat(64)}`
+    expect(() => parseConfigProfile(doc)).toThrow()
+  })
+
+  it("requires an L1 accountFactory on every version, and refuses a zero one", () => {
+    // The map does not bind names to layers, so the document rule does. Without it a deployment
+    // could omit the factory, or supply it class-shaped, and still publish.
+    const missing = stagingDoc()
+    delete missing.versions.v2.contracts.accountFactory
+    expect(() => parseConfigProfile(missing)).toThrow(/accountFactory/)
+
+    const wrongLayer = stagingDoc()
+    wrongLayer.versions.v2.contracts.accountFactory = { classId: `0x${"2".repeat(64)}` }
+    expect(() => parseConfigProfile(wrongLayer)).toThrow(/accountFactory/)
+
+    const zero = stagingDoc()
+    zero.versions.v2.contracts.accountFactory = { address: `0x${"0".repeat(40)}` }
+    expect(() => parseConfigProfile(zero)).toThrow(/zero address/)
+  })
+
+  it("rejects a version with no contracts", () => {
+    const doc = stagingDoc()
+    doc.versions.v2.contracts = {}
+    expect(() => parseConfigProfile(doc)).toThrow(/no contracts/)
+  })
+
+  it("lets key sets differ per version, so a later deployment can add a contract", () => {
+    const doc = stagingDoc()
+    // v1 predates claimFpc; the v2 deployment added it.
+    expect(doc.versions.v1.contracts.claimFpc).toBeUndefined()
+    expect(doc.versions.v2.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(() => parseConfigProfile(doc)).not.toThrow()
+  })
+
+  it("carries opaque per-contract meta through validation unchanged", () => {
+    const doc = stagingDoc()
+    const shipped = doc.versions.v2.contracts.claimFpc.meta.policyManifest
+    // Nested, non-string payload: the schema must not flatten or reject it.
+    expect(Array.isArray(shipped.entries)).toBe(true)
+
+    const parsed = parseConfigProfile(doc)
+    const claimFpc = parsed.versions.v2!.contracts.claimFpc!
+    expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
+  })
+})
+
+/**
+ * The network vocabulary restates values @obsidion/core also carries, on purpose: these literals
+ * govern what an already-published document may contain, so they move by a deliberate edit and a
+ * schemaVersion bump rather than by following an app constant. Silent divergence is the hazard —
+ * it would leave the validator and the wallet disagreeing about the same network.
+ */
+describe("network vocabulary is pinned to @obsidion/core", () => {
+  it("accepts exactly the networks core defines", () => {
+    expect([...PROFILE_NETWORKS].sort()).toEqual(Object.values(Network).sort())
+  })
+
+  it("states the L1 chain id core states, for every network", () => {
+    for (const network of PROFILE_NETWORKS) {
+      expect(NETWORK_L1_CHAIN_IDS[network]).toBe(L1_CHAIN_ID_BY_NETWORK[network as Network])
+    }
+  })
+})

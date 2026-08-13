@@ -34,7 +34,14 @@ jobs:
 
           - name: config-service
             build_core: true
+            run: cd packages/config-service && pnpm test && pnpm typecheck:test
+
+          - name: config-service-host
+            build_core: true
             run: cd packages/backend/config-service && pnpm test
+
+          - name: oidc-jwk-cron
+            run: cd packages/backend/oidc-jwk-cron && pnpm test
 
           - name: zkmoney-api
             run: cd packages/backend/zkmoney-api && pnpm test
