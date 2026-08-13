@@ -15,8 +15,8 @@ import type { V4StackDeps } from "@obsidion/front-core"
 
 // The exit-bundle IPC wire version the front-core codec (exitBundleCodec.ts) and
 // golden vector pin. getGenerationStack's fail-closed codec rejects any other
-// value, so results must carry it. Equals @obsidion/core's EXIT_BUNDLE_PROTOCOL_VERSION;
-// inlined (not imported) per the codec's dependency-free copy-portability convention.
+// value, so results must carry it. Mirrors the codec's canonical literal;
+// inlined (not imported) per its dependency-free copy-portability convention.
 const WIRE_PROTOCOL_VERSION = 4
 
 /**

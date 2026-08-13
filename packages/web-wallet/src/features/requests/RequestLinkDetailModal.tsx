@@ -1,17 +1,13 @@
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
-  GlassRowCard,
-  Icon,
+  CopyableLinkRow,
   PrimaryGradientButton,
   StatusBadge,
   TopNavIconButton,
 } from "@obsidion/web-ds"
+import { requestAmountLabel } from "../../ui/format"
 import { useCopy } from "../../ui/hooks"
-
-function formatAmount(request: PaymentRequest): string {
-  return request.amount > 0 ? `$${request.amount.toFixed(2)} ${request.asset}` : "Any amount"
-}
 
 /** Re-share detail for a persisted outgoing request-link row opened from an activity feed. */
 export function RequestLinkDetailModal({
@@ -44,7 +40,7 @@ export function RequestLinkDetailModal({
         </div>
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{formatAmount(request)}</div>
+          <div style={{ fontSize: 36, fontWeight: 700 }}>{requestAmountLabel(request.amount)}</div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
             <StatusBadge label="Pending" badgeStyle="pending" />
           </div>
@@ -64,32 +60,13 @@ export function RequestLinkDetailModal({
 
         {url ? (
           <>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable"
-              style={{ width: "100%", display: "block", textAlign: "inherit", marginTop: 16 }}
-              aria-label="Copy request link"
-              onClick={() => void copy(url)}
-            >
-              <GlassRowCard>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                  <Icon name="link" size={18} color="var(--text-secondary)" />
-                  <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      fontSize: 13,
-                    }}
-                  >
-                    {url}
-                  </span>
-                  <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-                </div>
-              </GlassRowCard>
-            </button>
+            <CopyableLinkRow
+              url={url}
+              copied={copied}
+              ariaLabel="Copy request link"
+              style={{ marginTop: 16 }}
+              onCopy={() => void copy(url)}
+            />
             <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
               <PrimaryGradientButton
                 title="Share link"

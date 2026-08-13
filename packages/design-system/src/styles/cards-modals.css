@@ -471,3 +471,18 @@
   color: var(--text-secondary);
   padding-left: 4px;
 }
+
+.zkm-copyable-link-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.zkm-copyable-link-row__url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}

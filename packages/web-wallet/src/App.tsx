@@ -3,10 +3,11 @@ import {
   AccountProvider,
   AssetProvider,
   ConfigProvider,
-  ConfigService,
+  LocalConfigStore,
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
+  RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -44,8 +45,8 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
-import { contactsWriteLock } from "./platform/storage/contactsLock"
-import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
+import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
+import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
@@ -60,7 +61,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
  */
 function createAppServices() {
   const config = getConfig()
-  const storageAdapter = new WebStorageAdapter()
+  const storageAdapter = webStorage
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -72,10 +73,12 @@ function createAppServices() {
   // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
   // Registry's log, so it is seeded here purely so later get() calls need no adapter.
   NameClaimStore.get(storageAdapter)
+  // P2P payment requests — the receiver writes and the request UI observe the same instance.
+  RequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,
-    configService: new ConfigService(storageAdapter),
+    configService: new LocalConfigStore(storageAdapter),
     contractServiceStorage: new BrowserContractServiceStorage(config.network),
     // L1 address screening (withdraw recipient, deposit EOA). Unconfigured builds pass everything.
     screener: config.predicate
@@ -116,8 +119,7 @@ function RegistrationDetectionMount() {
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
  * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
- * usePaylink, PaylinkService). The asset layer is deliberately NOT here — see
- * AssetGate.
+ * usePaylink, PaylinkService).
  */
 function AccountGate() {
   const { bootStatus, retryBoot } = usePxeBoot()
@@ -225,7 +227,6 @@ export function App() {
         contractServiceStorage={services.contractServiceStorage}
         contractServiceOptions={{
           useHardcodedArtifact: true,
-          useLocalArtifactForToken: true,
           addressRegistryURL: services.config.addressRegistryUrl,
           oxideEnvProfile: services.config.oxideProfile,
         }}

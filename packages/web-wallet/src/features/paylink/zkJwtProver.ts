@@ -14,7 +14,7 @@ import initABI, { abiEncode } from "@aztec/noir-noirc_abi/web/noirc_abi_wasm.js"
 import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getZkJwtVkey, type JwtInput } from "@obsidion/sdk"
-import { PROOF_FIELD_COUNT, ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
+import { PROOF_FIELD_COUNT } from "@obsidion/core/constants"
 import type { IZkJwtProver, ZkJwtProofResult } from "@obsidion/front-core"
 
 interface ZkJwtCircuit {
@@ -41,7 +41,7 @@ function initWasm(): Promise<void> {
 
 /** The circuit's `main(jwt, caller)` parameters as an ABI InputMap — the Prover.toml layout
  * (`renderZkJwtProverToml` in the sdk test utils) as JS values. */
-export function zkJwtInputMap(input: JwtInput, caller: string) {
+function zkJwtInputMap(input: JwtInput, caller: string) {
   return {
     caller: Fr.fromHexString(caller).toString(),
     jwt: {
@@ -59,7 +59,7 @@ export function zkJwtInputMap(input: JwtInput, caller: string) {
   }
 }
 
-export async function proveZkJwtInBrowser(
+async function proveZkJwtInBrowser(
   jwtInput: JwtInput,
   caller: string,
 ): Promise<ZkJwtProofResult> {
@@ -79,11 +79,7 @@ export async function proveZkJwtInBrowser(
     const { proof, publicInputs } = await backend.generateProof(compressWitness(solved), {
       verifierTarget: "noir-recursive",
     })
-    if (publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
-      throw new Error(
-        `zkJWT proof has ${publicInputs.length} public inputs, expected ${ZKJWT_PUBLIC_INPUT_COUNT}`,
-      )
-    }
+    // The public-input count is validated by ZkJwtService, which owns the canonical constant.
     const fields: string[] = []
     for (let i = 0; i < proof.length; i += 32) {
       fields.push(Fr.fromBuffer(Buffer.from(proof.subarray(i, i + 32))).toString())

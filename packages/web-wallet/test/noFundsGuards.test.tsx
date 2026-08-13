@@ -102,6 +102,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientToggle: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   ConfirmationSheetDetailRow: () => null,
+  CopyableLinkRow: () => null,
   DoubleCheckIcon: () => null,
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
@@ -128,11 +129,6 @@ vi.mock("@obsidion/web-ds", () => ({
 const { NewLinkScreen } = await import("../src/features/paylink/NewLinkScreen")
 const { WithdrawScreen } = await import("../src/features/withdraw/WithdrawScreen")
 const { ContactPayScreen } = await import("../src/features/contacts/ContactPayScreen")
-
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
 
 /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
 function typeInto(input: HTMLInputElement, value: string) {
@@ -215,7 +211,6 @@ describe.each([
     })
 
   beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     assetsLoaded = true
     pendingDeposits = false
     balance.boldAsset = null
@@ -265,7 +260,6 @@ describe("NewLinkScreen — parked deposits", () => {
   let root: Root
 
   beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     assetsLoaded = true
     pendingDeposits = true
     balance.boldAsset = null

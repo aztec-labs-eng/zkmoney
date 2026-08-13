@@ -89,7 +89,6 @@ export async function setupFeesTestHarness(
     Network.SANDBOX,
     {
       useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
     },
   )
 

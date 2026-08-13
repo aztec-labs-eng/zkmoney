@@ -112,7 +112,6 @@ export class FPCManager {
       Network.SANDBOX,
       {
         useHardcodedArtifact: isLocalArtifact,
-        useLocalArtifactForToken: isLocalArtifact,
       },
     )
     logger.info("ContractService initialized")

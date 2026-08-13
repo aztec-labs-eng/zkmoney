@@ -19,6 +19,9 @@ packages:
   - packages/launch-campaign-web
   - packages/recovery-kit-web
   - packages/design-system
+  # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
+  # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
+  # stays out of the pnpm graph (and out of every root `pnpm i`).
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
   # to avoid duplicate @aztec/* installs. Seven packages are included:

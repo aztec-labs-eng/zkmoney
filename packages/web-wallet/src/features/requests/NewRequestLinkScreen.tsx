@@ -1,6 +1,9 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  formatExpiryDuration,
+  mintRequestLink,
   RequestLinkMintError,
+  RequestStorage,
   useAssetContext,
   useAztecContext,
   type MintedRequestLink,
@@ -9,8 +12,8 @@ import {
   AmountChipRow,
   Card,
   ConfirmationSheetDetailRow,
+  CopyableLinkRow,
   DoubleCheckIcon,
-  GlassRowCard,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
@@ -19,12 +22,10 @@ import {
 import { useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { requestAmountLabel } from "../../ui/format"
 import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
-import { createAndStoreRequestLink } from "./requestLinkCreation"
 
 const MS_PER_DAY = 86_400_000
 
@@ -44,8 +45,7 @@ export function NewRequestLinkScreen() {
   const [result, setResult] = useState<MintedRequestLink>()
   const { copied, copy } = useCopy()
 
-  const parsedAmount = amount.trim() ? Number(amount) : 0
-  const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
+  const chipAmount = Number(amount)
   const parsedDays = Number(expirationDays)
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365
   const ready = !!identity?.handle && !claiming && !!rollupAddress && !!tokenService
@@ -56,23 +56,21 @@ export function NewRequestLinkScreen() {
     setError(undefined)
     try {
       const token = await tokenService.fetchTokenInformation()
-      const minted = await createAndStoreRequestLink(
-        {
-          requestId: Fr.random().toString(),
-          requesterTag: identity.handle,
-          requesterAddress: identity.address,
-          tokenAddress: token.address,
-          tokenDecimals: token.decimals,
-          tokenSymbol: token.symbol,
-          networkId: rollupAddress,
-          baseUrl: location.origin,
-          amountInput: amount,
-          noteInput: note,
-          durationMs: parsedDays * MS_PER_DAY,
-          now: Date.now(),
-        },
-        getRequestStorage(new WebStorageAdapter()),
-      )
+      const minted = mintRequestLink({
+        requestId: Fr.random().toString(),
+        requesterTag: identity.handle,
+        requesterAddress: identity.address,
+        tokenAddress: token.address,
+        tokenDecimals: token.decimals,
+        tokenSymbol: token.symbol,
+        networkId: rollupAddress,
+        baseUrl: location.origin,
+        amountInput: amount,
+        noteInput: note,
+        durationMs: parsedDays * MS_PER_DAY,
+        now: Date.now(),
+      })
+      await RequestStorage.get().add(minted.row)
       setResult(minted)
     } catch (cause) {
       const message =
@@ -114,12 +112,11 @@ export function NewRequestLinkScreen() {
               autoFocus
               value={amount}
               onChange={setAmount}
-              error={validAmount ? undefined : "Enter a valid amount or leave it blank."}
-              onSubmit={() => ready && validAmount && validDays && void create()}
+              onSubmit={() => ready && validDays && void create()}
             />
             <AmountChipRow
               values={[10, 25, 50]}
-              selectedValue={amount.trim() && validAmount ? parsedAmount : undefined}
+              selectedValue={amount.trim() && Number.isFinite(chipAmount) ? chipAmount : undefined}
               onSelect={(value) => setAmount(String(value))}
             />
             <TextField
@@ -171,7 +168,7 @@ export function NewRequestLinkScreen() {
                 claiming ? "Tag still registering…" : ready ? "Create request link" : "Connecting…"
               }
               isLoading={busy}
-              isDisabled={!ready || !validAmount || !validDays}
+              isDisabled={!ready || !validDays}
               onClick={() => void create()}
             />
           </div>
@@ -198,28 +195,23 @@ export function NewRequestLinkScreen() {
             />
           </Card>
 
-          <GlassRowCard style={{ marginTop: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <Icon name="link" size={18} color="var(--text-secondary)" />
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  fontSize: 13,
-                }}
-              >
-                {result.url}
-              </span>
-            </div>
-          </GlassRowCard>
+          <CopyableLinkRow
+            url={result.url}
+            copied={copied}
+            style={{ marginTop: 16 }}
+            onCopy={() => void copy(result.url)}
+          />
 
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="Amount" value={result.amountLabel} />
+            <ConfirmationSheetDetailRow
+              label="Amount"
+              value={requestAmountLabel(result.row.amount)}
+            />
             {result.note && <ConfirmationSheetDetailRow label="Note" value={result.note} />}
-            <ConfirmationSheetDetailRow label="Expires in" value={result.expiryLabel} />
+            <ConfirmationSheetDetailRow
+              label="Expires in"
+              value={formatExpiryDuration(parsedDays * MS_PER_DAY)}
+            />
           </Card>
 
           <div

@@ -3,7 +3,7 @@ import { analyticsUrl, appVersion, sessionId } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
-export function errorReportText(payload: ErrorModalPayload): string {
+function errorReportText(payload: ErrorModalPayload): string {
   return [
     "zk.money error report",
     `Title: ${payload.title}`,

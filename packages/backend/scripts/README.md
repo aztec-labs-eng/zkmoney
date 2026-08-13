@@ -85,7 +85,7 @@ Skips the entire pipeline above. Instead:
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
 4. Compiles the paylink contracts (email, direct)
 5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
-   (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in the SDK
+   (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
    import from there
 
 No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.
@@ -134,7 +134,6 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID(s) (mainnet override)              | Optional                                       |
 | `APPLE_AUD`                    | Apple Sign-In audience                                    | Default: xyz.obsidion.mobile                   |
 | `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService                | Default: true on mainnet, else false           |
-| `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts                    | Default: true on mainnet, else false           |
 
 ## Examples
 

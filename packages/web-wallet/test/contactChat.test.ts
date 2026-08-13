@@ -1,16 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
-import type {
-  Contact,
-  PaylinkChatItem,
-  PaymentRequest,
-  SIPADepositRecord,
-  Transaction,
-} from "@obsidion/front-core"
+import { l2TxUrl } from "../src/lib/explorer"
+import type { Contact, PaymentRequest, SIPADepositRecord, Transaction } from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
-  l2TxUrlFor,
+
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -109,18 +104,18 @@ describe("selectedContactOf", () => {
   })
 })
 
-describe("l2TxUrlFor", () => {
+describe("l2TxUrl", () => {
   it("uses the public explorers for mainnet and testnet", () => {
-    expect(l2TxUrlFor(Network.MAINNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.MAINNET, "http://localhost:8080", "0xabc")).toBe(
       "https://aztecscan.xyz/tx-effects/0xabc",
     )
-    expect(l2TxUrlFor(Network.TESTNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.TESTNET, "http://localhost:8080", "0xabc")).toBe(
       "https://testnet.aztecscan.xyz/tx-effects/0xabc",
     )
   })
 
   it("routes sandbox at the local node", () => {
-    expect(l2TxUrlFor(Network.SANDBOX, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.SANDBOX, "http://localhost:8080", "0xabc")).toBe(
       "http://localhost:8080/tx-effects/0xabc",
     )
   })
@@ -129,27 +124,18 @@ describe("l2TxUrlFor", () => {
 describe("buildContactChat", () => {
   const txUrl = (hash: string) => `https://l2.example/tx/${hash}`
 
-  it("merges transactions, requests, and paylinks for an L2 contact in timestamp order", () => {
+  it("merges transactions and requests for an L2 contact in timestamp order", () => {
     const t0 = 1_700_000_000_000
-    const paylink: PaylinkChatItem = {
-      id: "link-1",
-      contactTag: "maria",
-      amount: 7,
-      direction: "outgoing",
-      status: "confirmed",
-      createdAt: t0 + 1_000,
-    }
     const messages = buildContactChat(
       l2Entry,
       {
         transactions: [tokenTx({ action: "send", to: L2_ADDR, timestamp: t0 + 2_000 })],
         requests: [request({ createdAt: t0 })],
-        paylinks: [paylink],
       },
       txUrl,
     )
-    expect(messages.map((m) => m.id)).toEqual(["req-1", "link-1", "0xtxhash"])
-    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed", "sent-confirmed"])
+    expect(messages.map((m) => m.id)).toEqual(["req-1", "0xtxhash"])
+    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed"])
   })
 
   it("renders an incoming pending request as a request-in chat row, and hides it once declined", () => {

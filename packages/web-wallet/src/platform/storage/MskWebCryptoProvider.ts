@@ -77,7 +77,8 @@ export class MskWebCryptoProvider implements CryptoProvider {
   }
 
   onKeyChanged(): () => void {
-    // The web auth service holds the MSK for the tab's lifetime — no rotation signal to forward.
+    // The web auth service holds one MSK for the tab's lifetime; the key never rotates, so the
+    // listener would never fire.
     return () => {}
   }
 }

@@ -51,10 +51,9 @@ export interface V4BootWalletArgs {
   masterKeyProvider: MasterKeyProvider
   /** L2 network the v4 stack runs against — keys the v4 ContractService. */
   network: NetworkType
-  /** Contract-service options (fetch fn, registry URLs) for the v4 ContractService. */
+  /** Contract-service options (fetch fn, registry URL) for the v4 ContractService. */
   contractOptions: {
     addressRegistryURL?: string
-    artifactRegistryURL?: string
     [k: string]: unknown
   }
 }
@@ -118,7 +117,6 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     args.network,
     args.contractOptions,
     args.contractOptions.addressRegistryURL,
-    args.contractOptions.artifactRegistryURL,
   )
 
   // Route front-core's contract layer onto the v4 instance. Every front-core

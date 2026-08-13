@@ -11,11 +11,13 @@ export interface Stage {
  * stay dimmed.
  */
 export function StageProgress({ stages, activeKey }: { stages: Stage[]; activeKey?: string }) {
-  const activeIndex = stages.findIndex((s) => s.key === activeKey)
+  // An unset (or unknown) activeKey means the flow just started: first stage active, none done.
+  const found = stages.findIndex((s) => s.key === activeKey)
+  const activeIndex = found === -1 ? 0 : found
   return (
     <Card radius={16} padding={16} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {stages.map((stage, i) => {
-        const state = activeIndex === -1 || i < activeIndex ? "done" : i === activeIndex ? "active" : "pending"
+        const state = i < activeIndex ? "done" : i === activeIndex ? "active" : "pending"
         return (
           <div key={stage.key} style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ width: 20, display: "flex", justifyContent: "center" }}>

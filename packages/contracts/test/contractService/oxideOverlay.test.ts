@@ -96,7 +96,6 @@ function makeService(opts: {
     opts.network ?? Network.TESTNET,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
       fetchFunction: routedFetch(opts.manifest ?? rolledManifest),
       ...(opts.oxideEnvProfile !== undefined ? { oxideEnvProfile: opts.oxideEnvProfile } : {}),
     },
