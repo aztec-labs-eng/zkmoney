@@ -1,0 +1,237 @@
+/**
+ * ClaimFPC deterministic-deploy + configure + refuel e2e, against a live sandbox.
+ *
+ *  1. Configure gate: a wrong password cannot configure, a second configure cannot land
+ *     (one-shot initialization nullifier). The fixture's own setup already proves the TS
+ *     password hash matches the circuit's (`configure` would revert on a mismatch).
+ *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
+ *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
+ *  3. `FpcRefuelService`: discovers the deposit from L1 logs, skips consumed messages, and
+ *     tops the FPC up end to end.
+ */
+import { beforeAll, describe, expect, it } from "vitest"
+import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/aztec.js/fields"
+import { createLogger } from "@aztec/foundation/log"
+import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { createEthereumChain } from "@aztec/ethereum/chain"
+import { FeeJuicePortalAbi } from "@aztec/l1-artifacts/FeeJuicePortalAbi"
+import { computeSecretHash } from "@aztec/stdlib/hash"
+import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { createPublicClient, getContract, http, parseEventLogs, type Hex } from "viem"
+import { mnemonicToAccount } from "viem/accounts"
+import { ClaimFPCContract } from "@obsidion/contracts"
+import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import { KIND_BY_ADDRESS, claimFpcRefuelFee } from "../../src/feePaymentMethod/index.js"
+import { FpcRefuelService } from "../../src/services/FpcRefuelService.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { L1_CHAIN_ID } from "../../src/utils/constants.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupTest } from "../utils/helper.js"
+import {
+  TEST_CLAIM_FPC_PASSWORD,
+  type ClaimFPCFixture,
+  makeTestClaimFpcConfig,
+  setupClaimFPC,
+} from "../utils/claimFpcFixture.js"
+
+const MAX_FEE = 10n ** 21n
+
+describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
+  let wallet: ObsidionWalletTest
+  let admin: BaseAccount
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  let fpc: ClaimFPCFixture
+  let fpcContract: ClaimFPCContract
+  let l1Client: ReturnType<typeof createExtendedL1Client>
+  let config: Awaited<ReturnType<typeof makeTestClaimFpcConfig>>["config"]
+
+  beforeAll(async () => {
+    const setup = await setupTest()
+    wallet = setup.wallet
+    admin = setup.accounts[0]!
+    sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
+
+    // refuel never touches the policy, so one synthetic entry satisfies config validation.
+    const deploymentConfig = await makeTestClaimFpcConfig([
+      {
+        kind: KIND_BY_ADDRESS,
+        target: new Fr(0x1234n),
+        selector: new Fr(0xabcdn),
+        max_fee: MAX_FEE,
+      },
+    ])
+    config = deploymentConfig.config
+    fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
+    fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
+
+    const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })
+    l1Client = createExtendedL1Client(
+      [CORE_L1_RPC_URL.LOCAL],
+      hdAccount,
+      createEthereumChain([CORE_L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    )
+  }, TIMEOUT)
+
+  async function feeJuiceBalance(owner: AztecAddress): Promise<bigint> {
+    const { feeJuice } = await wallet.node.getProtocolContractAddresses()
+    const slot = await computeFeePayerBalanceStorageSlot(owner)
+    return (await wallet.node.getPublicStorageAt("latest", feeJuice, slot)).toBigInt()
+  }
+
+  /** Mint + approve + deposit through the canonical portal with the CONFIG's public secret,
+   * i.e. exactly what oxide's skim pool does; returns the claim coordinates and ripens the
+   * message (sandbox mines only on txs). */
+  async function depositSkim(): Promise<{ amount: bigint; leafIndex: bigint }> {
+    const portalManager = await L1FeeJuicePortalManager.new(
+      wallet.node,
+      l1Client,
+      createLogger("FeeJuiceRefuelTest"),
+    )
+    const tokenManager = portalManager.getTokenManager()
+    const amount = await tokenManager.getMintAmount()
+    await tokenManager.mint(l1Client.account.address)
+
+    const portalAddress = (await wallet.node.getNodeInfo()).l1ContractAddresses
+      .feeJuicePortalAddress
+    await tokenManager.approve(amount, portalAddress.toString() as Hex, "FeeJuice Portal")
+
+    const portal = getContract({
+      address: portalAddress.toString() as Hex,
+      abi: FeeJuicePortalAbi,
+      client: l1Client,
+    })
+    const secretHash = await computeSecretHash(config.claim_secret)
+    const txHash = await portal.write.depositToAztecPublic([
+      fpc.fpcAddress.toString() as Hex,
+      amount,
+      secretHash.toString() as Hex,
+    ])
+    const receipt = await l1Client.waitForTransactionReceipt({ hash: txHash })
+    const [event] = parseEventLogs({
+      abi: FeeJuicePortalAbi,
+      logs: receipt.logs,
+      eventName: "DepositToAztecPublic",
+    })
+    if (!event) throw new Error("DepositToAztecPublic event not found")
+
+    await waitForSandboxL1ToL2Message(wallet, admin, Fr.fromHexString(event.args.key), {
+      timeoutSeconds: 120,
+    })
+    return { amount, leafIndex: event.args.index }
+  }
+
+  function refuelService(threshold: bigint): FpcRefuelService {
+    return new FpcRefuelService(
+      wallet,
+      wallet.node,
+      () => Promise.resolve({ address: fpc.fpcAddress, artifact: fpc.fpcArtifact }),
+      createPublicClient({ transport: http(CORE_L1_RPC_URL.LOCAL) }),
+      { threshold, cooldownMs: 0 },
+    )
+  }
+
+  it(
+    "rejects configure with a wrong password",
+    async () => {
+      await expect(
+        fpcContract.methods
+          .configure("wrong-password", config)
+          .send({ from: admin.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } }),
+      ).rejects.toThrow(/invalid configure password/)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "rejects a second configure (one-shot)",
+    async () => {
+      expect(
+        (await fpcContract.methods.is_configured().simulate({ from: admin.getAddress() })).result,
+      ).toBe(true)
+      await expect(
+        fpcContract.methods
+          .configure(TEST_CLAIM_FPC_PASSWORD, config)
+          .send({ from: admin.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } }),
+      ).rejects.toThrow()
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "refuel claims a portal deposit and the claimed juice pays for the claim",
+    async () => {
+      const { amount, leafIndex } = await depositSkim()
+      const before = await feeJuiceBalance(fpc.fpcAddress)
+
+      const requested = await Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet).methods.refuel!(
+        amount,
+        leafIndex,
+      ).request()
+      // feePayer must be declared or the test wallet merges its default sponsored fee call in.
+      const payload = new ExecutionPayload(
+        requested.calls,
+        requested.authWitnesses,
+        requested.capsules,
+        requested.extraHashedArgs,
+        fpc.fpcAddress,
+      )
+      await wallet.sendTx(payload, {
+        from: NO_FROM,
+        additionalScopes: [fpc.fpcAddress],
+        fee: claimFpcRefuelFee(),
+      })
+
+      const after = await feeJuiceBalance(fpc.fpcAddress)
+      const credited = after - before
+      // Full claim minus at most the refuel fee cap (REFUEL_OVERHEAD_GAS at the config price).
+      const maxRefuelFee = 1500n * config.max_fee_per_da_gas + 700_000n * config.max_fee_per_l2_gas
+      expect(credited).toBeGreaterThan(0n)
+      expect(credited).toBeGreaterThanOrEqual(amount - maxRefuelFee)
+      expect(credited).toBeLessThanOrEqual(amount)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "the service skips consumed messages",
+    async () => {
+      // The only in-flight deposit was consumed above; discovery must find nothing and no-op.
+      const before = await feeJuiceBalance(fpc.fpcAddress)
+      await refuelService(before + 1n).maybeRefuel()
+      expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(before)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "the service discovers a fresh deposit from L1 logs and tops the FPC up",
+    async () => {
+      const { amount } = await depositSkim()
+      const before = await feeJuiceBalance(fpc.fpcAddress)
+
+      // Above-balance threshold forces the attempt; the refuel send itself is NO_WAIT.
+      await refuelService(before + 1n).maybeRefuel()
+
+      let after = before
+      const deadline = Date.now() + 120_000
+      while (after <= before && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2_000))
+        after = await feeJuiceBalance(fpc.fpcAddress)
+      }
+      expect(after).toBeGreaterThan(before)
+      expect(after - before).toBeLessThanOrEqual(amount)
+
+      // Balance now above the default threshold shape: a second attempt is a no-op.
+      await refuelService(after).maybeRefuel()
+      expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(after)
+    },
+    TIMEOUT,
+  )
+})

@@ -29,6 +29,7 @@ import {
   getXmtpUiState,
   xmtpUnavailableMessage,
 } from "../../platform/xmtp/xmtpLifecycle"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
 
@@ -101,6 +102,7 @@ export async function sendToContact(
     },
   )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  maybeRefuelFpc(deps)
   const txHash = result.txHash
   onStage("submitting")
 

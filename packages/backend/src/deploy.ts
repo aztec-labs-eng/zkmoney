@@ -62,6 +62,7 @@ import {
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcSipaPins,
+  resolveSkimClaimSecret,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
 import {
@@ -2129,17 +2130,23 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
       }
 
-      const [tokenArtifact, paylinkArtifact, paylinkEmailArtifact, accountArtifact, claimFpcArtifact] =
-        await Promise.all([
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-        ])
+      const [
+        tokenArtifact,
+        paylinkArtifact,
+        paylinkEmailArtifact,
+        accountArtifact,
+        claimFpcArtifact,
+      ] = await Promise.all([
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+      ])
 
       return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
+        claimSecret: resolveSkimClaimSecret(network),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
         factory: tuple.accountFactory as Hex,
@@ -2177,7 +2184,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
       // feePaymentMethod is undefined past Step D1 by design — deployAndFundClaimFPC then falls back
       // to the wallet's own funded SponsorFPC.
-      const fpc = await fpcManager.deployAndFundClaimFPC(config, {
+      // Sandbox carries no SSM secrets; a fixed password is fine there (it only gates configure,
+      // and a sandbox chain is disposable).
+      const claimFpcPassword =
+        network === Network.SANDBOX && !process.env.CLAIM_FPC_PASSWORD
+          ? "sandbox-claim-fpc-password"
+          : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
+      const fpc = await fpcManager.deployAndFundClaimFPC(claimFpcPassword, config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
         // Every other funding path overrides the 120s default; without this one

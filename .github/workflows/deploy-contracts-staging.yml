@@ -51,6 +51,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The slot is the clients' compiled CONTRACT_SERVICE_VERSION — derive it from the
+      # checkout so a typo can't land the deploy in a slot no client reads. The input
+      # stays as an override for out-of-band slots.
+      - name: Resolve registry slot
+        run: .github/scripts/resolve-contract-slot.sh '${{ inputs.version }}'
       - name: Init oxide submodule
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
@@ -107,28 +112,106 @@ jobs:
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
-      # 7200s to match the role's max_session_duration: one credential set has to outlive
-      # deploy → ledger publication. The old workflow re-assumed the role half-way through.
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: us-east-1
-          role-duration-seconds: 7200
 
-      # One call: resolve the slot, load the deploy secrets from SSM, restore the slot object,
-      # deploy, persist, publish the ledger, and invalidate the edge.
-      # The same command a workstation runs.
-      - name: Deploy contracts
+      - name: Fetch deploy parameters
         env:
-          SLOT: ${{ inputs.version }}
-          INCLUDES: ${{ inputs.includes }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          FORCE: ${{ inputs.force }}
+          PARAMS: |
+            /obsidion/staging/common/ ADMIN_SECRET_KEY
+            /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+            # deploy.ts step D4 fails closed via assertFpcPassword() without this.
+            /obsidion/staging/common/ FPC_PASSWORD
+            /obsidion/staging/deploy/ L1_PRIVATE_KEY
+            # deploy.ts throws unless this is non-empty when oidcKeyRegistry is in scope.
+            /obsidion/staging/deploy/ GOOGLE_CLIENT_ID
+          OPTIONAL_PARAMS: |
+            # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
+            # account-services don't expose it via /domain/info, so SSM is the only source.
+            /obsidion/staging/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
+            # ClaimFPC's configure gate: deploy.ts fails closed via assertFpcPassword off-sandbox.
+            /obsidion/staging/deploy/ CLAIM_FPC_PASSWORD | a deploy scope that includes claimFpc will fail
+        run: .github/scripts/fetch-deploy-params.sh
+
+      # Restore the prior attempt's S3 checkpoint for this version (if any) so
+      # deploy.ts idempotency resumes where it left off. Pairs with the persist
+      # step below (the checkpoint is written there + per-contract by deploy.ts).
+      - name: Restore registry progress from S3
+        if: ${{ inputs.dry_run != true }}
         run: |
-          args=(contracts deploy --target staging)
-          [ -z "${SLOT}" ] || args+=(--slot "${SLOT}")
-          [ -z "${INCLUDES}" ] || args+=(--contracts "${INCLUDES}")
-          [ "${DRY_RUN}" != true ] || args+=(--dry-run)
-          [ "${FORCE}" != true ] || args+=(--force)
-          scripts/deployctl "${args[@]}"
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+          if aws s3 cp "s3://${S3_BUCKET}/addresses/${SLOT_VERSION}.json" "$dst"; then
+            echo "Restored prior progress for ${SLOT_VERSION}"
+            jq -r --arg v "${SLOT_VERSION}" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
+          else
+            echo "No prior object for ${SLOT_VERSION} — starting from the committed registry"
+          fi
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+          # Enables deploy.ts per-contract S3 checkpointing (unset locally =
+          # no S3 writes).
+          REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+        run: |
+          set -euo pipefail
+          args=(--network testnet --version "${SLOT_VERSION}")
+          if [ -n "${{ inputs.includes }}" ]; then
+            args+=(--includes "${{ inputs.includes }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dryRun)
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            args+=(--force)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      # Long deploys can exceed the 1h OIDC token; refresh so persist/upload
+      # don't fail auth.
+      - name: Refresh AWS credentials
+        if: ${{ always() && inputs.dry_run != true }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      # always(): persist the checkpoint to the versioned key even on deploy failure.
+      # latest.json (the pointer consumers follow) flips only on the success step below;
+      # no-store stops CloudFront caching a partial before the immutable final upload.
+      - name: Persist registry progress to S3
+        if: ${{ always() && inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          src=packages/backend/address-registry/deployed-contracts.json
+          [ -f "$src" ] || { echo "no registry file produced — nothing to persist"; exit 0; }
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${SLOT_VERSION}.json" \
+            --content-type application/json \
+            --cache-control "no-store"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        run: .github/scripts/publish-contract-addresses.sh
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Invalidate /addresses/*
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation \
+            --distribution-id "${DISTRIBUTION_ID}" \
+            --paths "/addresses/*"
+        env:
+          DISTRIBUTION_ID: ${{ vars.OBSIDION_REGISTRY_DISTRIBUTION_ID }}

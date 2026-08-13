@@ -1,9 +1,9 @@
 /**
- * ClaimFPC's constructor config — the only genuinely ClaimFPC-specific part of its deploy.
+ * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
  * Everything else (idempotency, fee-juice funding, registry recording) rides the shared
  * `deployIfNeeded` / `FPCManager` machinery.
  *
- * The config is deploy-time IMMUTABLE, so every input has to match the target chain exactly:
+ * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
  * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
  * implementation, the domain owner whose NameClaim signatures the FPC will accept, and the
  * whitelist of calls it agrees to sponsor. A whitelisted class/selector change means a redeploy.
@@ -140,6 +140,9 @@ export interface ClaimFpcConfigInputs {
     /** The FPC's own artifact — `broadcast_sipa_with_proof` is whitelisted BY_SELF. */
     claimFpc: ContractArtifact
   }
+  /** Public skim-pool claim secret (oxide's manifest) — the preimage of the secret hash their L1
+   * pool attaches to FeeJuicePortal deposits for this FPC. Resolve via `resolveSkimClaimSecret`. */
+  claimSecret: Fr
   /**
    * Proof-gated SIPA self-broadcast. Omit to deploy with it disabled (zero config — no vkey can hash
    * to zero, so every proof is rejected, and no BY_SELF entry is emitted); a deployment that wants
@@ -168,7 +171,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
-  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
+  const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa, claimSecret } =
+    inputs
 
   const implementation = (await l1.readContract({
     address: factory,
@@ -317,8 +321,29 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
     policy_root: policy.root,
+    claim_secret: claimSecret,
   }
   return { config, policyManifest: serializeClaimFpcPolicy(policy) }
+}
+
+/**
+ * The public skim-pool claim secret. It must equal the preimage of the secret hash oxide's pool
+ * uses on its FeeJuicePortal deposits, or every `refuel` fails its message-consumption proof.
+ * Oxide will export it as a constant; until the vendor pin carries it, non-sandbox deploys must
+ * pin it explicitly. Sandbox has no skim pool, so any fixed value works there (our own tooling is
+ * both depositor and claimer).
+ */
+export function resolveSkimClaimSecret(network: Network): Fr {
+  const pinned = process.env.CLAIM_FPC_SKIM_CLAIM_SECRET
+  if (pinned) return Fr.fromHexString(pinned)
+  if (network !== Network.SANDBOX) {
+    throw new Error(
+      "cannot resolve the skim-pool claim secret — set CLAIM_FPC_SKIM_CLAIM_SECRET to oxide's " +
+        "published constant (the vendored oxide pin does not export it yet)",
+    )
+  }
+  // "oxide_skim_v1" as a field; stable so sandbox redeploys agree with test depositors.
+  return new Fr(0x6f786964655f736b696d5f7631n)
 }
 
 /**

@@ -176,6 +176,10 @@ export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
 
+/** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
+ * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
+export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
+
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient

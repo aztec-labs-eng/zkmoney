@@ -67,7 +67,7 @@ export interface ClaimFpcPolicyManifest {
   }>
 }
 
-/** The whole deploy-time config (the ClaimFPC constructor argument). */
+/** The whole config (the ClaimFPC `configure` argument, one-shot after deploy). */
 export interface ClaimFpcConfig {
   domain_owner_pub_key_x_hi: Fr
   domain_owner_pub_key_x_lo: Fr
@@ -97,6 +97,9 @@ export interface ClaimFpcConfig {
   max_fee_per_l2_gas: bigint
   /** Root of the fixed 64-leaf immutable sponsorship policy. */
   policy_root: Fr
+  /** Preimage of the secret hash oxide's skim pool attaches to its FeeJuicePortal deposits for
+   * this FPC. Public by design (oxide's manifest); it only lets anyone run `refuel`. */
+  claim_secret: Fr
 }
 
 export function emptyWhitelistEntry(): ClaimFpcWhitelistEntry {
