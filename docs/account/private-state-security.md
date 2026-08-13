@@ -5,8 +5,8 @@ title: Private State Security Analysis for Account Contracts
 
 This document analyzes the security and privacy implications of using private state variables
 (specifically `SinglePrivateImmutable`) for account contract control-plane state — concretely, the
-alpha account's `enabled_keys` map. It summarizes an in-depth discussion about Aztec's private
-execution model, data integrity guarantees, and threat models.
+alpha account's `enabled_keys` map. It describes the relevant parts of Aztec's private execution
+model, data-integrity guarantees, and threat model.
 
 **Audience**: Obsidion account maintainers, Aztec developers
 
@@ -16,12 +16,11 @@ execution model, data integrity guarantees, and threat models.
 > ([`ObsidionAccountAlpha`](../../packages/contracts/contracts/alpha/alpha_account/src/main.nr))
 > is **non-modular**: it verifies the passkey signature **inline** and stores
 > `enabled_keys: Map<key_id, SinglePrivateImmutable<BoolNote>>` (`main.nr:40-44`). This doc has been
-> updated to the `enabled_keys` model. The private-state conclusions (non-membership is
-> unprovable → no disable → keys are append-only → migrate on compromise) carry over **unchanged**,
-> because `enabled_keys` uses the exact same `SinglePrivateImmutable<BoolNote>` pattern. Where the
-> non-modular design *changes* the threat model — it removes the "compromised authenticator module"
-> attack class entirely — this is called out inline. See the unified account reference,
-> [`README.md`](./README.md), for the current model end-to-end.
+> updated to the `enabled_keys` model. The private-state conclusions are unchanged because
+> `enabled_keys` uses the same `SinglePrivateImmutable<BoolNote>` pattern: non-membership cannot be
+> proven, keys cannot be disabled, keys are append-only, and compromise requires migration. The
+> non-modular design removes the compromised-authenticator-module attack described below. See
+> [`README.md`](./README.md) for the current account model.
 
 ---
 
@@ -47,7 +46,7 @@ Aztec uses two trees for private state:
 | **Note Hash Tree** | Stores commitments to notes | Append-only, notes never removed      |
 | **Nullifier Tree** | Tracks spent/consumed notes | Append-only, nullifiers never removed |
 
-When you "delete" private state, you don't remove the note hash—you add a nullifier that marks it as
+Deleting private state does not remove the note hash. It adds a nullifier that marks the note as
 spent.
 
 ### State Variable Types
@@ -59,21 +58,22 @@ spent.
 | `PrivateMutable`         | Nullify + recreate on read | Nullify + create          | Mutable private state   |
 | `PublicMutable`          | Direct read                | Direct write              | Public state            |
 
-### What Can Be Proven (Constrained)
+### Proof constraints
 
 | Proof Type               | Constrained? | Mechanism                                 |
 | ------------------------ | ------------ | ----------------------------------------- |
-| Note exists              | ✅ Yes       | Merkle membership proof in note hash tree |
-| Note does NOT exist      | ❌ No        | Same problems as nullifier non-membership |
-| Nullifier exists         | ✅ Yes       | Merkle membership proof in nullifier tree |
-| Nullifier does NOT exist | ❌ No        | See explanation below                     |
+| Note exists              | Yes          | Merkle membership proof in note hash tree |
+| Note does not exist      | No           | Same problems as nullifier non-membership |
+| Nullifier exists         | Yes          | Merkle membership proof in nullifier tree |
+| Nullifier does not exist | No           | See explanation below                     |
 
-**Key insight**: You cannot constrain "this nullifier doesn't exist" for several reasons:
+**Constraint:** A circuit cannot constrain that a nullifier does not exist for several reasons:
 
 1. **ZK circuits can't prove failure**: A membership proof works by providing a valid Merkle path.
    If the nullifier doesn't exist, you can't provide a path. But the circuit can't distinguish
    between "nullifier doesn't exist" and "prover chose not to provide a valid path." There's no
-   "try-catch" in ZK circuits—you can only constrain what you CAN prove, not what you CAN'T find.
+   equivalent of `try-catch` in a ZK circuit. The circuit can constrain a valid membership proof but
+   cannot constrain the absence of one.
 
 2. **Tree changes between proof and inclusion**: Even if you could prove non-membership at block N,
    by the time your transaction is included (block N+k), someone else might have added that
@@ -85,48 +85,44 @@ spent.
    private function cannot see the nullifiers that were emitted earlier in the block, so it cannot
    be sure that someone hasn't already used that nullifier earlier in the same block.
 
-4. **Transaction ordering uncertainty**: Even if you're in cahoots with the sequencer and get
-   included as the first tx in a block (reading from the previous block's nullifier tree root), a
-   private function cannot be _sure_ where your tx will end up. The sequencer could reorder, or
-   network conditions could change. This edge case doesn't help because you can't rely on it.
+4. **Transaction ordering uncertainty**: Even if the prover and sequencer cooperate to place the
+   transaction first in a block (reading from the previous block's nullifier tree root), a private
+   function cannot prove that the transaction will remain first. The sequencer can reorder it.
 
-### Why Membership Proofs Work But Non-Membership Doesn't
+### Membership and non-membership proofs
 
-**Membership proof (nullifier EXISTS)** — NOT affected by staleness:
+**Membership proof (nullifier exists)** — not affected by staleness:
 
 ```
 Block N: You prove nullifier X exists (membership proof)
 Block N+1: More nullifiers added to tree
 Block N+5: Your tx included
 
-Still valid! Because:
-- Nullifier tree is APPEND-ONLY (nullifiers never removed)
+Still valid because:
+- Nullifier tree is append-only (nullifiers never removed)
 - Nullifier X was in tree at block N
-- Nullifier X is STILL in tree at block N+5
+- Nullifier X is still in tree at block N+5
 - Your historical proof remains valid
 ```
 
-**Non-membership proof (nullifier DOESN'T exist)** — IS affected by staleness:
+**Non-membership proof (nullifier does not exist)** — affected by staleness:
 
 ```
 Block N: You prove nullifier X doesn't exist
 Block N+1: Someone else emits nullifier X
 Block N+5: Your tx included
 
-INVALID! Because:
+Invalid because:
 - You proved "X doesn't exist" at block N
 - But X was added at block N+1
 - By block N+5, X exists
-- Your proof is stale/wrong
+- The proof no longer represents current state
 ```
 
-### Counter-Argument: "But Only I Can Emit This Nullifier"
+### Knowledge of `nsk` does not prove non-membership
 
-**Question**: If I'm the only one who knows the `nsk` (nullifier secret key), and therefore the only
-one who can emit a specific nullifier, why do I need to worry about non-membership proofs becoming
-stale? If it doesn't exist now and I'm not emitting it, it won't exist when my tx lands.
-
-**Answer**: You're correct _in practice_, but the protocol cannot verify this claim:
+Knowing `nsk` may make one user the only expected source of a nullifier, but the protocol cannot
+verify that assumption:
 
 1. **The circuit doesn't know you're the only emitter**: The ZK circuit is general-purpose. It has
    no way to verify your claim that "only I can emit this nullifier." Even if it's logically true
@@ -136,14 +132,14 @@ stale? If it doesn't exist now and I'm not emitting it, it won't exist when my t
    read requests against a historical tree root. It cannot special-case "trust the prover's claim
    that they're the only one who could emit this."
 
-3. **Simply not implemented**: Aztec's protocol does not expose a
+3. **No protocol request**: Aztec's protocol does not expose a
    `push_nullifier_non_membership_request` function. The only constrained nullifier check is
    `push_nullifier_read_request` which proves _existence_. Non-membership proofs would require:
    - A different circuit structure (indexed Merkle tree non-membership)
    - Validation against _current_ state (not historical)
    - Which is impossible in private execution (you don't know current state)
 
-### How the Kernel Enforces This
+### Kernel enforcement
 
 The private kernel reset circuit validates nullifier read requests in `reset_output_validator.nr`:
 
@@ -161,7 +157,7 @@ fn validate_validation_requests(...) {
 }
 ```
 
-Key points:
+The kernel enforces these constraints:
 
 1. **Historical root**: The `tree_root` comes from
    `anchor_block_header.state.partial.nullifier_tree.root` — this is a snapshot from a previous
@@ -174,10 +170,10 @@ Key points:
    nullifier existed at the anchor block, it still exists now. The historical proof remains valid.
 
 4. **Non-membership would be unsafe**: If you proved "X not in tree at anchor block," by the time
-   your tx is included, X might have been added. The protocol avoids this by simply not implementing
-   it.
+   your transaction is included, X might have been added. The protocol does not implement this
+   request.
 
-### How `push_nullifier_read_request` Works
+### `push_nullifier_read_request` behavior
 
 `push_nullifier_read_request` doesn't return a boolean—it adds a **constraint** that the kernel must
 verify:
@@ -195,12 +191,13 @@ The verification flow:
 2. **Kernel**: Receives the constraint, tries to produce Merkle inclusion proof
 
 3. **Two outcomes**:
-   - Nullifier EXISTS → Kernel produces valid proof → Constraint satisfied → TX proceeds ✅
-   - Nullifier DOESN'T exist → Kernel can't produce proof → Constraint fails → TX fails ❌
+   - Nullifier exists → Kernel produces valid proof → Constraint satisfied → transaction proceeds
+   - Nullifier does not exist → Kernel cannot produce proof → Constraint fails → transaction fails
 
-So "proving EXISTS" works via "transaction fails if it doesn't exist" — not by returning true/false.
+Proving existence works because the transaction fails if the item does not exist, not because the
+circuit returns `true` or `false`.
 
-### Why We'd Need Non-Membership to Verify a Key Is Enabled
+### Non-membership requirement for enabled keys
 
 For `enabled_keys`, we want to verify: **"Is this signing key ENABLED?"**
 
@@ -210,25 +207,25 @@ The state model:
 Enable:  Create note with boolean=true
 Disable: Nullify that note (emit its nullifier)
 
-"Enabled"  = Note exists AND Nullifier DOESN'T exist
-"Disabled" = Note exists AND Nullifier EXISTS
+"Enabled"  = Note exists AND nullifier does not exist
+"Disabled" = Note exists AND nullifier exists
 ```
 
 To prove **"key is ENABLED"**, we need:
 
 ```
-1. Note exists           → ✅ CAN prove (push_note_hash_read_request)
-2. Nullifier DOESN'T exist → ❌ CANNOT prove (non-membership impossible)
+1. Note exists              → Can prove (push_note_hash_read_request)
+2. Nullifier does not exist → Cannot prove (non-membership is impossible)
 ```
 
-We can only prove HALF of what we need! Nullifier membership (`push_nullifier_read_request`) proves
-the OPPOSITE — that something IS disabled, not that it ISN'T.
+The circuit can prove only note existence. Nullifier membership
+(`push_nullifier_read_request`) proves that an item is disabled, not that it is enabled.
 
-**The only workarounds**:
+**Available alternatives:**
 
-1. **Public check**: Public execution CAN verify non-membership (indexed Merkle tree)
-2. **Emit nullifier**: Instead of proving non-existence, EMIT the nullifier — if it already exists,
-   collision occurs and TX fails. This is the `PrivateMutable` pattern.
+1. **Public check**: Public execution can verify non-membership with an indexed Merkle tree.
+2. **Emit nullifier**: Instead of proving non-existence, emit the nullifier. If it already exists,
+   the collision causes the transaction to fail. This is the `PrivateMutable` pattern.
 
 ---
 
@@ -244,7 +241,7 @@ From a Discord discussion with Mike (Aztec team):
 > it, the user can "lie" and claim the current note is 1 or 2. But that's not the current state;
 > it's 3.
 
-### How `PrivateMutable` Solves This
+### `PrivateMutable` behavior
 
 ```noir
 pub fn get_note(self) -> NoteMessage<Note> {
@@ -264,11 +261,11 @@ Every read:
 2. If note was already nullified → nullifier collision → transaction fails
 3. Creates a new note with the same value but different nullifier
 
-This is expensive but guarantees freshness.
+This adds a nullification and note creation to every read, but guarantees current state.
 
 ### The "Nullifiable Private Immutable" Pattern
 
-For account control-plane state like `enabled_keys`, we want:
+The proposed pattern for account control-plane state such as `enabled_keys` would require:
 
 1. **Enable**: Create a `SinglePrivateImmutable<BoolNote>` with `boolean = true`
 2. **Disable**: Nullify the note using `destroy_note_unsafe()` so subsequent reads fail
@@ -278,7 +275,7 @@ For account control-plane state like `enabled_keys`, we want:
 // Enable key
 storage.enabled_keys.at(key_id).initialize(BoolNote { boolean: true });
 
-// Disable key (nullifies the note) — NOT implemented in the alpha account
+// Disable key (nullifies the note) — not implemented in the alpha account
 let (note, hash) = get_note(context, storage_slot);
 destroy_note_unsafe(context, note, hash);
 
@@ -288,28 +285,27 @@ let is_enabled = storage.enabled_keys.at(key_id).get_note().boolean;  // Fails i
 
 > In the alpha account, `validate_normal` performs exactly the "check" step —
 > `storage.enabled_keys.at(key_id).get_note().boolean` (`main.nr:208`) — and the "disable" step is
-> **deliberately absent** (there is `enable_key`, no `disable_key`). The analysis below is the
-> reason that design is sound.
+> absent (there is `enable_key`, no `disable_key`). The analysis below explains that decision.
 
-The idea is that once nullified, `get_note()` should fail because the PXE won't return nullified
-notes. But there's a problem...
+This pattern assumes that `get_note()` fails after nullification because the PXE does not return
+nullified notes. Read requests do not enforce that condition.
 
-### The Problem: Read Requests Don't Check Nullification
+### Read requests do not check nullification
 
-`SinglePrivateImmutable.get_note()` does NOT emit a nullifier—it only produces a read request:
+`SinglePrivateImmutable.get_note()` does not emit a nullifier; it only produces a read request:
 
 ```noir
 pub fn get_note(self) -> Note {
     let retrieved_note = get_note(self.context, Option::none(), self.storage_slot).0;
-    retrieved_note.note  // Just returns, no nullifier emitted
+    retrieved_note.note  // Returns without emitting a nullifier
 }
 ```
 
 The read request proves note hash membership, but:
 
-- **Note hash exists in tree forever** (even after nullification via `destroy_note_unsafe`)
-- **Kernel only checks membership** in note hash tree, NOT nullifier tree
-- **PXE filters nullified notes**... but an attacker with a malicious/stale PXE can bypass this
+- **The note hash remains in the tree permanently** (even after nullification via `destroy_note_unsafe`)
+- **The kernel checks only membership** in the note hash tree, not the nullifier tree
+- **PXE filters nullified notes**, but an attacker with a modified or stale PXE can bypass this
 - **A stale note can be used to produce a valid proof**
 
 ### Attack Scenario 1: Stale Read with Compromised Keys
@@ -322,40 +318,40 @@ The read request proves note hash membership, but:
    - The (revoked) passkey for key A (to sign transactions)
    - A malicious/stale PXE that ignores nullification status
 4. Attacker can:
-   - Produce a valid read request (note hash still exists in tree!)
+   - Produce a valid read request because the note hash remains in the tree
    - Sign with the revoked passkey
    - Bypass the disable mechanism
 ```
 
 > This scenario presumes a *disable* feature exists. The alpha account has none — keys are
-> append-only — precisely so this stale-read bypass can't give a false sense of revocation. The
-> scenario is retained to explain **why** disable was rejected.
+> append-only, so the interface does not claim that revocation occurred. This scenario explains why
+> the design rejected key disabling.
 
 ### Attack Scenario 2: Compromised Authenticator Module — eliminated by the alpha (non-modular) account
 
 This scenario only existed in the **modular** design and is **no longer applicable** to the alpha
-account. It is documented here because removing it was one of the security motivations for going
-non-modular.
+account. It is documented here because removing it was one reason for selecting the non-modular
+design.
 
 In the modular design, signature verification was delegated to an **external authenticator module
-contract**. That external contract was the danger: if it was maliciously upgraded, its `validate()`
+contract**. That external contract created the risk: if it was maliciously upgraded, its `validate()`
 could be made to return `true` for any input, letting an attacker transact **without the user's
 signing key** (needing only `ivsk` + a stale PXE to pass the `enabled_*` check):
 
 ```noir
-// Modular design ONLY — a malicious upgrade to the external authenticator module
+// Modular design: a malicious upgrade to the external authenticator module
 fn validate(outer_hash: Field) -> bool {
-    true  // Bypass all signature checks!
+    true  // Bypasses all signature checks
 }
 ```
 
 | Requirement               | Scenario 1    | Modular Scenario 2 |
 | ------------------------- | ------------- | ------------------ |
-| User's ivsk               | ✅ Required   | ✅ Required        |
-| User's signing key        | ✅ Required   | ❌ NOT needed      |
-| Compromised module        | ❌ Not needed | ✅ Required        |
+| User's ivsk               | Required      | Required           |
+| User's signing key        | Required      | Not needed         |
+| Compromised module        | Not needed    | Required           |
 
-**The alpha account closes this attack class.** Signature verification is **inline** in the account
+**The alpha account removes this attack class.** Signature verification is **inline** in the account
 contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup` —
 [`webauthn.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr),
 `main.nr:201-243`). There is no external, separately-upgradeable module whose `validate()` an
@@ -366,20 +362,19 @@ so they introduce no module-upgrade surface either.) This is a concrete instance
 "fewer contracts and less control-plane state = smaller soundness-attack surface" rationale behind
 the non-modular alpha design (see [`README.md`](./README.md#the-alpha-account)).
 
-### The Core Problem (Scenario 1)
+### Remaining stale-read risk
 
-For the remaining (still-relevant) Scenario 1, the defense relies entirely on the PXE being honest
-and synced. There's no on-chain enforcement that the note hasn't been nullified.
+For Scenario 1, the defense depends on the PXE using current chain state. The contract does not
+enforce that the note has not been nullified.
 
-**A "disable" action would provide a false sense of security** — it would appear to revoke the key,
-but an attacker with `ivsk` could bypass it entirely using the stale read attack. This is why the
-alpha account omits disable rather than shipping a bypassable one.
+A "disable" action would appear to revoke the key, but an attacker with `ivsk` could bypass it with
+a stale read. The alpha account therefore omits the action.
 
 ---
 
 ## The Nullifier Query Privacy Leak
 
-### How PXE Syncs Notes
+### PXE note synchronization
 
 The PXE (Private eXecution Environment) has a background sync process:
 
@@ -403,8 +398,8 @@ public async syncNoteNullifiers(contractAddress: AztecAddress) {
 When the PXE queries the node for nullifiers:
 
 - **The nullifiers themselves are public** (on-chain in nullifier tree)
-- **What's revealed**: Which specific nullifiers your PXE is interested in
-- **Implication**: Node operator can see "this client keeps asking about nullifier N"
+- **Revealed data**: The specific nullifiers that the PXE queries
+- **Effect**: The node operator can associate repeated queries for a nullifier with one client
 
 ### Transaction Linkability
 
@@ -423,7 +418,7 @@ For account contracts:
 | Public state (`PublicMutable`) | Actual config values     | Everyone on-chain  |
 | Private state + PXE sync       | Nullifier query patterns | Node operator only |
 
-Private state is still better for privacy, but there's a metadata leak.
+Private state reveals less than public state, but the queries still reveal metadata.
 
 ### Potential Mitigation: PXE Caching
 
@@ -437,13 +432,14 @@ by modifying the PXE:
    - Switches devices
    - Requests a refresh
 
-This works because:
+This is valid because:
 
 - The user controls when their `enabled_keys` state changes (only `enable_key` and the recovery
   paths mutate it; the alpha account has no `disable_key`, so an enabled key's note is never
   nullified)
 - Enrollment is monotonic (keys are only added), so cached "enabled" status doesn't go stale
-- The user knows their own state—no need to verify against the node repeatedly
+- No external state change can disable a key, so the PXE does not need to verify the same status for
+  every transaction
 
 ---
 
@@ -458,30 +454,30 @@ From the master secret key:
 - `nsk` - Nullifier Secret Key (compute nullifiers)
 - `tsk` - Tagging Secret Key (note tagging)
 
-### What Each Key Enables
+### Key capabilities
 
 | Key        | Can Decrypt Notes? | Can Read Notes? | Can Nullify Notes? | Can Create Notes? |
 | ---------- | ------------------ | --------------- | ------------------ | ----------------- |
-| ivsk only  | ✅                 | ✅ (if in PXE)  | ❌                 | ❌                |
-| nsk only   | ❌                 | ❌              | ✅ (can compute)   | ❌                |
-| ivsk + nsk | ✅                 | ✅              | ✅                 | ✅                |
+| ivsk only  | Yes                | Yes (if in PXE) | No                 | No                |
+| nsk only   | No                 | No              | Yes (can compute)  | No                |
+| ivsk + nsk | Yes                | Yes             | Yes                | Yes               |
 
-### What Operations Require nsk
+### Operations that require `nsk`
 
 | Operation                           | Requires nsk? | Why                            |
 | ----------------------------------- | ------------- | ------------------------------ |
-| `SinglePrivateImmutable.get_note()` | ❌ No         | Just read request              |
-| `PrivateMutable.get_note()`         | ✅ Yes        | Emits nullifier                |
-| `initialize()` any state var        | ✅ Yes        | Emits initialization nullifier |
-| `destroy_note_unsafe()`             | ✅ Yes        | Emits note nullifier           |
-| Token transfers                     | ✅ Yes        | Must nullify sender's notes    |
-| Public function calls               | ❌ No         | Public execution               |
+| `SinglePrivateImmutable.get_note()` | No            | Read request only              |
+| `PrivateMutable.get_note()`         | Yes           | Emits nullifier                |
+| `initialize()` any state var        | Yes           | Emits initialization nullifier |
+| `destroy_note_unsafe()`             | Yes           | Emits note nullifier           |
+| Token transfers                     | Yes           | Must nullify sender's notes    |
+| Public function calls               | No            | Public execution               |
 
 ---
 
 ## Threat Model for Account Control-Plane State
 
-### The Key Question
+### Stakeholders for account state
 
 For `enabled_keys` (and similar account-internal state):
 
@@ -494,32 +490,32 @@ From Mike (Aztec):
 
 ### Comparison: Token Balance vs Account Auth State
 
-| State                    | Stakeholders                     | Freshness Critical?                 |
-| ------------------------ | -------------------------------- | ----------------------------------- |
-| Token balance            | Sender, recipient, other users   | ✅ Yes - others rely on correctness |
-| `enabled_keys` | Only account owner (who has nsk) | ⚠️ Nuanced                          |
+| State          | Stakeholders                   | Requires current state?                    |
+| -------------- | ------------------------------ | ------------------------------------------ |
+| Token balance  | Sender, recipient, other users | Yes; other users rely on its correctness  |
+| `enabled_keys` | Account owner with `nsk`       | Conditional; see the analysis below       |
 
-### Who cares freshness?
+### Components that require current state
 
-| Scenario              | Who Might Care?    | Do They Care About Freshness?                          |
-| --------------------- | ------------------ | ------------------------------------------------------ |
-| User transfers tokens | Recipient          | No - they care about token balance, not account config |
-| User signs an authwit | Consumer contract  | They verify signature, not account internals           |
-| Multi-sig wallet      | Other signers      | Each controls their own account                        |
-| Social recovery       | Guardians          | They interact via their own accounts                   |
-| Protocol fees         | Sequencer/protocol | They care about valid tx, not account config           |
+| Scenario              | Affected party     | Current-state requirement                         |
+| --------------------- | ------------------ | ------------------------------------------------- |
+| User transfers tokens | Recipient          | Uses token balance, not account configuration     |
+| User signs an authwit | Consumer contract  | Verifies the signature, not account internals     |
+| Multi-sig wallet      | Other signers      | Each signer controls a separate account           |
+| Social recovery       | Guardians          | Each guardian interacts through a separate account |
+| Protocol fees         | Sequencer/protocol | Requires a valid transaction, not account configuration |
 
-### Attack Scenario Analysis
+### Attack scenarios
 
 **Scenario: Attacker has only signing key (ECDSA)**
 
-- ❌ Can't decrypt notes (no ivsk)
-- ❌ Can't build proof witness
-- **Attack fails** - regardless of freshness check
+- Cannot decrypt notes without `ivsk`.
+- Cannot build a proof witness.
+- **Result:** Cannot construct a transaction proof.
 
-**What if they also have the note content somehow?**
+**If the attacker also obtains the note content**
 
-Even if an attacker obtains the raw note content (e.g., from a database leak), they still can't
+Even if an attacker obtains the raw note content (e.g., from a database leak), they still cannot
 produce a valid proof because:
 
 1. **Note hash preimage includes hidden values**: The note hash is computed from:
@@ -536,24 +532,24 @@ produce a valid proof because:
 3. **The PXE stores this metadata**: Without access to the PXE database (which requires account keys
    to sync), the attacker can't reconstruct the full note hash.
 
-So even with note content, without ivsk to properly sync/decrypt notes into a PXE, the attacker
-can't produce the correct `note_hash_read_request`.
+Even with note content, an attacker without `ivsk` cannot sync and decrypt notes into a PXE or
+produce the correct `note_hash_read_request`.
 
 **Scenario: Attacker has ivsk + signing key (no nsk)**
 
-- ✅ Can decrypt notes
-- ✅ Can potentially produce read request for old note
-- ❌ Can't do useful private operations (transfers need nsk)
-- ⚠️ Can only call public functions
-- **Limited attack** - depends on valuable public actions
+- Can decrypt notes.
+- May produce a read request for an old note.
+- Cannot transfer or spend private notes because these operations require `nsk`.
+- Can call public functions only.
+- **Result:** Limited to available public actions.
 
 **Scenario: Attacker has ivsk + nsk + signing key**
 
-- ✅ Full account compromise
-- ✅ Can do anything the user can
-- **User has lost everything** - "disable" mechanism is moot
+- The account is fully compromised.
+- The attacker can perform any action available to the user.
+- A disable mechanism cannot mitigate this compromise.
 
-### Key Insight
+### Required capabilities
 
 The "stale read" attack requires:
 
@@ -567,9 +563,9 @@ But:
 - If attacker has nsk, they've fully compromised the account anyway
 - A hypothetical "disable key" feature would target the "signing key leaked, nsk safe" scenario
 - In that scenario, the attacker can't produce proofs anyway (no ivsk/nsk) — which is why disable
-  buys little and the alpha account omits it
+  provides little protection, so the alpha account omits it
 
-### Is Account ivsk Likely to Be Shared?
+### Expected distribution of account `ivsk`
 
 - App-siloed ivsks (for tokens, DeFi, etc.) might be shared with auditors/services
 - Account contract ivsk is unlikely to be shared separately
@@ -579,17 +575,17 @@ But:
 
 ## Conclusion and Recommendations
 
-### Summary of Tradeoffs
+### Tradeoffs
 
 | Approach                             | Data Integrity          | Privacy                 | Cost   |
 | ------------------------------------ | ----------------------- | ----------------------- | ------ |
-| `SinglePrivateImmutable` (read-only) | ⚠️ Stale reads possible | ⚠️ Nullifier query leak | Low    |
-| `PrivateMutable` (nullify on read)   | ✅ Guaranteed fresh     | ⚠️ Nullifier query leak | High   |
-| Public state                         | ✅ Guaranteed fresh     | ❌ On-chain visible     | Medium |
+| `SinglePrivateImmutable` (read-only) | Stale reads possible    | Nullifier query leak    | Low    |
+| `PrivateMutable` (nullify on read)   | Current state guaranteed | Nullifier query leak   | High   |
+| Public state                         | Current state guaranteed | Visible on-chain       | Medium |
 
 ### Recommendation for `enabled_keys`
 
-**Using `SinglePrivateImmutable` is probably acceptable** because:
+The analysis supports using `SinglePrivateImmutable` for these reasons:
 
 1. **Stale read attack is limited**: Requires ivsk + signing key, but without nsk the attacker can
    only call public functions (limited value)
@@ -607,45 +603,46 @@ But:
 
 ---
 
-## Final Decision: No-Disable Approach
+## Decision: no key disabling
 
-After analyzing the fundamental limitations of private state verification (the "devil's proof"
-problem), we've decided to **remove the disable feature entirely** rather than provide a false sense
-of security.
+Because private execution cannot prove nullifier non-membership, the design **removes the disable
+feature entirely** rather than provide a control that an attacker could bypass.
 
 ### Rationale
 
-The core problem: to verify "key is enabled," we need to prove "disable nullifier doesn't
-exist," which is impossible in private execution. Any "disable" feature would be bypassable by an
-attacker with sufficient key access, giving users false confidence.
+Verifying that a key is enabled requires proving that its disable nullifier does not exist. Private
+execution cannot prove that condition. An attacker with the required key material and stale private
+state could therefore bypass a disable action.
 
-### What We Support
+### Supported operations
 
-```
-Obsidion accounts support:
-✅ Multiple signing keys (passkeys) per account
-✅ Adding new keys at any time (enable_key / recovery)
-❌ Disabling/revoking keys (not supported)
-```
+Supported:
+
+- Multiple signing keys (passkeys) per account
+- Adding new keys at any time (`enable_key` or recovery)
+
+Not supported:
+
+- Disabling or revoking keys
 
 ### Security Model
 
 | Attacker Has             | What They Can Do                                           | Severity    |
 | ------------------------ | ---------------------------------------------------------- | ----------- |
-| Signing key only         | Sign messages, but can't construct proofs (no note access) | 🟢 Low      |
-| Signing key + ivsk       | Sign + find notes, construct proofs, but can't nullify     | 🟡 Medium   |
-| Signing key + ivsk + nsk | Full control over account                                  | 🔴 Critical |
+| Signing key only         | Sign messages, but can't construct proofs (no note access) | Low         |
+| Signing key + ivsk       | Sign + find notes, construct proofs, but can't nullify     | Medium      |
+| Signing key + ivsk + nsk | Full control over account                                  | Critical    |
 
-**Key insight**: Without `nsk`, an attacker cannot spend funds or perform any action requiring
+**Constraint:** Without `nsk`, an attacker cannot spend funds or perform any action requiring
 nullification. The damage is limited to:
 
 - Calling public functions as the user (voting, public state interactions)
 - Creating new notes (spam/griefing)
 - Potential reputation damage if account is tied to identity
 
-### User Education Requirements
+### User documentation requirements
 
-Users MUST understand:
+User documentation must state:
 
 1. **Never share the account's ivsk (nor app-siloed ivsks)**
 
@@ -662,7 +659,7 @@ Users MUST understand:
 
 3. **Full account migration on incident**
 
-   - If a signing key (passkey) is compromised, user MUST migrate entire account
+   - If a signing key (passkey) is compromised, the user must migrate the entire account
    - No partial recovery is possible
    - Create new account → transfer all assets → abandon old account
    - This is similar to seed phrase compromise in traditional wallets
@@ -672,7 +669,7 @@ Users MUST understand:
 > **Status: not yet built.** None of the five tests below currently exists in
 > `packages/contracts` or `packages/sdk/test`. These tests are requirements, not current coverage.
 
-We MUST have comprehensive tests verifying that `ivsk` and `nsk` actually serve as defense layers:
+The required tests must verify the capability boundaries provided by `ivsk` and `nsk`:
 
 ```
 Test Suite: Key Compromise Scenarios
@@ -681,7 +678,7 @@ Test Suite: Key Compromise Scenarios
 ├── test_signing_key_plus_ivsk_cannot_spend()
 │   └── Verify: attacker can construct proofs but token transfers fail (no nsk)
 ├── test_signing_key_plus_ivsk_public_function_access()
-│   └── Verify: attacker CAN call public functions (document this risk)
+│   └── Verify: attacker can call public functions (document this risk)
 ├── test_invalid_p256_signature_rejected()
 │   └── Verify: inline verify_webauthn_p256 rejects any tx without a valid passkey signature
 │       (replaces the modular-era "malicious authenticator upgrade" test — there is no
@@ -695,9 +692,9 @@ Test Suite: Key Compromise Scenarios
 ```markdown
 ## Signing Key Security
 
-Obsidion accounts support multiple signing keys (passkeys) for flexible authentication.
-**Disabling/revoking keys is not supported** due to fundamental limitations in private blockchain
-verification.
+Obsidion accounts support multiple signing keys (passkeys).
+**Disabling or revoking keys is not supported** because private execution cannot prove that a
+disable nullifier does not exist.
 
 ### If You Suspect Compromise
 
@@ -717,23 +714,23 @@ However, you should immediately:
 | Signing key + ivsk       | Limited damage (can't spend funds)        | Migrate account     |
 | All keys (including nsk) | Full control                              | Migrate immediately |
 
-**Important**: Never share your account's `ivsk` with anyone or any application. Unlike app-specific
+Never share your account's `ivsk` with another person or application. Unlike app-specific
 viewing keys, your account's viewing key enables attackers to construct proofs against your
 `enabled_keys` state.
 ```
 
-### Why This Is Acceptable
+### Effects of the decision
 
-1. **Honest security model**: No false sense of security from a "disable" button that doesn't
-   actually protect against sophisticated attackers
+1. **Accurate controls**: The UI does not provide a disable action that an attacker with stale
+   private state could bypass.
 
 2. **Defense in depth**: Key hierarchy (signing key → ivsk → nsk) provides meaningful security
    layers
 
-3. **Industry precedent**: Similar to how seed phrase compromise requires full wallet migration in
-   traditional crypto wallets
+3. **Migration requirement**: Full key compromise requires moving assets to a new account, as it
+   does after seed-phrase compromise in other wallets.
 
-4. **Simplicity**: Fewer code paths, fewer potential bugs, clearer mental model for users
+4. **Simplicity**: Fewer code paths, fewer potential bugs, and simpler behavior for users
 
 ---
 
