@@ -1,9 +1,13 @@
 /**
- * Payment-request → activity-feed row projection shared by mobile (Home pending tab + Activity)
- * and web (Activity + Home preview). Pending, non-expired requests, plus link requests a SIPA
- * deposit paid; platforms decorate the rows with their own action sets and avatar rendering.
+ * Payment-request → activity-feed row projection shared by mobile and web. Platforms decorate the
+ * rows with their own action sets and avatars. Fulfilled outgoing links keep a paid-link row;
+ * the matching verified receive is omitted from Activity and resolved only for "Paid by".
  */
+import type { ContactRow } from "../hooks/useContactsDirectory"
+import { resolveContactForTx, type TxContactDirectory } from "../core/txContactResolution"
 import type { PaymentRequest } from "../core/storages/RequestStorage"
+import type { Transaction } from "../types/transactions"
+import { isZeroAddress, validateAddress } from "./validate"
 
 export interface RequestRowView {
   id: string
@@ -34,38 +38,26 @@ export interface PaidLinkRowView {
   counterparty: string
   amount: string
   timestampMs: number
+  fulfillmentTxHash?: string
 }
 
-/**
- * Link requests a SIPA deposit paid. The deposit's own row is hidden in favour of these, so the
- * two must agree: a row appears only when the paying deposit is in `sipaTimeByAddress`. A link
- * settled some other way (an L2 send) keeps its transaction row instead.
- */
+/** Fulfilled outgoing link requests — the Activity stand-in for the collapsed SIPA deposit. */
 export function buildPaidLinkRows(
   requests: PaymentRequest[],
   sipaTimeByAddress: ReadonlyMap<string, number>,
 ): PaidLinkRowView[] {
-  return paidLinkRequests(requests, sipaTimeByAddress).map((r) => ({
-    id: r.id,
-    counterparty: "Requested via link",
-    amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
-    timestampMs: sipaTimeByAddress.get(r.sipaAddress!.toLowerCase())!,
-  }))
-}
-
-/** The rows `buildPaidLinkRows` renders — pass to the feed to hide the deposits they stand in for. */
-export function paidLinkRequests(
-  requests: PaymentRequest[],
-  sipaTimeByAddress: ReadonlyMap<string, number>,
-): PaymentRequest[] {
-  return requests.filter(
-    (r) =>
-      r.direction === "outgoing" &&
-      r.kind === "link" &&
-      r.status === "fulfilled" &&
-      !!r.sipaAddress &&
-      sipaTimeByAddress.has(r.sipaAddress.toLowerCase()),
-  )
+  return requests
+    .filter((r) => r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled")
+    .map((r) => {
+      const sipaTime = r.sipaAddress ? sipaTimeByAddress.get(r.sipaAddress.toLowerCase()) : undefined
+      return {
+        id: r.id,
+        counterparty: "Requested via link",
+        amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
+        timestampMs: sipaTime ?? r.createdAt,
+        fulfillmentTxHash: r.fulfillmentTxHash,
+      }
+    })
 }
 
 export function buildRequestRows(requests: PaymentRequest[], now: number): RequestRowView[] {
@@ -104,4 +96,69 @@ export function buildRequestRows(requests: PaymentRequest[], now: number): Reque
         direction: "in",
       }
     })
+}
+
+/** Lowercase fulfillment hashes for fulfilled outgoing link requests. */
+export function paidLinkFulfillmentHashes(
+  requests: ReadonlyArray<Pick<PaymentRequest, "direction" | "kind" | "status" | "fulfillmentTxHash">>,
+): Set<string> {
+  const hashes = new Set<string>()
+  for (const request of requests) {
+    if (request.direction !== "outgoing" || request.kind !== "link" || request.status !== "fulfilled") {
+      continue
+    }
+    const hash = request.fulfillmentTxHash?.toLowerCase()
+    if (hash) hashes.add(hash)
+  }
+  return hashes
+}
+
+/** Drop verified receives whose hash already fulfills a paid request link. */
+export function withoutPaidLinkReceives<T extends { action?: string; txHash?: string }>(
+  transactions: readonly T[],
+  hashes: ReadonlySet<string>,
+): T[] {
+  if (hashes.size === 0) return transactions.slice()
+  return transactions.filter(
+    (tx) => tx.action !== "receive" || !tx.txHash || !hashes.has(tx.txHash.toLowerCase()),
+  )
+}
+
+/** Request-link SIPAs render as the request row, not a generic deposit. */
+export function isRequestLinkedSipaDeposit(
+  record: { sipaAddress: string },
+  requests: ReadonlyArray<Pick<PaymentRequest, "sipaAddress">>,
+): boolean {
+  const addr = record.sipaAddress.toLowerCase()
+  return requests.some((request) => request.sipaAddress?.toLowerCase() === addr)
+}
+
+export interface PaidLinkPayer {
+  displayName: string
+  contact?: ContactRow
+}
+
+function payerDisplayName(from: string | undefined, contact: ContactRow | undefined): string | undefined {
+  if (contact) return contact.name
+  if (!from || isZeroAddress(from) || validateAddress(from)) return undefined
+  return from.startsWith("@") ? from : `@${from}`
+}
+
+/** Resolve who paid a fulfilled request link from its matching verified receive. */
+export function payerForPaidLink(
+  request: Pick<PaymentRequest, "fulfillmentTxHash">,
+  transactions: ReadonlyArray<Transaction>,
+  directory: TxContactDirectory,
+): PaidLinkPayer | undefined {
+  const hash = request.fulfillmentTxHash?.toLowerCase()
+  if (!hash) return undefined
+  const tx = transactions.find((row) => row.action === "receive" && row.txHash?.toLowerCase() === hash)
+  if (!tx) return undefined
+  const from = "from" in tx && typeof tx.from === "string" ? tx.from : undefined
+  const senderL2 =
+    "senderL2Address" in tx && typeof tx.senderL2Address === "string" ? tx.senderL2Address : undefined
+  const contact = resolveContactForTx(from ?? "", senderL2, directory)
+  const displayName = payerDisplayName(from, contact)
+  if (!displayName) return undefined
+  return { displayName, contact }
 }

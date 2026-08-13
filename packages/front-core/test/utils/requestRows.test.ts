@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest"
+import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import type { PaymentRequest } from "../../src/core/storages/RequestStorage"
-import { buildPaidLinkRows, buildRequestRows, paidLinkRequests } from "../../src/utils/requestRows"
+import type { Transaction } from "../../src/types/transactions"
+import {
+  buildPaidLinkRows,
+  buildRequestRows,
+  isRequestLinkedSipaDeposit,
+  paidLinkFulfillmentHashes,
+  payerForPaidLink,
+  withoutPaidLinkReceives,
+} from "../../src/utils/requestRows"
 
 const NOW = 1_800_000_000_000
 
@@ -111,8 +120,16 @@ describe("buildPaidLinkRows", () => {
     })
   })
 
-  it("labels a zero-amount link 'Any amount'", () => {
-    const sipa = "0xabc"
+  it("falls back to createdAt when no SIPA time is known", () => {
+    const [row] = buildPaidLinkRows(
+      [req({ direction: "outgoing", kind: "link", status: "fulfilled", contactTag: "", amount: 0 })],
+      new Map(),
+    )
+    expect(row.amount).toBe("Any amount")
+    expect(row.timestampMs).toBe(NOW - 60_000)
+  })
+
+  it("carries the fulfillment tx hash when present", () => {
     const [row] = buildPaidLinkRows(
       [
         req({
@@ -120,52 +137,123 @@ describe("buildPaidLinkRows", () => {
           kind: "link",
           status: "fulfilled",
           contactTag: "",
-          amount: 0,
-          sipaAddress: sipa,
-        }),
-      ],
-      new Map([[sipa, NOW]]),
-    )
-    expect(row.amount).toBe("Any amount")
-  })
-
-  // The paying deposit's own row is hidden in favour of this one, so a row without a matching
-  // deposit would double-count a link settled over L2 — and hide nothing in exchange.
-  it("emits nothing for a fulfilled link no SIPA deposit paid", () => {
-    const rows = buildPaidLinkRows(
-      [
-        req({ direction: "outgoing", kind: "link", status: "fulfilled", contactTag: "" }),
-        req({
-          direction: "outgoing",
-          kind: "link",
-          status: "fulfilled",
-          contactTag: "",
-          sipaAddress: "0xabc",
+          fulfillmentTxHash: "0xAbC",
         }),
       ],
       new Map(),
     )
-    expect(rows).toEqual([])
+    expect(row.fulfillmentTxHash).toBe("0xAbC")
   })
+})
 
-  it("paidLinkRequests returns exactly the rows buildPaidLinkRows renders", () => {
-    const sipa = "0xabc"
-    const requests = [
+const TX = "0x" + "ab".repeat(32)
+const OTHER = "0x" + "cd".repeat(32)
+const L2 = "0x" + "11".repeat(32)
+
+const alice: ContactRow = {
+  id: "alice",
+  name: "Alice",
+  tag: "alice",
+  address: L2,
+  addressKind: "aztec-l2",
+}
+
+function directory(rows: ContactRow[]) {
+  return {
+    contacts: rows,
+    lookup: (idOrTag: string) => rows.find((c) => c.id === idOrTag || c.tag === idOrTag),
+  }
+}
+
+function receive(from: string, hash = TX): Transaction {
+  return {
+    action: "receive",
+    status: "success",
+    timestamp: NOW,
+    txHash: hash,
+    from,
+    senderL2Address: L2,
+    token: {
+      address: "0x" + "aa".repeat(32),
+      name: "BOLD",
+      symbol: "BOLD",
+      decimals: 18,
+      logo: "",
+      amount: 50.25,
+      price: 1,
+    },
+  }
+}
+
+describe("paidLinkFulfillmentHashes", () => {
+  it("collects lowercase hashes for fulfilled outgoing links only", () => {
+    const hashes = paidLinkFulfillmentHashes([
       req({
         id: "paid",
         direction: "outgoing",
         kind: "link",
         status: "fulfilled",
-        sipaAddress: sipa,
+        contactTag: "",
+        fulfillmentTxHash: TX.toUpperCase(),
       }),
-      req({ id: "pending", direction: "outgoing", kind: "link", sipaAddress: "0xdef" }),
-    ]
-    const times = new Map([
-      [sipa, NOW],
-      ["0xdef", NOW],
+      req({ id: "pending", direction: "outgoing", kind: "link", contactTag: "", fulfillmentTxHash: OTHER }),
+      req({ id: "contact", direction: "outgoing", status: "fulfilled", fulfillmentTxHash: OTHER }),
+      req({ id: "no-hash", direction: "outgoing", kind: "link", status: "fulfilled", contactTag: "" }),
     ])
-    expect(paidLinkRequests(requests, times).map((r) => r.id)).toEqual(
-      buildPaidLinkRows(requests, times).map((r) => r.id),
+    expect([...hashes]).toEqual([TX])
+  })
+})
+
+describe("withoutPaidLinkReceives", () => {
+  it("drops receives whose hash fulfills a paid link and keeps everything else", () => {
+    const send: Transaction = { ...receive("bob", OTHER), action: "send" }
+    const kept = withoutPaidLinkReceives(
+      [receive("alice"), receive("bob", OTHER), send],
+      new Set([TX]),
     )
+    expect(kept.map((tx) => tx.txHash)).toEqual([OTHER, OTHER])
+    expect(kept.map((tx) => tx.action)).toEqual(["receive", "send"])
+  })
+
+  it("is a no-op when no paid-link hashes exist", () => {
+    const txs = [receive("alice")]
+    expect(withoutPaidLinkReceives(txs, new Set())).toEqual(txs)
+  })
+})
+
+describe("payerForPaidLink", () => {
+  const paid = req({
+    direction: "outgoing",
+    kind: "link",
+    status: "fulfilled",
+    contactTag: "",
+    fulfillmentTxHash: TX,
+  })
+
+  it("resolves a saved contact name from the matching receive", () => {
+    expect(payerForPaidLink(paid, [receive("alice")], directory([alice]))).toEqual({
+      displayName: "Alice",
+      contact: alice,
+    })
+  })
+
+  it("falls back to @tag when the sender is unsaved", () => {
+    expect(payerForPaidLink(paid, [receive("bob")], directory([]))).toEqual({
+      displayName: "@bob",
+      contact: undefined,
+    })
+  })
+
+  it("returns undefined when the receive has not landed (SIPA / in-flight)", () => {
+    expect(payerForPaidLink(paid, [], directory([]))).toBeUndefined()
+    expect(payerForPaidLink({ fulfillmentTxHash: undefined }, [receive("alice")], directory([]))).toBeUndefined()
+  })
+})
+
+describe("isRequestLinkedSipaDeposit", () => {
+  it("matches SIPA address case-insensitively", () => {
+    expect(isRequestLinkedSipaDeposit({ sipaAddress: "0xAbC" }, [{ sipaAddress: "0xabc" }])).toBe(true)
+    expect(isRequestLinkedSipaDeposit({ sipaAddress: "0xdead" }, [{ sipaAddress: "0xabc" }])).toBe(false)
+    expect(isRequestLinkedSipaDeposit({ sipaAddress: "0xabc" }, [])).toBe(false)
   })
 })
