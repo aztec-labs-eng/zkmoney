@@ -1,6 +1,7 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   RequestLinkMintError,
+  RequestStorage,
   useAssetContext,
   useAztecContext,
   type MintedRequestLink,
@@ -19,8 +20,6 @@ import {
 import { useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
@@ -71,7 +70,7 @@ export function NewRequestLinkScreen() {
           durationMs: parsedDays * MS_PER_DAY,
           now: Date.now(),
         },
-        getRequestStorage(new WebStorageAdapter()),
+        RequestStorage.get(),
       )
       setResult(minted)
     } catch (cause) {
