@@ -4,13 +4,13 @@
  * (add-contact confirm, handshake verifyTag) refetches — a manifest rotated between resolution and
  * commit surfaces as staleRollup instead of persisting the stale record.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const ZERO = "0x0000000000000000000000000000000000000000"
 const L2_ADDRESS = `0x${"11".repeat(32)}`
-const MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
+const MANIFEST_URL = "http://oxide-manifest.test/sandbox.json"
 
 // Mutable stubs the mocked viem client and fetch read on every call.
 const state = vi.hoisted(() => ({
@@ -79,6 +79,13 @@ beforeEach(() => {
   state.recordRollupVersion = 4n
   state.manifestRollupVersion = "4"
   state.manifestFetches = 0
+  // The binder reads `getConfig()`, whose oxide pointer comes from `VITE_OXIDE_*` alone.
+  vi.stubEnv("VITE_OXIDE_MANIFEST_URL", MANIFEST_URL)
+  vi.stubEnv("VITE_OXIDE_VERSION", "v4")
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe("web registry resolution binder", () => {

@@ -1,11 +1,12 @@
 // @vitest-environment node
 /**
- * The boot bridge: `VITE_CONFIG_PROFILE_URL` picks between profile mode and the address-registry
- * boot, and the config it seeds is what every synchronous `getConfig()` consumer reads.
+ * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
+ * contract snapshot, and the config it seeds is what every synchronous `getConfig()` consumer
+ * reads.
  */
 import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getConfig, loadConfig, resolveBootConfig } from "../src/config/env"
+import { getConfig, resolveBootConfig } from "../src/config/env"
 import { analyticsUrl } from "../src/lib/analytics"
 
 const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
@@ -96,27 +97,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("registry mode", () => {
-  it("seeds today's config and options, and never fetches", async () => {
+describe("a missing profile URL", () => {
+  it("is fatal before anything is fetched", async () => {
     const fetchImpl = serve(sandboxProfile())
-    const result = await boot({}, fetchImpl)
 
-    expect(result.config).toEqual(loadConfig({}))
-    expect(result.contractServiceOptions).toEqual({
-      useHardcodedArtifact: true,
-      addressRegistryURL: "http://localhost:8082/addresses/latest.json",
-      oxideEnvProfile: { manifestUrl: "http://localhost:8082/oxide/sandbox.json", version: "v4" },
-    })
-    expect(result.zkJwtVkeySkew).toBe(false)
-    expect(getConfig()).toBe(result.config)
+    await expect(boot({}, fetchImpl)).rejects.toThrow(/VITE_CONFIG_PROFILE_URL/)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it("an expected profile id alone stays inert — unsetting the URL is the revert", async () => {
+  it("an expected profile id alone enables nothing", async () => {
     const fetchImpl = serve(sandboxProfile())
-    const result = await boot({ VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }, fetchImpl)
 
-    expect(result.contractServiceOptions.source).toBeUndefined()
+    await expect(boot({ VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox" }, fetchImpl)).rejects.toThrow(
+      /VITE_CONFIG_PROFILE_URL/,
+    )
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 })
@@ -135,8 +129,6 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.config?.contracts.paylinkDirect).toEqual({
       classId: F32(106),
     })
-    // The registry is not a source in profile mode.
-    expect(result.contractServiceOptions.addressRegistryURL).toBeUndefined()
   })
 
   it("an explicitly-set VITE_* still wins over the profile", async () => {
@@ -262,7 +254,6 @@ describe("a deployed bundle's empty-string env", () => {
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
     VITE_ACCOUNT_SERVICE_URL: "",
-    VITE_REGISTRY_URL: "",
     VITE_OXIDE_MANIFEST_URL: "",
     VITE_OXIDE_VERSION: "",
   }
@@ -286,8 +277,7 @@ describe("a deployed bundle's empty-string env", () => {
 })
 
 describe("degradations", () => {
-  it("a profile for another network boots the registry path with a warning", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  it("a profile for another network is fatal", async () => {
     const profile = sandboxProfile() as Record<string, any>
     profile.network = "testnet"
     profile.shared.l1ChainId = 11155111
@@ -302,14 +292,7 @@ describe("degradations", () => {
       oxide: { ...profile.versions.v5.oxide, manifestUrl: "https://manifest.example/staging.json" },
     }
 
-    const result = await boot(PROFILE_ENV, serve(profile))
-
-    expect(result.contractServiceOptions).toEqual({
-      useHardcodedArtifact: true,
-      addressRegistryURL: "http://localhost:8082/addresses/latest.json",
-      oxideEnvProfile: { manifestUrl: "http://localhost:8082/oxide/sandbox.json", version: "v4" },
-    })
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('is for network "testnet"'))
+    await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
   })
 
   it("vkey skew is reported and boot proceeds", async () => {

@@ -736,15 +736,6 @@ jobs:
         run: pnpm test:e2e
         working-directory: packages/web-wallet
 
-      # The address-registry boot is what the deployed slots run until the profile rollout lands,
-      # and Vite bakes VITE_* at build time — so it needs its own build, not a re-run of the one
-      # above. `test:e2e:smoke` sets E2E_REGISTRY_MODE.
-      - name: Run e2e smoke against a registry-mode build
-        env:
-          VITE_PROVER_ENABLED: "false"
-        run: pnpm test:e2e:smoke
-        working-directory: packages/web-wallet
-
       - name: Upload Playwright report + sandbox logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

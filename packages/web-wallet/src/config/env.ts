@@ -1,13 +1,8 @@
 import { Network } from "@obsidion/sdk"
-import {
-  ProfileNetworkMismatchError,
-  resolveWalletProfile,
-  type WalletProfileBoot,
-} from "@obsidion/config-service"
+import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-service"
 import {
   GENERATIONS,
   l1ChainIdForNetwork,
-  OXIDE_ENV_PROFILES,
   OXIDE_VERSION_ALLOWLIST,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -19,10 +14,6 @@ import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
-  /** address-registry base URL — `/addresses/*` and, on sandbox, `/oxide/sandbox.json`. */
-  registryUrl: string
-  /** The pointer URL ContractService resolves to the versioned address document. */
-  addressRegistryUrl: string
   /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
    * address overlay, tag resolution, a1 onboarding and the SIPA rail alike.
@@ -102,34 +93,25 @@ export function l1ChainFor(chainId: number): Chain {
 }
 
 /**
- * Sandbox has no baked profile — its manifest is whatever the local
- * address-registry serves. Every other network takes the shipped
- * `OXIDE_ENV_PROFILES` entry, and `VITE_OXIDE_*` overrides any of it (a
- * locally-served manifest copy, or a different oxide stream, without a rebuild).
+ * The oxide pointer, from `VITE_OXIDE_*` alone. Profile boot seeds these from the version's
+ * pointer before `loadConfig` runs (`versionOxideEnv`); an explicitly-set var still wins.
  */
 function resolveOxideProfile(
   env: Record<string, string | undefined>,
   network: Network,
-  registryUrl: string,
 ): OxideEnvProfile {
-  const baked =
-    network === Network.SANDBOX
-      ? // "v4" is the key `deploySandboxOxide.ts` writes into the local manifest's
-        // `versions` map — an oxide stream label, unrelated to the aztec version.
-        { manifestUrl: `${registryUrl}/oxide/sandbox.json`, version: "v4" }
-      : OXIDE_ENV_PROFILES[network]
-  const manifestUrl = env.VITE_OXIDE_MANIFEST_URL || baked?.manifestUrl
-  const version = env.VITE_OXIDE_VERSION || baked?.version
+  const manifestUrl = env.VITE_OXIDE_MANIFEST_URL
+  const version = env.VITE_OXIDE_VERSION
   if (!manifestUrl || !version) {
     throw new Error(
-      `No oxide manifest profile for network "${network}" — set VITE_OXIDE_MANIFEST_URL ` +
+      `No oxide manifest pointer for network "${network}" — set VITE_OXIDE_MANIFEST_URL ` +
         `and VITE_OXIDE_VERSION. Tag resolution, onboarding and the token address all read it.`,
     )
   }
   return {
     manifestUrl,
     version,
-    expectedGitSha: env.VITE_OXIDE_EXPECTED_GIT_SHA || baked?.expectedGitSha,
+    expectedGitSha: env.VITE_OXIDE_EXPECTED_GIT_SHA || undefined,
   }
 }
 
@@ -204,14 +186,11 @@ export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
 ): WebWalletConfig {
   const network = resolveNetwork(env)
-  const registryUrl = env.VITE_REGISTRY_URL ?? "http://localhost:8082"
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
     nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
-    registryUrl,
-    addressRegistryUrl: env.VITE_ADDRESS_REGISTRY_URL ?? `${registryUrl}/addresses/latest.json`,
-    oxideProfile: resolveOxideProfile(env, network, registryUrl),
+    oxideProfile: resolveOxideProfile(env, network),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
@@ -257,18 +236,6 @@ export interface WebBootConfig {
   zkJwtVkeySkew: boolean
 }
 
-function registryBoot(config: WebWalletConfig): WebBootConfig {
-  return {
-    config,
-    contractServiceOptions: {
-      useHardcodedArtifact: true,
-      addressRegistryURL: config.addressRegistryUrl,
-      oxideEnvProfile: config.oxideProfile,
-    },
-    zkJwtVkeySkew: false,
-  }
-}
-
 /**
  * Profile values fill the fields whose `VITE_*` override is unset: an explicitly-set var still
  * wins, the profile serves the normal case, and the built-in localhost defaults sit below both.
@@ -312,9 +279,9 @@ function mergeProfileConfig(
 }
 
 /**
- * `loadConfig` demands an oxide pointer and only testnet bakes one, so a mainnet profile build
- * would throw before the document it needs could supply it. The version's pointer stands in, and an
- * explicit `VITE_OXIDE_*` still wins — the same precedence `mergeProfileConfig` then applies.
+ * `loadConfig` demands an oxide pointer and no build bakes one, so it cannot run until the
+ * version has supplied it. The version's pointer stands in, and an explicit `VITE_OXIDE_*` still
+ * wins — the same precedence `mergeProfileConfig` then applies.
  */
 function versionOxideEnv(
   env: Record<string, string | undefined>,
@@ -388,59 +355,40 @@ function assertPointerUsable(
 }
 
 /**
- * The app's one boot path, and the mode switch: `VITE_CONFIG_PROFILE_URL` set means the config
- * profile supplies the endpoints and the contract snapshot, unset means the address-registry boot.
- * The URL is the mode switch and unsetting it is the whole revert: `VITE_CONFIG_EXPECTED_PROFILE_ID`
- * is inert alone, but a URL without it is a fatal misconfiguration rather than a fallback.
+ * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the config profile that supplies the
+ * endpoints and the contract snapshot, and a build without it does not boot.
+ * `VITE_CONFIG_EXPECTED_PROFILE_ID` is inert alone, but a URL without it is a fatal
+ * misconfiguration rather than a fallback.
  *
  * Seeds `getConfig()` before returning: onboarding, the L1 clients and XMTP all read it
  * synchronously and no provider option reaches them.
- *
- * Only a profile for another network degrades to the registry path — a build pointed at a profile
- * it cannot resolve must fail loudly instead of running on defaults nobody chose.
  */
-/**
- * The registry boot, resolved synchronously — it reads env and nothing else. Returns undefined when
- * a profile URL is set, which is the only case that needs the async path. This is what keeps the
- * unset bridge byte-identical down to the render sequence: no gate, no splash frame, and a config
- * throw still propagates to the root error boundary as it always did.
- */
-export function resolveRegistryBootConfig(
-  env: Record<string, string | undefined> = import.meta.env,
-): WebBootConfig | undefined {
-  if (env.VITE_CONFIG_PROFILE_URL) return undefined
-  return seed(registryBoot(loadConfig(env)))
-}
-
 export async function resolveBootConfig(
   input: ResolveBootConfigInput = {},
 ): Promise<WebBootConfig> {
   const env = input.env ?? import.meta.env
 
   const profileUrl = env.VITE_CONFIG_PROFILE_URL
-  if (!profileUrl) return seed(registryBoot(loadConfig(env)))
+  if (!profileUrl) {
+    throw new Error(
+      "VITE_CONFIG_PROFILE_URL is not set — the wallet boots from a config profile and has no " +
+        "other address source.",
+    )
+  }
 
-  // Read the network without building the whole config: mainnet bakes no oxide pointer, so
-  // `loadConfig` cannot run until the version has supplied one.
+  // Read the network without building the whole config: `loadConfig` needs the oxide pointer the
+  // version supplies.
   const network = resolveNetwork(env)
 
-  let boot: WalletProfileBoot
-  try {
-    boot = await resolveWalletProfile({
-      profileUrl,
-      expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
-      network,
-      expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
-      expectedRollupVersion: compiledRollupVersion(network),
-      fetchImpl: input.fetchImpl,
-      now: input.now,
-    })
-  } catch (e) {
-    if (!(e instanceof ProfileNetworkMismatchError)) throw e
-    console.warn(`[bootConfig] ${e.message} — booting from the address registry instead`)
-    // Strict on purpose: a build with nothing baked to fall back to must say so, not boot blank.
-    return seed(registryBoot(loadConfig(env)))
-  }
+  const boot: WalletProfileBoot = await resolveWalletProfile({
+    profileUrl,
+    expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
+    network,
+    expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
+    expectedRollupVersion: compiledRollupVersion(network),
+    fetchImpl: input.fetchImpl,
+    now: input.now,
+  })
 
   if (boot.zkJwtVkeySkew) {
     console.error(
