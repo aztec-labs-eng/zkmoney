@@ -7,6 +7,7 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
+  RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -42,8 +43,8 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
-import { contactsWriteLock } from "./platform/storage/contactsLock"
-import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
+import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
+import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
@@ -58,7 +59,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
  */
 function createAppServices() {
   const config = getConfig()
-  const storageAdapter = new WebStorageAdapter()
+  const storageAdapter = webStorage
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -70,6 +71,8 @@ function createAppServices() {
   // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
   // Registry's log, so it is seeded here purely so later get() calls need no adapter.
   NameClaimStore.get(storageAdapter)
+  // P2P payment requests — the receiver writes and the request UI observe the same instance.
+  RequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,

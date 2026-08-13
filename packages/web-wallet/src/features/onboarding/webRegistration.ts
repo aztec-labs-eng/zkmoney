@@ -28,7 +28,7 @@ import type { Address, Hex, PublicClient } from "viem"
 import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
@@ -37,11 +37,11 @@ import {
 } from "../identity/walletIdentity"
 
 export function getPendingStore(): PendingRegistrationStore {
-  return PendingRegistrationStore.get(new WebStorageAdapter())
+  return PendingRegistrationStore.get(webStorage)
 }
 
 function getNameClaimStore(): NameClaimStore {
-  return NameClaimStore.get(new WebStorageAdapter())
+  return NameClaimStore.get(webStorage)
 }
 
 // ── Detection settle signal ────────────────────────────────────────────────────

@@ -1254,9 +1254,11 @@ decode as 6.
 
 - **Storage:** `IStorageAdapter` interface plus `AccountStorage`, `TransactionStorage`,
   `BalanceStorage`, `TokenStorage`, `TokenPriceStorage`, `ContactStorage`, `SIPADepositStore`,
-  `WithdrawalStorage`, `TxRaceStorage`, `PendingTxStore`, `RequestStorage` (the
-  `IStorageAdapter`-backed payment-request store, consumed by web and — via a thin wrapper in
-  `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter — by mobile, which also
+  `WithdrawalStorage` (which also owns `newWithdrawalLocalId`, the `wdraw_*` record-key generator),
+  `TxRaceStorage`, `PendingTxStore`, `RequestStorage` (the `IStorageAdapter`-backed payment-request
+  store, carrying the same `static get(storage?, lock?)` singleton convention as its siblings —
+  web seeds it at app boot; mobile still reaches it via a thin wrapper in
+  `wallet-mobile/src/utils/requestStorage.ts` over the AsyncStorage adapter, and also
   imports the `PaymentRequest` type family from here). `EncryptedStorageAdapter` wraps any adapter
   with derived-key encryption. `IStorageAdapter` carries an optional `subscribe(key, cb)`
   seam for cross-context write notification, and `ContactStorage.get` accepts an optional injected
@@ -1327,7 +1329,8 @@ decode as 6.
   handle binding, supply the hyphen. The `rollupVersion` guard (`staleRollup` on mismatch) restores the legacy
   server-side rollup-scoping 404, a zero-address read is a permanent `notFound`, and a transport
   failure throws (retryable) — preserving the `ITagForwardResolver` null-is-permanent /
-  throw-is-deferred contract callers depend on. Every recipient-side call site now reads through
+  throw-is-deferred contract callers depend on (front-core's `createTagForwardResolver` factory
+  performs that narrowing once; platforms supply only their resolver binding). Every recipient-side call site now reads through
   this resolver — send-to-tag, add-contact, QR-handshake
   verify, and the XMTP incoming-transfer sender check on mobile all consume it through the shared
   front-core `resolveTagViaRegistry` / `isTagRegisteredOnRegistry` helpers, which load the manifest
