@@ -53,6 +53,8 @@ export interface MintRequestLinkArgs {
   noteInput: string
   durationMs: number
   now: number
+  /** Self-broadcast L1 SIPA. Optional on the v3 fragment. */
+  sipaAddress?: string
 }
 
 export interface MintedRequestLink {
@@ -71,9 +73,9 @@ export class RequestLinkMintError extends Error {
 }
 
 /**
- * Rebuild a shareable v3 URL from a persisted outgoing link request. The mint-time tag wins so a
+ * Rebuild a shareable URL from a persisted outgoing link request. The mint-time tag wins so a
  * later rename cannot change the original request identity; `currentRequesterTag` supports older
- * rows that predate the persisted requester identity.
+ * rows that predate the persisted requester identity. A stored SIPA is written back onto the v3 fragment.
  */
 export function buildRequestShareUrl(
   request: PaymentRequest,
@@ -96,6 +98,7 @@ export function buildRequestShareUrl(
       ...(request.note !== undefined && { note: request.note }),
       ...(request.expiresAt !== undefined && { expiresAt: request.expiresAt }),
       networkId: request.networkId,
+      ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
     })
     return requestLinkUrl(baseUrl, fragment)
   } catch {
@@ -132,6 +135,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     note,
     expiresAt,
     networkId: args.networkId,
+    sipaAddress: args.sipaAddress,
   })
 
   const row: PaymentRequest = {
@@ -151,6 +155,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     networkId: args.networkId,
     requesterTag: args.requesterTag,
     requesterAddress: args.requesterAddress,
+    sipaAddress: args.sipaAddress,
   }
 
   return {

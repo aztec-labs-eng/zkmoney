@@ -15,6 +15,7 @@ const NOW = 1_800_000_000_000
 const FIELD_ID = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
 const REQUESTER_ADDRESS = `0x${"2c".repeat(32)}`
+const SIPA_ADDRESS = `0x${"3d".repeat(20)}`
 const PROD_BASE = "https://paylink.zk.money"
 const TEST_BASE = "https://paylink.test.zk.money"
 
@@ -61,6 +62,13 @@ describe("mintRequestLink", () => {
       expiresAt: NOW + 7 * 86_400_000,
     })
     expect(packet.amountAtomic).toBe(12_500_000_000_000_000_000n)
+    expect(packet.sipaAddress).toBeUndefined()
+  })
+
+  it("embeds a SIPA on the v3 fragment when one is supplied", () => {
+    const minted = mintRequestLink(args({ sipaAddress: SIPA_ADDRESS }))
+    expect(minted.row.sipaAddress).toBe(SIPA_ADDRESS)
+    expect(decodeRequestInline(minted.url.split("#")[1]).sipaAddress).toBe(SIPA_ADDRESS)
   })
 
   it("uses the caller-supplied landing base URL", () => {
@@ -146,6 +154,11 @@ describe("buildRequestShareUrl", () => {
       note: "lunch",
       networkId: "0xrollup",
     })
+  })
+
+  it("rebuilds a v3 URL that still carries the SIPA", () => {
+    const url = buildRequestShareUrl(storedRow({ sipaAddress: SIPA_ADDRESS }), "alice", PROD_BASE)
+    expect(decodeRequestInline(url!.split("#")[1]).sipaAddress).toBe(SIPA_ADDRESS)
   })
 
   it("uses the current tag only as a fallback for legacy rows", () => {

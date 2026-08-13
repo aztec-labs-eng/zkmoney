@@ -45,6 +45,8 @@ export interface PaymentRequest {
   requesterTag?: string
   /** Requester's L2 address at mint time. */
   requesterAddress?: string
+  /** Self-broadcast L1 SIPA at mint time — rebuilt into the share URL. */
+  sipaAddress?: string
 }
 
 interface StoredShape {

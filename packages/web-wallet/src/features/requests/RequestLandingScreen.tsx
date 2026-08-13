@@ -6,8 +6,9 @@
  * With a local identity the packet validates (legacy links tolerated) and the
  * flow hands off to the existing contact send screen with the request in
  * router state. Without one it renders the accountless surface: a SIPA
- * deposit-QR payment panel (left) beside the existing claim wizard (right) —
- * pay the requester from any L1 wallet, or sign up and pay privately over L2.
+ * deposit-QR payment panel (left) beside the existing claim wizard (right).
+ * A packet with `sipaAddress` already carries the self-broadcast SIPA, so the QR paints from
+ * the fragment; packets without one still CCIP-resolve at consume time.
  * The requester is NOT notified of an L1 payment (no XMTP without an account; a
  * SIPA sweep is not an L2 transfer event) — the money still arrives.
  */
@@ -143,6 +144,7 @@ type PanelState =
 /** No-account surface: SIPA deposit QR panel (left) + the /claim wizard (right). */
 function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const { copied, copy } = useCopy()
+  const embeddedSipa = packet.sipaAddress
   const [state, setState] = useState<PanelState>({ kind: "loading" })
   const [attempt, setAttempt] = useState(0)
   // Single-flight: racing two CCIP resolves would fork the flow across two addresses.
@@ -151,6 +153,10 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const decimals = packet.tokenDecimals ?? 6
   const symbol = packet.tokenSymbol ?? "zkUSD"
   const amountDisplay = requestAmountDisplay(packet)
+  const sipaAddress =
+    state.kind === "resolved" ? state.result.sipaAddress : (embeddedSipa ?? undefined)
+  const paymentUri = state.kind === "resolved" ? state.result.paymentUri : sipaAddress
+  const tagWarning = state.kind === "resolved" ? state.result.tagWarning : undefined
 
   useEffect(() => {
     if (inFlight.current) return
@@ -173,7 +179,9 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
-          ...(config.network === "sandbox" ? { ccipRead: { request: sandboxCcipRequest } } : {}),
+          ...(config.network === "sandbox" && !packet.sipaAddress
+            ? { ccipRead: { request: sandboxCcipRequest } }
+            : {}),
         }) as PublicClient
         const result = await resolveAccountlessRequest(packet, {
           tuple,
@@ -197,6 +205,8 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   }, [packet, attempt])
 
   const feeDisplay = (fee: bigint) => `${formatUnits(fee, decimals)} ${symbol}`
+  const showQr = !!paymentUri && state.kind !== "problem"
+  const waitingOnCcip = !embeddedSipa && state.kind === "loading"
 
   return (
     <div className="ww-onboard ww-onboard--request">
@@ -223,7 +233,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             )}
           </div>
 
-          {state.kind === "loading" && (
+          {waitingOnCcip && (
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Spinner />
               <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
@@ -238,7 +248,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             </div>
           )}
 
-          {state.kind === "error" && (
+          {state.kind === "error" && !embeddedSipa && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
               <div style={{ color: "var(--accent-pink)", fontSize: 14 }}>{state.message}</div>
               {state.retryable && (
@@ -247,7 +257,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             </div>
           )}
 
-          {state.kind === "resolved" && (
+          {showQr && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 400 }}>
               <div
                 aria-label="Payment QR code"
@@ -258,10 +268,10 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
                   overflow: "hidden",
                   background: "#fff",
                 }}
-                dangerouslySetInnerHTML={{ __html: renderSVG(state.result.paymentUri) }}
+                dangerouslySetInnerHTML={{ __html: renderSVG(paymentUri) }}
               />
               <button
-                onClick={() => void copy(state.result.sipaAddress)}
+                onClick={() => sipaAddress && void copy(sipaAddress)}
                 style={{
                   background: "none",
                   border: "1px solid var(--border-hairline)",
@@ -276,16 +286,36 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
                 }}
                 title="Copy address"
               >
-                {copied ? "Copied" : state.result.sipaAddress}
+                {copied ? "Copied" : sipaAddress}
               </button>
-              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                {amountDisplay
-                  ? `Send ${formatUnits(state.result.grossAtomic, decimals)} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(state.result.feeAtomic)} network deposit fee.`
-                  : `Send any amount above ${feeDisplay(state.result.feeAtomic)} — that much is kept as the deposit fee, and anything at or below it is lost.`}
-                {amountDisplay && state.result.feeAtomic >= packet.amountAtomic && (
-                  <> Note: the deposit fee exceeds the requested amount.</>
-                )}
-              </div>
+              {state.kind === "resolved" ? (
+                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                  {amountDisplay
+                    ? `Send ${formatUnits(state.result.grossAtomic, decimals)} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(state.result.feeAtomic)} network deposit fee.`
+                    : `Send any amount above ${feeDisplay(state.result.feeAtomic)} — that much is kept as the deposit fee, and anything at or below it is lost.`}
+                  {amountDisplay && state.result.feeAtomic >= packet.amountAtomic && (
+                    <> Note: the deposit fee exceeds the requested amount.</>
+                  )}
+                </div>
+              ) : (
+                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                  One-time address — send from any Ethereum wallet.
+                </div>
+              )}
+              {tagWarning && (
+                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{tagWarning}</div>
+              )}
+              {state.kind === "error" && embeddedSipa && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div style={{ color: "var(--accent-pink)", fontSize: 13 }}>{state.message}</div>
+                  {state.retryable && (
+                    <PrimaryGradientButton
+                      title="Try again"
+                      onClick={() => setAttempt((n) => n + 1)}
+                    />
+                  )}
+                </div>
+              )}
               <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
                 One-time address — send once, from any Ethereum wallet. This leg is public on
                 Ethereum, and the requester won&apos;t see this request marked as paid automatically.

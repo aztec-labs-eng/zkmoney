@@ -4,6 +4,7 @@ import {
   RequestLinkMintError,
   useAssetContext,
   useAztecContext,
+  useContractServiceContext,
   type MintedRequestLink,
 } from "@obsidion/front-core"
 import {
@@ -24,6 +25,7 @@ import { showReportableError } from "../../errors/errorModal"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { useBack } from "../../ui/hooks"
+import { getSipaDepositGateway, type DepositStage } from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
@@ -31,18 +33,26 @@ import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
 
+const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
+  resolving: "Deriving your payment address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
+}
+
 /** Create a serverless request link, persist its status row, then offer QR/copy/share. */
 export function NewRequestLinkScreen() {
   const back = useBack("/")
   const identity = loadWalletIdentity()
   const claiming = useTagPresentationPending()
-  const { rollupAddress } = useAztecContext()
+  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()
 
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expirationDays, setExpirationDays] = useState("7")
   const [busy, setBusy] = useState(false)
+  const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
   const { copied, copy, share } = useRequestLinkSharing(result?.url)
@@ -51,14 +61,38 @@ export function NewRequestLinkScreen() {
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
   const parsedDays = Number(expirationDays)
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365
-  const ready = !!identity?.handle && !claiming && !!rollupAddress && !!tokenService
+  const ready =
+    !!identity?.handle &&
+    !claiming &&
+    !!rollupAddress &&
+    !!tokenService &&
+    !!obsidionWallet &&
+    !!contractService
 
   const create = async () => {
-    if (!identity?.handle || claiming || !rollupAddress || !tokenService || !validDays) return
+    if (
+      !identity?.handle ||
+      claiming ||
+      !rollupAddress ||
+      !tokenService ||
+      !obsidionWallet ||
+      !contractService ||
+      !validDays
+    ) {
+      return
+    }
     setBusy(true)
+    setStage(undefined)
     setError(undefined)
     try {
       const token = await tokenService.fetchTokenInformation()
+      const { address, published } = await getSipaDepositGateway().depositAddress(
+        obsidionWallet,
+        contractService,
+        identity.handle,
+        { fresh: true, onStage: setStage },
+      )
+      if (published) await published
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),
@@ -73,6 +107,7 @@ export function NewRequestLinkScreen() {
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
           now: Date.now(),
+          sipaAddress: address,
         },
         getRequestStorage(new WebStorageAdapter()),
       )
@@ -88,8 +123,17 @@ export function NewRequestLinkScreen() {
       }
     } finally {
       setBusy(false)
+      setStage(undefined)
     }
   }
+
+  const createTitle = claiming
+    ? "Tag still registering…"
+      : busy
+        ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
+      : ready
+        ? "Create request link"
+        : "Connecting…"
 
   return (
     <div className="ww-flow">
@@ -170,9 +214,7 @@ export function NewRequestLinkScreen() {
 
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
-              title={
-                claiming ? "Tag still registering…" : ready ? "Create request link" : "Connecting…"
-              }
+              title={createTitle}
               isLoading={busy}
               isDisabled={!ready || !validAmount || !validDays}
               onClick={() => void create()}
