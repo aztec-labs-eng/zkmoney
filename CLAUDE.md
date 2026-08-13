@@ -4,9 +4,9 @@ Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart con
 version: `v5.1.0` (vendored oxide at aztec `5.1.0`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
-change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the two
-paylink flavors, the L1↔L2 stealth bridge, tag resolution, the trust model, the six-layer code
-architecture, CI, and release management.
+change — it covers the account model, ObsidionFPC App Attest and ClaimFPC fee-payment flows, the two
+paylink flavors, SIPA deposits, Atlatl withdrawals, tag resolution, the trust model, the six-layer
+code architecture, CI, and release management.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 
@@ -53,7 +53,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 | L2 Contracts         | Noir (Aztec)             | —                  |
 | L1 Contracts         | Vendored Oxide Solidity | vendor pin         |
 | Testing              | Vitest                   | —                  |
-| iOS minimum          | iOS 18.4                 | Xcode 16.3+        |
+| iOS minimum          | iOS 18.4                 | Xcode 26.2+        |
 | Rust (mobile native) | required for JSI modules | 1.89.0             |
 
 ## Commands
