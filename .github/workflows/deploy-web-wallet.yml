@@ -84,6 +84,7 @@ jobs:
               'scripts/codegen.sh',
               'scripts/transform-artifact.js',
               'scripts/build-oxide-tee.mjs',
+              '.github/scripts/vercel-build-deploy.sh',
               '.github/workflows/deploy-web-wallet.yml',
             ];
             // Same doc exclusion as .github/scripts/detect-domains.mjs — a README under

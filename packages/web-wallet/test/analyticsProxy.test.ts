@@ -59,6 +59,19 @@ describe("proxyAnalytics", () => {
     expect(headers.get("x-ingest-client-ip")).toBeNull()
   })
 
+  it("normalizes a trailing slash on the configured upstream", async () => {
+    const fetchMock = stubUpstream()
+    await proxyAnalytics(post(`${ANALYTICS_PREFIX}/events`), {
+      ...ENV,
+      ANALYTICS_UPSTREAM: `${ENV.ANALYTICS_UPSTREAM}/`,
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://analytics.test/events",
+      expect.objectContaining({ method: "POST" }),
+    )
+  })
+
   it("caps the body in bytes, not UTF-16 units, so a multi-byte payload cannot slip past", async () => {
     stubUpstream()
     // 8193 x "é": 8193 units, under the cap — but 16386 bytes, over the limit express applies.
