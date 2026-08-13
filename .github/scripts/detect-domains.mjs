@@ -110,6 +110,11 @@ export function computeFlags(rawFiles) {
 
     wallet: all || any("packages/web-wallet/", "packages/design-system/", "packages/front-core/"),
 
+    // The Electron launcher's fast checks (ci.yml's desktop-checks job: syntax + the
+    // electron-free smoke test). Not a pnpm workspace member, so no other suite reaches it;
+    // installer builds stay on release-web-wallet-desktop.yml's tag/dispatch cadence.
+    desktop: all || any("packages/web-wallet-desktop/"),
+
     // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner minutes in the repo, so this
     // list stays tight.
     mobile:

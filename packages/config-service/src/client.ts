@@ -152,8 +152,24 @@ export interface ResolvedVersion {
   version: ConfigVersion
 }
 
+/** Ids are `v<n>`, so order by the suffix — lexicographic would rank `v9` above `v10`. */
+function highestVersionId(profile: ConfigProfile): string {
+  let highest: string | undefined
+  for (const id of Object.keys(profile.versions)) {
+    if (highest === undefined || Number(id.slice(1)) > Number(highest.slice(1))) highest = id
+  }
+  if (!highest) {
+    throw new ConfigProfileError("VERSION_NOT_FOUND", `profile "${profile.profileId}" carries no versions`)
+  }
+  return highest
+}
+
+/**
+ * The highest version is the live one, so a deployment cutover is an appended entry the consumer
+ * picks up at its next boot. A consumer that must not move underneath itself passes an override.
+ */
 export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
-  const versionId = versionIdOverride ?? profile.canonical
+  const versionId = versionIdOverride ?? highestVersionId(profile)
   // Own keys only — a caller-supplied override must not reach the prototype chain.
   const version = Object.hasOwn(profile.versions, versionId)
     ? profile.versions[versionId]

@@ -40,7 +40,7 @@ describe("resolveProfileConfig", () => {
     })
   })
 
-  it("resolves a non-canonical version through CONFIG_VERSION", async () => {
+  it("pins a version through CONFIG_VERSION while the document grows past it", async () => {
     const profile = configProfile()
     profile.versions.v4 = {
       ...profile.versions.v5,
@@ -124,15 +124,6 @@ describe("resolveProfileConfig — refusals", () => {
     const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
 
     expect(config.chainId).toBe(11155111n)
-  })
-
-  it("rejects a canonical naming a missing version during parse, not resolution", async () => {
-    const profile = configProfile({ top: { canonical: "v9" } })
-
-    // The schema catches this before any resolver runs, so the failure is INVALID_PROFILE.
-    await expect(
-      resolveProfileConfig(env(), { fetchImpl: bothDocuments(profile) }),
-    ).rejects.toThrow(/schema violations|canonical/)
   })
 
   it("reports VERSION_NOT_FOUND only for an explicit override", async () => {

@@ -6,7 +6,7 @@ import {
 } from "../src/walletProfile.js"
 import { stagingDoc } from "./fixture.js"
 
-const PROFILE_URL = "https://config.example/profiles/staging.json"
+const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 const VKEY_HASH = "0x" + (200).toString(16).padStart(64, "0")
 
 function fetchDoc(doc: unknown): typeof fetch {
@@ -24,7 +24,7 @@ const refuseFetch: typeof fetch = async () => {
 function input(overrides: Partial<Parameters<typeof resolveWalletProfile>[0]> = {}) {
   return {
     profileUrl: PROFILE_URL,
-    expectedProfileId: "staging",
+    expectedProfileId: "staging-v5",
     network: "testnet",
     fetchImpl: fetchDoc(stagingDoc()),
     ...overrides,
@@ -41,12 +41,12 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 }
 
 describe("resolveWalletProfile", () => {
-  it("resolves the canonical version into a snapshot", async () => {
+  it("resolves the live version into a snapshot", async () => {
     const boot = await resolveWalletProfile(input({ expectedZkJwtVkeyHash: VKEY_HASH }))
 
-    expect(boot.versionId).toBe("v5")
+    expect(boot.versionId).toBe("v2")
     expect(boot.nodeUrl).toBe("https://node.example")
-    expect(boot.profile.profileId).toBe("staging")
+    expect(boot.profile.profileId).toBe("staging-v5")
     expect(boot.snapshot.network).toBe("testnet")
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(
       boot.version.contracts.oidcKeyRegistry?.address,
@@ -57,8 +57,7 @@ describe("resolveWalletProfile", () => {
 
   it("reports no skew when the version carries no vkeys", async () => {
     const doc = stagingDoc()
-    doc.canonical = "v4"
-    delete doc.versions.v4.vkeys
+    delete doc.versions.v2.vkeys
 
     const boot = await resolveWalletProfile(
       input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
@@ -74,7 +73,7 @@ describe("resolveWalletProfile", () => {
 
   it("compares vkey hashes case-insensitively", async () => {
     const doc = stagingDoc()
-    doc.versions.v5.vkeys.zkJwtVkeyHash = VKEY_HASH.toUpperCase().replace("0X", "0x")
+    doc.versions.v2.vkeys.zkJwtVkeyHash = VKEY_HASH.toUpperCase().replace("0X", "0x")
 
     const boot = await resolveWalletProfile(
       input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
@@ -89,23 +88,23 @@ describe("resolveWalletProfile", () => {
     expect(boot.zkJwtVkeySkew).toBe(true)
   })
 
-  it("refuses a canonical version compiled for another rollup", async () => {
+  it("refuses a profile scoped to another rollup", async () => {
     const error = await rejection(resolveWalletProfile(input({ expectedRollupVersion: "999" })))
     expect(error).toBeInstanceOf(WalletProfileError)
     expect((error as WalletProfileError).code).toBe("UNSUPPORTED_VERSION")
     expect((error as Error).message).toContain("An app update is required")
   })
 
-  it("adopts the canonical version when the expected rollup matches", async () => {
+  it("adopts the profile when the expected rollup matches", async () => {
     const boot = await resolveWalletProfile(input({ expectedRollupVersion: "1821665230" }))
-    expect(boot.versionId).toBe("v5")
+    expect(boot.versionId).toBe("v2")
   })
 
   it("names both ids when the document is not the expected profile", async () => {
     const error = await rejection(resolveWalletProfile(input({ expectedProfileId: "mainnet" })))
     expect(error).toBeInstanceOf(WalletProfileError)
     expect((error as WalletProfileError).code).toBe("IDENTITY_MISMATCH")
-    expect((error as Error).message).toContain("staging")
+    expect((error as Error).message).toContain("staging-v5")
     expect((error as Error).message).toContain("mainnet")
   })
 

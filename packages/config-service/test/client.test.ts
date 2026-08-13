@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.js"
-import { stagingDoc } from "./fixture.js"
+import { stagingDoc, withVersions } from "./fixture.js"
 
-const PROFILE_URL = "https://config.example/profiles/staging.json"
+const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
 /** Stub fetch serving one JSON document — the fetchImpl seam exists for exactly this. */
 function fetchDoc(doc: unknown): typeof fetch {
@@ -23,20 +23,29 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 describe("fetchConfigProfile", () => {
   it("fetches + validates a profile and resolves versions", async () => {
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(stagingDoc()) })
-    expect(profile.profileId).toBe("staging")
+    expect(profile.profileId).toBe("staging-v5")
     expect(profile.network).toBe("testnet")
 
-    expect(resolveVersion(profile).versionId).toBe(profile.canonical)
-    const other = Object.keys(profile.versions).find((v) => v !== profile.canonical)!
-    expect(resolveVersion(profile, other).versionId).toBe(other)
-    expect(() => resolveVersion(profile, "no-such-version")).toThrow(ConfigProfileError)
+    expect(resolveVersion(profile).versionId).toBe("v2")
+    // A pin holds while the document grows underneath it — the point of the override.
+    expect(resolveVersion(profile, "v1").versionId).toBe("v1")
+    expect(() => resolveVersion(profile, "v3")).toThrow(ConfigProfileError)
     // An override must not reach the prototype chain and hand back `Object` as a version.
     expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
 
+  it("resolves the highest version, ordered numerically rather than as text", async () => {
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: fetchDoc(withVersions("v2", "v10", "v9")),
+    })
+    // Lexicographic ordering would pick v9 here, and would keep picking it past v100.
+    expect(resolveVersion(profile).versionId).toBe("v10")
+    expect(resolveVersion(profile, "v2").versionId).toBe("v2")
+  })
+
   it("a malformed document is fatal, not degraded", async () => {
     const doc = stagingDoc()
-    delete doc.versions[doc.canonical].l1RpcUrl
+    delete doc.versions.v2.l1RpcUrl
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
     )
@@ -65,17 +74,17 @@ describe("fetch tolerates keys a build predates", () => {
     const doc = stagingDoc()
     doc.somethingLater = { added: true }
     doc.shared.laterShared = "x"
-    doc.versions.v5.laterVersion = 1
-    doc.versions.v5.oxide.laterPointer = "z"
+    doc.versions.v2.laterVersion = 1
+    doc.versions.v2.oxide.laterPointer = "z"
     // Contract entries are closed shapes: their extension point is `meta`, which passes verbatim.
-    doc.versions.v5.contracts.claimFpc.meta.laterField = "y"
+    doc.versions.v2.contracts.claimFpc.meta.laterField = "y"
 
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
-    expect(profile.profileId).toBe("staging")
-    expect(profile.versions.v5?.nodeUrl).toBe("https://node.example")
-    expect(profile.versions.v5?.contracts.sponsorFPC?.address).toBeDefined()
-    expect(profile.versions.v5?.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
-    const claimFpc = profile.versions.v5!.contracts.claimFpc!
+    expect(profile.profileId).toBe("staging-v5")
+    expect(profile.versions.v2?.nodeUrl).toBe("https://node.example")
+    expect(profile.versions.v2?.contracts.sponsorFPC?.address).toBeDefined()
+    expect(profile.versions.v2?.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
+    const claimFpc = profile.versions.v2!.contracts.claimFpc!
     expect("meta" in claimFpc && claimFpc.meta?.laterField).toBe("y")
     expect("somethingLater" in profile).toBe(false)
   })
@@ -83,16 +92,26 @@ describe("fetch tolerates keys a build predates", () => {
   it("still rejects a real violation that arrives alongside an unknown key", async () => {
     const doc = stagingDoc()
     doc.somethingLater = true
-    doc.canonical = "no-such-version"
+    doc.shared.l1ChainId = 1
 
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
     )
   })
 
+  it("a retired field is an unknown key, not a violation — an old document still boots", async () => {
+    // `canonical` shipped in no published document, but the shape it represents — a field this
+    // build no longer knows — is exactly what an already-published profile may grow.
+    const doc = stagingDoc()
+    doc.canonical = "v2"
+
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
+    expect("canonical" in profile).toBe(false)
+  })
+
   it("a field added inside a contract entry stays fatal — entries extend through meta", async () => {
     const doc = stagingDoc()
-    doc.versions.v5.contracts.sponsorFPC.futureField = true
+    doc.versions.v2.contracts.sponsorFPC.futureField = true
 
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",

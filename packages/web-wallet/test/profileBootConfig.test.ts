@@ -16,7 +16,7 @@ const PROFILE_ENV = {
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
-/** What `sandbox-up.sh` generates: expiring, localhost endpoints, one canonical version. */
+/** What `sandbox-up.sh` generates: expiring, localhost endpoints, one version. */
 function sandboxProfile() {
   return {
     schemaVersion: "1",
@@ -24,14 +24,13 @@ function sandboxProfile() {
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00.000Z",
     expiresAt: "2099-01-01T00:00:00.000Z",
-    canonical: "v5",
     shared: {
       l1ChainId: 31337,
       xmtpEnv: "local",
+      rollupVersion: "1821665230",
     },
     versions: {
       v5: {
-        rollupVersion: "1821665230",
         nodeUrl: "http://profile-node.test",
         l1RpcUrl: "http://profile-l1.test",
         accountServiceUrl: "http://profile-account.test",
@@ -212,7 +211,7 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     // against the wrong number; the version supplies the oxide pointer loadConfig cannot bake.
     const env = { ...MAINNET_ENV, ...PROFILE_ENV, VITE_CONFIG_EXPECTED_PROFILE_ID: "mainnet" }
     const doc = mainnetProfile() as Record<string, any>
-    doc.versions.v5.rollupVersion = "999999999"
+    doc.shared.rollupVersion = "999999999"
 
     const result = await boot(env, serve(doc))
     expect(result.config.nodeUrl).toBe("https://node.example")
@@ -228,11 +227,11 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     await expect(boot(env, serve(sandboxProfile()))).rejects.toThrow(/not parity-verified/)
   })
 
-  it("a canonical version this build's runtime cannot speak", async () => {
-    // Flipping `canonical` moves every client at once; a binary compiled against another rollup
-    // must refuse rather than run the new version on the old protocol.
+  it("a profile scoped to a rollup this build's runtime cannot speak", async () => {
+    // An appended version moves every client at once; a binary compiled against another rollup
+    // must refuse rather than run the new deployment on the old protocol.
     const doc = sandboxProfile() as Record<string, any>
-    doc.versions.v5.rollupVersion = "999999999"
+    doc.shared.rollupVersion = "999999999"
 
     await expect(boot(PROFILE_ENV, serve(doc))).rejects.toThrow(/An app update is required/)
   })

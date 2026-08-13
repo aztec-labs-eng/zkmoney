@@ -1,6 +1,6 @@
 /**
- * Boot config from the config profile: fetch, verify identity, resolve the canonical version, then
- * follow its oxide pointer for the a1 L1 surface.
+ * Boot config from the config profile: fetch, verify identity, resolve the live (highest) version,
+ * then follow its oxide pointer for the a1 L1 surface.
  *
  * Side-effect-free by design — leaf + core imports only, env and fetch injected — so the whole thing
  * is testable without the service's database, signers or Express app.
@@ -8,7 +8,7 @@
  * Resolution happens ONCE, at boot. Every consumer copies these values at construction (the L1
  * client, DomainService, the op allowlist, XAuth's boot-fixed ensDomain), so a value that changed
  * later would be read by nobody. The consequence is stated rather than engineered around: an oxide
- * roll or a canonical cutover strands onboarding until the service restarts, and the boot log is
+ * roll or a version cutover strands onboarding until the service restarts, and the boot log is
  * what makes that a one-line diagnosis instead of a silent one.
  */
 
@@ -31,7 +31,7 @@ export interface ProfileBootEnv {
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
   NETWORK?: string
-  /** Optional: resolve a non-canonical version. */
+  /** Optional: pin a version instead of following the highest. */
   CONFIG_VERSION?: string
 }
 

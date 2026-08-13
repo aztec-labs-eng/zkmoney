@@ -1,4 +1,4 @@
-// Boot config from the config profile: fetch, verify identity, resolve the canonical version.
+// Boot config from the config profile: fetch, verify identity, resolve the live (highest) version.
 //
 // Side-effect-free by design — leaf + core imports only, env and fetch injected. The cron's heavy
 // composition (wallet, PXE, secrets) stays in jwk-cron.ts so this logic is testable without it.
