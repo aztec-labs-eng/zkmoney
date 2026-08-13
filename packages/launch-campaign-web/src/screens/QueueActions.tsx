@@ -123,16 +123,19 @@ export function QueueActions() {
               icon={<img src={iconRowShare} width="27" height="27" alt="" />}
               title="Share your @tag"
               subtext="Queue jump"
-              extra={joinedBadge(user.inviteCountShareOnX)}
               status={
-                tagShared
-                  ? { kind: "done", label: "Completed" }
-                  : {
-                      kind: "cta",
-                      label: "Share",
-                      icon: <XGlyph size={14} />,
-                      onClick: () => openFlow("share-tag"),
-                    }
+                // Sign-ups through the share-tag link outrank the share/completed states: once
+                // friends joined, the count IS the row's result.
+                user.inviteCountShareOnX > 0
+                  ? { kind: "done", label: `${user.inviteCountShareOnX} joined` }
+                  : tagShared
+                    ? { kind: "done", label: "Completed" }
+                    : {
+                        kind: "cta",
+                        label: "Share",
+                        icon: <XGlyph size={14} />,
+                        onClick: () => openFlow("share-tag"),
+                      }
               }
             />
             <hr className="lcw-queue__divider" />
