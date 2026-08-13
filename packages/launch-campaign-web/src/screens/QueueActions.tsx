@@ -3,7 +3,6 @@ import iconRowAztec from "../assets/icon-row-aztec.svg"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
-import { getReferralStats } from "../mocks"
 import { useApp } from "../state/app"
 import { useQueueStats } from "../state/useQueueStats"
 
@@ -64,7 +63,9 @@ export function QueueActions() {
   const { user, verifiedRoles, tagShared, openFlow } = useApp()
   const stats = useQueueStats()
   if (!user) return null
-  const referrals = getReferralStats(user)
+
+  const joinedBadge = (count: number) =>
+    count > 0 ? <span className="lcw-row__joined">✓ {count} joined</span> : undefined
 
   const zkVerified = verifiedRoles.includes("past-zk-user")
   const aztecVerified = verifiedRoles.includes("aztec-sale")
@@ -122,6 +123,7 @@ export function QueueActions() {
               icon={<img src={iconRowShare} width="27" height="27" alt="" />}
               title="Share your @tag"
               subtext="Queue jump"
+              extra={joinedBadge(user.inviteCountShareOnX)}
               status={
                 tagShared
                   ? { kind: "done", label: "Completed" }
@@ -138,11 +140,7 @@ export function QueueActions() {
               icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
               title="Invite friends"
               subtext="Queue jump"
-              extra={
-                referrals.joinedCount > 0 ? (
-                  <span className="lcw-row__joined">✓ {referrals.joinedCount} joined</span>
-                ) : undefined
-              }
+              extra={joinedBadge(user.inviteCountGeneral)}
               status={{
                 kind: "cta",
                 label: "Invite",

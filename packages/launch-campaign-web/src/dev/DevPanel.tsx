@@ -3,7 +3,6 @@ import {
   devKnobs,
   resetAllPersistence,
   setNotificationsModalSeen,
-  setReferralJoined,
   type DevKnobs,
 } from "../mocks"
 import { useApp } from "../state/app"
@@ -108,23 +107,10 @@ export function DevPanel() {
         <button onClick={() => app.markRolesVerified(["aztec-sale"])}>aztec verified</button>
         <button onClick={app.markTagShared}>tag shared</button>
       </div>
+      {/* Distinct numbers on purpose: swapped column wiring would show immediately. */}
       <div className="lcw-dev__row">
-        <button
-          onClick={() => {
-            setReferralJoined(0)
-            rerender()
-          }}
-        >
-          0 referrals
-        </button>
-        <button
-          onClick={() => {
-            setReferralJoined(3)
-            rerender()
-          }}
-        >
-          3 referrals
-        </button>
+        <button onClick={() => app.devSetInviteCounts(0, 0)}>0 referrals</button>
+        <button onClick={() => app.devSetInviteCounts(3, 2)}>3+2 referrals</button>
       </div>
 
       <label>Notifications modal</label>

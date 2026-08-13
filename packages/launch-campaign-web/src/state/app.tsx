@@ -58,6 +58,8 @@ interface AppState {
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
   devSetHandle: (handle: string) => void
+  /** Dev-tools-only: overrides the joined user's invite sign-up tallies. */
+  devSetInviteCounts: (general: number, shareOnX: number) => void
 }
 
 const AppContext = createContext<AppState | null>(null)
@@ -189,6 +191,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser((prev) => (prev ? { ...prev, handle, tag: tagForHandle(handle) } : prev))
   }, [])
 
+  const devSetInviteCounts = useCallback((general: number, shareOnX: number) => {
+    setUser((prev) =>
+      prev ? { ...prev, inviteCountGeneral: general, inviteCountShareOnX: shareOnX } : prev,
+    )
+  }, [])
+
   const value = useMemo<AppState>(
     () => ({
       screen,
@@ -210,6 +218,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setQueueStatus,
       toggleDevWindow,
       devSetHandle,
+      devSetInviteCounts,
     }),
     [
       screen,
@@ -229,6 +238,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markTagShared,
       toggleDevWindow,
       devSetHandle,
+      devSetInviteCounts,
     ],
   )
 

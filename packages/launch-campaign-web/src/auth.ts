@@ -3,7 +3,13 @@
 import { mockUser, tagForHandle, type WaitlistUser } from "./mocks"
 
 interface SessionResponse {
-  user: { name: string; image?: string | null; handle?: string | null }
+  user: {
+    name: string
+    image?: string | null
+    handle?: string | null
+    inviteCountGeneral?: number | null
+    inviteCountShareOnX?: number | null
+  }
 }
 
 /**
@@ -55,5 +61,7 @@ export async function fetchSessionUser(): Promise<WaitlistUser | null> {
     handle,
     tag: tagForHandle(handle),
     avatarUrl: session.user.image || mockUser.avatarUrl,
+    inviteCountGeneral: session.user.inviteCountGeneral ?? 0,
+    inviteCountShareOnX: session.user.inviteCountShareOnX ?? 0,
   }
 }

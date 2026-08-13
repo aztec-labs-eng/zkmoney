@@ -19,6 +19,10 @@ export interface WaitlistUser {
   /** Payment tag, derived from the handle. */
   tag: string
   avatarUrl: string
+  /** Sign-ups through this user's invite links, per source type (the user row's
+   * invite_count_general / invite_count_share_on_x columns). */
+  inviteCountGeneral: number
+  inviteCountShareOnX: number
 }
 
 /**
@@ -38,13 +42,6 @@ export interface QueueStats {
 }
 
 export type SignOutcome = "success" | "already-claimed" | "failure"
-
-export interface ReferralStats {
-  /** Referral link shown and copied everywhere it is user-facing. */
-  link: string
-  /** Running count of friends who joined via the link. Never locks the row. */
-  joinedCount: number
-}
 
 /** Pre-filled X post draft used by both share-tag entry points. */
 export const SHARE_POST_DRAFT =
@@ -124,6 +121,8 @@ export const mockUser: WaitlistUser = {
   handle: "honktheg00se",
   tag: tagForHandle("honktheg00se"),
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
+  inviteCountGeneral: 3,
+  inviteCountShareOnX: 0,
 }
 
 export function referralLink(user: WaitlistUser): string {
@@ -183,23 +182,6 @@ export function getQueueStats(): QueueStats {
 export function subscribeQueueStats(cb: StatsListener): () => void {
   statsListeners.add(cb)
   return () => statsListeners.delete(cb)
-}
-
-// ---------------------------------------------------------------------------
-// Referrals. The joined count keeps growing; the invite row never completes.
-// ---------------------------------------------------------------------------
-
-let referralJoined = 3
-
-export function getReferralStats(user: WaitlistUser): ReferralStats {
-  return { link: referralLink(user), joinedCount: referralJoined }
-}
-
-export function setReferralJoined(count: number): void {
-  referralJoined = count
-  // Referral counts render alongside queue stats; nudge subscribers so the row updates.
-  stats = { ...stats }
-  statsListeners.forEach((cb) => cb(stats))
 }
 
 // ---------------------------------------------------------------------------
