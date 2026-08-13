@@ -125,6 +125,10 @@ jobs:
           INCLUDES: ${{ inputs.includes }}
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE: ${{ inputs.force }}
+          # claimFpc config resolution requires the oxide manifest pointer off-sandbox — there is
+          # no baked fallback. Values mirror the staging profile's live version.
+          OXIDE_MANIFEST_URL: https://d1g9k2awa2mp7i.cloudfront.net/staging.json
+          OXIDE_VERSION: v5
         run: |
           args=(staging)
           [ -z "${SLOT}" ] || args+=(--slot "${SLOT}")
