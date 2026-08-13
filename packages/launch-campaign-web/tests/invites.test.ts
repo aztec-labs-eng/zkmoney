@@ -152,13 +152,29 @@ describe("sign-up attribution", () => {
     )
 
     const users = backend.db.database
-      .prepare('SELECT id, handle, referred_by_invite_code FROM "user" ORDER BY created_at')
-      .all() as { id: string; handle: string; referred_by_invite_code: string | null }[]
+      .prepare(
+        `SELECT id, handle, referred_by_invite_code, invite_count_general, invite_count_share_on_x
+         FROM "user" ORDER BY created_at`,
+      )
+      .all() as {
+      id: string
+      handle: string
+      referred_by_invite_code: string | null
+      invite_count_general: number
+      invite_count_share_on_x: number
+    }[]
     expect(users).toHaveLength(2)
     const [inviter, invited] = users
     expect(inviter.referred_by_invite_code).toBeNull()
     expect(invited.handle).toBe("friendo")
     expect(invited.referred_by_invite_code).toBe(general.code)
+
+    // The sign-up tallies onto the inviter's counter for the link's source type; the new user
+    // starts at zero.
+    expect(inviter.invite_count_general).toBe(1)
+    expect(inviter.invite_count_share_on_x).toBe(0)
+    expect(invited.invite_count_general).toBe(0)
+    expect(invited.invite_count_share_on_x).toBe(0)
 
     const referrals = backend.db.database
       .prepare('SELECT inviter_user_id, invited_user_id FROM "invite_referral"')
@@ -184,6 +200,22 @@ describe("sign-up attribution", () => {
       .prepare('SELECT count(*) AS n FROM "invite_link" WHERE user_id = ?')
       .get(invited.id) as { n: number }
     expect(linkOwners.n).toBe(2)
+
+    // A second friend arriving through the share-tag-on-x link bumps the other counter.
+    const shareTag = (await myLinks(backend, inviterCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X,
+    )!
+    await signIn(
+      backend,
+      { id: "9000000000000000003", username: "xfriend", name: "X Friend" },
+      `${INVITE_COOKIE_NAME}=${shareTag.code}`,
+    )
+    const counts = backend.db.database
+      .prepare(
+        'SELECT invite_count_general, invite_count_share_on_x FROM "user" WHERE id = ?',
+      )
+      .get(inviter.id) as { invite_count_general: number; invite_count_share_on_x: number }
+    expect(counts).toEqual({ invite_count_general: 1, invite_count_share_on_x: 1 })
   })
 
   it("does not re-attribute on a later sign-in with the cookie still set", async () => {
@@ -199,10 +231,11 @@ describe("sign-up attribution", () => {
       .prepare(
         `SELECT (SELECT count(*) FROM "user") AS users,
                 (SELECT count(*) FROM "invite_referral") AS referrals,
-                (SELECT count(*) FROM "reward_action") AS rewards`,
+                (SELECT count(*) FROM "reward_action") AS rewards,
+                (SELECT max("invite_count_general" + "invite_count_share_on_x") FROM "user") AS tallied`,
       )
-      .get() as { users: number; referrals: number; rewards: number }
-    expect(counts).toEqual({ users: 2, referrals: 1, rewards: 1 })
+      .get() as { users: number; referrals: number; rewards: number; tallied: number }
+    expect(counts).toEqual({ users: 2, referrals: 1, rewards: 1, tallied: 1 })
   })
 
   it("a sign-up without the cookie is not attributed", async () => {

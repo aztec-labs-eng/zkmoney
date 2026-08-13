@@ -8,6 +8,7 @@ import {
   INVITE_CODE_ALPHABET,
   INVITE_CODE_LENGTH,
   INVITE_COOKIE_NAME,
+  INVITE_LINK_SOURCE_TYPE,
   INVITE_LINK_SOURCE_TYPES,
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
@@ -119,11 +120,17 @@ export interface SignedUpUser {
   handle: string | null
 }
 
+// Per-source-type sign-up tally on the inviter's user row (columns from migration 0007).
+const INVITE_COUNT_COLUMN: Record<InviteLinkSourceType, string> = {
+  [INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE]: "invite_count_general",
+  [INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X]: "invite_count_share_on_x",
+}
+
 /**
  * Referral attribution for a brand-new user: resolve the invite cookie to a link, stamp the code
- * on the user row, record the referral, and award the inviter. The invited-user unique key makes
- * a user attributable exactly once, and self-referral is impossible (a new user owns no links yet)
- * but guarded anyway.
+ * on the user row, record the referral, and credit the inviter (their per-source-type counter
+ * plus the invite-signup reward). The invited-user unique key makes a user attributable exactly
+ * once, and self-referral is impossible (a new user owns no links yet) but guarded anyway.
  */
 export async function attributeSignUp(
   db: Db,
@@ -144,6 +151,13 @@ export async function attributeSignUp(
     [randomUUID(), link.id, link.userId, user.id, new Date().toISOString()],
   )
   if (recorded > 0 && link.userId) {
+    // Undefined for source types the DB may grow that have no tally column yet.
+    const column = INVITE_COUNT_COLUMN[link.sourceType] as string | undefined
+    if (column) {
+      await dbRun(db, `update "user" set "${column}" = "${column}" + 1 where "id" = ?`, [
+        link.userId,
+      ])
+    }
     await awardReward(db, {
       userId: link.userId,
       typeId: "invite-signup",

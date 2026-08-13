@@ -86,6 +86,14 @@ export const authSchemaOptions = {
         required: false,
         fieldName: "referred_by_invite_code",
       },
+      // Per-source-type tallies of sign-ups through this user's invite links, incremented by the
+      // same sign-up hook; frozen against client writes like the flags above.
+      inviteCountGeneral: { type: "number", required: false, fieldName: "invite_count_general" },
+      inviteCountShareOnX: {
+        type: "number",
+        required: false,
+        fieldName: "invite_count_share_on_x",
+      },
     },
   },
   session: {
