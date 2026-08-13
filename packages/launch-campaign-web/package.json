@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "tsx server/migrate-cli.ts",
+    "db:reset": "tsx server/reset-cli.ts",
     "generate:eligibility-tree": "tsx scripts/generate-eligible-address-tree.ts",
     "build:circuit": "cd circuits/eligibility && nargo compile && cp target/eligibility.json ../../lib/eligibility/circuit/eligibility.json"
   },

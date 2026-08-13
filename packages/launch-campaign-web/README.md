@@ -77,6 +77,10 @@ no longer satisfies what Better Auth expects. Postgres is never migrated at runt
 `DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
 adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when set, as in Neon's Vercel env
 file: the migration advisory lock needs a direct connection, not a transaction-mode pooler).
+`pnpm db:reset` fully resets the same database: it drops every table (cascade on Postgres) and
+re-runs all migrations from scratch. It is deliberately unautomatable, taking no flags and
+refusing to run without an interactive terminal; the only way through is typing `reset` at its
+prompt.
 
 **Env.** Copy `.env.example` to `.env` (`vercel dev` and `pnpm db:migrate` both load it) and fill
 it in; on

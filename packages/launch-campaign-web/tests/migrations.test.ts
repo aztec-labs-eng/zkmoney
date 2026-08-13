@@ -4,7 +4,7 @@ import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { authSchemaOptions } from "../server/auth"
 import type { Db } from "../server/db"
-import { migrate } from "../server/migrate"
+import { dropAllTables, migrate } from "../server/migrate"
 
 const ALL_MIGRATIONS = [
   "0001_init.sql",
@@ -36,6 +36,28 @@ describe("sqlite migrations", () => {
     await expectSchemaComplete(db.database)
     expect(await migrate(db)).toEqual([])
   })
+
+  it("dropAllTables tears everything down for a from-scratch migrate (db:reset)", async () => {
+    const db: Db = { kind: "sqlite", database: new DatabaseSync(":memory:") }
+    await migrate(db)
+    db.database
+      .prepare(
+        `INSERT INTO "verification" ("id", "identifier", "value", "expires_at", "created_at", "updated_at")
+         VALUES ('v1', 'i', 'v', datetime('now'), datetime('now'), datetime('now'))`,
+      )
+      .run()
+
+    const dropped = await dropAllTables(db)
+    expect(dropped).toEqual(expect.arrayContaining(["user", "verification", "schema_migrations"]))
+    const remaining = db.database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+      .all()
+    expect(remaining).toEqual([])
+
+    // A fresh migrate applies everything again, none of it recorded as already run.
+    expect(await migrate(db)).toEqual(ALL_MIGRATIONS)
+    await expectSchemaComplete(db.database)
+  })
 })
 
 // Postgres variant needs a live disposable database; opt in with e.g.
@@ -44,23 +66,8 @@ const pgUrl = process.env.TEST_DATABASE_URL
 describe.skipIf(!pgUrl)("postgres migrations", () => {
   const pool = pgUrl ? new pg.Pool({ connectionString: pgUrl }) : undefined
 
-  async function dropAll() {
-    for (const table of [
-      "invite_link_visit",
-      "invite_referral",
-      "invite_link",
-      "reward_action",
-      "reward_action_type",
-      "eligibility_claim",
-      "verification",
-      "account",
-      "session",
-      "user",
-      "schema_migrations",
-    ]) {
-      await pool!.query(`DROP TABLE IF EXISTS "${table}" CASCADE`)
-    }
-  }
+  // The db:reset teardown doubles as the test's cleanup, covering it on Postgres too.
+  const dropAll = () => dropAllTables({ kind: "postgres", pool: pool! })
 
   beforeAll(dropAll)
 

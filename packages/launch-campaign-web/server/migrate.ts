@@ -19,6 +19,44 @@ export function listMigrations(
     .map((name) => ({ name, sql: readFileSync(join(dir, name), "utf8") }))
 }
 
+/** Drops every table in the database (schema_migrations included); returns the names it
+ * dropped. Discovery-based so no hand-maintained table list can go stale. Pair with migrate()
+ * to rebuild from scratch. */
+export async function dropAllTables(db: Db): Promise<string[]> {
+  if (db.kind === "sqlite") {
+    const d = db.database
+    const tables = (
+      d
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all() as { name: string }[]
+    ).map((r) => r.name)
+    // SQLite has no DROP TABLE ... CASCADE; suspending FK enforcement drops in any order.
+    d.exec("PRAGMA foreign_keys = OFF")
+    try {
+      for (const table of tables) d.exec(`DROP TABLE IF EXISTS "${table}"`)
+    } finally {
+      d.exec("PRAGMA foreign_keys = ON")
+    }
+    return tables
+  }
+
+  const client = await db.pool.connect()
+  try {
+    // Same advisory lock as migrate(), so a reset serializes against concurrent migrate runs.
+    await client.query("SELECT pg_advisory_lock(727001)")
+    const tables = (
+      await client.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    ).rows.map((r: { tablename: string }) => r.tablename)
+    for (const table of tables) {
+      await client.query(`DROP TABLE IF EXISTS "${table}" CASCADE`)
+    }
+    await client.query("SELECT pg_advisory_unlock(727001)")
+    return tables
+  } finally {
+    client.release()
+  }
+}
+
 /** Applies pending migrations; returns the names it ran. */
 export async function migrate(db: Db, files?: MigrationFile[]): Promise<string[]> {
   const migrations = files ?? listMigrations(db.kind)
