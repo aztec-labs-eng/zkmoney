@@ -21,9 +21,11 @@ import {
   type Contact,
   WithdrawalStorage,
   type WithdrawalRecord,
-  isRequestLinkedSipaDeposit,
-  paidLinkFulfillmentHashes,
+  requestLinkedSipaAddresses,
   withoutPaidLinkReceives,
+  type PaymentRequest,
+  type Transaction,
+  type TxContactDirectory,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import {
@@ -80,7 +82,11 @@ import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
-import { isPaidLinkFeedRow, paidLinkDetailFields, transformPaymentRequests } from "../../src/utils/requestRows"
+import {
+  paidLinkDetailFields,
+  transformPaidLinkRows,
+  transformPaymentRequests,
+} from "../../src/utils/requestRows"
 import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
@@ -322,16 +328,17 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
-  const sipaRows = useMemo(
-    () =>
-      transformSipaDeposits(
-        depositFlow.sipaRecords.filter(
-          (record) => !isRequestLinkedSipaDeposit(record, paymentRequests.requests),
-        ),
-        resolveContactAvatar,
+  const sipaRows = useMemo(() => {
+    const linkedSipas = requestLinkedSipaAddresses(paymentRequests.requests)
+    return transformSipaDeposits(
+      // Recoverable deposits keep their row — it carries the only recovery affordance.
+      depositFlow.sipaRecords.filter(
+        (record) =>
+          record.phase === "recoverable" || !linkedSipas.has(record.sipaAddress.toLowerCase()),
       ),
-    [depositFlow.sipaRecords, resolveContactAvatar, paymentRequests.requests],
-  )
+      resolveContactAvatar,
+    )
+  }, [depositFlow.sipaRecords, resolveContactAvatar, paymentRequests.requests])
 
   const withdrawalRows = useMemo(
     () => transformWithdrawals(withdrawals, resolveContactAvatar),
@@ -345,34 +352,31 @@ function HomeWithAccount() {
     [l1WalletContacts, depositFlow.sipaRecords],
   )
 
-  const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(() => {
-    const paidHashes = paidLinkFulfillmentHashes(paymentRequests.requests)
-    const sipaTimeByAddress = new Map<string, number>()
-    for (const record of depositFlow.sipaRecords) {
-      sipaTimeByAddress.set(record.sipaAddress.toLowerCase(), record.endTime ?? record.startTime)
-    }
-    return [
-      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick, sipaTimeByAddress }).filter(
-        (row) => !row.pending,
+  const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
+    () => [
+      ...transformPaidLinkRows(paymentRequests.requests, depositFlow.sipaRecords, transactions),
+      ...transformTransactions(
+        withoutPaidLinkReceives(transactions, paymentRequests.requests),
+        resolveTag,
+        {
+          pendingTxHashes: new Set(),
+          now: Date.now(),
+          resolveContactAvatar,
+        },
       ),
-      ...transformTransactions(withoutPaidLinkReceives(transactions, paidHashes), resolveTag, {
-        pendingTxHashes: new Set(),
-        now: Date.now(),
-        resolveContactAvatar,
-      }),
       ...sipaRows,
       ...withdrawalRows,
-    ]
-  }, [
-    transactions,
-    sipaRows,
-    withdrawalRows,
-    resolveTag,
-    resolveContactAvatar,
-    paymentRequests.requests,
-    nowTick,
-    depositFlow.sipaRecords,
-  ])
+    ],
+    [
+      transactions,
+      sipaRows,
+      withdrawalRows,
+      resolveTag,
+      resolveContactAvatar,
+      paymentRequests.requests,
+      depositFlow.sipaRecords,
+    ],
+  )
 
   const homeTransactionsJson = useMemo(
     () =>
@@ -572,14 +576,9 @@ function HomeWithAccount() {
         if (request.kind === "link" && request.status === "fulfilled") {
           const row = mergedTransactions.find((t) => t.id === id)
           if (!row) return
-          const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
           dispatchTopOverlay({
             type: "TX_DETAIL_SELECT",
-            tx: enrichTxDetailWithContact(
-              { ...buildTxDetailDTO(row), ...fields },
-              fields.contactAddress,
-              contactsDirectoryForTx,
-            ),
+            tx: buildPaidLinkDetailDTO(request, row, transactions, contactsDirectoryForTx),
           })
         }
         return
@@ -612,7 +611,14 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById, transactions],
+    [
+      mergedTransactions,
+      depositFlow,
+      withdrawals,
+      contactsDirectoryForTx,
+      paymentRequests.findById,
+      transactions,
+    ],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -766,12 +772,7 @@ function HomeWithAccount() {
       const request = paymentRequests.findById(sel.id)
       const live = mergedTransactions.find((t) => t.id === sel.id)
       if (!request || !live) return sel
-      const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
-      return enrichTxDetailWithContact(
-        { ...buildTxDetailDTO(live), ...fields },
-        fields.contactAddress,
-        contactsDirectoryForTx,
-      )
+      return buildPaidLinkDetailDTO(request, live, transactions, contactsDirectoryForTx)
     }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
@@ -787,7 +788,7 @@ function HomeWithAccount() {
     depositFlow.sipaRecords,
     withdrawals,
     contactsDirectoryForTx,
-    paymentRequests,
+    paymentRequests.findById,
     transactions,
   ])
 
@@ -1161,7 +1162,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
-    kind: isPaidLinkFeedRow(tx) ? "paidRequestLink" : isPaylinkShare ? "paylink" : kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -1184,6 +1185,21 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     // PaylinkRefundController.tsx. The escrow only allows reclaim post-expiry,
     // so the refund wiring stays dormant and the modal is view-only.
   }
+}
+
+/** Detail DTO for a fulfilled request-link row: base DTO + "Paid by" identity, contact-enriched. */
+function buildPaidLinkDetailDTO(
+  request: PaymentRequest,
+  row: NativeHomeTransactionDTO,
+  transactions: Transaction[],
+  directory: TxContactDirectory,
+): NativeTxDetailDTO {
+  const fields = paidLinkDetailFields(request, transactions, directory)
+  return enrichTxDetailWithContact(
+    { ...buildTxDetailDTO(row), ...fields },
+    fields.contactAddress,
+    directory,
+  )
 }
 
 // ─── Root ────────────────────────────────────────────────────────────────────

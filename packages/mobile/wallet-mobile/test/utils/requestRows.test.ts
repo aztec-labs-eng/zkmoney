@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
 import { buildRequestShareUrl, decodeRequestInline } from "@obsidion/front-core"
 
-import { formatRequestDateLabel, isPaidLinkFeedRow, transformPaymentRequests } from "../../src/utils/requestRows"
+import {
+  formatRequestDateLabel,
+  transformPaidLinkRows,
+  transformPaymentRequests,
+} from "../../src/utils/requestRows"
 import type { PaymentRequest } from "../../src/utils/requestStorage"
 
 const NOW = 1_800_000_000_000
@@ -90,7 +94,7 @@ describe("transformPaymentRequests", () => {
     expect(row.amountFormatted).toBe("+$1250.00")
   })
 
-  it("drops non-pending and expired rows except fulfilled outgoing links", () => {
+  it("drops non-pending and expired rows", () => {
     const rows = transformPaymentRequests(
       [
         req({ id: "r1", status: "fulfilled" }),
@@ -98,22 +102,16 @@ describe("transformPaymentRequests", () => {
         req({ id: "r3", status: "cancelled" }),
         req({ id: "r4", expiresAt: NOW - 1 }),
         req({ id: "r5" }),
-        req({
-          id: "paid-link",
-          direction: "outgoing",
-          kind: "link",
-          contactTag: "",
-          status: "fulfilled",
-          fulfillmentTxHash: "0xpay",
-        }),
       ],
       { now: NOW },
     )
-    expect(rows.map((r) => r.id)).toEqual(["r5", "paid-link"])
+    expect(rows.map((r) => r.id)).toEqual(["r5"])
   })
+})
 
-  it("projects a fulfilled outgoing link as a Paid row without actions", () => {
-    const [row] = transformPaymentRequests(
+describe("transformPaidLinkRows", () => {
+  it("projects a fulfilled outgoing link as a settled Paid row without actions", () => {
+    const rows = transformPaidLinkRows(
       [
         req({
           id: "paid",
@@ -124,10 +122,13 @@ describe("transformPaymentRequests", () => {
           amount: 25,
           fulfillmentTxHash: "0xpay",
         }),
+        req({ id: "still-pending", direction: "outgoing", kind: "link", contactTag: "" }),
       ],
-      { now: NOW },
+      [],
+      [],
     )
-    expect(row).toMatchObject({
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
       id: "paid",
       counterparty: "Requested via link",
       amountFormatted: "+$25.00",
@@ -136,9 +137,8 @@ describe("transformPaymentRequests", () => {
       phaseLabel: "Paid",
       txHash: "0xpay",
     })
-    expect(row.avatar).toEqual({ type: "linkGlyph" })
-    expect(row.actions).toBeUndefined()
-    expect(isPaidLinkFeedRow(row)).toBe(true)
+    expect(rows[0].avatar).toEqual({ type: "linkGlyph" })
+    expect(rows[0].actions).toBeUndefined()
   })
 })
 

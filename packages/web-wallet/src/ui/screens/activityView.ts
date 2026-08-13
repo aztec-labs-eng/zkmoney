@@ -80,8 +80,6 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
   )
 }
 
-export { isRequestLinkedSipaDeposit } from "@obsidion/front-core"
-
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",

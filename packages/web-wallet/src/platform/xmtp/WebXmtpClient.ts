@@ -95,6 +95,30 @@ export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
   return { signer, material, identifier }
 }
 
+/**
+ * Build against the local DB; undefined when it throws or holds no registered installation
+ * (wallet re-create, OPFS wipe, env switch) so the caller cold-starts via `Client.create`.
+ * Closes the built client first — the OPFS VFS supports a single connection.
+ */
+async function warmStart(
+  identifier: Identifier,
+  clientOptions: ClientOptions,
+): Promise<NativeClient | undefined> {
+  let built: NativeClient | undefined
+  try {
+    built = (await Client.build(identifier, clientOptions)) as NativeClient
+    if (await built.isRegistered()) return built
+  } catch {
+    // Fall through to close + cold start.
+  }
+  try {
+    built?.close()
+  } catch {
+    // Build threw before a handle existed, or close itself failed.
+  }
+  return undefined
+}
+
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   private constructor(
     private readonly client: NativeClient,
@@ -119,31 +143,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     } as unknown as ClientOptions
     const cacheKey = xmtpInboxIdStorageKey(material.address)
     const cachedInboxId = await options.storage.getItem(cacheKey)
-    let client: NativeClient
-    let isFirstInstallation = true
-    if (cachedInboxId) {
-      let built: NativeClient | undefined
-      try {
-        built = (await Client.build(identifier, clientOptions)) as NativeClient
-        if (await built.isRegistered()) {
-          client = built
-          isFirstInstallation = false
-        } else {
-          // Close first: the OPFS VFS supports a single connection.
-          built.close()
-          client = (await Client.create(signer, clientOptions)) as NativeClient
-        }
-      } catch {
-        try {
-          built?.close()
-        } catch {
-          // Build threw before a handle existed, or close itself failed.
-        }
-        client = (await Client.create(signer, clientOptions)) as NativeClient
-      }
-    } else {
-      client = (await Client.create(signer, clientOptions)) as NativeClient
-    }
+    const warm = cachedInboxId ? await warmStart(identifier, clientOptions) : undefined
+    const client = warm ?? ((await Client.create(signer, clientOptions)) as NativeClient)
+    const isFirstInstallation = !warm
     if (client.inboxId) {
       await options.storage.setItem(cacheKey, client.inboxId)
       await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)

@@ -8,12 +8,11 @@ import {
   RequestStorage,
   buildPaidLinkRows,
   buildRequestRows,
-  paidLinkRequests,
   depositAmounts,
   globalEventEmitter,
   isWithdrawalDelayed,
-  paidLinkFulfillmentHashes,
   payerForPaidLink,
+  requestLinkedSipaAddresses,
   useAssetContext,
   useCachedRecords,
   useContactsDirectory,
@@ -37,12 +36,7 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
-import {
-  buildActivityRows,
-  isRequestLinkedSipaDeposit,
-  isUnfundedSipaDeposit,
-  type ActivityRowView,
-} from "./activityView"
+import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
 import { TxDetailModal } from "./TxDetailModal"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
@@ -261,7 +255,7 @@ export function useActivityEntries(): ActivityEntriesState {
   )
 
   const rows = useMemo(() => {
-    const visible = withoutPaidLinkReceives(transactions, paidLinkFulfillmentHashes(requests))
+    const visible = withoutPaidLinkReceives(transactions, requests)
     return buildActivityRows(visible, directory)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts])
@@ -270,23 +264,13 @@ export function useActivityEntries(): ActivityEntriesState {
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
-  const sipaTimeByAddress = useMemo(() => {
-    const times = new Map<string, number>()
-    for (const item of items) {
-      if (item.kind !== "bridge.sipaDeposit") continue
-      times.set(item.record.sipaAddress.toLowerCase(), bridgeItemTime(item))
-    }
-    return times
-  }, [items])
-  // One list drives both the paid-link rows and the hiding of the deposits they replace, so a
-  // deposit can never be hidden without its stand-in appearing.
-  const paidLinks = useMemo(
-    () => paidLinkRequests(requests, sipaTimeByAddress),
-    [requests, sipaTimeByAddress],
+  const sipaRecords = useMemo(
+    () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    [items],
   )
   const paidLinkRows = useMemo(
-    () => buildPaidLinkRows(requests, sipaTimeByAddress),
-    [requests, sipaTimeByAddress],
+    () => buildPaidLinkRows(requests, sipaRecords, transactions),
+    [requests, sipaRecords, transactions],
   )
 
   const payerForRequest = useCallback(
@@ -299,6 +283,9 @@ export function useActivityEntries(): ActivityEntriesState {
     const request = requestsById.get(id)
     if (request) setRequestLinkDetail(request)
   }
+
+  // Request-link SIPAs render as the request row, not a generic deposit.
+  const linkedSipas = requestLinkedSipaAddresses(requests)
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -387,7 +374,7 @@ export function useActivityEntries(): ActivityEntriesState {
       if (item.kind === "bridge.sipaDeposit") {
         if (
           isUnfundedSipaDeposit(item.record) ||
-          isRequestLinkedSipaDeposit(item.record, paidLinks)
+          linkedSipas.has(item.record.sipaAddress.toLowerCase())
         ) {
           return []
         }

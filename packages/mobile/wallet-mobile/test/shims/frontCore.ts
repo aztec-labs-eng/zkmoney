@@ -32,15 +32,19 @@ export {
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
-// Shared payment-request feed projection (pure transform, no runtime deps).
-export { buildRequestRows, buildPaidLinkRows } from "../../../../front-core/src/utils/requestRows"
+// Shared payment-request feed projection (pure transforms).
 export {
-  isRequestLinkedSipaDeposit,
-  paidLinkFulfillmentHashes,
+  buildPaidLinkRows,
+  buildRequestRows,
   payerForPaidLink,
   withoutPaidLinkReceives,
 } from "../../../../front-core/src/utils/requestRows"
-export type { RequestRowView, PaidLinkPayer } from "../../../../front-core/src/utils/requestRows"
+export { requestLinkedSipaAddresses } from "../../../../front-core/src/core/paymentRequest/sipaRequestFulfillment"
+export type {
+  RequestRowView,
+  PaidLinkPayer,
+  PaidLinkSipaDeposit,
+} from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 export {
   buildRequestShareUrl,

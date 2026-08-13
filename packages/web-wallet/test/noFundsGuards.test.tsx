@@ -13,7 +13,7 @@ import {
   passThroughScreener,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
-import { isRequestLinkedSipaDeposit, isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
+import { isUnfundedSipaDeposit } from "../src/ui/screens/activityView"
 
 const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
   ({
@@ -44,18 +44,6 @@ describe("isUnfundedSipaDeposit", () => {
     // hide real money sitting on L1.
     expect(isUnfundedSipaDeposit(record({ sweepTxHash: "0xfeed" as `0x${string}` }))).toBe(false)
     expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
-  })
-})
-
-describe("isRequestLinkedSipaDeposit", () => {
-  it("hides a deposit whose address is on a stored request", () => {
-    expect(
-      isRequestLinkedSipaDeposit(record({ sipaAddress: "0xAbC" }), [{ sipaAddress: "0xabc" }]),
-    ).toBe(true)
-    expect(
-      isRequestLinkedSipaDeposit(record({ sipaAddress: "0xdead" }), [{ sipaAddress: "0xabc" }]),
-    ).toBe(false)
-    expect(isRequestLinkedSipaDeposit(record({}), [])).toBe(false)
   })
 })
 

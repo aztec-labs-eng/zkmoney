@@ -29,9 +29,10 @@ import {
   isZeroAddress,
   normalizeTag,
   depositAmounts,
-  isRequestLinkedSipaDeposit,
-  paidLinkFulfillmentHashes,
+  requestLinkedSipaAddresses,
   withoutPaidLinkReceives,
+  type PaymentRequest,
+  type TxContactDirectory,
 } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
@@ -75,7 +76,11 @@ import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
-import { isPaidLinkFeedRow, paidLinkDetailFields, transformPaymentRequests } from "../../src/utils/requestRows"
+import {
+  paidLinkDetailFields,
+  transformPaidLinkRows,
+  transformPaymentRequests,
+} from "../../src/utils/requestRows"
 import { logger } from "@/utils/logger"
 
 /**
@@ -237,11 +242,7 @@ function computeRowVisibilityFlags(args: {
 
 const BRIDGE_TERMINAL_FLASH_MS = 1500
 
-const SIPA_TERMINAL_PHASES = new Set<SIPADepositRecord["phase"]>([
-  "claimed",
-  "recovered",
-  "failed",
-])
+const SIPA_TERMINAL_PHASES = new Set<SIPADepositRecord["phase"]>(["claimed", "recovered", "failed"])
 
 function terminalFlashKey(record: SIPADepositRecord): string | null {
   if (!SIPA_TERMINAL_PHASES.has(record.phase) || record.endTime == null) return null
@@ -300,10 +301,10 @@ export function transformTransactions(
      *  same `GradientInitialAvatar` the tx-details hero renders. */
     resolveContactAvatar?: ContactAvatarResolver
   } = {
-      pendingTxHashes: new Set(),
-      pendingRecordsByHash: new Map(),
-      now: Date.now(),
-    },
+    pendingTxHashes: new Set(),
+    pendingRecordsByHash: new Map(),
+    now: Date.now(),
+  },
 ): NativeHomeTransactionDTO[] {
   return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
@@ -326,19 +327,19 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-        ? "sent"
-        : "received"
+      ? "sent"
+      : "received"
     const counterparty = isPaylinkCreate
       ? "Sent via link"
       : isPaylinkClaim
-        ? "Received via link"
-        : isPaylinkRefund
-          ? "Refunded via link"
-          : isFaucet
-            ? "Faucet drip"
-            : isSend
-              ? resolveCounterparty(toAddress, resolveTag)
-              : resolveReceiveCounterparty(fromAddress, resolveTag)
+      ? "Received via link"
+      : isPaylinkRefund
+      ? "Refunded via link"
+      : isFaucet
+      ? "Faucet drip"
+      : isSend
+      ? resolveCounterparty(toAddress, resolveTag)
+      : resolveReceiveCounterparty(fromAddress, resolveTag)
 
     // Every row now renders a signed fiat figure (`+$47.63` / `-$25.00`).
     // The receive pipeline doesn't always populate `tx.token.price`,
@@ -410,8 +411,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-          ? tx.kind
-          : "send"
+        ? tx.kind
+        : "send"
     // paylink-create rows carry the share-sheet payload so taps from
     // history can re-open the same SwiftUI sheet that appeared at
     // creation. Pure pass-through from `tx.paylink` (the claim URL
@@ -419,12 +420,12 @@ export function transformTransactions(
     // this undefined.
     const paylinkDetail = isPaylinkCreate
       ? buildPaylinkHistoryDetail(
-        tx as PaylinkTransaction,
-        amountFormatted,
-        counterparty,
-        undefined,
-        Math.floor(opts.now / 1000),
-      )
+          tx as PaylinkTransaction,
+          amountFormatted,
+          counterparty,
+          undefined,
+          Math.floor(opts.now / 1000),
+        )
       : null
     const highLevelStatus = deriveHighLevelStatus({
       detailedStatus: tx.detailedStatus,
@@ -441,10 +442,10 @@ export function transformTransactions(
       highLevelStatus === "failed"
         ? "Failed"
         : highLevelStatus === "cancelled"
-          ? "Cancelled"
-          : highLevelStatus === "replaced"
-            ? "Replaced"
-            : undefined
+        ? "Cancelled"
+        : highLevelStatus === "replaced"
+        ? "Replaced"
+        : undefined
     // Row avatar — for transfer rows whose counterparty address resolves
     // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
     // matching the tx-details hero. Faucets, paylinks, and unresolved
@@ -454,11 +455,11 @@ export function transformTransactions(
     const isPaylinkRow = isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
     const avatar: NativeHomeTransactionAvatar | undefined = isPaylinkRow
       ? // Paylink rows ("Sent via link" / "Requested via link") use the
-      // brand-gradient chain-link glyph.
-      { type: "linkGlyph" }
+        // brand-gradient chain-link glyph.
+        { type: "linkGlyph" }
       : isFaucet
-        ? undefined // Faucet drip → default brand-gradient circle.
-        : (() => {
+      ? undefined // Faucet drip → default brand-gradient circle.
+      : (() => {
           const c = counterpartyAddress
             ? opts.resolveContactAvatar?.(counterpartyAddress)
             : undefined
@@ -472,9 +473,7 @@ export function transformTransactions(
             return {
               type: "contact" as const,
               name: counterparty,
-              colorHex: avatarColorsForTag(
-                counterparty === "Faucet" ? "faucet" : "private-money",
-              ),
+              colorHex: avatarColorsForTag(counterparty === "Faucet" ? "faucet" : "private-money"),
             }
           }
           return undefined
@@ -529,8 +528,8 @@ export function transformTransactions(
               : []),
           ]
         : isSend && flags.canShowCancel
-          ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
-          : undefined,
+        ? [{ id: "cancel-tx", title: "Cancel", style: "neutral" as const }]
+        : undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -768,7 +767,7 @@ function buildTxDetailDTO(
   const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
   return {
     id: tx.id,
-    kind: isPaidLinkFeedRow(tx) ? "paidRequestLink" : isPaylinkShare ? "paylink" : kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -776,10 +775,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-        ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
+      : { kind: "completed" },
     steps: [],
     // Every row through this builder is an L2 tx (bridge rows route through
     // `buildBridgeTxDetailDTO`), so the Transaction ID row links to Aztec Scan.
@@ -813,6 +812,22 @@ function buildTxDetailDTO(
     // built but held until the contract supports cancelling an active link —
     // see PaylinkRefundController.tsx. Until then the modal is view-only.
   }
+}
+
+/** Detail DTO for a fulfilled request-link row: base DTO + "Paid by" identity, contact-enriched. */
+function buildPaidLinkDetailDTO(
+  request: PaymentRequest,
+  row: NativeHomeTransactionDTO,
+  transactions: Transaction[],
+  directory: TxContactDirectory,
+  remediation?: NativeTxDetailDTO["remediation"],
+): NativeTxDetailDTO {
+  const fields = paidLinkDetailFields(request, transactions, directory)
+  return enrichTxDetailWithContact(
+    { ...buildTxDetailDTO(row, remediation), ...fields },
+    fields.contactAddress,
+    directory,
+  )
 }
 
 const sipaDepositStore = SIPADepositStore.get(asyncStorageAdapter)
@@ -938,11 +953,11 @@ function TxDetailWithRemediation(props: {
       synthRow:
         baseDetail.queueId !== undefined
           ? {
-            queueId: baseDetail.queueId,
-            operationId: baseDetail.operationId,
-            detailedStatus: liveDetailedStatus,
-            txHash: liveTxHash,
-          }
+              queueId: baseDetail.queueId,
+              operationId: baseDetail.operationId,
+              detailedStatus: liveDetailedStatus,
+              txHash: liveTxHash,
+            }
           : undefined,
     },
   })
@@ -1034,26 +1049,26 @@ function TxDetailWithRemediation(props: {
         // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
-            state: mapTerminalForNative(remediation.terminalState),
-            // Use the persisted race
-            // kind so terminal copy renders the replacement leg even after
-            // `inFlight` goes null. `inFlight` is the in-flight indicator
-            // and is correctly null once the race is terminal — using it
-            // would make every terminal row look like a regular send.
-            leg: remediation.terminalLeg ?? baseDetail.leg,
-            // Pass flowKind so the SwiftUI
-            // pill renders flow-aware copy.
-            flowKind: baseDetail.flowKind,
-            reason: remediation.errorReason,
-          }
+              state: mapTerminalForNative(remediation.terminalState),
+              // Use the persisted race
+              // kind so terminal copy renders the replacement leg even after
+              // `inFlight` goes null. `inFlight` is the in-flight indicator
+              // and is correctly null once the race is terminal — using it
+              // would make every terminal row look like a regular send.
+              leg: remediation.terminalLeg ?? baseDetail.leg,
+              // Pass flowKind so the SwiftUI
+              // pill renders flow-aware copy.
+              flowKind: baseDetail.flowKind,
+              reason: remediation.errorReason,
+            }
           : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
-            ? {
+          ? {
               state: "minedAsOriginal" as const,
               leg: remediation.terminalLeg,
               flowKind: baseDetail.flowKind,
               reason: undefined,
             }
-            : null,
+          : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
@@ -1294,21 +1309,26 @@ export default function ActivityTab() {
     // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
-    const paidHashes = paidLinkFulfillmentHashes(paymentRequests.requests)
-    const sipaTimeByAddress = new Map<string, number>()
-    for (const record of sipaDeposits) {
-      sipaTimeByAddress.set(record.sipaAddress.toLowerCase(), record.endTime ?? record.startTime)
-    }
+    const linkedSipas = requestLinkedSipaAddresses(paymentRequests.requests)
     return [
-      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick, sipaTimeByAddress }),
-      ...transformTransactions(withoutPaidLinkReceives(transactions, paidHashes), resolveTag, {
-        pendingTxHashes,
-        pendingRecordsByHash,
-        now,
-        resolveContactAvatar,
-      }),
+      ...transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
+      ...transformPaidLinkRows(paymentRequests.requests, sipaDeposits, transactions),
+      ...transformTransactions(
+        withoutPaidLinkReceives(transactions, paymentRequests.requests),
+        resolveTag,
+        {
+          pendingTxHashes,
+          pendingRecordsByHash,
+          now,
+          resolveContactAvatar,
+        },
+      ),
       ...transformSipaDeposits(
-        sipaDeposits.filter((record) => !isRequestLinkedSipaDeposit(record, paymentRequests.requests)),
+        // Recoverable deposits keep their row — it carries the only recovery affordance.
+        sipaDeposits.filter(
+          (record) =>
+            record.phase === "recoverable" || !linkedSipas.has(record.sipaAddress.toLowerCase()),
+        ),
         resolveContactAvatar,
       ),
       ...transformWithdrawals(withdrawals, resolveContactAvatar),
@@ -1381,7 +1401,8 @@ export default function ActivityTab() {
     }
     if (selectedTx.kind === "withdrawal") {
       const w = withdrawals.find(
-        (record) => (record.l2TxHash ?? record.localId).toLowerCase() === selectedTx.id.toLowerCase(),
+        (record) =>
+          (record.l2TxHash ?? record.localId).toLowerCase() === selectedTx.id.toLowerCase(),
       )
       if (!w) return selectedTx
       return enrichTxDetailWithContact(
@@ -1394,11 +1415,12 @@ export default function ActivityTab() {
       const request = paymentRequests.findById(selectedTx.id)
       const live = mergedTransactions.find((t) => t.id === selectedTx.id)
       if (!request || !live) return selectedTx
-      const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
-      return enrichTxDetailWithContact(
-        { ...buildTxDetailDTO(live, selectedTx.remediation), ...fields },
-        fields.contactAddress,
+      return buildPaidLinkDetailDTO(
+        request,
+        live,
+        transactions,
         contactsDirectoryForTx,
+        selectedTx.remediation,
       )
     }
     const live = mergedTransactions.find((t) => {
@@ -1413,7 +1435,15 @@ export default function ActivityTab() {
       undefined,
       contactsDirectoryForTx,
     )
-  }, [selectedTx, mergedTransactions, sipaDeposits, withdrawals, contactsDirectoryForTx, paymentRequests, transactions])
+  }, [
+    selectedTx,
+    mergedTransactions,
+    sipaDeposits,
+    withdrawals,
+    contactsDirectoryForTx,
+    paymentRequests.findById,
+    transactions,
+  ])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -1459,14 +1489,7 @@ export default function ActivityTab() {
         if (request.kind === "link" && request.status === "fulfilled") {
           const row = mergedTransactions.find((t) => t.id === id)
           if (!row) return
-          const fields = paidLinkDetailFields(request, transactions, contactsDirectoryForTx)
-          setSelectedTx(
-            enrichTxDetailWithContact(
-              { ...buildTxDetailDTO(row), ...fields },
-              fields.contactAddress,
-              contactsDirectoryForTx,
-            ),
-          )
+          setSelectedTx(buildPaidLinkDetailDTO(request, row, transactions, contactsDirectoryForTx))
         }
         return
       }
@@ -1500,7 +1523,14 @@ export default function ActivityTab() {
         setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [sipaDeposits, withdrawals, mergedTransactions, contactsDirectoryForTx, paymentRequests.findById, transactions],
+    [
+      sipaDeposits,
+      withdrawals,
+      mergedTransactions,
+      contactsDirectoryForTx,
+      paymentRequests.findById,
+      transactions,
+    ],
   )
 
   // Card-level Cancel: open the transfer row's detail sheet with the cancel
@@ -1691,10 +1721,10 @@ export default function ActivityTab() {
   // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
-      isTransferKind &&
-      ((liveSelectedTx.state.kind === "pending" &&
-        (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
-        isTerminalRaceState)
+    isTransferKind &&
+    ((liveSelectedTx.state.kind === "pending" &&
+      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+      isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 
@@ -1739,15 +1769,15 @@ export default function ActivityTab() {
           liveDetailedStatus={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-              )?.detailedStatus
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+                )?.detailedStatus
               : undefined
           }
           liveTxHash={
             (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
-              )?.txHash
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+                )?.txHash
               : undefined
           }
         />

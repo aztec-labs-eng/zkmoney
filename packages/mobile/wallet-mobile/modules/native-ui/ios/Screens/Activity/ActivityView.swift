@@ -51,7 +51,9 @@ struct ActivityView: View {
         // Deposits are incoming, withdrawals outgoing — they fold into the
         // Received / Sent facets (the dedicated bridge filters were dropped
         // to match the 3-chip Figma).
-        case .received: return tx.kind == .received || tx.kind == .deposit || tx.phaseLabel == "Paid"
+        case .received:
+            return tx.kind == .received || tx.kind == .deposit
+                || (tx.kind == .outgoingRequest && tx.phaseLabel == "Paid")
         case .sent: return tx.kind == .sent || tx.kind == .withdraw
         // Money requests between contacts. Link-shared requests carry the
         // chain-link glyph and live under `.links`, so exclude them here.

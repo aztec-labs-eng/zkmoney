@@ -8,6 +8,7 @@ import {
   buildPaidLinkRows,
   buildRequestRows,
   payerForPaidLink,
+  type PaidLinkSipaDeposit,
   type PaymentRequest,
   type Transaction,
   type TxContactDirectory,
@@ -33,9 +34,9 @@ const ACTIONS: Record<string, NativeHomeTransactionDTO["actions"]> = {
 
 export function transformPaymentRequests(
   requests: PaymentRequest[],
-  opts: { now: number; sipaTimeByAddress?: ReadonlyMap<string, number> },
+  opts: { now: number },
 ): NativeHomeTransactionDTO[] {
-  const pending = buildRequestRows(requests, opts.now).map(
+  return buildRequestRows(requests, opts.now).map(
     (row): NativeHomeTransactionDTO => ({
       id: row.id,
       timestampMs: row.timestampMs,
@@ -50,7 +51,15 @@ export function transformPaymentRequests(
       actions: ACTIONS[row.kind],
     }),
   )
-  const paid = buildPaidLinkRows(requests, opts.sipaTimeByAddress ?? new Map()).map(
+}
+
+/** Fulfilled outgoing link requests as settled feed rows — no actions, Paid pill. */
+export function transformPaidLinkRows(
+  requests: PaymentRequest[],
+  sipaDeposits: ReadonlyArray<PaidLinkSipaDeposit>,
+  transactions: Transaction[],
+): NativeHomeTransactionDTO[] {
+  return buildPaidLinkRows(requests, sipaDeposits, transactions).map(
     (row): NativeHomeTransactionDTO => ({
       id: row.id,
       timestampMs: row.timestampMs,
@@ -63,11 +72,6 @@ export function transformPaymentRequests(
       txHash: row.fulfillmentTxHash,
     }),
   )
-  return [...pending, ...paid]
-}
-
-export function isPaidLinkFeedRow(row: NativeHomeTransactionDTO): boolean {
-  return row.kind === "outgoingRequest" && row.pending === false && row.phaseLabel === "Paid"
 }
 
 export function paidLinkDetailFields(

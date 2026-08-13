@@ -5,6 +5,8 @@
  */
 import type { ContactRow } from "../hooks/useContactsDirectory"
 import { resolveContactForTx, type TxContactDirectory } from "../core/txContactResolution"
+import { depositAmounts } from "../core/services/deposits/depositAmounts"
+import type { SIPADepositRecord } from "../core/services/deposits/SIPADepositStore"
 import type { PaymentRequest } from "../core/storages/RequestStorage"
 import type { Transaction } from "../types/transactions"
 import { isZeroAddress, validateAddress } from "./validate"
@@ -41,20 +43,53 @@ export interface PaidLinkRowView {
   fulfillmentTxHash?: string
 }
 
-/** Fulfilled outgoing link requests — the Activity stand-in for the collapsed SIPA deposit. */
+export type PaidLinkSipaDeposit = Pick<
+  SIPADepositRecord,
+  "sipaAddress" | "startTime" | "endTime" | "amount" | "netAmount" | "fee"
+>
+
+function findFulfillingReceive(
+  fulfillmentTxHash: string | undefined,
+  transactions: ReadonlyArray<Transaction>,
+): Transaction | undefined {
+  const hash = fulfillmentTxHash?.toLowerCase()
+  if (!hash) return undefined
+  return transactions.find((row) => row.action === "receive" && row.txHash?.toLowerCase() === hash)
+}
+
+/** What actually arrived: the verified receive, else the deposit net, else the requested amount. */
+function paidAmount(
+  request: PaymentRequest,
+  receive: Transaction | undefined,
+  deposit: PaidLinkSipaDeposit | undefined,
+): string {
+  if (receive && "token" in receive && receive.token) {
+    return usd(receive.token.amount * (receive.token.price || 1), "+")
+  }
+  if (deposit) {
+    const net = Number(depositAmounts(deposit).netDisplay)
+    if (net > 0) return usd(net, "+")
+  }
+  return request.amount > 0 ? usd(request.amount, "+") : "Any amount"
+}
+
+/** Fulfilled outgoing link requests — the Activity stand-in for the collapsed receive / SIPA deposit. */
 export function buildPaidLinkRows(
   requests: PaymentRequest[],
-  sipaTimeByAddress: ReadonlyMap<string, number>,
+  sipaDeposits: ReadonlyArray<PaidLinkSipaDeposit>,
+  transactions: ReadonlyArray<Transaction> = [],
 ): PaidLinkRowView[] {
+  const depositsByAddress = new Map(sipaDeposits.map((d) => [d.sipaAddress.toLowerCase(), d]))
   return requests
     .filter((r) => r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled")
     .map((r) => {
-      const sipaTime = r.sipaAddress ? sipaTimeByAddress.get(r.sipaAddress.toLowerCase()) : undefined
+      const deposit = r.sipaAddress ? depositsByAddress.get(r.sipaAddress.toLowerCase()) : undefined
+      const receive = findFulfillingReceive(r.fulfillmentTxHash, transactions)
       return {
         id: r.id,
         counterparty: "Requested via link",
-        amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
-        timestampMs: sipaTime ?? r.createdAt,
+        amount: paidAmount(r, receive, deposit),
+        timestampMs: deposit ? deposit.endTime ?? deposit.startTime : r.createdAt,
         fulfillmentTxHash: r.fulfillmentTxHash,
       }
     })
@@ -98,39 +133,28 @@ export function buildRequestRows(requests: PaymentRequest[], now: number): Reque
     })
 }
 
-/** Lowercase fulfillment hashes for fulfilled outgoing link requests. */
-export function paidLinkFulfillmentHashes(
-  requests: ReadonlyArray<Pick<PaymentRequest, "direction" | "kind" | "status" | "fulfillmentTxHash">>,
-): Set<string> {
+/** Drop verified receives that fulfilled a paid request link — the paid-link row is the canonical entry. */
+export function withoutPaidLinkReceives<T extends { action?: string; txHash?: string }>(
+  transactions: readonly T[],
+  requests: ReadonlyArray<
+    Pick<PaymentRequest, "direction" | "kind" | "status" | "fulfillmentTxHash">
+  >,
+): T[] {
   const hashes = new Set<string>()
   for (const request of requests) {
-    if (request.direction !== "outgoing" || request.kind !== "link" || request.status !== "fulfilled") {
+    if (
+      request.direction !== "outgoing" ||
+      request.kind !== "link" ||
+      request.status !== "fulfilled"
+    ) {
       continue
     }
     const hash = request.fulfillmentTxHash?.toLowerCase()
     if (hash) hashes.add(hash)
   }
-  return hashes
-}
-
-/** Drop verified receives whose hash already fulfills a paid request link. */
-export function withoutPaidLinkReceives<T extends { action?: string; txHash?: string }>(
-  transactions: readonly T[],
-  hashes: ReadonlySet<string>,
-): T[] {
-  if (hashes.size === 0) return transactions.slice()
   return transactions.filter(
     (tx) => tx.action !== "receive" || !tx.txHash || !hashes.has(tx.txHash.toLowerCase()),
   )
-}
-
-/** Request-link SIPAs render as the request row, not a generic deposit. */
-export function isRequestLinkedSipaDeposit(
-  record: { sipaAddress: string },
-  requests: ReadonlyArray<Pick<PaymentRequest, "sipaAddress">>,
-): boolean {
-  const addr = record.sipaAddress.toLowerCase()
-  return requests.some((request) => request.sipaAddress?.toLowerCase() === addr)
 }
 
 export interface PaidLinkPayer {
@@ -138,7 +162,10 @@ export interface PaidLinkPayer {
   contact?: ContactRow
 }
 
-function payerDisplayName(from: string | undefined, contact: ContactRow | undefined): string | undefined {
+function payerDisplayName(
+  from: string | undefined,
+  contact: ContactRow | undefined,
+): string | undefined {
   if (contact) return contact.name
   if (!from || isZeroAddress(from) || validateAddress(from)) return undefined
   return from.startsWith("@") ? from : `@${from}`
@@ -150,13 +177,13 @@ export function payerForPaidLink(
   transactions: ReadonlyArray<Transaction>,
   directory: TxContactDirectory,
 ): PaidLinkPayer | undefined {
-  const hash = request.fulfillmentTxHash?.toLowerCase()
-  if (!hash) return undefined
-  const tx = transactions.find((row) => row.action === "receive" && row.txHash?.toLowerCase() === hash)
+  const tx = findFulfillingReceive(request.fulfillmentTxHash, transactions)
   if (!tx) return undefined
   const from = "from" in tx && typeof tx.from === "string" ? tx.from : undefined
   const senderL2 =
-    "senderL2Address" in tx && typeof tx.senderL2Address === "string" ? tx.senderL2Address : undefined
+    "senderL2Address" in tx && typeof tx.senderL2Address === "string"
+      ? tx.senderL2Address
+      : undefined
   const contact = resolveContactForTx(from ?? "", senderL2, directory)
   const displayName = payerDisplayName(from, contact)
   if (!displayName) return undefined
