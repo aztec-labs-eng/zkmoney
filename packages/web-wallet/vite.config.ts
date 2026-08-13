@@ -124,6 +124,38 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+/**
+ * Emits the config target the build actually baked, so a deploy can assert on it.
+ *
+ * Grepping the bundle for a value cannot: `testnet` occurs in network enums and error copy whatever
+ * the config says, so the search passes even when a Vercel project variable outranked
+ * `.env.production` — which is the one failure the assertion exists to catch. This states the
+ * resolved pair once, keyed, from the same env Vite compiled against.
+ */
+const buildTargetManifest: Plugin = {
+  name: "obsidion-build-target-manifest",
+  apply: "build",
+  configResolved(config) {
+    buildTargetManifest.__env = config.env as Record<string, string | undefined>
+  },
+  generateBundle() {
+    const env = buildTargetManifest.__env ?? {}
+    this.emitFile({
+      type: "asset",
+      fileName: "build-target.json",
+      source: JSON.stringify(
+        {
+          VITE_NETWORK: env.VITE_NETWORK ?? "",
+          VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
+          VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
+        },
+        null,
+        2,
+      ),
+    })
+  },
+} as Plugin & { __env?: Record<string, string | undefined> }
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
@@ -137,6 +169,7 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
+    buildTargetManifest,
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.

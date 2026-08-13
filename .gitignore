@@ -44,6 +44,8 @@ packages/contracts/src/artifacts/target/
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/address-registry/sandbox.json
+# Per-sandbox config profile, regenerated on every sandbox-up.sh run
+packages/backend/config-service/generated/
 packages/backend/scripts/mint-fee-juice.ts
 packages/backend/ens-gateway/data/
 # Per-run deploy output (uploaded as a workflow artifact; a committed copy

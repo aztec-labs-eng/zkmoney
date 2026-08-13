@@ -203,6 +203,38 @@ describe("ContractService profile mode — the snapshot has one writer", () => {
   })
 })
 
+describe("ContractService.getConfiguredClassId", () => {
+  it("states the snapshot's class id, addressed or not", () => {
+    const { service } = makeService(makeConfig())
+
+    expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.sponsorFPC)).toBe(l2(1))
+    // Class-only entries are the point: a paylink has a class without an instance.
+    expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBe(l2(3))
+  })
+
+  it("fails closed when the version states no class for the contract", () => {
+    const { service } = makeService(makeConfig())
+
+    expect(() => service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkEmail)).toThrow(
+      /states no class id/,
+    )
+  })
+
+  it("states nothing in registry mode, where no document states a class", () => {
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+    const service = ContractService.getInstance(
+      storage,
+      undefined,
+      undefined,
+      Network.TESTNET,
+      { useHardcodedArtifact: true, fetchFunction: noFetch },
+      "https://registry.example/addresses/latest.json",
+    )
+
+    expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
+  })
+})
+
 describe("ContractService profile mode — construction guards", () => {
   it('rejects source: "profile" without a snapshot', () => {
     expect(() =>

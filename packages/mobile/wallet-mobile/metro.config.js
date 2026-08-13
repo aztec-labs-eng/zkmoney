@@ -290,6 +290,9 @@ config.watchFolders = [
   path.resolve(__dirname, "../../contracts"),
   path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
+  // The config-profile leaf, reached through its own exports map (dist/). Watched because
+  // `link:` puts it outside every root above and Metro cannot SHA-1 what it cannot watch.
+  path.resolve(__dirname, "../../config-service"),
   // Parent node_modules for transitive dependencies. Required because pnpm
   // symlinks inside wallet-mobile/node_modules resolve into ../node_modules
   // (and into .pnpm beneath it) — Metro needs those paths watchable to

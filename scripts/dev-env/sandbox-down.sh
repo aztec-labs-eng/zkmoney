@@ -10,8 +10,9 @@
 # Default keeps per-sandbox state — both bring-up paths detect a dead chain under
 # a surviving manifest and redeploy, so a warm down→up is fast. Flags:
 #   --wipe       also drop postgres volumes + all generated per-sandbox state
-#                (oxide manifest, generated .env.sandbox files, relayer sqlite,
-#                resolver data dirs, sdk test PXE stores, logs) for a cold start.
+#                (oxide manifest, config profile, generated .env.sandbox files,
+#                relayer sqlite, resolver data dirs, sdk test PXE stores, logs)
+#                for a cold start.
 #   --wipe-app   also uninstall the wallet from the booted iOS simulator, so its
 #                on-device PXE store doesn't reference the torn-down chain.
 set -uo pipefail # no -e: teardown keeps going when a target is already gone
@@ -61,6 +62,7 @@ if [ "$WIPE" = "1" ]; then
   (cd "$BACKEND_DIR/zkmoney-api" && docker compose down -v 2>/dev/null) || true
   say "removing per-sandbox state"
   rm -f "$BACKEND_DIR/address-registry/sandbox.json"
+  rm -rf "$BACKEND_DIR/config-service/generated"
   rm -f "$BACKEND_DIR"/{account-service,oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
   rm -f "$BACKEND_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
   rm -rf "$BACKEND_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null

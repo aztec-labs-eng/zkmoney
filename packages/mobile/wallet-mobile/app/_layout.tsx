@@ -43,7 +43,7 @@ import type { GenerationManifestEntry } from "@obsidion/core/types"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { ContractService, Network, L1WithdrawalFinalizationReader } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { ContractServiceOptions, OxideEnvTuple } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import { resolveWithdrawalWiring } from "@obsidion/front-core"
 import {
@@ -82,13 +82,17 @@ import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
+  PROFILE_MODE,
   USE_HARDCODED_ARTIFACT,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
+  NODE_URL_EXPLICIT,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
+  setOxideEnvProfile,
   toDeviceUrl,
 } from "../src/config"
+import { resolveProfileBoot, type MobileProfileBoot } from "../src/boot/profileBoot"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -137,6 +141,84 @@ const contractServiceOptions = {
   // classes are the v4 compilation, so registration uses the vendored v4 set.
   resolveGenerationArtifact,
   onL1AddressesLoaded: setL1Addresses,
+}
+
+/**
+ * Profile mode swaps the address source for the profile's snapshot and pins the same oxide pointer
+ * `getOxideEnvProfile()` now serves, so ContractService and every other oxide consumer read one
+ * manifest. Everything else — the artifact seam, the L1-address callback — is unchanged.
+ */
+function profileContractServiceOptions(boot: MobileProfileBoot): ContractServiceOptions {
+  return {
+    ...contractServiceOptions,
+    source: "profile",
+    config: boot.snapshot,
+    oxideEnvProfile: boot.oxideProfile,
+  }
+}
+
+/** The in-flight boot, so a doubled mount joins it rather than issuing a second fetch. */
+let bootAttempt: Promise<MobileProfileBoot | null> | undefined
+
+/**
+ * Resolves the config profile BEFORE the provider tree exists. `ObsidionCoreProvider` takes
+ * `contractServiceOptions` and `networkConfig` as its own props and builds the service on its first
+ * render (adopting an existing one thereafter), so options arriving on a later render never reach
+ * it — the profile has to be in hand before it mounts. Registry mode renders children on the
+ * first tick, so the unset-URL path is untouched.
+ */
+function ProfileBootGate({
+  children,
+}: {
+  children: (boot: MobileProfileBoot | null) => React.ReactNode
+}) {
+  const [boot, setBoot] = useState<MobileProfileBoot | null>(null)
+  const [resolved, setResolved] = useState(!PROFILE_MODE)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    if (!PROFILE_MODE) return
+    let cancelled = false
+    setError(null)
+    // One request per attempt, mirroring web's boot gate: a doubled mount joins the in-flight
+    // promise instead of fetching twice and letting whichever settles first decide.
+    bootAttempt ??= resolveProfileBoot()
+    bootAttempt
+      .then((next) => {
+        // Past this check the result is the one being mounted, so it is also the one that owns the
+        // oxide accessor — an abandoned attempt must not leave its pointer installed.
+        if (cancelled) return
+        if (next) setOxideEnvProfile(next.oxideProfile)
+        setBoot(next)
+        setResolved(true)
+      })
+      .catch((err: unknown) => {
+        logger.error("[_layout.tsx] config profile boot failed:", err)
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [attempt])
+
+  // No PXE, no node client: a failed profile must not start a wallet against whatever defaults
+  // happen to be compiled in.
+  if (!resolved) {
+    return (
+      <NativeBootLoadingView
+        style={styles.bootLoading}
+        loadingStage={error ? "" : "Loading configuration…"}
+        unlockErrorMessage={error ?? ""}
+        onRetryUnlock={() => {
+          // A retry is a fresh request, not a re-await of the one that just failed.
+          bootAttempt = undefined
+          setAttempt((n) => n + 1)
+        }}
+      />
+    )
+  }
+  return <>{children(boot)}</>
 }
 
 function PXEInitializer({ children }: { children: React.ReactNode }) {
@@ -865,45 +947,54 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ConfigProvider service={configService}>
-        <ObsidionCoreProvider
-          networkConfig={{
-            activeNetwork: NETWORK,
-            nodeUrl: NODE_URL || undefined,
-            l1RpcUrl: L1_RPC_URL || undefined,
-            enableMainnet: ENABLE_MAINNET,
-          }}
-          storageAdapter={asyncStorageAdapter}
-          contractServiceStorage={contractServiceStorage}
-          contractServiceOptions={contractServiceOptions}
-          isTestAccount={IS_TEST_ACCOUNT}
-        >
-          <PXEInitializer>
-            <UserProfileProvider>
-              <BottomSheetProvider>
-                <PaylinkClaimProvider>
-                  <Stack screenOptions={{ headerShown: false }}>
-                    <Stack.Screen name="(tabs)" />
-                    <Stack.Screen name="profile" />
-                    <Stack.Screen name="settings" />
-                    <Stack.Screen name="onboarding" />
-                  </Stack>
-                  {/* Global paylink-claim sheet + deeplink listener. Lives over
-                    every tab (inside BottomSheetProvider for tab-bar hiding and
-                    ObsidionAppProvider for the claim hooks) so a deeplinked
-                    link surfaces the Accept/Decline sheet over Home, not just
-                    inside the Send tab. */}
-                  <PaylinkClaimMount />
-                  {/* Inbound payment-request deeplinks route to the Send tab's
-                    fulfill flow (see PaymentRequestClaimMount). */}
-                  <PaymentRequestClaimMount />
-                  {/* Global error/info modal: see src/errors/errorModal.ts. */}
-                  <ErrorModalHost />
-                </PaylinkClaimProvider>
-              </BottomSheetProvider>
-            </UserProfileProvider>
-            <StatusBar style="light" />
-          </PXEInitializer>
-        </ObsidionCoreProvider>
+        <ProfileBootGate>
+          {(boot) => (
+            <ObsidionCoreProvider
+              networkConfig={{
+                activeNetwork: NETWORK,
+                // A hand-set env var wins, then the version, then the baked default — the precedence
+                // every other override has. `NODE_URL` alone cannot express it: the default is
+                // folded in, so it is always truthy on testnet and sandbox.
+                nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : (boot?.nodeUrl ?? NODE_URL)) || undefined,
+                l1RpcUrl: L1_RPC_URL || undefined,
+                enableMainnet: ENABLE_MAINNET,
+              }}
+              storageAdapter={asyncStorageAdapter}
+              contractServiceStorage={contractServiceStorage}
+              contractServiceOptions={
+                boot ? profileContractServiceOptions(boot) : contractServiceOptions
+              }
+              isTestAccount={IS_TEST_ACCOUNT}
+            >
+              <PXEInitializer>
+                <UserProfileProvider>
+                  <BottomSheetProvider>
+                    <PaylinkClaimProvider>
+                      <Stack screenOptions={{ headerShown: false }}>
+                        <Stack.Screen name="(tabs)" />
+                        <Stack.Screen name="profile" />
+                        <Stack.Screen name="settings" />
+                        <Stack.Screen name="onboarding" />
+                      </Stack>
+                      {/* Global paylink-claim sheet + deeplink listener. Lives over
+                        every tab (inside BottomSheetProvider for tab-bar hiding and
+                        ObsidionAppProvider for the claim hooks) so a deeplinked
+                        link surfaces the Accept/Decline sheet over Home, not just
+                        inside the Send tab. */}
+                      <PaylinkClaimMount />
+                      {/* Inbound payment-request deeplinks route to the Send tab's
+                        fulfill flow (see PaymentRequestClaimMount). */}
+                      <PaymentRequestClaimMount />
+                      {/* Global error/info modal: see src/errors/errorModal.ts. */}
+                      <ErrorModalHost />
+                    </PaylinkClaimProvider>
+                  </BottomSheetProvider>
+                </UserProfileProvider>
+                <StatusBar style="light" />
+              </PXEInitializer>
+            </ObsidionCoreProvider>
+          )}
+        </ProfileBootGate>
       </ConfigProvider>
     </SafeAreaProvider>
   )

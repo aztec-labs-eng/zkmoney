@@ -59,6 +59,11 @@ const contractName = z
  *
  * The address widths tell them apart on their own: 20 bytes is L1, 32 is L2.
  *
+ * Wallets enforce the served L2 class, and what makes that sound is a rollout rule: no production
+ * surface activates profile mode until clients verify a signature against a baked trust root.
+ * Below that tier the bucket writer already controls the addresses, so enforcing the class grants
+ * no authority they lack.
+ *
  * `meta` is the deliberate exception to strict-object-everywhere: it is per-contract config with no
  * other home, and its shape is owned by whoever consumes it, not by this schema. Consumers must
  * validate their own payload fail-closed — `parseClaimFpcPolicyManifest` in @obsidion/sdk is the
@@ -115,8 +120,9 @@ const versionSchema = z.strictObject({
   /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied: everything oxide publishes is fetched from its own manifest.
-  // `expectedGitSha` is advisory and sits with the pointer it qualifies — a client warns when the
-  // live manifest has moved off it, and never adopts.
+  // `expectedGitSha` sits with the pointer it qualifies. Advisory against the live manifest — a
+  // client warns when it has moved off the pin and never adopts — but optional only in the schema:
+  // a mainnet consumer requires one and holds the whole pointer to its own baked pair.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,

@@ -11,7 +11,12 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import {
+  GENERATIONS,
+  OXIDE_DEV_ENV_PROFILE,
+  OXIDE_ENV_PROFILES,
+  OXIDE_VERSION_ALLOWLIST,
+} from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -118,6 +123,16 @@ export const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
 export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
+// ─── Config-profile bridge ──────────────────────────────────────────────────
+// A set profile URL boots the app from a config profile; unset boots from the address registry.
+// Static EXPO_PUBLIC_ reads, so Metro inlines them and the mode is known at module load — that is
+// what lets the release guards below stay registry-only and lets the oxide resolver stop demanding
+// env values a profile version supplies. The expected id is inert on its own, so unsetting the URL is
+// the whole revert. Boot itself lives in src/boot/profileBoot.ts.
+export const CONFIG_PROFILE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL ?? "")
+export const CONFIG_EXPECTED_PROFILE_ID = process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID ?? ""
+export const PROFILE_MODE = CONFIG_PROFILE_URL !== ""
+
 // Canonical generation's band (GENERATIONS[].{nodeUrl,services}): sandbox node + service URLs
 // default from the manifest so a cutover flip reroutes the app without env edits. Env overrides
 // still win.
@@ -202,6 +217,17 @@ const L1_RPC_URL_BY_NETWORK: Record<Network, string> = {
 export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
 export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
+/**
+ * Whether this network's node URL was set by hand. `NODE_URL` folds the baked default in, so it
+ * cannot carry the difference — and a profile version may only supply the node URL where nobody chose
+ * one, the same precedence every other override has.
+ */
+export const NODE_URL_EXPLICIT = !!{
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_URL_TESTNET,
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_URL_MAINNET,
+}[NETWORK]
+
 // Set on process.env so SDK constants pick them up
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
 
@@ -229,7 +255,19 @@ if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_UR
 // band / dev.json): other streams the remote manifest exposes (v4new / mitch-*
 // / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
-const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
+/**
+ * Whether the pointer was picked by hand. `OXIDE_ENV_OVERRIDE` is always concrete, so it cannot
+ * carry the difference — and profile mode needs it: the version's pointer applies only where nothing
+ * was chosen deliberately.
+ *
+ * The mainnet pointer vars deliberately do NOT count. They are required on mainnet for the frozen
+ * exit, and treating that as a deliberate canonical choice would install the frozen stream over the
+ * version the wallet actually booted. The version still cannot supply its own same-sha pin — the boot
+ * gate holds it to the baked pair instead.
+ */
+export const OXIDE_ENV_EXPLICIT = !!(
+  process.env.EXPO_PUBLIC_OXIDE_ENV || process.env.EXPO_PUBLIC_OXIDE_VERSION
+)
 if (
   OXIDE_ENV_SELECTOR !== "dev" &&
   OXIDE_ENV_SELECTOR !== "staging" &&
@@ -256,7 +294,11 @@ const localOxideManifestUrl = toDeviceUrl(
 // manifest URL above. A network with no profile (mainnet unless explicitly
 // overridden) has no Registry to reach, so we fail fast at load instead of
 // booting into a state where the first tag operation throws.
-function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
+//
+// Profile mode is the exception: the version carries the pointer, so an environment
+// that cannot produce one yields `undefined` here and the boot gate seeds the
+// version's before the app tree mounts.
+function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
   if (OXIDE_ENV_SELECTOR === "dev") {
     return {
       ...OXIDE_DEV_ENV_PROFILE,
@@ -282,10 +324,16 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     // prod-schema gate).
     const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
     if (!mainnetManifestUrl) {
+      // Required in profile mode too, and the frozen v4 exit is why: `frozenManifestUrl` reads this
+      // baked pointer, no version can ever supply it (a profile moves the canonical version alone), and
+      // its absence does not fail loudly — the exit falls back to the frozen generation's
+      // `services.addressRegistry`, a staging host, and would resolve some other deployment's
+      // enclave on a funds-recovery path.
       throw new Error(
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
           "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
-          "manifest pointer.",
+          "manifest pointer — the frozen v4 exit reads it even when a config profile supplies " +
+          "the canonical version.",
       )
     }
     // The same-sha pin is a real-funds safety input, not an optional hint: the
@@ -308,6 +356,8 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   }
   const shipped = OXIDE_ENV_PROFILES[NETWORK as Network]
   if (!shipped) {
+    // Profile mode: sandbox — and any other network with no shipped profile — takes the version's.
+    if (PROFILE_MODE) return undefined
     throw new Error(
       `No oxide env profile is configured for network "${NETWORK}". Registration and tag ` +
         `resolution run entirely against oxide's Registry, so a profile is required. Use a ` +
@@ -324,16 +374,40 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
   const band = GENERATIONS.find((g) => g.stack === version)
   return { ...shipped, version, expectedGitSha: band?.expectedGitSha ?? shipped.expectedGitSha }
 }
-export const OXIDE_ENV_OVERRIDE: OxideEnvProfile = resolveRequiredOxideEnvProfile()
-if (!OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
+/** The env-selected pointer. `undefined` only in profile mode, where the version supplies one. */
+export const OXIDE_ENV_OVERRIDE: OxideEnvProfile | undefined = resolveRequiredOxideEnvProfile()
+if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.version)) {
   throw new Error(
     `EXPO_PUBLIC_OXIDE_VERSION=${OXIDE_ENV_OVERRIDE.version} is not a parity-verified oxide stream. ` +
       `Only ${OXIDE_VERSION_ALLOWLIST.join(
         ", ",
       )} matches the pinned vendored artifacts; other streams ` +
-      `(v4new / v5 / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
+      `(v4new / mitch-* / vtest) resolve a manifest whose deployed bytecode the app's class IDs ` +
       `do not match. Unset EXPO_PUBLIC_OXIDE_VERSION or pin a parity-verified stream.`,
   )
+}
+
+let activeOxideEnvProfile = OXIDE_ENV_OVERRIDE
+
+/**
+ * The one oxide manifest authority: ContractService's address overlay, the manifest-tuple loader,
+ * Registry tag resolution, a1 onboarding and the migration's canonical side all read it here, so a
+ * profile can never move one of them and leave the rest on another stack. Registry mode serves the
+ * env-selected pointer; profile mode's boot gate seeds the version's before the app tree mounts.
+ */
+export function getOxideEnvProfile(): OxideEnvProfile {
+  if (!activeOxideEnvProfile) {
+    throw new Error(
+      "No oxide manifest pointer is resolved. Registration and every tag resolution run against " +
+        "oxide's Registry, so profile-mode boot must seed one before the app tree mounts.",
+    )
+  }
+  return activeOxideEnvProfile
+}
+
+/** Boot-gate seam, mirroring `setL1Addresses`: profile mode installs the version's pointer here. */
+export function setOxideEnvProfile(profile: OxideEnvProfile): void {
+  activeOxideEnvProfile = profile
 }
 
 const oxideEnvProfile = resolveOxideEnvProfile(NETWORK as Network, OXIDE_ENV_OVERRIDE)
@@ -344,7 +418,7 @@ const oxideEnvProfile = resolveOxideEnvProfile(NETWORK as Network, OXIDE_ENV_OVE
 // Same carry-over caveat as IS_TEST_ACCOUNT above — this is inlined from
 // `.env` at bundle time, so it must never be set in an EAS/release
 // profile; it exists only for local smoke builds.
-const ALLOW_DEV_MANIFEST_IN_RELEASE =
+export const ALLOW_DEV_MANIFEST_IN_RELEASE =
   process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE === "true"
 
 // dev.json is oxide's repurposable dev manifest and must NEVER ship in a
@@ -397,6 +471,10 @@ if (!__DEV__) {
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
+    // The profile pointer earns its place here most of all: in profile mode it supplies every
+    // address, the node URL and the oxide manifest, so plaintext hands the whole configuration to
+    // anyone on the path.
+    CONFIG_PROFILE_URL,
   }
   const insecure = Object.entries(nonEnclaveOutbound)
     .filter(([, url]) => url !== "" && !url.startsWith("https://") && !isPrivateHostUrl(url))
@@ -420,7 +498,13 @@ if (!__DEV__) {
   // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
   // profile resolver above; version defaults to the allowlisted v4.
   if (NETWORK === Network.MAINNET) {
-    const missing = Object.entries({ NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL })
+    // Profile mode drops NODE_URL from the set: the version supplies it, and the schema already
+    // forces https on every document off sandbox. The other two stay env-fed here, so
+    // they stay required.
+    const required = PROFILE_MODE
+      ? { L1_RPC_URL, ACCOUNT_SERVICE_URL }
+      : { NODE_URL, L1_RPC_URL, ACCOUNT_SERVICE_URL }
+    const missing = Object.entries(required)
       .filter(([, url]) => url === "")
       .map(([name]) => name)
     if (missing.length > 0) {

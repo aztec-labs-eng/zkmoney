@@ -38,9 +38,9 @@ import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple
 import {
   ACCOUNT_SERVICE_TEST_MODE,
   ACCOUNT_SERVICE_URL,
+  getOxideEnvProfile,
   L1_RPC_URL,
   NETWORK,
-  OXIDE_ENV_OVERRIDE,
 } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import {
@@ -124,12 +124,13 @@ export function useOxideAccountRegistration() {
       tag: string,
       accountOverride?: RegistrationAccount,
     ): Promise<OxideSessionResult> => {
+      const { manifestUrl, version } = getOxideEnvProfile()
       logger.log("[OxideRegistration] start", {
         tag,
         accountServiceUrl: ACCOUNT_SERVICE_URL,
         accountServiceTestMode: ACCOUNT_SERVICE_TEST_MODE,
-        manifestUrl: OXIDE_ENV_OVERRIDE.manifestUrl,
-        version: OXIDE_ENV_OVERRIDE.version,
+        manifestUrl,
+        version,
       })
       if (!ACCOUNT_SERVICE_URL) throw new Error("a1 onboarding requires ACCOUNT_SERVICE_URL")
 

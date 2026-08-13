@@ -1,11 +1,18 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { derivePaylinkKeys } from "../../src/services/paylink/paylinkKeys.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
+import { readFileSync } from "fs"
+import { resolve } from "path"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { NoirCompiledContract } from "@aztec/stdlib/noir"
+import type { ContractArtifact } from "@aztec/aztec.js/abi"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate } from "../../src/index.js"
-import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
+import type { ContractName, ContractService } from "../../src/index.js"
+import { EXPECTED_PAYLINK_CLASS_IDS, ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {
@@ -335,5 +342,86 @@ describe("PaylinkService Encryption and URL Tests", () => {
         service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
       ).toThrow("until_claimable must be greater than from_claimable")
     })
+  })
+})
+
+describe("escrow class assertion", () => {
+  // The artifact this binary would bundle, and the class derived from it — the value the assert
+  // compares against in either mode. Read rather than hardcoded, so a recompile moves both sides.
+  let artifact: ContractArtifact
+  let artifactClassId: string
+
+  beforeAll(async () => {
+    artifact = loadContractArtifact(
+      JSON.parse(
+        readFileSync(
+          resolve(
+            __dirname,
+            "../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+          ),
+          "utf-8",
+        ),
+      ) as NoirCompiledContract,
+    )
+    artifactClassId = (await getContractClassFromArtifact(artifact)).id.toString()
+  })
+
+  /** A contract service that serves one artifact and whatever class id the config states. */
+  const fakeContractService = (configuredClassId?: string | Error) =>
+    ({
+      getArtifactForContract: async () => artifact,
+      getConfiguredClassId: () => {
+        if (configuredClassId instanceof Error) throw configuredClassId
+        return configuredClassId
+      },
+    }) as unknown as ContractService
+
+  const derive = async (
+    contractService: ContractService,
+    type: ContractName = DEFAULT_CONTRACTS.paylinkDirect,
+  ) => {
+    const service = new PaylinkService(null as any, null as any, null as any, contractService)
+    const paylinkKeys = await derivePaylinkKeys({
+      secretKey: Fr.random(),
+      taggingSecret: Fr.random(),
+    })
+    return service.getContractInstance(type, [], undefined, paylinkKeys)
+  }
+
+  it("compares against the served class id when a config states one", async () => {
+    const { instance } = await derive(fakeContractService(artifactClassId))
+    expect(instance.currentContractClassId.toString()).toBe(artifactClassId)
+  })
+
+  it("accepts a served class id in upper case", async () => {
+    const upper = `0x${artifactClassId.slice(2).toUpperCase()}`
+    await expect(derive(fakeContractService(upper))).resolves.toBeDefined()
+  })
+
+  it("rejects a served class id the binary does not compile to, naming both", async () => {
+    const served = `0x${"9".repeat(64)}`
+    await expect(derive(fakeContractService(served))).rejects.toThrow(served)
+    await expect(derive(fakeContractService(served))).rejects.toThrow(artifactClassId)
+  })
+
+  it("fails closed when the config states no class for a supported type", async () => {
+    const refused = new Error("The config profile states no class id for paylinkDirect")
+    await expect(derive(fakeContractService(refused))).rejects.toThrow(/states no class id/)
+  })
+
+  it("falls back to the baked constant when no config states a class", async () => {
+    const { instance } = await derive(fakeContractService(undefined))
+    // The constant is what registry mode asserts against, and it is the same class.
+    expect(instance.currentContractClassId.toString()).toBe(
+      EXPECTED_PAYLINK_CLASS_IDS[DEFAULT_CONTRACTS.paylinkDirect],
+    )
+  })
+
+  it("asserts nothing for a type outside the supported set", async () => {
+    // A config may state class ids for any contract; only the baked map decides what is asserted.
+    const wrong = `0x${"7".repeat(64)}`
+    await expect(
+      derive(fakeContractService(wrong), DEFAULT_CONTRACTS.sponsorFPC),
+    ).resolves.toBeDefined()
   })
 })
