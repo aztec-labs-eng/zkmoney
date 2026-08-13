@@ -14,10 +14,12 @@ import { useRequestLinkSharing } from "./useRequestLinkSharing"
 export function RequestLinkDetailModal({
   request,
   requesterTag,
+  payer,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
+  payer?: { displayName: string }
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin)
@@ -56,6 +58,9 @@ export function RequestLinkDetailModal({
           value={new Date(request.createdAt).toLocaleString()}
         />
         {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
+        {request.status === "fulfilled" && payer && (
+          <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
+        )}
         {request.expiresAt && (
           <ConfirmationSheetDetailRow
             label="Expires"

@@ -12,9 +12,12 @@ import {
   depositAmounts,
   globalEventEmitter,
   isWithdrawalDelayed,
+  paidLinkFulfillmentHashes,
+  payerForPaidLink,
   useAssetContext,
   useCachedRecords,
   useContactsDirectory,
+  withoutPaidLinkReceives,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -187,7 +190,9 @@ export interface ActivityEntriesState {
  * means "still loading", not "no activity".
  *
  * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
- * path instead of duplicating the state plumbing.
+ * path instead of duplicating the state plumbing. A verified receive that fulfills an outgoing link
+ * is omitted — the paid-link row is the canonical incoming entry; the detail modal's Paid by row
+ * comes from `payerForPaidLink`.
  */
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
@@ -255,11 +260,11 @@ export function useActivityEntries(): ActivityEntriesState {
     [tokenService],
   )
 
-  const rows = useMemo(
-    () => buildActivityRows(transactions, directory),
+  const rows = useMemo(() => {
+    const visible = withoutPaidLinkReceives(transactions, paidLinkFulfillmentHashes(requests))
+    return buildActivityRows(visible, directory)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-    [transactions, directory.contacts],
-  )
+  }, [transactions, requests, directory.contacts])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
@@ -282,6 +287,12 @@ export function useActivityEntries(): ActivityEntriesState {
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaTimeByAddress),
     [requests, sipaTimeByAddress],
+  )
+
+  const payerForRequest = useCallback(
+    (request: PaymentRequest) => payerForPaidLink(request, transactions, directory),
+    // directory is a fresh object each render; contacts is the state that actually feeds resolution.
+    [transactions, directory.contacts],
   )
 
   const openLinkDetail = (id: string) => {
@@ -318,6 +329,7 @@ export function useActivityEntries(): ActivityEntriesState {
           counterpartyBadge="Requested"
           timestamp={rowTimestamp(row.timestampMs)}
           amount={row.amount}
+          statusLabel="Paid"
           avatarIcon="link"
           onClick={() => openLinkDetail(row.id)}
           ariaLabel="Open request link details"
@@ -402,6 +414,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <RequestLinkDetailModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
+            payer={payerForRequest(requestLinkDetail)}
             onClose={() => setRequestLinkDetail(null)}
           />
         )}

@@ -17,7 +17,6 @@ import {
   type FaucetTransaction,
   type PaylinkStatusKind,
   type PaylinkTransaction,
-  type PaymentRequest,
   type SIPADepositRecord,
   type TokenTransaction,
   type Transaction,
@@ -81,14 +80,7 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
   )
 }
 
-/** Request-link SIPAs render as the request row, not a generic deposit. */
-export function isRequestLinkedSipaDeposit(
-  record: SIPADepositRecord,
-  requests: ReadonlyArray<Pick<PaymentRequest, "sipaAddress">>,
-): boolean {
-  const addr = record.sipaAddress.toLowerCase()
-  return requests.some((request) => request.sipaAddress?.toLowerCase() === addr)
-}
+export { isRequestLinkedSipaDeposit } from "@obsidion/front-core"
 
 const VISIBLE_ACTIONS = new Set<string>([
   "send",

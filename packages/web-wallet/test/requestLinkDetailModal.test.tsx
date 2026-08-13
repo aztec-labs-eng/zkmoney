@@ -157,6 +157,22 @@ describe("RequestLinkDetailModal", () => {
     expect(container.textContent).not.toContain("Copy link")
     expect(container.textContent).not.toContain("/request#")
     expect(container.textContent).not.toContain("cannot be shared")
+    expect(container.textContent).not.toContain("Paid by")
+  })
+
+  it("shows who paid a fulfilled link when a payer is supplied", async () => {
+    await act(async () => {
+      root.render(
+        <RequestLinkDetailModal
+          request={{ ...request, status: "fulfilled" }}
+          requesterTag="alice"
+          payer={{ displayName: "@bob" }}
+          onClose={() => {}}
+        />,
+      )
+    })
+    expect(container.textContent).toContain("Paid by")
+    expect(container.textContent).toContain("@bob")
   })
 
   it("copies the URL when the browser has no Web Share API", async () => {
