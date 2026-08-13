@@ -105,7 +105,7 @@ jobs:
 
   # ── Job 2: Paylink Freshness Guard ──────────────────────────────────────────
   paylink-drift:
-    name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
+    name: Vkey / constants freshness (Check D)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: |
@@ -140,7 +140,7 @@ jobs:
       - name: Run checker unit tests
         run: pnpm --dir packages/backend exec vitest run src/checkPaylinkFreshness.test.ts
 
-      - name: Check source address + vkey hash + artifact class ids (A + D + C)
+      - name: Check vkey hash vs committed zkJWT vk (D)
         # grep guards the one silent failure mode: if the script's CLI entry
         # guard ever stops firing, exit 0 with no output must NOT read as green.
         run: |

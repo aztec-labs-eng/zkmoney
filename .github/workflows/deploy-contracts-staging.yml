@@ -159,6 +159,10 @@ jobs:
           # Enables deploy.ts per-contract S3 checkpointing (unset locally =
           # no S3 writes).
           REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+          # claimFpc config resolution requires the oxide manifest pointer
+          # off-sandbox. Values mirror profiles/staging.json's canonical version.
+          OXIDE_MANIFEST_URL: https://d1g9k2awa2mp7i.cloudfront.net/staging.json
+          OXIDE_VERSION: v5
         run: |
           set -euo pipefail
           args=(--network testnet --version "${SLOT_VERSION}")

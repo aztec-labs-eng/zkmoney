@@ -12,7 +12,7 @@ import type { ContractArtifact } from "@aztec/aztec.js/abi"
 import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate } from "../../src/index.js"
 import type { ContractName, ContractService } from "../../src/index.js"
-import { EXPECTED_PAYLINK_CLASS_IDS, ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
+import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 describe("PaylinkService Encryption and URL Tests", () => {
@@ -409,19 +409,8 @@ describe("escrow class assertion", () => {
     await expect(derive(fakeContractService(refused))).rejects.toThrow(/states no class id/)
   })
 
-  it("falls back to the baked constant when no config states a class", async () => {
+  it("skips the assert on a local-ledger service, which states no class ids", async () => {
     const { instance } = await derive(fakeContractService(undefined))
-    // The constant is what registry mode asserts against, and it is the same class.
-    expect(instance.currentContractClassId.toString()).toBe(
-      EXPECTED_PAYLINK_CLASS_IDS[DEFAULT_CONTRACTS.paylinkDirect],
-    )
-  })
-
-  it("asserts nothing for a type outside the supported set", async () => {
-    // A config may state class ids for any contract; only the baked map decides what is asserted.
-    const wrong = `0x${"7".repeat(64)}`
-    await expect(
-      derive(fakeContractService(wrong), DEFAULT_CONTRACTS.sponsorFPC),
-    ).resolves.toBeDefined()
+    expect(instance.currentContractClassId.toString()).toBe(artifactClassId)
   })
 })
