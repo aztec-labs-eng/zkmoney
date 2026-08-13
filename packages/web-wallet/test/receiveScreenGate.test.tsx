@@ -116,11 +116,6 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { applyIdentityOutcome, getPendingStore, runBootDetection } =
   await import("../src/features/onboarding/webRegistration")
 
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
-
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
  * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
@@ -163,7 +158,6 @@ describe("ReceiveScreen — claiming gate", () => {
     })
 
   beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     l1.account = null
     container = document.createElement("div")
@@ -266,7 +260,6 @@ describe("ReceiveScreen — overspend gate", () => {
   }
 
   beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()

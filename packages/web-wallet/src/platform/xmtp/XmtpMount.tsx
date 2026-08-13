@@ -74,7 +74,7 @@ async function createLeaderClient(
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage, services, config)
+    return await mountReceivePipeline(client, storage, services)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -87,7 +87,6 @@ async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
   services: () => TransferVerifierServices,
-  config: ReturnType<typeof getConfig>,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {

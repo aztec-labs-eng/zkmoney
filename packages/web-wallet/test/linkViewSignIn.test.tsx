@@ -103,11 +103,6 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
 
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
-
 describe("LinkViewScreen sign-in", () => {
   let container: HTMLDivElement
   let root: Root
@@ -138,7 +133,6 @@ describe("LinkViewScreen sign-in", () => {
   }
 
   beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     resolveViewLink = undefined
     linkFlavor = "direct"
