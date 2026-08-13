@@ -67,6 +67,7 @@ import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
 import { asyncStorageAdapter } from "../platform"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { deriveRecentWithdrawWallets } from "../wallet/recentWithdrawWallets"
 import { useRefundFlow } from "../refund/useRefundFlow"
 import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
@@ -92,6 +93,8 @@ const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 interface ActiveRequestPay {
   requestId: string
   requesterTag: string
+  /** v3 link packet's requester pin — re-passed on every confirm re-arm. */
+  requesterAddress?: string
   contact: SelectedContact
   amount: string
   amountLabel: string
@@ -777,6 +780,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       contact: activeRequestPay.contact,
       amount: activeRequestPay.amount,
       fulfillsRequestId: activeRequestPay.requestId,
+      expectedRecipientAddress: activeRequestPay.requesterAddress,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRequestPay, paymentFlow.amountFlowProps.step])
@@ -1040,60 +1044,85 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       return
     }
 
-    const contact: SelectedContact = {
-      id: packet.requesterTag,
-      name: packet.requesterTag,
-      tag: packet.requesterTag,
-      addressKind: "aztec-l2",
-    }
-    setSelectedContact(contact)
-    // Requester tag rides in the packet, so it's always known — stage it for
-    // the auto-add that fires when this link's fulfilling send confirms.
-    linkAutoAddTagRef.current = packet.requesterTag
+    // Async tail: the v3 token check reads the oxide tuple. Re-entry is safe —
+    // handledOpenRequestRef latched above.
+    void (async () => {
+      // v3 links pin the requested token; legacy links (no tokenAddress) skip,
+      // as does a probe failure (the send path re-reads the same address).
+      if (packet.tokenAddress) {
+        let tokenAddr: string | undefined
+        try {
+          tokenAddr = (await loadOxideManifestTuple()).l2Token?.toLowerCase()
+        } catch {}
+        if (tokenAddr && packet.tokenAddress.toLowerCase() !== tokenAddr) {
+          Alert.alert("Wrong token", "This payment request is for a token this wallet doesn't hold.")
+          router.setParams({ openRequest: undefined })
+          return
+        }
+      }
 
-    // Scale by the link's own decimals — legacy (pre-v2) links omit them and were
-    // always 6-dp. formatUnits stays exact and never emits scientific notation,
-    // which the downstream amount parser can't read.
-    const amountStr = formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
-    if (packet.amountAtomic > 0n) {
-      // Fixed-amount link → open the RequestPay review sheet (startConfirm arms
-      // the lazy prepare gate). No stored row exists for a link, so a decline
-      // signals the requester directly (`source: "link"`).
-      const amountLabel = `$${Number(amountStr).toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`
-      paymentFlow.startConfirm({
+      const contact: SelectedContact = {
+        id: packet.requesterTag,
+        name: packet.requesterTag,
+        tag: packet.requesterTag,
+        addressKind: "aztec-l2",
+      }
+      setSelectedContact(contact)
+      // Requester tag rides in the packet, so it's always known — stage it for
+      // the auto-add that fires when this link's fulfilling send confirms.
+      linkAutoAddTagRef.current = packet.requesterTag
+
+      // Scale by the link's own decimals — legacy (pre-v2) links omit them and were
+      // always 6-dp. formatUnits stays exact and never emits scientific notation,
+      // which the downstream amount parser can't read.
+      const amountStr = formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
+      if (packet.amountAtomic > 0n) {
+        // Fixed-amount link → open the RequestPay review sheet (startConfirm arms
+        // the lazy prepare gate). No stored row exists for a link, so a decline
+        // signals the requester directly (`source: "link"`).
+        const amountLabel = `$${Number(amountStr).toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`
+        paymentFlow.startConfirm({
+          mode: "send",
+          contact,
+          amount: amountStr,
+          fulfillsRequestId: packet.requestId,
+          expectedRecipientAddress: packet.requesterAddress,
+        })
+        requestPayReachedHandoffRef.current = false
+        setActiveRequestPay({
+          requestId: packet.requestId,
+          requesterTag: packet.requesterTag,
+          requesterAddress: packet.requesterAddress,
+          contact,
+          amount: amountStr,
+          amountLabel,
+          dateLabel: formatRequestDateLabel(Date.now(), Date.now()),
+          note: packet.note || undefined,
+          expiryLabel: packet.expiresAt
+            ? `${Math.max(1, Math.ceil((packet.expiresAt - Date.now()) / 86_400_000))} days`
+            : undefined,
+          localStep: null,
+          source: "link",
+        })
+        setContactDetailVisible(false)
+        setAmountFlowVisible(false)
+        router.setParams({ openRequest: undefined })
+        return
+      }
+      // "Any amount" link — the payer types the amount in the existing flow.
+      paymentFlow.startAmount({
         mode: "send",
         contact,
-        amount: amountStr,
         fulfillsRequestId: packet.requestId,
-      })
-      requestPayReachedHandoffRef.current = false
-      setActiveRequestPay({
-        requestId: packet.requestId,
-        requesterTag: packet.requesterTag,
-        contact,
-        amount: amountStr,
-        amountLabel,
-        dateLabel: formatRequestDateLabel(Date.now(), Date.now()),
-        note: packet.note || undefined,
-        expiryLabel: packet.expiresAt
-          ? `${Math.max(1, Math.ceil((packet.expiresAt - Date.now()) / 86_400_000))} days`
-          : undefined,
-        localStep: null,
-        source: "link",
+        expectedRecipientAddress: packet.requesterAddress,
       })
       setContactDetailVisible(false)
-      setAmountFlowVisible(false)
+      setAmountFlowVisible(true)
       router.setParams({ openRequest: undefined })
-      return
-    }
-    // "Any amount" link — the payer types the amount in the existing flow.
-    paymentFlow.startAmount({ mode: "send", contact, fulfillsRequestId: packet.requestId })
-    setContactDetailVisible(false)
-    setAmountFlowVisible(true)
-    router.setParams({ openRequest: undefined })
+    })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequestParam, rollupAddress])
 

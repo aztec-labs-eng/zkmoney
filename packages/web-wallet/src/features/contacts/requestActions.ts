@@ -8,7 +8,12 @@ import { getConfig } from "../../config/env"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
-import { announceOutgoingRequest, declineIncomingRequest, fulfillRequest } from "./requestFlow"
+import {
+  announceOutgoingRequest,
+  declineIncomingRequest,
+  fulfillLinkRequest,
+  fulfillRequest,
+} from "./requestFlow"
 
 export async function resolveXmtpAddress(tag: string): Promise<string | null> {
   return (await verifyTag(tag))?.xmtpAddress ?? null
@@ -32,6 +37,20 @@ export async function cancelRequestById(id: string): Promise<boolean> {
 /** Payer side after a fulfilling send lands: flip the local row and signal the requester. */
 export async function fulfillRequestById(id: string, txHash: string): Promise<boolean> {
   return fulfillRequest(id, txHash, {
+    store: RequestStorage.get(),
+    broadcaster: getRequestBroadcaster(),
+    resolveXmtpAddress,
+    networkId: getActiveNetworkId()!,
+  })
+}
+
+/** Payer side of a LINK request: no local row required; requester tag comes from the packet. */
+export async function fulfillLinkRequestById(
+  id: string,
+  txHash: string,
+  requesterTag: string,
+): Promise<void> {
+  return fulfillLinkRequest(id, txHash, requesterTag, {
     store: RequestStorage.get(),
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,

@@ -146,3 +146,32 @@ export async function fulfillRequest(
     b && ((to) => b.signalFulfilled({ ...to, requestId: id, fulfillmentTxHash: txHash })),
   )
 }
+
+/**
+ * Payer side of a send that fulfills a LINK request. Unlike `fulfillRequest`,
+ * the payer normally has no local row (the outgoing `kind:"link"` row lives on
+ * the requester's device), so the local flip is best-effort and the signal is
+ * sent unconditionally with the requester tag from the decoded packet —
+ * matching mobile's unconditional post-send signal.
+ */
+export async function fulfillLinkRequest(
+  id: string,
+  txHash: string,
+  requesterTag: string,
+  deps: FulfillDeps,
+): Promise<void> {
+  await deps.store.applyStatus(id, "fulfilled", txHash).catch(() => {})
+  if (!deps.broadcaster || !requesterTag) return
+  try {
+    const xmtpAddress = await deps.resolveXmtpAddress(requesterTag)
+    if (!xmtpAddress) return
+    await deps.broadcaster.signalFulfilled({
+      recipientXmtpAddress: xmtpAddress,
+      requestId: id,
+      fulfillmentTxHash: txHash,
+      networkId: deps.networkId,
+    })
+  } catch (err) {
+    console.warn("[requestFlow] link fulfilled signal failed", err)
+  }
+}

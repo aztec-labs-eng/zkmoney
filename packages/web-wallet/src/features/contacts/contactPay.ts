@@ -67,11 +67,19 @@ async function resolveContact(tag: string) {
  */
 export async function sendToContact(
   deps: ContactPayDeps,
-  args: { tag: string; senderTag: string; amountDisplay: string },
+  args: { tag: string; senderTag: string; amountDisplay: string; expectedL2Address?: string },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
+  // requesterAddress pin from a v3 request link: the tag must still resolve to
+  // the address the link was minted for, or the funds go to a re-registered tag.
+  if (
+    args.expectedL2Address &&
+    resolved.l2Address.toLowerCase() !== args.expectedL2Address.toLowerCase()
+  ) {
+    throw new Error(`@${args.tag} no longer matches this payment request — payment cancelled`)
+  }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     claimSponsorContext(deps),
     deps.tokenService.fetchTokenInformation(),
