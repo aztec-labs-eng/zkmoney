@@ -29,6 +29,7 @@ const nonEmpty = z.string().min(1)
 const l1Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected 20-byte 0x-hex L1 address")
 const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex value")
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
+const releaseDigest = z.string().regex(/^sha256:[0-9a-f]{64}$/, "expected sha256 release digest")
 const isoInstant = z.iso.datetime({ offset: true })
 const httpUrl = z.url({ protocol: /^https?$/ })
 
@@ -98,6 +99,13 @@ const sharedSchema = z.strictObject({
 const versionSchema = z.strictObject({
   /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
+  /**
+   * Release provenance, both absent on a hand-written version: which environment's deployment this
+   * was reconciled from, and the digest of the release record it was composed from. `gitSha` already
+   * names the commit, so it is not repeated here — these two are what it does not say.
+   */
+  releaseEnv: nonEmpty.optional(),
+  releaseDigest: releaseDigest.optional(),
   rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,

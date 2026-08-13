@@ -28,9 +28,40 @@ pnpm start                     # dev server (localhost:8083): /health, /profiles
 pnpm validate [paths…]         # strict-validate profile documents (defaults to profiles/)
 pnpm test                      # vitest suite (schema rules, real server boot, client, publish plan)
 pnpm publish:profile -- --profile profiles/staging.json --bucket <b> [--distribution <id>] [--dry-run] [--no-stamp]
+pnpm reconcile -- --env staging --table <t> --bucket <b> [--distribution <id>] [--source-commit <sha>] [--plan] [--keep 5]
 ```
 
 `CONFIG_SERVICE_PROFILES_DIR` points the dev server at generated documents (sandbox launchers); `CONFIG_SERVICE_BUCKET` / `CONFIG_SERVICE_DISTRIBUTION_ID` are the publish defaults. Bucket and distribution are always explicit inputs — there is deliberately no environment-name switch in this package.
+
+## Reconcile, and where a profile actually lives
+
+The **published document is the source of truth** for what versions exist. Nothing about a profile is
+kept in git except the seed a brand-new profile starts from — `profiles/<id>.json` is read only when
+nothing has been published yet, and every write after that is a read-modify-write of the live object.
+
+`pnpm reconcile` takes one environment and one commit and does three things: refuse unless that
+commit's deployment release is *complete* (every planned component reported its result), derive the
+next version from it, and publish the document with that version appended. Deriving is the point — a
+version is thirty-odd fields of addresses and URLs that would otherwise be copied out of deploy logs
+by hand.
+
+It never touches `canonical`. A published version is fetchable, not live: a build that pins
+`version` can exercise it for real before anyone decides to make it the default. Moving `canonical`
+is `promote`, which is a separate, deliberate, human-run step and never automation.
+
+Two rules the store enforces so this is safe to run from CI:
+
+- **Concurrency.** Both reconcile and promote are read-modify-write on one object, so the write is
+  conditional on the ETag that was read (`If-Match`, or `If-None-Match: *` when creating). A losing
+  writer re-reads and recomposes rather than clobbering the winner. Git used to be the concurrency
+  control; S3 is now.
+- **Retirement.** The document keeps the newest five numeric versions plus whatever `canonical`
+  points at, however old that is — retiring the version consumers are booting from would break every
+  client that has not restarted. Non-numeric ids are deliberate names and are never pruned.
+
+Release evidence stops at the record: `artifactHash` proves what code is at an address and
+`recordedAt` is bookkeeping, so neither is projected into the client document. `meta` runs the other
+way — it is consumer-owned config with no other home, so a redeploy of the same contract preserves it.
 
 ## Consuming
 

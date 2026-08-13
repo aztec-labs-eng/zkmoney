@@ -6,56 +6,77 @@ import {
   UpdateItemCommand,
 } from "@aws-sdk/client-dynamodb"
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb"
+import { createHash } from "crypto"
+import { z } from "zod"
 
 export const FULL_SOURCE_COMMIT = /^[0-9a-f]{40}$/
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/
+const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const FIELD = /^0x[0-9a-fA-F]{64}$/
+
+const isoInstant = z.iso.datetime({ offset: true })
+
+/**
+ * The record is written by us but read back from a store that can hold anything: a row written by an
+ * older build, a deploy that died mid-write, an incident edit. Parsing on read is the trust boundary,
+ * and the schema doubles as the type.
+ */
+const releasePlanSchema = z.strictObject({
+  infra: z.boolean(),
+  backendServices: z.array(z.string().min(1)),
+  contracts: z.array(z.string().min(1)),
+})
+
+const backendServiceSchema = z.strictObject({
+  imageTag: z.string().min(1),
+  imageDigest: z.string().regex(IMAGE_DIGEST),
+  recordedAt: isoInstant,
+})
+
+/**
+ * One entry per deployed contract, both layers in one map — the shape the published profile uses.
+ * `classId` present means L2; an L1 entry has only an address, and the widths tell them apart anyway.
+ * A class deployed without a canonical instance (paylink, alphaAccount) carries no address, so an
+ * entry must carry at least one of the two. `artifactHash` is deploy evidence, never client config.
+ */
+const contractReleaseSchema = z
+  .strictObject({
+    address: z.string().regex(L1_ADDRESS).or(z.string().regex(FIELD)).optional(),
+    classId: z.string().regex(FIELD).optional(),
+    artifactHash: z.string().regex(FIELD).optional(),
+    recordedAt: isoInstant,
+  })
+  .refine((entry) => entry.address !== undefined || entry.classId !== undefined, {
+    message: "a contract release needs an address, a classId, or both",
+  })
+
+const releaseSchema = z.strictObject({
+  sourceCommit: z.string().regex(FULL_SOURCE_COMMIT),
+  target: z.string().min(1),
+  profileId: z.string().min(1),
+  network: z.enum(["sandbox", "testnet", "mainnet"]),
+  plan: releasePlanSchema.optional(),
+  // Each component is a plain name-keyed map whose entries stamp their own recordedAt: deploys land
+  // independently, so there is no group-level moment to record.
+  components: z.strictObject({
+    infra: z.strictObject({ facts: z.record(z.string(), z.string()), recordedAt: isoInstant }).optional(),
+    backend: z.record(z.string(), backendServiceSchema),
+    contracts: z.record(z.string(), contractReleaseSchema),
+  }),
+  createdAt: isoInstant,
+  updatedAt: isoInstant,
+})
+
+export type ReleasePlan = z.infer<typeof releasePlanSchema>
+export type BackendReleaseService = z.infer<typeof backendServiceSchema>
+export type ContractRelease = z.infer<typeof contractReleaseSchema>
+export type DeploymentRelease = z.infer<typeof releaseSchema>
 
 export interface ReleaseIdentity {
   sourceCommit: string
   target: string
   profileId: string
-  network: "sandbox" | "testnet" | "mainnet"
-}
-
-export interface ReleasePlan {
-  infra: boolean
-  backendServices: string[]
-  contracts: string[]
-}
-
-export interface BackendReleaseService {
-  imageTag: string
-  imageDigest: string
-  recordedAt: string
-}
-
-/**
- * One entry per deployed contract, both layers in one map — the shape the published profile uses.
- * `classId` present means L2; an L1 entry has only an address, and the address widths tell them
- * apart anyway. A class deployed without a canonical instance (paylink, alphaAccount) carries no
- * address. `artifactHash` is deploy provenance, not client config.
- */
-export interface ContractRelease {
-  address?: string
-  classId?: string
-  artifactHash?: string
-  recordedAt: string
-}
-
-export interface DeploymentRelease {
-  sourceCommit: string
-  target: string
-  profileId: string
-  network: ReleaseIdentity["network"]
-  plan?: ReleasePlan
-  // Each component is a plain name-keyed map whose entries stamp their own recordedAt: deploys
-  // land independently, so there is no group-level moment to record.
-  components: {
-    infra?: { facts: Record<string, string>; recordedAt: string }
-    backend: Record<string, BackendReleaseService>
-    contracts: Record<string, ContractRelease>
-  }
-  createdAt: string
-  updatedAt: string
+  network: DeploymentRelease["network"]
 }
 
 export interface DynamoSender {
@@ -72,6 +93,81 @@ export function normalizeReleasePlan(plan: ReleasePlan): ReleasePlan {
     backendServices: sortedUnique(plan.backendServices),
     contracts: sortedUnique(plan.contracts),
   }
+}
+
+function sortedRecord<T>(record: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b))) as Record<string, T>
+}
+
+export function parseDeploymentRelease(value: unknown): DeploymentRelease {
+  const release = releaseSchema.parse(value)
+  if (release.plan) release.plan = normalizeReleasePlan(release.plan)
+  return release
+}
+
+/**
+ * The digest identifies a deployment, not a row: timestamps are excluded and every map is sorted, so
+ * three deploys landing in any order over any span still hash to the same value. It is stamped into
+ * the profile version, which is what lets a published version be traced back to one release.
+ */
+export function normalizedReleasePayload(release: DeploymentRelease): Record<string, unknown> {
+  if (!release.plan) throw new Error(`release ${release.sourceCommit} has no declared plan`)
+  const withoutTimestamp = <T extends { recordedAt: string }>(entry: T) => {
+    const { recordedAt: _recordedAt, ...rest } = entry
+    return rest
+  }
+  return {
+    sourceCommit: release.sourceCommit,
+    target: release.target,
+    profileId: release.profileId,
+    network: release.network,
+    plan: normalizeReleasePlan(release.plan),
+    components: {
+      ...(release.components.infra ? { infra: sortedRecord(release.components.infra.facts) } : {}),
+      backend: sortedRecord(
+        Object.fromEntries(
+          Object.entries(release.components.backend).map(([service, result]) => [service, withoutTimestamp(result)]),
+        ),
+      ),
+      contracts: sortedRecord(
+        Object.fromEntries(
+          Object.entries(release.components.contracts).map(([name, result]) => [name, withoutTimestamp(result)]),
+        ),
+      ),
+    },
+  }
+}
+
+export function releaseDigest(release: DeploymentRelease): string {
+  const payload = JSON.stringify(normalizedReleasePayload(release))
+  return `sha256:${createHash("sha256").update(payload).digest("hex")}`
+}
+
+/**
+ * A release is complete when every planned component has published its result. This is the whole
+ * reason a plan is declared up front: without it a profile version could be composed from a release
+ * whose contracts never deployed, and it would look entirely normal.
+ *
+ * A planned contract needs an artifact hash as well as an address — an address whose code we cannot
+ * identify is not evidence of a deployment, even though the hash never reaches the profile.
+ */
+export function assertReleaseComplete(release: DeploymentRelease): DeploymentRelease {
+  const parsed = parseDeploymentRelease(release)
+  if (!parsed.plan) throw new Error(`release ${parsed.sourceCommit} has no declared plan`)
+  if (parsed.plan.infra && !parsed.components.infra) {
+    throw new Error("release is incomplete: infra facts missing")
+  }
+  const missingServices = parsed.plan.backendServices.filter((service) => !parsed.components.backend[service])
+  if (missingServices.length > 0) {
+    throw new Error(`release is incomplete: backend services missing: ${missingServices.join(", ")}`)
+  }
+  const missingContracts = parsed.plan.contracts.filter(
+    (contract) => !parsed.components.contracts[contract]?.artifactHash,
+  )
+  if (missingContracts.length > 0) {
+    throw new Error(`release is incomplete: contract facts missing: ${missingContracts.join(", ")}`)
+  }
+  return parsed
 }
 
 function assertIdentity(identity: ReleaseIdentity): void {
@@ -123,7 +219,7 @@ export class ReleaseStore {
         ConsistentRead: true,
       }),
     )) as { Item?: Record<string, unknown> }
-    return result.Item ? (unmarshall(result.Item as never) as DeploymentRelease) : undefined
+    return result.Item ? parseDeploymentRelease(unmarshall(result.Item as never)) : undefined
   }
 
   private async ensure(identity: ReleaseIdentity): Promise<DeploymentRelease> {
