@@ -76,7 +76,7 @@ describe("the oxide pointer is profile identity, not an override", () => {
     publishedAt: "2026-08-01T10:00:00.000Z",
     shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
     versions: {
-      v5: {
+      v1: {
         nodeUrl: "http://localhost:8080",
         l1RpcUrl: "http://localhost:8545",
         accountServiceUrl: "http://localhost:5060",

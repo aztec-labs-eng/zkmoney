@@ -11,7 +11,7 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
     publishedAt: "2026-08-01T10:00:00.000Z",
     shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
     versions: {
-      v5: {
+      v1: {
         // Deliberately NOT the @obsidion/core default, so a probe still pointed at the hardcoded
         // URL fails this fixture rather than passing by coincidence.
         nodeUrl: "http://localhost:9999",
@@ -52,8 +52,8 @@ describe("resolveBenchConfig", () => {
       network: "testnet",
       shared: { l1ChainId: 11155111, xmtpEnv: "dev", rollupVersion: "1" },
       versions: {
-        v5: {
-          ...sandboxProfile().versions.v5,
+        v1: {
+          ...sandboxProfile().versions.v1,
           nodeUrl: "https://node.staging.example",
           l1RpcUrl: "https://rpc.staging.example",
           accountServiceUrl: "https://account.staging.example",

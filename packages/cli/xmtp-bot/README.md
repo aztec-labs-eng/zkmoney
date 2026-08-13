@@ -92,7 +92,7 @@ address-registry URL when `OXIDE_MANIFEST_URL` is not given.
 
 `XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID` is an optional assertion — when set, a document whose
 `profileId` differs is refused; when unset there is no check, since pointing the CLI at a document by
-URL is itself the intent. `XMTP_BOT_CONFIG_VERSION` selects a non-canonical version.
+URL is itself the intent. `XMTP_BOT_CONFIG_VERSION` pins a version instead of following the highest.
 
 The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
 

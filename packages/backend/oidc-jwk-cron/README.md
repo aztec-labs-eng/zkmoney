@@ -51,7 +51,7 @@ pay via the PasswordFPC, same rule as the cron.
 On staging, `update-aud` is dispatchable without local secrets via the `Add OIDC aud (staging)`
 GitHub workflow. It reads the profile pair from the repository variables
 `STAGING_CONFIG_PROFILE_URL` and `STAGING_CONFIG_EXPECTED_PROFILE_ID` — seed the first from the app
-root's `config_service_profiles_base_url` output plus `staging.json`, and the second as the literal
+root's `config_service_profiles_base_url` output plus `staging-v5.json`, and the second as the literal
 profile id the tier accepts. That id is authoritative rather than derived: deriving both from one
 input would make the runtime comparison confirm itself.
 
