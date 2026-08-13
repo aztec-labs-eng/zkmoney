@@ -37,6 +37,7 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
+  StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -133,6 +134,24 @@ describe("RequestLinkDetailModal", () => {
       title: "Payment request",
       url: expect.stringMatching(/^https:\/\/paylink\.test\.zk\.money\/request#/),
     })
+  })
+
+  it("shows Paid when the stored request is fulfilled", async () => {
+    await act(async () => {
+      root.render(
+        <RequestLinkDetailModal
+          request={{ ...request, status: "fulfilled" }}
+          requesterTag="alice"
+          onClose={() => {}}
+        />,
+      )
+    })
+    expect(container.textContent).toContain("Paid")
+    expect(container.textContent).not.toContain("Pending")
+    expect(container.textContent).not.toContain("Share link")
+    expect(container.textContent).not.toContain("Copy link")
+    expect(container.textContent).not.toMatch(/paylink\.test\.zk\.money/)
+    expect(container.textContent).not.toContain("cannot be shared")
   })
 
   it("copies the URL when the browser has no Web Share API", async () => {

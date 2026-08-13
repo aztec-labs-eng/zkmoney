@@ -29,6 +29,31 @@ function isExpired(request: PaymentRequest, now: number): boolean {
   return request.expiresAt != null && now > request.expiresAt
 }
 
+export interface PaidLinkRowView {
+  id: string
+  counterparty: string
+  amount: string
+  timestampMs: number
+}
+
+/** Fulfilled outgoing link requests — the Activity stand-in for the collapsed SIPA deposit. */
+export function buildPaidLinkRows(
+  requests: PaymentRequest[],
+  sipaTimeByAddress: ReadonlyMap<string, number>,
+): PaidLinkRowView[] {
+  return requests
+    .filter((r) => r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled")
+    .map((r) => {
+      const sipaTime = r.sipaAddress ? sipaTimeByAddress.get(r.sipaAddress.toLowerCase()) : undefined
+      return {
+        id: r.id,
+        counterparty: "Requested via link",
+        amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
+        timestampMs: sipaTime ?? r.createdAt,
+      }
+    })
+}
+
 export function buildRequestRows(requests: PaymentRequest[], now: number): RequestRowView[] {
   return requests
     .filter((r) => r.status === "pending" && !isExpired(r, now))
