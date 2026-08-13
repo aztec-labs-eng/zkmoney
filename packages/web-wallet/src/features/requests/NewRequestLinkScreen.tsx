@@ -1,6 +1,5 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
-  paylinkLandingBaseUrl,
   RequestLinkMintError,
   useAssetContext,
   useAztecContext,
@@ -19,15 +18,13 @@ import {
 } from "@obsidion/web-ds"
 import { useState } from "react"
 import { renderSVG } from "uqr"
-import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { useBack } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
-import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
 
@@ -45,7 +42,7 @@ export function NewRequestLinkScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
-  const { copied, copy, share } = useRequestLinkSharing(result?.url)
+  const { copied, copy } = useCopy()
 
   const parsedAmount = amount.trim() ? Number(amount) : 0
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
@@ -68,7 +65,7 @@ export function NewRequestLinkScreen() {
           tokenDecimals: token.decimals,
           tokenSymbol: token.symbol,
           networkId: rollupAddress,
-          baseUrl: paylinkLandingBaseUrl(getConfig().network),
+          baseUrl: location.origin,
           amountInput: amount,
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
@@ -234,11 +231,20 @@ export function NewRequestLinkScreen() {
               gap: 12,
             }}
           >
-            <PrimaryGradientButton title="Share link" onClick={() => void share()} />
+            <PrimaryGradientButton
+              title="Share link"
+              onClick={() => {
+                if (typeof navigator.share === "function") {
+                  void navigator.share({ url: result.url }).catch(() => {})
+                } else {
+                  void copy(result.url)
+                }
+              }}
+            />
             <PrimaryGradientButton
               title={copied ? "Copied!" : "Copy link"}
               buttonStyle="dark"
-              onClick={() => void copy()}
+              onClick={() => void copy(result.url)}
             />
           </div>
         </>

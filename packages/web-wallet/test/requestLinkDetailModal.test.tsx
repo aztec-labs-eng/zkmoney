@@ -117,7 +117,7 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => copy?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0]).toMatch(/^https:\/\/paylink\.test\.zk\.money\/request#/)
+    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
   })
 
@@ -130,8 +130,7 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => shareButton?.click())
 
     expect(share).toHaveBeenCalledWith({
-      title: "Payment request",
-      url: expect.stringMatching(/^https:\/\/paylink\.test\.zk\.money\/request#/),
+      url: expect.stringContaining(`${location.origin}/request#`),
     })
   })
 
@@ -145,7 +144,7 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => shareButton?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0]).toMatch(/^https:\/\/paylink\.test\.zk\.money\/request#/)
+    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
   })
 
   it("opens link-request details from the activity row without hijacking its actions", async () => {
