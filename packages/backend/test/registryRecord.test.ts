@@ -90,7 +90,7 @@ describe("registry record", () => {
     expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBe("a-sandbox")
     expect(getSavedArtifactHash(NAME, opts(Network.TESTNET))).toBe("a-testnet")
     expect(read().address).toMatchObject({ sandbox: ADDR(1), testnet: ADDR(2) })
-    // Registry clients fetch `${artifactRegistryURL}/${artifactHash}`, so this one stays flat.
+    // artifactHash is a single value per contract, not network-scoped, so this one stays flat.
     expect(typeof read().artifactHash).toBe("string")
   })
 

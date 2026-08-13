@@ -6,10 +6,10 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
+    setupFiles: ["./test/setup.ts"],
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
       "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
     },
   },

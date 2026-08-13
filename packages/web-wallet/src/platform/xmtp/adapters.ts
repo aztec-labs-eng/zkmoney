@@ -8,29 +8,22 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ObsidionWallet, TokenService } from "@obsidion/sdk"
 import {
-  RequestStorage,
-  TagValidationError,
   createTokenTransferVerifier,
+  incomingRequestToRow,
   type Contact,
   type ContactsByL2,
-  type IStorageAdapter,
-  type ITagForwardResolver,
   type ITokenTransferVerifier,
   type IncomingRequestInput,
-  type PaymentRequest,
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
-  type RegistryTagResolution,
+  type RequestStorage,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
   type RequestTerminalStatus,
-  type TransactionStorage,
-  type TransactionStoreWrites,
   type TransferEventClaimsEnvelope,
   type VerifiedTransferEvent,
 } from "@obsidion/front-core"
-import { resolveTagForCommit, verifyTag } from "../../features/contacts/registryResolution"
-import { requestsWriteLock } from "../storage/contactsLock"
+import { verifyTag } from "../../features/contacts/registryResolution"
 
 /** Live asset-layer services, read at verify time — the client can outlive a tokenService swap. */
 export interface TransferVerifierServices {
@@ -71,29 +64,6 @@ export function createTransferVerifier(
 }
 
 /**
- * Sender-tag forward resolution: always the Registry with a fresh manifest, never the contact
- * cache. Narrows the rich union to the receiver's contract — `resolved` → `{ l2Address }`,
- * notFound / staleRollup / invalid tag → null (permanent reject), transport throw rethrown so the
- * receiver defers and retries.
- */
-export function createTagForwardResolver(
-  resolveTag: (tag: string) => Promise<RegistryTagResolution> = resolveTagForCommit,
-): ITagForwardResolver {
-  return {
-    async resolveL2(tag: string): Promise<{ l2Address: string } | null> {
-      let resolution: RegistryTagResolution
-      try {
-        resolution = await resolveTag(tag)
-      } catch (cause) {
-        if (cause instanceof TagValidationError) return null
-        throw cause
-      }
-      return resolution.status === "resolved" ? { l2Address: resolution.l2Address } : null
-    },
-  }
-}
-
-/**
  * Contact lookup + auto-add for transfer attribution. `registerL2` mirrors mobile: a first-time
  * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
  * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged.
@@ -129,16 +99,6 @@ export function createContactsByL2(contacts: {
   }
 }
 
-/** Receiver writes over the web `TransactionStorage` singleton (idempotent by txHash in-store). */
-export function createTransactionStoreWrites(
-  store: Pick<TransactionStorage, "findByTxHash" | "addIncomingTokenTransaction">,
-): TransactionStoreWrites {
-  return {
-    findByTxHash: (txHash) => store.findByTxHash(txHash),
-    addIncomingTokenTransaction: (input) => store.addIncomingTokenTransaction(input),
-  }
-}
-
 /**
  * Sender-binding lookup for the request receiver: the Registry's published XMTP binding for a tag,
  * always over a fresh manifest. Tag not resolvable / no binding → null (skip); transport throw
@@ -155,33 +115,14 @@ export function createRequestBindingResolver(
   }
 }
 
-/** Receiver writes over the front-core `RequestStorage`; same row mapping as mobile's adapter. */
+/** Receiver writes over the front-core `RequestStorage`, via the shared row mapping. */
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
-
     recordFulfillmentClaim: (requestId: string, txHash: string) =>
       store.recordFulfillmentClaim(requestId, txHash),
-    async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
-      const amount = Number(input.amountAtomic) / 10 ** input.decimals
-      const request: PaymentRequest = {
-        id: input.requestId,
-        contactTag: input.requesterTag,
-        amount: Number.isFinite(amount) ? amount : 0,
-        asset: input.tokenSymbol ?? "BOLD",
-        direction: "incoming",
-        status: "pending",
-        createdAt: Date.now(),
-        kind: "contact",
-        tokenAddress: input.tokenAddress,
-        amountAtomic: input.amountAtomic,
-        tokenDecimals: input.decimals,
-        note: input.note,
-        expiresAt: input.expiresAt,
-        networkId: input.networkId,
-      }
-      return store.addIfAbsent(request)
-    },
+    addIncomingRequest: (input: IncomingRequestInput) =>
+      store.addIfAbsent(incomingRequestToRow(input)),
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>
       store.applyStatus(requestId, status, txHash),
   }
@@ -204,10 +145,3 @@ export function createNodeAdapter(
   }
 }
 
-// Shared web RequestStorage instance — receiver writes and the request UI (U12/U13) must observe
-// the same change listeners.
-let requestStorage: RequestStorage | null = null
-
-export function getRequestStorage(storage: IStorageAdapter): RequestStorage {
-  return (requestStorage ??= new RequestStorage(storage, requestsWriteLock))
-}

@@ -2,8 +2,9 @@
  * The SIPA deposit rail for the browser — the realistic L1→L2 funding path
  * (oxide's Segregated Incoming Payment Addresses), composing the front-core
  * wiring (`setupSipaDiscovery` / `syncSipaDeposits`) over a browser PXE. It is
- * the web counterpart of mobile's `useSIPADepositFlow` — the orchestration
- * lives in front-core; this file only supplies the browser collaborators. The
+ * the web counterpart of mobile's `useSIPADepositFlow`: discovery and sync ride
+ * front-core, while this file owns the address-derivation cache, publish
+ * deduplication, the sponsored broadcast batch, and the L1 transfer. The
  * wallet, the `ContractService` and the `TokenService` are INJECTED per call
  * from the shared front-core contexts — the gateway never builds its own.
  *
@@ -27,16 +28,14 @@ import type { FunctionCall } from "@aztec/stdlib/abi"
 import type { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
-  createPublicClient,
+  encodeFunctionData,
   erc20Abi,
   formatUnits,
-  http,
   parseAbi,
   parseUnits,
   type Address,
   type Hex,
 } from "viem"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildAccountBatchCall,
@@ -46,13 +45,10 @@ import {
   chainEpochDay,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
-  epochDay,
   fetchSipaResolverRecords,
   getSipaBroadcasterArtifact,
-  loadClaimFpcPolicy,
   predictSIPA,
   readDepositFee,
-  registerSponsorFpc,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
   SELF_BROADCAST_RESWEEPABLE,
@@ -73,17 +69,15 @@ import {
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
-import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getConfig, l1ChainFor } from "../../config/env"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
-import {
-  InsufficientL1BalanceError,
-  readL1DepositTokenBalance,
-} from "./l1DepositTokenBalance"
+import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
@@ -97,6 +91,7 @@ export type DepositStage =
   | "connecting"
   | "minting"
   | "sending"
+  | "awaiting-browser"
   | "confirming"
   | "done"
 
@@ -195,17 +190,15 @@ export interface SipaDepositGateway {
    * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
    * app's selection. The deposit lands in the L2 balance automatically via the sync loop.
    */
-  deposit(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    params: {
-      target: DepositAddress
-      amountDisplay: string
-      from?: Hex
-      mint?: boolean
-      onStage?: (stage: DepositStage) => void
-    },
-  ): Promise<{ txHash: Hex; address: Address; name: string }>
+  deposit(params: {
+    target: DepositAddress
+    amountDisplay: string
+    from?: Hex
+    mint?: boolean
+    onStage?: (stage: DepositStage) => void
+    /** Desktop bridge only: receives the helper page's URL for display. */
+    onBrowserSubmit?: (submitUrl: string) => void
+  }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
@@ -218,11 +211,11 @@ export interface SipaDepositGateway {
 let singleton: RealSipaDepositGateway | undefined
 
 /**
- * The process-wide gateway. A single instance so discovery, the PXE contract
- * registrations and the token metadata are cached once — per-mount instances
- * re-ran all of it on every Home↔Receive navigation. Creation kicks the
- * store's hydration so `records()` serves the last-known state (subscribers
- * get the post-load list-changed emit) instead of waiting for a sync pass.
+ * The process-wide gateway: one instance so discovery, the PXE contract
+ * registrations and the token metadata are resolved once per session. Creation
+ * kicks the store's hydration so `records()` serves the last-known state
+ * (subscribers get the post-load list-changed emit) instead of waiting for a
+ * sync pass.
  */
 export function getSipaDepositGateway(): SipaDepositGateway {
   if (!singleton) {
@@ -234,8 +227,8 @@ export function getSipaDepositGateway(): SipaDepositGateway {
 
 class RealSipaDepositGateway implements SipaDepositGateway {
   private readonly config = getConfig()
-  private readonly store = SIPADepositStore.get(new WebStorageAdapter())
-  private readonly publicClient = createPublicClient({ transport: l1Transport(this.config) })
+  private readonly store = SIPADepositStore.get(webStorage)
+  private readonly publicClient = l1PublicClient(this.config)
 
   // Caches bound to the wallet instance — a re-booted PXE gets fresh ones.
   private wallet?: ObsidionWallet
@@ -292,7 +285,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private async getResolverRecord(tuple: OxideEnvTuple): Promise<SipaResolverRecord> {
     if (this.resolverRecord) return this.resolverRecord
     const records = await fetchSipaResolverRecords(
-      this.publicClient as never,
+      this.publicClient,
       requireTupleField(tuple, "registry") as Address,
     )
     this.resolverRecord = selectManifestSipaResolver(records, {
@@ -315,7 +308,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
       node: wallet.node as never,
-      publicClient: this.publicClient as never,
+      publicClient: this.publicClient,
       tuple,
       network: this.config.network,
     })
@@ -395,7 +388,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const user = keys.account.getAddress()
     const resolution = await selfResolver.resolve(user, day, nonce)
     const address = await predictSIPA(
-      this.publicClient as never,
+      this.publicClient,
       requireTupleField(tuple, "registry") as Address,
       resolution.recipientHash.toString() as Hex,
       resolution.recoveryAddress.toString() as Address,
@@ -484,35 +477,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
     // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
-    // registered it.
-    const [{ policy, fpcAddress }, sponsorArtifact] = await Promise.all([
-      loadClaimFpcPolicy(contractService),
-      contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-    ])
-    if (!fpcAddress) {
-      throw new Error(
-        "ClaimFPC has no address for this network — deploy it with " +
-          "`pnpm run:deploy -n <network> --includes claimFpc`",
-      )
-    }
-    const fpcArtifact = await registerSponsorFpc(wallet, {
-      fpcAddress,
-      fpcArtifact: sponsorArtifact,
-      policy,
-    })
-
-    // Collected BEFORE the proof, though it is only used after it: the setup call's WebAuthn
-    // assertion has to happen while the click that started this is still recent, and browsers only
-    // honour `credentials.get()` inside a live user-activation window. A multi-second proof in
-    // between spends that window. The assertion is over a constant hash, so nothing here depends
-    // on the proof anyway.
-    const subscribe = await subscribeContext({
-      wallet,
-      account: keys.account,
-      config: this.config,
-      fpcAddress,
-      fpcArtifact,
-    })
+    // registered it (`register`). The subscribe leg is collected BEFORE the proof, though it is
+    // only used after it: the setup call's WebAuthn assertion has to happen while the click that
+    // started this is still recent, and browsers only honour `credentials.get()` inside a live
+    // user-activation window. A multi-second proof in between spends that window.
+    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext(
+      { wallet, account: keys.account, contractService },
+      { register: true },
+    )
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
@@ -600,17 +572,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  async deposit(
-    wallet: ObsidionWallet,
-    contractService: ContractService,
-    params: {
-      target: DepositAddress
-      amountDisplay: string
-      from?: Hex
-      mint?: boolean
-      onStage?: (stage: DepositStage) => void
-    },
-  ): Promise<{ txHash: Hex; address: Address; name: string }> {
+  async deposit(params: {
+    target: DepositAddress
+    amountDisplay: string
+    from?: Hex
+    mint?: boolean
+    onStage?: (stage: DepositStage) => void
+    onBrowserSubmit?: (submitUrl: string) => void
+  }): Promise<{ txHash: Hex; address: Address; name: string }> {
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.
@@ -622,7 +591,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // A SIPA funded at or below the protocol deposit fee can never be swept
     // (`Pool.tippedDeposit` hard-reverts) and the funds strand — block it here.
-    const fee = await readDepositFee(this.publicClient as never, depositFeeStore, token)
+    const fee = await readDepositFee(this.publicClient, depositFeeStore, token)
     if (amount <= fee) {
       throw new Error(
         `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
@@ -640,6 +609,43 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // waits — this path is about to MOVE money, so it waits for the broadcast to land rather than
     // funding an address the relayer might never hear about.
     if (published) await published
+
+    // Desktop launcher: no injected wallet exists in the dedicated Chrome profile, so the prepared
+    // transfer is handed to a helper page in the user's DEFAULT browser (where their wallet lives)
+    // and we wait for the reported hash. Receipt-watching runs over our own RPC client.
+    if (isDesktopL1SubmitActive()) {
+      if (params.mint) {
+        throw new Error(
+          "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
+        )
+      }
+      onStage("awaiting-browser")
+      const txHash = await submitViaDesktopBridge({
+        onHelperOpened: params.onBrowserSubmit,
+        tx: {
+          to: token,
+          data: encodeFunctionData({
+            abi: erc20Abi,
+            functionName: "transfer",
+            args: [address, amount],
+          }),
+          chainId: this.config.l1ChainId,
+        },
+        display: {
+          title: "Fund your zk.money deposit",
+          lines: [
+            ["Amount", `${params.amountDisplay} ${meta.symbol}`],
+            ["Deposit address", address],
+            ["Token contract", token],
+            ["Network", l1ChainFor(this.config.l1ChainId).name],
+          ],
+        },
+      })
+      onStage("confirming")
+      await this.publicClient.waitForTransactionReceipt({ hash: txHash })
+      onStage("done")
+      return { txHash, address, name }
+    }
 
     onStage("connecting")
     const { walletClient, publicClient, account, chain } = await getL1Clients(
@@ -703,7 +709,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     )
 
     return syncSipaDeposits({
-      publicClient: this.publicClient as never,
+      publicClient: this.publicClient,
       node: wallet.node as never,
       broadcaster: this.broadcaster as never,
       tokenService,
@@ -731,9 +737,4 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
-}
-
-/** Format raw token units for display with the token's decimals. */
-export function formatTokenAmount(raw: bigint, decimals: number): string {
-  return formatUnits(raw, decimals)
 }

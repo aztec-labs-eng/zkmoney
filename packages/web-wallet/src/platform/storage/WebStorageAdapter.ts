@@ -54,3 +54,6 @@ export class WebStorageAdapter implements IStorageAdapter {
     return () => window.removeEventListener("storage", handler)
   }
 }
+
+/** The app-wide adapter instance — one set of storage-event listeners, no per-call allocation. */
+export const webStorage = new WebStorageAdapter()

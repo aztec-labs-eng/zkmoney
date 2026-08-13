@@ -5,7 +5,6 @@ import {
   useAccountContext,
   useAztecContext,
   useConfigValue,
-  type NameClaimResponse,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
   type XSessionCredential,
@@ -32,6 +31,7 @@ import {
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
   getPendingStore,
+  hasCustody,
   runDetectionTick,
 } from "./webRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
@@ -60,7 +60,7 @@ const subscribePendingStore = (onChange: () => void) => getPendingStore().onList
 
 /** A fresh op could help: no custody bookmark, escalation, a failed receipt, or expiry-scale age. */
 const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boolean =>
-  (record.userOpHash === undefined && record.attempt === undefined) ||
+  !hasCustody(record) ||
   isRegistrationEscalated(record, nowMs) ||
   record.receiptFailedHash !== undefined ||
   nowMs - record.startTime > PENDING_URGENCY_MS
@@ -107,10 +107,8 @@ export function OnboardingScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
-  // The claim/FPC steps run after the account exists — thread the derived key
-  // material + the account-service claim between them.
+  // The claim/FPC steps run after the account exists — thread the derived key material between them.
   const keysRef = useRef<OnboardingKeys | undefined>(undefined)
-  const claimRef = useRef<NameClaimResponse | undefined>(undefined)
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
@@ -155,7 +153,7 @@ export function OnboardingScreen() {
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
-      const status = await getClaimStatus(session.handle, config)
+      const status = await getClaimStatus(session.handle)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed")
         navigate(`/enter?handle=${encodeURIComponent(session.handle)}`, { replace: true })
@@ -189,7 +187,6 @@ export function OnboardingScreen() {
 
   /** Route a claim outcome: custody unlocks the L2 step; pending is resumable, never failure copy. */
   const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
-    claimRef.current = outcome.claim
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
       setPendingReason(undefined)
@@ -484,8 +481,7 @@ export function OnboardingScreen() {
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const openPending =
     record !== null && (record.phase === "submitted" || record.phase === "claiming")
-  const custodyHeld =
-    openPending && (record.userOpHash !== undefined || record.attempt !== undefined)
+  const custodyHeld = openPending && hasCustody(record)
   const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
   // gets the status check, not a retry that would visibly do nothing.
@@ -562,8 +558,6 @@ export function OnboardingScreen() {
         <EmailStep
           handle={handle}
           busy={busy}
-          // Email capture has no backend yet — both CTAs advance identically.
-          // Wire it to a waitlist endpoint or drop the step before launch.
           onSubmit={() => {
             fireEvent("onboarding_email_step", { action: "submitted" })
             run(finishOnboarding, "finish")

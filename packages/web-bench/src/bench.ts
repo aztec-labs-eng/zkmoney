@@ -51,8 +51,8 @@ export async function initBench(): Promise<BenchContext> {
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    // Use bundled/hardcoded artifacts — sandbox has no public artifact registry.
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    // Bundled artifacts — the sandbox PXE is cold, and it is the only other source.
+    { useHardcodedArtifact: true },
     REGISTRY_URL,
   )
 

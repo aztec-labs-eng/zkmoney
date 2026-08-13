@@ -67,6 +67,24 @@ function canApply(current: RequestStatus, next: RequestStatus): boolean {
  * write so request lists react without polling.
  */
 export class RequestStorage {
+  private static instance: RequestStorage | null = null
+
+  /** Same singleton convention as the sibling stores: the first call supplies the adapter. */
+  static get(storage?: IStorageAdapter, lock?: StorageLock): RequestStorage {
+    if (!RequestStorage.instance) {
+      if (!storage) {
+        throw new Error("First call to get requires a storage adapter")
+      }
+      RequestStorage.instance = new RequestStorage(storage, lock)
+    }
+    return RequestStorage.instance
+  }
+
+  /** Test seam — drops the singleton. Production code never calls this. */
+  static resetForTests(): void {
+    RequestStorage.instance = null
+  }
+
   private listeners = new Set<() => void>()
 
   constructor(

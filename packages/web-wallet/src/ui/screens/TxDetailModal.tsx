@@ -6,14 +6,10 @@
  * paylinkStatusFor) and refreshes against the chain on open — web runs no claim reconciler, so the
  * stored isClaimed flag only knows self-claims.
  */
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import {
   PAYLINK_STATUS_LABEL,
   truncateMiddle,
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
-  useContractServiceContext,
   type PaylinkStatusKind,
 } from "@obsidion/front-core"
 import {
@@ -26,8 +22,9 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { l2TxUrlFor } from "../../features/contacts/contactChat"
-import { viewLink, type SponsoredPaylinkDeps } from "../../features/paylink/sponsoredPaylink"
+import { l2TxUrl } from "../../lib/explorer"
+import { viewLink } from "../../features/paylink/sponsoredPaylink"
+import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { useCopy } from "../hooks"
 import { linkFragmentOf, mergePaylinkLiveStatus, type ActivityRowView } from "./activityView"
 
@@ -43,24 +40,7 @@ const canShare = typeof navigator !== "undefined" && typeof navigator.share === 
 
 export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose: () => void }) {
   const { copied, copy } = useCopy()
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, teeSigner } = useAssetContext()
-  const { contractService } = useContractServiceContext()
-
-  const deps: SponsoredPaylinkDeps | undefined = useMemo(
-    () =>
-      obsidionWallet && obsidionAccount && tokenService && teeSigner && contractService
-        ? {
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            tokenService,
-            contractService,
-            teeSigner,
-          }
-        : undefined,
-    [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService],
-  )
+  const deps = usePaylinkDeps()
 
   const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
   const [linkStatus, setLinkStatus] = useState(row.paylinkStatus)
@@ -82,7 +62,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   }, [deps, fragment, row.paylinkStatus])
 
   const config = getConfig()
-  const explorerUrl = row.txHash ? l2TxUrlFor(config.network, config.nodeUrl)(row.txHash) : null
+  const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>

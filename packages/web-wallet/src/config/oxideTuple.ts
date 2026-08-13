@@ -1,6 +1,11 @@
+import { createPublicClient, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { loadOxideManifestTuple } from "@obsidion/front-core"
-import type { WebWalletConfig } from "./env"
+import {
+  fetchSignupResolver,
+  loadOxideManifestTuple,
+  oxideEnvFromTuple,
+} from "@obsidion/front-core"
+import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
@@ -34,4 +39,32 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
     throw new Error(`oxide manifest lacks ${String(field)}`)
   }
   return value
+}
+
+/** One L1 public client over the configured chain + RPC. */
+export function l1PublicClient(config: WebWalletConfig): PublicClient {
+  return createPublicClient({
+    chain: config.l1Chain,
+    transport: l1Transport(config),
+  }) as PublicClient
+}
+
+/**
+ * The resolved oxide env plus the L1 client it was read through — the preamble
+ * every onboarding rail (claim, detection, recovery) builds.
+ */
+export async function oxideEnvFor(config: WebWalletConfig): Promise<{
+  tuple: OxideEnvTuple
+  env: ReturnType<typeof oxideEnvFromTuple>
+  publicClient: PublicClient
+}> {
+  const tuple = await getOxideTuple(config)
+  const publicClient = l1PublicClient(config)
+  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
+  const env = oxideEnvFromTuple(tuple, {
+    resolver,
+    l1ChainId: config.l1ChainId,
+    accountFactory: requireTupleField(tuple, "accountFactory") as Hex,
+  })
+  return { tuple, env, publicClient }
 }

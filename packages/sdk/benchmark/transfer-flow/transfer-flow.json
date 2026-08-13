@@ -1,0 +1,190 @@
+[
+  {
+    "flowName": "transfer",
+    "functionName": "subscribe_with_name_claim[account_setup,oxide_token.transfer,oxide_token.publish_da]",
+    "profileSteps": [
+      {
+        "method": "ClaimFPC:subscribe_with_name_claim",
+        "gateCount": 220348
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:entrypoint_setup_intents_only",
+        "gateCount": 55489
+      },
+      {
+        "method": "OxideToken:transfer",
+        "gateCount": 161791
+      },
+      {
+        "method": "private_kernel_init_3",
+        "gateCount": 116601
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:verify_private_authwit",
+        "gateCount": 6695
+      },
+      {
+        "method": "HandshakeRegistry:non_interactive_handshake",
+        "gateCount": 20082
+      },
+      {
+        "method": "HandshakeRegistry:non_interactive_handshake",
+        "gateCount": 20082
+      },
+      {
+        "method": "private_kernel_inner_3",
+        "gateCount": 157585
+      },
+      {
+        "method": "HandshakeRegistry:non_interactive_handshake",
+        "gateCount": 20082
+      },
+      {
+        "method": "OxideToken:publish_da",
+        "gateCount": 40844
+      },
+      {
+        "method": "private_kernel_inner_2",
+        "gateCount": 115562
+      },
+      {
+        "method": "private_kernel_reset_tail",
+        "gateCount": 138803
+      },
+      {
+        "method": "hiding_kernel",
+        "gateCount": 43247
+      }
+    ],
+    "totalGates": 1117211,
+    "txInspection": {
+      "txHash": "0x016962d9d6e999da06c7fcdfd0d8a8e5ec3e318c3eb8c03dba06d5e93cb3283a",
+      "transactionFee": "7623480000000",
+      "l2Gas": 747400,
+      "daGas": 7232,
+      "nullifierCount": 13,
+      "noteHashCount": 7,
+      "l2ToL1MsgCount": 0,
+      "publicDataWriteCount": 1,
+      "privateLogCount": 14,
+      "publicLogCount": 0,
+      "contractClassLogCount": 0
+    }
+  },
+  {
+    "flowName": "transfer",
+    "functionName": "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]",
+    "profileSteps": [
+      {
+        "method": "ClaimFPC:sponsor",
+        "gateCount": 20171
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:authorize_intents",
+        "gateCount": 51591
+      },
+      {
+        "method": "OxideToken:transfer",
+        "gateCount": 161791
+      },
+      {
+        "method": "private_kernel_init_3",
+        "gateCount": 116601
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:verify_private_authwit",
+        "gateCount": 6695
+      },
+      {
+        "method": "OxideToken:publish_da",
+        "gateCount": 40844
+      },
+      {
+        "method": "private_kernel_inner_2",
+        "gateCount": 115562
+      },
+      {
+        "method": "private_kernel_reset_tail",
+        "gateCount": 138803
+      },
+      {
+        "method": "hiding_kernel",
+        "gateCount": 43247
+      }
+    ],
+    "totalGates": 695305,
+    "txInspection": {
+      "txHash": "0x034058a90d093029c97b7b45c674d739e8c7498e1f4c982fb58d087cadd3f6cd",
+      "transactionFee": "6536160000000",
+      "l2Gas": 640800,
+      "daGas": 3744,
+      "nullifierCount": 9,
+      "noteHashCount": 4,
+      "l2ToL1MsgCount": 0,
+      "publicDataWriteCount": 1,
+      "privateLogCount": 8,
+      "publicLogCount": 0,
+      "contractClassLogCount": 0
+    }
+  },
+  {
+    "flowName": "transfer",
+    "functionName": "sponsor[authorize_intents,test_token.transfer]",
+    "profileSteps": [
+      {
+        "method": "ClaimFPC:sponsor",
+        "gateCount": 20171
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:authorize_intents",
+        "gateCount": 51591
+      },
+      {
+        "method": "TestToken:transfer",
+        "gateCount": 86798
+      },
+      {
+        "method": "private_kernel_init_3",
+        "gateCount": 116601
+      },
+      {
+        "method": "ObsidionAccountAlphaTest:verify_private_authwit",
+        "gateCount": 6695
+      },
+      {
+        "method": "HandshakeRegistry:validate_handshake",
+        "gateCount": 6804
+      },
+      {
+        "method": "HandshakeRegistry:validate_handshake",
+        "gateCount": 6804
+      },
+      {
+        "method": "private_kernel_inner_3",
+        "gateCount": 157585
+      },
+      {
+        "method": "private_kernel_reset_tail",
+        "gateCount": 138803
+      },
+      {
+        "method": "hiding_kernel",
+        "gateCount": 43247
+      }
+    ],
+    "totalGates": 635099,
+    "txInspection": {
+      "txHash": "0x273b57fc1a7cc125a4a6e9a8b4b71aba061e07b6eebadf2213a241c06b4f9005",
+      "transactionFee": "7024740000000",
+      "l2Gas": 688700,
+      "daGas": 4512,
+      "nullifierCount": 11,
+      "noteHashCount": 6,
+      "l2ToL1MsgCount": 0,
+      "publicDataWriteCount": 1,
+      "privateLogCount": 7,
+      "publicLogCount": 0,
+      "contractClassLogCount": 0
+    }
+  }
+]

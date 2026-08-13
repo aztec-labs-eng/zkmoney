@@ -7,18 +7,16 @@
  * account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"
-import { createPublicClient } from "viem"
 import {
   AccountServiceClient,
   NameClaimStore,
   PendingRegistrationStore,
   matchWireNameHash,
   createOxideL1Reader,
-  fetchSignupResolver,
   isRegistrationEscalated,
-  oxideEnvFromTuple,
   registrationUiState,
   resumeOxideRegistration,
+  type NameClaimRecord,
   type OxideResumeDeps,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
@@ -27,10 +25,10 @@ import {
 import { readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
-import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import {
   confirmWalletIdentity,
   loadWalletIdentity,
@@ -39,11 +37,11 @@ import {
 } from "../identity/walletIdentity"
 
 export function getPendingStore(): PendingRegistrationStore {
-  return PendingRegistrationStore.get(new WebStorageAdapter())
+  return PendingRegistrationStore.get(webStorage)
 }
 
 function getNameClaimStore(): NameClaimStore {
-  return NameClaimStore.get(new WebStorageAdapter())
+  return NameClaimStore.get(webStorage)
 }
 
 // ── Detection settle signal ────────────────────────────────────────────────────
@@ -52,21 +50,16 @@ function getNameClaimStore(): NameClaimStore {
 // Every path out of the boot tick — including a failed one — signals here so the presentation gate
 // re-reads the identity instead of holding a render from before the tick.
 
-let detectionSettled = false
 const settleListeners = new Set<() => void>()
 
-export function hasDetectionSettled(): boolean {
-  return detectionSettled
+/** Fires on every path out of a detection tick, including a failed one. */
+export function onDetectionSettled(listener: () => void): () => void {
+  settleListeners.add(listener)
+  return () => settleListeners.delete(listener)
 }
 
 function markDetectionSettled(): void {
-  detectionSettled = true
-  for (const listener of settleListeners) listener()
-}
-
-/** Test seam: a fresh test needs the boot signal unfired again. */
-export function resetDetectionSettledForTests(): void {
-  detectionSettled = false
+  for (const listener of [...settleListeners]) listener()
 }
 
 // ── Detection deps + tick ──────────────────────────────────────────────────────
@@ -85,26 +78,18 @@ export async function resolveLocalTag(
 
 /** The resume machine's deps plus the L1 client a confirmed tick reuses for the NameClaim cache. */
 export interface WebDetectionDeps extends OxideResumeDeps {
-  /** Absent on deps a caller assembled by hand; a confirmed tick then skips the cache write. */
-  publicClient?: PublicClient
+  publicClient: PublicClient
 }
 
 export async function buildWebDetectionDeps(
   config: WebWalletConfig,
   extras: Pick<OxideResumeDeps, "getSignDeps"> = {},
 ): Promise<WebDetectionDeps> {
-  const tuple = await getOxideTuple(config)
-  const publicClient = createPublicClient({ transport: l1Transport(config) })
-  const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
-  const env = oxideEnvFromTuple(tuple, {
-    resolver,
-    l1ChainId: config.l1ChainId,
-    accountFactory: requireTupleField(tuple, "accountFactory") as Hex,
-  })
+  const { env, publicClient } = await oxideEnvFor(config)
   return {
     env,
     l1: createOxideL1Reader(publicClient),
-    publicClient: publicClient as PublicClient,
+    publicClient,
     readClient: new AccountServiceClient(config.accountServiceUrl, { readOnly: true }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),
@@ -151,9 +136,7 @@ function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegist
   if (record.submittedAt !== undefined) {
     fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
   }
-  const publicClient = deps.publicClient
-  if (!publicClient) return
-  void cacheNameClaim(publicClient, deps.env.registry, record).catch(warnCacheFailure)
+  void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
 }
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */
@@ -168,25 +151,28 @@ function warnCacheFailure(err: unknown): void {
 }
 
 /**
- * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account. Never the domain
- * signer's response: a reissued signature carries a different nonce/deadline than the one on chain,
- * and the cache's whole contract is that every entry is the on-chain artifact.
+ * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account, and return the
+ * record (null when the Registry logged nothing for the account). Never the domain signer's
+ * response: a reissued signature carries a different nonce/deadline than the one on chain, and
+ * the cache's whole contract is that every entry is the on-chain artifact.
  */
-async function cacheNameClaim(
+export async function cacheNameClaimFromLog(
   publicClient: PublicClient,
   registry: Address,
   subject: ConfirmedClaimSubject,
-): Promise<void> {
+): Promise<NameClaimRecord | null> {
   const log = await readNameClaimLog(publicClient, registry, subject.account as Address)
-  if (!log) return
-  await getNameClaimStore().put({
+  if (!log) return null
+  const record: NameClaimRecord = {
     address: subject.l2Address,
     handle: subject.tag,
     nameHash: log.nameHash,
     signature: log.signature,
     nonce: log.nonce,
     deadline: log.deadline,
-  })
+  }
+  await getNameClaimStore().put(record)
+  return record
 }
 
 /**
@@ -202,8 +188,7 @@ export function cacheConfirmedNameClaim(
   void (async () => {
     const tuple = await getOxideTuple(config)
     const registry = requireTupleField(tuple, "registry") as Address
-    const publicClient = createPublicClient({ transport: l1Transport(config) }) as PublicClient
-    await cacheNameClaim(publicClient, registry, subject)
+    await cacheNameClaimFromLog(l1PublicClient(config), registry, subject)
   })().catch(warnCacheFailure)
 }
 
@@ -342,7 +327,7 @@ export function startDetectionLoop(
     const slow =
       record.l1ChainId !== config.l1ChainId ||
       isRegistrationEscalated(record) ||
-      (record.userOpHash === undefined && record.attempt === undefined)
+      !hasCustody(record)
     const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
     // The record's own backoff is a floor: a tick that failed against a struggling dependency
     // asks for more room than the state-keyed cadence would give it.
@@ -372,19 +357,9 @@ export function startDetectionLoop(
 
 // ── Live-record discovery ──────────────────────────────────────────────────────
 
-/** Custody is proven by a promoted hash (only an accepted/duplicate POST writes one) or a close. */
+/** The op may still land: a promoted hash (only an accepted/duplicate POST writes one) or a stamped attempt. */
 export function hasCustody(record: PendingRegistrationRecord): boolean {
-  return record.userOpHash !== undefined || record.phase === "confirmed"
-}
-
-/**
- * A live record whose op never reached the bundler — the session died before or during the POST,
- * or the credential expired. Resumable via the pending step's forced retry tick; start-over is
- * also available while no custody bookmark exists.
- */
-export function pendingNoCustodyRecord(): PendingRegistrationRecord | null {
-  const current = getPendingStore().current()
-  return current && !hasCustody(current) ? current : null
+  return record.userOpHash !== undefined || record.attempt !== undefined
 }
 
 // ── Tag presentation gate ──────────────────────────────────────────────────────
@@ -400,11 +375,11 @@ export function isTagPresentationPending(identity: WalletIdentity | null): boole
 }
 
 function subscribeRegistration(onChange: () => void): () => void {
-  settleListeners.add(onChange)
-  const unsubscribe = getPendingStore().onListChanged(onChange)
+  const offSettle = onDetectionSettled(onChange)
+  const offList = getPendingStore().onListChanged(onChange)
   return () => {
-    settleListeners.delete(onChange)
-    unsubscribe()
+    offSettle()
+    offList()
   }
 }
 
@@ -496,7 +471,7 @@ export function acknowledgeLostRegistration(): void {
 export async function abandonPendingRegistration(): Promise<boolean> {
   const record = getPendingStore().current()
   if (!record) return true
-  if (record.userOpHash !== undefined || record.attempt !== undefined) return false
+  if (hasCustody(record)) return false
   const closed = await getPendingStore().close(record.account, "failed_terminal")
   retractPendingWalletIdentity()
   // The user chose this exit, so it is not also reported back to them as a loss.

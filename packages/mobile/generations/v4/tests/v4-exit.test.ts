@@ -186,9 +186,9 @@ describe.skipIf(!ENABLED)("migration phase-2 exit: frozen-notes escape from demo
         },
       })
 
-      // Request mirrors what the real host builds (protocolVersion = the
-      // EXIT_BUNDLE_PROTOCOL_VERSION constant on the host side; literal here
-      // because the v4 worktree's core predates the constant).
+      // Request mirrors what the real host builds (protocolVersion = the wire
+      // version the host's exit-bundle codec declares; literal here because the
+      // v4 worktree cannot import it).
       const request = {
         protocolVersion: 4,
         type: "exit-request",

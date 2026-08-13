@@ -107,7 +107,6 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     Network.SANDBOX,
     {
       useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
     },
     // addressRegistryURL: "" disables `fetchAddressesForRegistry` (the
     // useHardcodedArtifact flag above only affects artifact loading; it does

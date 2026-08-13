@@ -11,8 +11,8 @@ import { createLogger } from "@aztec/foundation/log"
  * TransactionInactiveError under WASM main-thread load.
  *
  * An unreachable node rejects (after the client's built-in retries) and
- * surfaces as a boot error with a retry — there is no unscoped fallback, so
- * no orphan store is ever created.
+ * surfaces as a boot error with a retry; the store name is always
+ * rollup-scoped.
  */
 export async function createPxeStore(nodeUrl: string): Promise<AztecSQLiteOPFSStore> {
   const { rollupAddress } = await createAztecNodeClient(nodeUrl).getL1ContractAddresses()

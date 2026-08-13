@@ -27,14 +27,14 @@ declare global {
   }
 }
 
-export async function connectWallet(): Promise<Hex[]> {
+async function connectWallet(): Promise<Hex[]> {
   if (!window.ethereum) throw new Error("No EVM wallet found — install MetaMask (or similar)")
   const accounts = (await window.ethereum.request({ method: "eth_requestAccounts" })) as Hex[]
   if (!accounts[0]) throw new Error("No account returned")
   return accounts
 }
 
-export async function getConnectedAccounts(): Promise<Hex[]> {
+async function getConnectedAccounts(): Promise<Hex[]> {
   if (!window.ethereum) return []
   try {
     return (await window.ethereum.request({ method: "eth_accounts" })) as Hex[]
@@ -44,7 +44,7 @@ export async function getConnectedAccounts(): Promise<Hex[]> {
 }
 
 /** Re-open the wallet's account permission picker (EIP-2255) and return the permitted set. */
-export async function requestAccountPermissions(): Promise<Hex[]> {
+async function requestAccountPermissions(): Promise<Hex[]> {
   if (!window.ethereum) throw new Error("No EVM wallet found")
   await window.ethereum.request({
     method: "wallet_requestPermissions",
@@ -55,7 +55,7 @@ export async function requestAccountPermissions(): Promise<Hex[]> {
   return accounts
 }
 
-export async function getWalletChainId(): Promise<number | null> {
+async function getWalletChainId(): Promise<number | null> {
   if (!window.ethereum) return null
   try {
     const hex = (await window.ethereum.request({ method: "eth_chainId" })) as string
@@ -66,7 +66,7 @@ export async function getWalletChainId(): Promise<number | null> {
 }
 
 /** Add the local anvil network to the wallet (so `switchChain` stops 4902-ing). */
-export async function addLocalChain(chainId: number, rpcUrl: string): Promise<void> {
+async function addLocalChain(chainId: number, rpcUrl: string): Promise<void> {
   if (!window.ethereum) throw new Error("No wallet found")
   await window.ethereum.request({
     method: "wallet_addEthereumChain",
@@ -89,7 +89,7 @@ export async function addLocalChain(chainId: number, rpcUrl: string): Promise<vo
  * our own entry for it would register a duplicate Sepolia/mainnet pointed at whichever RPC this
  * build happens to carry, under the sandbox's name.
  */
-export async function switchChain(chainId: number, rpcUrl?: string): Promise<void> {
+async function switchChain(chainId: number, rpcUrl?: string): Promise<void> {
   if (!window.ethereum) throw new Error("No wallet found")
   try {
     await window.ethereum.request({
@@ -114,7 +114,7 @@ export async function switchChain(chainId: number, rpcUrl?: string): Promise<voi
   }
 }
 
-export interface L1Clients {
+interface L1Clients {
   publicClient: PublicClient
   walletClient: WalletClient
   account: Hex
@@ -144,7 +144,7 @@ export async function getL1Clients(
   return { publicClient, walletClient, account, chain }
 }
 
-export interface L1WalletState {
+interface L1WalletState {
   /** The account deposits send from — the app's selection, not the wallet's. */
   account: Hex | null
   /** Every account the wallet has permitted for this origin. */

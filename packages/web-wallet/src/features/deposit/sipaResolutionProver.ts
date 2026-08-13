@@ -30,8 +30,8 @@ export interface SipaResolutionProofInputs {
   userL2Address: AztecAddress
 }
 
-/** Wall-clock legs of one in-browser proof, milliseconds. */
-export interface SipaResolutionTimings {
+/** Wall-clock legs of one in-browser proof, milliseconds — feeds the `[sipa-profile]` log line. */
+interface SipaResolutionTimings {
   /** ACVM + noirc_abi WASM instantiation. Only the first proof of a page pays it. */
   wasmInitMs: number
   /** Witness solving (`executeCircuit`). */
@@ -46,7 +46,6 @@ export interface SipaResolutionTimings {
 export interface SipaResolutionProof {
   proof: Fr[]
   vkey: Fr[]
-  timings: SipaResolutionTimings
 }
 
 export interface SipaResolutionCircuit {
@@ -151,7 +150,7 @@ export async function generateSipaResolutionProof(
         `(wasm-init ${wasmInitMs}ms, witness ${witnessMs}ms, ` +
         `bb-init ${backendInitMs}ms, prove ${proveMs}ms)`,
     )
-    return { proof: toOnChainSipaResolutionProof(fields), vkey: getSipaResolutionVkey(), timings }
+    return { proof: toOnChainSipaResolutionProof(fields), vkey: getSipaResolutionVkey() }
   } finally {
     await api.destroy().catch(() => {})
   }

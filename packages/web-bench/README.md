@@ -128,9 +128,9 @@ tsconfig.json
 
 ## Troubleshooting
 
-- **`502 Bad Gateway` on `registry.obsidion.xyz/download-artifacts/…`** — ContractService
-  is reaching for the remote artifact registry. Fix: `useHardcodedArtifact: true` in
-  `bench.ts` (already set — this note is for when you re-fork).
+- **`Cannot resolve artifact for …`** — artifacts resolve from the bundled set or the PXE
+  cache, and both came up empty. Fix: `useHardcodedArtifact: true` in `bench.ts` (already
+  set — this note is for when you re-fork).
 - **`Contract instance not found` during boot** — the address-registry has stale sandbox
   addresses. Rerun `pnpm run:deploy -n sandbox --version 0.9.0 --deployTokens --force`.
 - **`crossOriginIsolated` is `false`** — the dev server isn't sending COOP/COEP. Verify

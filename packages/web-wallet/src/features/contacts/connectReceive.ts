@@ -26,7 +26,6 @@ export interface ConnectStash {
   hash: string
   /** Pre-redirect source tag; absent for the name-less / unverified form. */
   tag?: string
-  ts: number
 }
 
 /** sessionStorage-shaped seam. */
@@ -48,16 +47,12 @@ interface ConnectLocation {
  * (dev / direct open) from the original href when it is a `{tag}.zk.money` connect link — the
  * shared parser's `zk.money` anchor means the wallet's own origin can never yield a tag.
  */
-export function captureConnectStash(
-  loc: ConnectLocation,
-  store: StringStore,
-  now: () => number = Date.now,
-): boolean {
+export function captureConnectStash(loc: ConnectLocation, store: StringStore): boolean {
   if (loc.pathname !== "/connect" || loc.hash.length < 2) return false
   const tag =
     new URLSearchParams(loc.search).get("tag")?.toLowerCase() ??
     parseConnectLink(loc.href)?.name?.toLowerCase()
-  const stash: ConnectStash = { hash: loc.hash, ts: now() }
+  const stash: ConnectStash = { hash: loc.hash }
   if (tag) stash.tag = tag
   store.setItem(CONNECT_STASH_KEY, JSON.stringify(stash))
   return true
@@ -110,13 +105,12 @@ export interface ConnectPreviewDeps {
   verifyTag?: (tag: string) => Promise<{ l2Address?: string; xmtpAddress?: string } | null>
   ownTag?: string
   ownL2Address?: string
-  log?: (msg: string, ...args: unknown[]) => void
 }
 
 /**
  * Decode + verify only — front-core's `previewQRHandshake` with the web self-scan predicate (own
- * tag / L2 address; the web has no XMTP handle at preview time) and `not-a-connect` collapsed to
- * an invalid-link error (the web has no bare-tag scan path to fall back to).
+ * tag / L2 address) and `not-a-connect` collapsed to an invalid-link error (the web has no
+ * bare-tag scan path to fall back to).
  */
 export async function previewConnect(
   payload: string,
@@ -125,7 +119,6 @@ export async function previewConnect(
   const result = await previewQRHandshake(payload, {
     decodeInline: deps.decodeInline,
     verifyTag: deps.verifyTag,
-    log: deps.log,
     isSelfScan: (packet, linkName) => {
       const ownL2 = deps.ownL2Address?.toLowerCase()
       const ownTag = deps.ownTag?.toLowerCase()
@@ -148,14 +141,13 @@ export type ConnectConfirmResult =
 
 export interface ConnectConfirmDeps {
   addOrMergeContact: (entry: Contact) => Promise<Contact>
-  /** Persist the connect-back for the U9 XMTP flusher — the web has no client yet, so every confirm queues. */
+  /** Persist the connect-back; the XMTP mount's flusher delivers it once the leader client is up. */
   queueConnectBack: (entry: {
     uuid: string
     peerXmtp: string
     content: { version: number; uuid: string }
   }) => Promise<void>
   connectBackVersion: number
-  log?: (msg: string, ...args: unknown[]) => void
 }
 
 /** Write side, run only on the user's explicit "Add contact". Queue failure never blocks the add. */
@@ -163,13 +155,12 @@ export async function confirmConnect(
   preview: ConnectPreview,
   deps: ConnectConfirmDeps,
 ): Promise<ConnectConfirmResult> {
-  // No `sendConnectBack` → front-core's commit enqueues every connect-back for the U9 flusher.
+  // Every connect-back is enqueued; the XMTP mount's flusher delivers them once the client is up.
   const result = await commitQRHandshake(preview, {
     addOrMergeContact: deps.addOrMergeContact,
     connectBackVersion: deps.connectBackVersion,
     enqueueFailedConnectBack: (entry) =>
       deps.queueConnectBack({ uuid: entry.content.uuid, ...entry }),
-    log: deps.log,
   })
   if (result.kind === "error") return result
   return {

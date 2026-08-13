@@ -12,10 +12,9 @@ import {
   ContractInstancePreimageWithAddress,
 } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import {
   ADDRESS_REGISTRY_URL,
-  ARTIFACT_REGISTRY_URL,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
   isNetworkScoped,
@@ -35,8 +34,6 @@ import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
 import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
-let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
-
 /**
  * Simplified service for managing contract artifacts and instances
  */
@@ -46,7 +43,6 @@ export class ContractService {
   private network: Network
   private storage: IContractServiceStorage
   private addressRegistryURL: string
-  private artifactRegistryURL: string
   /** One refetch per boot when a known contract misses the cached address map. */
   private missRefetchDone = false
   private options: ContractServiceOptions
@@ -70,13 +66,11 @@ export class ContractService {
    * @param network - Network (testnet, sandbox, mainnet)
    * @param options - Contract service options (includes artifact/address config and fetch function)
    * @param addressRegistryURL - URL for the address registry
-   * @param artifactRegistryURL - URL for the artifact registry
    *
    * @example
    * // Browser/Node.js (uses global fetch)
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: false,
-   *   useLocalArtifactForToken: false,
    * })
    *
    * @example
@@ -84,7 +78,6 @@ export class ContractService {
    * import { fetch } from 'react-native-fetch-api'
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: true,
-   *   useLocalArtifactForToken: true,
    *   fetchFunction: fetch,
    * })
    */
@@ -103,7 +96,6 @@ export class ContractService {
     network?: Network,
     options?: ContractServiceOptions,
     addressRegistryURL?: string,
-    artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
   ): ContractService {
     if (ContractService.instance) {
       return ContractService.instance
@@ -132,7 +124,6 @@ export class ContractService {
       pxe,
       network,
       resolvedAddressRegistryURL,
-      artifactRegistryURL,
       options,
     )
     console.log("ContractService instance created")
@@ -170,7 +161,6 @@ export class ContractService {
     pxe: PXE | undefined,
     network: Network = Network.TESTNET,
     addressRegistryURL: string,
-    artifactRegistryURL: string,
     options?: ContractServiceOptions,
   ) {
     this.storage = storage!
@@ -178,10 +168,8 @@ export class ContractService {
     this.pxe = pxe!
     this.network = network
     this.addressRegistryURL = addressRegistryURL
-    this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
       useHardcodedArtifact: false,
-      useLocalArtifactForToken: false,
     }
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
@@ -248,20 +236,12 @@ export class ContractService {
     return this.addressRegistryURL
   }
 
-  public getArtifactRegistryURL(): string {
-    return this.artifactRegistryURL
-  }
-
   public async getVersion(): Promise<string> {
     return await this.storage.getLocalVersion()
   }
 
   public setAddressRegistryURL(url: string): void {
     this.addressRegistryURL = url
-  }
-
-  public setArtifactRegistryURL(url: string): void {
-    this.artifactRegistryURL = url
   }
 
   public async setVersion(version: string): Promise<void> {
@@ -692,33 +672,23 @@ export class ContractService {
   }
 
   /**
-   * Try to get artifact from PXE cache first before fetching from server
+   * Look the artifact up in the PXE cache. Both lookups answer `undefined` when
+   * the entry is simply absent, so anything thrown is a real failure — a dead
+   * store or an undecodable buffer — and propagates rather than being reported
+   * as a miss.
    */
   private async tryGetArtifactFromPXE(
     address: AztecAddress,
   ): Promise<ContractArtifact | undefined> {
-    try {
-      const contractInstance = await this.getContractInstanceFromPXE(address)
-
-      if (contractInstance) {
-        // Then get the artifact using the class ID
-        return await this.pxe.getContractArtifact(contractInstance.originalContractClassId)
-      }
-    } catch (error) {
-      // If PXE doesn't have the artifact, we'll fall back to server fetch
-      console.log(
-        `Artifact not found in PXE cache for address ${address
-          .toString()
-          .slice(0, 6)}..., will fetch from server`,
-      )
-    }
-
-    return undefined
+    const contractInstance = await this.getContractInstanceFromPXE(address)
+    if (!contractInstance) return undefined
+    return this.pxe.getContractArtifact(contractInstance.originalContractClassId)
   }
 
   /**
-   * Core artifact fetching logic - handles both name-based and address-based lookups
-   * Priority: 1) Hardcoded artifacts, 2) PXE cache, 3) Server fetch
+   * Core artifact resolution - handles both name-based and address-based lookups.
+   * Priority: 1) Hardcoded artifacts, 2) PXE cache. Resolution is local only;
+   * exhausting both is a hard failure.
    */
   private async fetchArtifact(options: {
     contractName?: ContractName
@@ -752,21 +722,22 @@ export class ContractService {
       if (pxeArtifact) return pxeArtifact
     }
 
-    // 4. Server fetch - by name (artifact hash) or by address (class ID)
+    // Both local sources are exhausted. The actionable lever depends on whether a
+    // name was resolved, not on how the caller entered: an address can acquire a
+    // name via the reverse lookup above, and the hardcoded path needs one.
     if (resolvedName) {
-      const artifactHash = await this.getArtifactHashForContract(resolvedName)
-      if (artifactHash) {
-        return this.getArtifactByHash(artifactHash)
-      }
+      throw new Error(
+        `Cannot resolve artifact for "${resolvedName}": not bundled (useHardcodedArtifact is ` +
+          `${this.options.useHardcodedArtifact}) and not in the PXE cache. Enable ` +
+          `useHardcodedArtifact, or register the contract in PXE first.`,
+      )
     }
 
-    if (resolvedAddress) {
-      const instance = await this.getContractInstanceWithAddress(resolvedAddress)
-      const artifactHash = await this.getArtifactHashByClassId(instance.currentContractClassId)
-      return this.getArtifactByHash(artifactHash)
-    }
-
-    throw new Error(`Cannot fetch artifact: no contract name or address provided`)
+    throw new Error(
+      `Cannot resolve artifact for address ${resolvedAddress?.toString() ?? "(none provided)"}: ` +
+        `it maps to no known contract name, so no bundled artifact applies, and it is not in the ` +
+        `PXE cache. Pass a contract name, or register the contract first.`,
+    )
   }
 
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
@@ -806,51 +777,6 @@ export class ContractService {
     return this.fetchArtifact({ address })
   }
 
-  private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
-    // Initialize the map if it doesn't exist
-    if (!isArtifactFetchInProgress) {
-      isArtifactFetchInProgress = new Map()
-    }
-
-    // Check if this artifact is already being fetched or cached
-    const existingPromise = isArtifactFetchInProgress.get(artifactHash)
-    if (existingPromise) {
-      // console.log(`Using cached artifact promise for hash ${artifactHash}`)
-      return existingPromise
-    }
-
-    console.log(
-      `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
-    )
-
-    // Create and store the fetch promise
-    const fetchPromise = (async () => {
-      try {
-        const response = await this.fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        })
-        const data = await response.json()
-
-        // Note: ContractArtifactSchema.parse() is patched at runtime in mobile app
-        // See: packages/mobile/wallet-mobile/src/patches/schemaFix.ts
-        const artifact = ContractArtifactSchema.parse(data)
-
-        // Keep successful artifacts in cache - don't remove them
-        return artifact
-      } catch (error) {
-        // Only remove failed fetches from the cache
-        isArtifactFetchInProgress?.delete(artifactHash)
-        throw error
-      }
-    })()
-
-    isArtifactFetchInProgress.set(artifactHash, fetchPromise)
-    return fetchPromise
-  }
-
   public async getArtifactHashForContract(contract: ContractName): Promise<string | undefined> {
     const artifactHashCache = await this.storage.getArtifactHashCache()
     const hasAnyArtifactHash = artifactHashCache.size > 0
@@ -866,22 +792,6 @@ export class ContractService {
       return cachedArtifactHash
     }
     return undefined
-  }
-
-  private async getArtifactHashByClassId(classId: Fr): Promise<string> {
-    try {
-      // New API: getContractClassMetadata no longer takes includeArtifact flag or returns contractClass
-      // We need to fetch the contract class directly from the node
-      const contractClass = await this.node.getContractClass(classId)
-      if (!contractClass || !contractClass.artifactHash) {
-        throw new Error(`Could not get contract class or artifact hash for class ID ${classId}`)
-      }
-      const artifactHash = contractClass.artifactHash
-      return artifactHash.toString()
-    } catch (error) {
-      console.error(`Error getting artifact hash for class ID ${classId}:`, error)
-      throw error
-    }
   }
 
   /**

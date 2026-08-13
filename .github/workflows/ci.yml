@@ -36,6 +36,7 @@ jobs:
       sdk:       ${{ steps.filter.outputs.sdk }}
       contracts: ${{ steps.filter.outputs.contracts }}
       wallet:    ${{ steps.filter.outputs.wallet }}
+      desktop:   ${{ steps.filter.outputs.desktop }}
       mobile:    ${{ steps.filter.outputs.mobile }}
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
@@ -160,6 +161,35 @@ jobs:
     if: needs.detect.outputs.mobile == 'true'
     uses: ./.github/workflows/ci-bb-rn.yml
 
+  # ── Stage 2: Desktop launcher fast checks ─────────────────────────────────
+  # Syntax + the electron-free smoke test only: the package is not a pnpm workspace 
+  # member, so no other suite reaches it. Installer builds are deliberately NOT run
+  # per PR — they live on release-web-wallet-desktop.yml's tag/dispatch cadence.
+  desktop-checks:
+    name: Desktop Launcher Checks
+    needs: detect
+    if: needs.detect.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/web-wallet-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # --workspaces=false: the repo root declares npm workspaces over packages/*.
+      # The smoke test never launches Electron, so skip the ~100MB binary download.
+      - name: Install
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci --workspaces=false
+      - name: Syntax check
+        run: npm run check
+      - name: Smoke test
+        run: npm test
+
   # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
   # that to a domain condition would leave the check unreported and block every PR outside
   # that domain. Draft PRs are the one exception: nothing can merge, so nothing needs
@@ -176,6 +206,7 @@ jobs:
       - drift-guards
       - mobile-tests
       - infra-checks
+      - desktop-checks
     runs-on: ubuntu-latest
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
@@ -195,4 +226,5 @@ jobs:
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
+            desktop-checks ${{ needs.desktop-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

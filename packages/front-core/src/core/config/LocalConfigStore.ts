@@ -19,7 +19,7 @@ const storageKeyFor = (key: keyof LocalConfig) => CONFIG_STORAGE_KEY_PREFIX + ke
  * React dependency. The composition root constructs the one instance and
  * awaits init() before first render.
  */
-export class ConfigService {
+export class LocalConfigStore {
   private snapshot: LocalConfig = { ...LOCAL_CONFIG_DEFAULTS }
   private listeners = new Set<() => void>()
   private initPromise?: Promise<void>
@@ -41,18 +41,18 @@ export class ConfigService {
     await Promise.all(
       CONFIG_KEYS.map((key) =>
         this.hydrateKey(key).catch((err) => {
-          logger.warn(`[ConfigService] Hydration failed for "${key}", using default:`, err)
+          logger.warn(`[LocalConfigStore] Hydration failed for "${key}", using default:`, err)
         }),
       ),
     )
     try {
       this.unwatch = this.storage.watch?.(CONFIG_STORAGE_KEY_PREFIX, (storageKey) => {
         void this.applyExternalChange(storageKey).catch((err) => {
-          logger.warn("[ConfigService] External-change refresh failed:", err)
+          logger.warn("[LocalConfigStore] External-change refresh failed:", err)
         })
       })
     } catch (err) {
-      logger.warn("[ConfigService] watch wiring failed:", err)
+      logger.warn("[LocalConfigStore] watch wiring failed:", err)
     }
   }
 
@@ -114,7 +114,7 @@ export class ConfigService {
       if (typeof parsed !== typeof LOCAL_CONFIG_DEFAULTS[key]) throw new Error("type mismatch")
       return parsed as LocalConfig[K]
     } catch (err) {
-      logger.warn(`[ConfigService] Discarding malformed value for "${key}":`, err)
+      logger.warn(`[LocalConfigStore] Discarding malformed value for "${key}":`, err)
       return LOCAL_CONFIG_DEFAULTS[key]
     }
   }
@@ -130,7 +130,7 @@ export class ConfigService {
       try {
         listener()
       } catch (err) {
-        logger.warn("[ConfigService] listener error:", err)
+        logger.warn("[LocalConfigStore] listener error:", err)
       }
     }
   }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  paylinkRefundEligibility,
   useAccountContext,
-  useAssetContext,
   useAztecContext,
   useContractServiceContext,
 } from "@obsidion/front-core"
@@ -20,7 +20,7 @@ import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { useCopy } from "../../ui/hooks"
+import { useAsyncAction, useCopy } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
@@ -30,15 +30,14 @@ import {
   decodeLink,
   refundSponsoredLink,
   viewLink,
-  type SponsoredPaylinkDeps,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type ClaimStage = CreateStage | EmailClaimStage
 
 const CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
   { key: "building", label: "Reconstructing the link's escrow" },
-  { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
@@ -56,7 +55,6 @@ export function LinkViewScreen() {
   const location = useLocation()
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
-  const { tokenService, teeSigner } = useAssetContext()
   const { contractService } = useContractServiceContext()
 
   /**
@@ -71,19 +69,7 @@ export function LinkViewScreen() {
     [obsidionWallet, contractService],
   )
 
-  const claimDeps: SponsoredPaylinkDeps | undefined = useMemo(
-    () =>
-      obsidionWallet && obsidionAccount && tokenService && teeSigner && contractService
-        ? {
-            wallet: obsidionWallet,
-            account: obsidionAccount,
-            tokenService,
-            contractService,
-            teeSigner,
-          }
-        : undefined,
-    [obsidionWallet, obsidionAccount, tokenService, teeSigner, contractService],
-  )
+  const claimDeps = usePaylinkDeps()
 
   const fragment = location.hash.replace(/^#/, "")
   const [link, setLink] = useState<PaymentLink | null>()
@@ -92,25 +78,22 @@ export function LinkViewScreen() {
   )
   const [stage, setStage] = useState<ClaimStage>()
   const [checking, setChecking] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
+  const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
   const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
 
-  // Creator-side reclaim: only for an email link this device created, still unclaimed,
-  // and past its claim window (web deposits open immediately, so post-expiry is the
-  // only refund window). The window is defined in CHAIN time — the contract's check
-  // runs against block timestamps — so gate on the chain tip when it's readable and
-  // only fall back to wall clock while it isn't. Reclaiming additionally needs the
-  // creator's account unlocked.
+  // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
+  // unrefunded, not migrated or from a failed create, refund material intact, outside the
+  // claim window — web deposits open immediately, so post-expiry is the only refund window).
+  // The window is defined in CHAIN time — the contract's check runs against block
+  // timestamps — so gate on the chain tip when it's readable and only fall back to wall
+  // clock while it isn't. Reclaiming additionally needs the creator's account unlocked.
   const expiredCreatorLink =
     link?.flavor === "email" &&
     link.status === "unclaimed" &&
     !!creatorRow &&
-    !creatorRow.isRefunded &&
-    !creatorRow.isClaimed &&
-    typeof creatorRow.untilClaimable === "number" &&
-    (chainNow ?? Date.now() / 1000) > creatorRow.untilClaimable
+    paylinkRefundEligibility(creatorRow, chainNow ?? Date.now() / 1000).eligible
   const reclaimable =
     expiredCreatorLink &&
     !!obsidionAccount &&
@@ -163,21 +146,15 @@ export function LinkViewScreen() {
    * visitor sees the amount first. A memory-lost MSK re-derives here from one passkey assertion; a
    * browser holding no account record at all goes through /enter, which returns to this link.
    */
-  const signIn = async () => {
+  const signIn = () => {
     if (accountExists === false) {
       navigate("/enter", { state: { next: `/link#${fragment}` } })
       return
     }
-    setSigningIn(true)
-    try {
+    void runSignIn(async () => {
       await getAuthService().unlock()
       await retryUnlock()
-    } catch (e) {
-      showReportableError(e, "paylink:signin")
-      fireEvent("action_failed", { action: "paylink:signin", code: failureCode(e) })
-    } finally {
-      setSigningIn(false)
-    }
+    }, "paylink:signin")
   }
 
   const claim = async () => {

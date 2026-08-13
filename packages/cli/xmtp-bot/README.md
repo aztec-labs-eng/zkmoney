@@ -51,6 +51,7 @@ pnpm start send-request <tag> 5 --note "lunch"
 | `listen [--auto-pay-max <atomic>]` | Run the full counterparty: front-core inbox driver + receivers. Verified transfers land as spendable balance; incoming requests within the cap are auto-paid (send + `request-fulfilled` + transfer message); text and events print as JSON lines. Default cap 1000 whole tokens (decimals-aware), `0` disables. |
 | `send-payment <tag> <amount>`      | Real transfer to `<tag>`'s L2 address (contact store first, then Registry forward-resolve), followed by the verified XMTP transfer message. Strict ordering: no XMTP send if the on-chain tx fails. |
 | `send-request <tag> <amount>`      | Send a payment request over XMTP (`--note` optional); the fulfilled/declined signal arriving in `listen` flips the local row. |
+| `list-requests [--status] [--direction]` | Print payment-request rows from the bot's local store. Incoming rows only appear after `listen` has received them. |
 | `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path. |
 | `balance`                          | Bootstrap the wallet (persists `l2Address` on first run) and print the private balance. |
 | `handshake-generate`               | Act as the QR-handshake **sharer**: build an inline-packet connect, render its QR in the terminal, and wait for the scanner's XMTP connect-back. `--no-wait` mints + exits, `--no-qr` prints the link only. Serverless — nothing is uploaded. |

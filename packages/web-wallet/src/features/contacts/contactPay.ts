@@ -8,15 +8,14 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
-  loadClaimFpcPolicy,
   nextOperationId,
-  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import {
+  RequestStorage,
+  getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
   TransferBroadcaster,
@@ -24,10 +23,13 @@ import {
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { getConfig } from "../../config/env"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { getXmtpSender, getXmtpUiState } from "../../platform/xmtp/xmtpLifecycle"
-import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import {
+  getXmtpSender,
+  getXmtpUiState,
+  xmtpUnavailableMessage,
+} from "../../platform/xmtp/xmtpLifecycle"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -39,29 +41,12 @@ export interface ContactPayDeps {
   contractService: ContractService
 }
 
-/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
-async function sponsorContext(deps: ContactPayDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
-  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sends unavailable")
-  return {
-    fpcAddress,
-    fpcArtifact,
-    policy,
-    subscribe: await subscribeContext({
-      wallet: deps.wallet,
-      account: deps.account,
-      config: getConfig(),
-      fpcAddress,
-      fpcArtifact,
-    }),
-  }
-}
-
+/**
+ * The rollup address front-core published at boot — the wire value mobile compares on receive
+ * (`packet.networkId !== rollupAddress` drops the packet). Every pay surface mounts post-boot.
+ */
 function networkId(): string {
-  return `aztec-${getConfig().network}`
+  return getActiveNetworkId()!
 }
 
 async function resolveContact(tag: string) {
@@ -88,7 +73,7 @@ export async function sendToContact(
   onStage("resolving")
   const resolved = await resolveContact(args.tag)
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
-    sponsorContext(deps),
+    claimSponsorContext(deps),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])
@@ -130,7 +115,7 @@ export async function sendToContact(
   }
 
   const bold = resolveAssetConstants(getConfig().network).BOLD
-  await TransactionStorage.get(new WebStorageAdapter()).addTokenTransaction(
+  await TransactionStorage.get(webStorage).addTokenTransaction(
     "send",
     {
       address: token.address,
@@ -155,14 +140,7 @@ export async function requestFromContact(
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
-    const state = getXmtpUiState()
-    throw new Error(
-      state === "another-tab"
-        ? "Messaging is active in another zk.money tab — request from that tab, or close it and retry here"
-        : state === "unsupported"
-        ? "This browser can't run messaging, so requests are unavailable"
-        : "Messaging is still starting up — try again in a moment",
-    )
+    throw new Error(xmtpUnavailableMessage(getXmtpUiState()))
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -185,7 +163,7 @@ export async function requestFromContact(
     )
   }
 
-  await getRequestStorage(new WebStorageAdapter()).add({
+  await RequestStorage.get().add({
     id: requestId,
     contactTag: args.tag,
     amount: Number(args.amountDisplay),
