@@ -52,21 +52,16 @@ function getNameClaimStore(): NameClaimStore {
 // Every path out of the boot tick — including a failed one — signals here so the presentation gate
 // re-reads the identity instead of holding a render from before the tick.
 
-let detectionSettled = false
 const settleListeners = new Set<() => void>()
 
-export function hasDetectionSettled(): boolean {
-  return detectionSettled
+/** Fires on every path out of a detection tick, including a failed one. */
+export function onDetectionSettled(listener: () => void): () => void {
+  settleListeners.add(listener)
+  return () => settleListeners.delete(listener)
 }
 
 function markDetectionSettled(): void {
-  detectionSettled = true
-  for (const listener of settleListeners) listener()
-}
-
-/** Test seam: a fresh test needs the boot signal unfired again. */
-export function resetDetectionSettledForTests(): void {
-  detectionSettled = false
+  for (const listener of [...settleListeners]) listener()
 }
 
 // ── Detection deps + tick ──────────────────────────────────────────────────────
@@ -85,8 +80,7 @@ export async function resolveLocalTag(
 
 /** The resume machine's deps plus the L1 client a confirmed tick reuses for the NameClaim cache. */
 export interface WebDetectionDeps extends OxideResumeDeps {
-  /** Absent on deps a caller assembled by hand; a confirmed tick then skips the cache write. */
-  publicClient?: PublicClient
+  publicClient: PublicClient
 }
 
 export async function buildWebDetectionDeps(
@@ -151,9 +145,7 @@ function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegist
   if (record.submittedAt !== undefined) {
     fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
   }
-  const publicClient = deps.publicClient
-  if (!publicClient) return
-  void cacheNameClaim(publicClient, deps.env.registry, record).catch(warnCacheFailure)
+  void cacheNameClaim(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
 }
 
 /** The subject of a cache write: which account to read the log from, and who to file it under. */
@@ -342,7 +334,7 @@ export function startDetectionLoop(
     const slow =
       record.l1ChainId !== config.l1ChainId ||
       isRegistrationEscalated(record) ||
-      (record.userOpHash === undefined && record.attempt === undefined)
+      !hasCustody(record)
     const base = slow ? SLOW_POLL_MS : FAST_POLL_MS
     // The record's own backoff is a floor: a tick that failed against a struggling dependency
     // asks for more room than the state-keyed cadence would give it.
@@ -372,19 +364,9 @@ export function startDetectionLoop(
 
 // ── Live-record discovery ──────────────────────────────────────────────────────
 
-/** Custody is proven by a promoted hash (only an accepted/duplicate POST writes one) or a close. */
+/** The op may still land: a promoted hash (only an accepted/duplicate POST writes one) or a stamped attempt. */
 export function hasCustody(record: PendingRegistrationRecord): boolean {
-  return record.userOpHash !== undefined || record.phase === "confirmed"
-}
-
-/**
- * A live record whose op never reached the bundler — the session died before or during the POST,
- * or the credential expired. Resumable via the pending step's forced retry tick; start-over is
- * also available while no custody bookmark exists.
- */
-export function pendingNoCustodyRecord(): PendingRegistrationRecord | null {
-  const current = getPendingStore().current()
-  return current && !hasCustody(current) ? current : null
+  return record.userOpHash !== undefined || record.attempt !== undefined
 }
 
 // ── Tag presentation gate ──────────────────────────────────────────────────────
@@ -400,11 +382,11 @@ export function isTagPresentationPending(identity: WalletIdentity | null): boole
 }
 
 function subscribeRegistration(onChange: () => void): () => void {
-  settleListeners.add(onChange)
-  const unsubscribe = getPendingStore().onListChanged(onChange)
+  const offSettle = onDetectionSettled(onChange)
+  const offList = getPendingStore().onListChanged(onChange)
   return () => {
-    settleListeners.delete(onChange)
-    unsubscribe()
+    offSettle()
+    offList()
   }
 }
 
@@ -496,7 +478,7 @@ export function acknowledgeLostRegistration(): void {
 export async function abandonPendingRegistration(): Promise<boolean> {
   const record = getPendingStore().current()
   if (!record) return true
-  if (record.userOpHash !== undefined || record.attempt !== undefined) return false
+  if (hasCustody(record)) return false
   const closed = await getPendingStore().close(record.account, "failed_terminal")
   retractPendingWalletIdentity()
   // The user chose this exit, so it is not also reported back to them as a loss.

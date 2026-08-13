@@ -41,7 +41,7 @@ function initWasm(): Promise<void> {
 
 /** The circuit's `main(jwt, caller)` parameters as an ABI InputMap — the Prover.toml layout
  * (`renderZkJwtProverToml` in the sdk test utils) as JS values. */
-export function zkJwtInputMap(input: JwtInput, caller: string) {
+function zkJwtInputMap(input: JwtInput, caller: string) {
   return {
     caller: Fr.fromHexString(caller).toString(),
     jwt: {
@@ -59,7 +59,7 @@ export function zkJwtInputMap(input: JwtInput, caller: string) {
   }
 }
 
-export async function proveZkJwtInBrowser(
+async function proveZkJwtInBrowser(
   jwtInput: JwtInput,
   caller: string,
 ): Promise<ZkJwtProofResult> {

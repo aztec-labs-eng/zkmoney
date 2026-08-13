@@ -263,7 +263,7 @@ export async function markCreateRowClaimed(
 }
 
 /** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
-export async function markCreateRowRefunded(
+async function markCreateRowRefunded(
   secret: string,
   flavor: LinkFlavor,
   account: string,
@@ -404,7 +404,7 @@ export async function createSponsoredLink(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email), createdAt: Date.now() }
+    link = linkShape(fragment, amount, decimals, flavor, email)
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -528,14 +528,12 @@ function linkShape(
   email?: string,
 ): PaymentLink {
   return {
-    id: fragment.slice(0, 8),
     url: `${location.origin}/link#${fragment}`,
     fragment,
     amount: formatUnits(amount, decimals),
     status: "unclaimed",
     flavor,
     email,
-    createdAt: 0,
   }
 }
 

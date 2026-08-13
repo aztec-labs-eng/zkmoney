@@ -2,8 +2,9 @@
  * The SIPA deposit rail for the browser — the realistic L1→L2 funding path
  * (oxide's Segregated Incoming Payment Addresses), composing the front-core
  * wiring (`setupSipaDiscovery` / `syncSipaDeposits`) over a browser PXE. It is
- * the web counterpart of mobile's `useSIPADepositFlow` — the orchestration
- * lives in front-core; this file only supplies the browser collaborators. The
+ * the web counterpart of mobile's `useSIPADepositFlow`: discovery and sync ride
+ * front-core, while this file owns the address-derivation cache, publish
+ * deduplication, the sponsored broadcast batch, and the L1 transfer. The
  * wallet, the `ContractService` and the `TokenService` are INJECTED per call
  * from the shared front-core contexts — the gateway never builds its own.
  *
@@ -31,7 +32,6 @@ import {
   encodeFunctionData,
   erc20Abi,
   formatUnits,
-  http,
   parseAbi,
   parseUnits,
   type Address,
@@ -47,7 +47,6 @@ import {
   chainEpochDay,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
-  epochDay,
   fetchSipaResolverRecords,
   getSipaBroadcasterArtifact,
   loadClaimFpcPolicy,
@@ -220,11 +219,11 @@ export interface SipaDepositGateway {
 let singleton: RealSipaDepositGateway | undefined
 
 /**
- * The process-wide gateway. A single instance so discovery, the PXE contract
- * registrations and the token metadata are cached once — per-mount instances
- * re-ran all of it on every Home↔Receive navigation. Creation kicks the
- * store's hydration so `records()` serves the last-known state (subscribers
- * get the post-load list-changed emit) instead of waiting for a sync pass.
+ * The process-wide gateway: one instance so discovery, the PXE contract
+ * registrations and the token metadata are resolved once per session. Creation
+ * kicks the store's hydration so `records()` serves the last-known state
+ * (subscribers get the post-load list-changed emit) instead of waiting for a
+ * sync pass.
  */
 export function getSipaDepositGateway(): SipaDepositGateway {
   if (!singleton) {
@@ -771,9 +770,4 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
-}
-
-/** Format raw token units for display with the token's decimals. */
-export function formatTokenAmount(raw: bigint, decimals: number): string {
-  return formatUnits(raw, decimals)
 }

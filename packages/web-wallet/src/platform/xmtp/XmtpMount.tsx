@@ -106,8 +106,8 @@ async function mountReceivePipeline(
   const contactStorage = ContactStorage.get()
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
-    // Reverse resolution is retired network-wide (mobile's gateway client is inert too):
-    // connect-back senders are added handle-only as pending-handshake rows.
+    // resolveByXmtp answers null: connect-back senders are added handle-only as
+    // pending-handshake rows.
     { resolveByXmtp: async () => null },
     { addOrMergeContact: (entry) => contactStorage.addOrMergeContact(entry) },
     receiverLogger,
@@ -148,9 +148,8 @@ async function mountReceivePipeline(
       return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
     },
     asyncStorage: storage,
-    // ponytail: no hintStore/poller on web — a block-not-yet-available transfer holds its
-    // conversation cursor and re-verifies each cycle until the receipt carries a block; wire the
-    // PendingReceiveHintPoller when receive-under-load matters.
+    // A block-not-yet-available transfer holds its conversation cursor and re-verifies each
+    // cycle until the receipt carries a block.
   })
 
   // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain

@@ -5,7 +5,6 @@ export type CreateStage = "building" | "signing" | "proving" | "submitting"
 export type LinkFlavor = "direct" | "email"
 
 export interface PaymentLink {
-  id: string
   url: string
   /** The self-contained reconstruction payload (base64url CBOR, rides the URL fragment). */
   fragment: string
@@ -15,5 +14,4 @@ export interface PaymentLink {
   flavor: LinkFlavor
   /** Email the claim is locked to (email flavor only; display hint from the fragment). */
   email?: string
-  createdAt: number
 }

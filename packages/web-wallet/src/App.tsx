@@ -114,8 +114,7 @@ function RegistrationDetectionMount() {
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
  * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
- * usePaylink, PaylinkService). The asset layer is deliberately NOT here — see
- * AssetGate.
+ * usePaylink, PaylinkService).
  */
 function AccountGate() {
   const { bootStatus, retryBoot } = usePxeBoot()

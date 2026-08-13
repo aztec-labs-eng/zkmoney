@@ -155,7 +155,6 @@ export default defineConfig({
   preview: { headers: crossOriginIsolation, proxy: backendProxies },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
       // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
       // and no build-ordering between the packages. Styles are imported in main.tsx.
       "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),

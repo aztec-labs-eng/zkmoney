@@ -8,8 +8,6 @@ import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
-  /** address-registry base URL — `/addresses/*` and, on sandbox, `/oxide/sandbox.json`. */
-  registryUrl: string
   /** The pointer URL ContractService resolves to the versioned address document. */
   addressRegistryUrl: string
   /**
@@ -220,7 +218,6 @@ export function loadConfig(
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
-    registryUrl,
     addressRegistryUrl:
       runtime.addressRegistryUrl ??
       env.VITE_ADDRESS_REGISTRY_URL ??

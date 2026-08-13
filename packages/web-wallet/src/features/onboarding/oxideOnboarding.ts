@@ -1,11 +1,10 @@
 /**
  * Web glue for the onboarding rails, over shared front-core primitives
- * (`startOxideRegistrationSession`, `resolveTagViaRegistry`). Fresh passkey-account creation
- * is NOT here — that runs through front-core's `useAccount().createAccount`, same as
- * mobile. This module is the residue that can't live in a hook: the gasless L1
- * NameClaim (account-service), the ClaimFPC eligibility witness every sponsored rail
- * batches its subscription with, and the returning-user recovery flows (reuse a
- * passkey for a new tag; fresh-device enter via on-chain lookup).
+ * (`startOxideRegistrationSession`, `resolveTagViaRegistry`): the gasless L1 NameClaim
+ * (account-service), the ClaimFPC eligibility witness every sponsored rail batches its
+ * subscription with, and the returning-user recovery flows (reuse a passkey for a new
+ * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
+ * through front-core's `useAccount().createAccount`, same as mobile.
  *
  * Onboarding's credential is an X session (`signInWithX`), the browser's stand-in for the App Attest
  * a device would carry. Against an `IS_TEST_MODE` account-service the gate accepts anything, so
@@ -175,9 +174,9 @@ const X_RELAY_POLL_MS = 250
  * would reload the SPA and lose the passkey-derived material mid-flow.
  *
  * Delivery is same-origin storage rather than `postMessage`, and `popup.closed` is not consulted:
- * COOP severs both (see `xAuthRelay`) and the severed handle reads `closed` immediately, which is
- * what used to report an open popup as cancelled. Cancellation is now the beacon going stale after
- * the popup returned to our origin, or the caller aborting.
+ * COOP severs both (see `xAuthRelay`), and a severed handle reads `closed` immediately even while
+ * the popup is open. Cancellation is the beacon going stale after the popup returned to our
+ * origin, or the caller aborting.
  */
 async function awaitXAuthorization(
   authorizeUrl: string,
@@ -309,19 +308,14 @@ export async function reusePasskeyAccount(
 /**
  * `custody` means onboarding may complete: the registration is confirmed on-chain, or the
  * optimistic session proved the bundler holds the op (`confirmed` distinguishes the two — the
- * confirmation event and the claim cache both key on it). `claim` is absent when the name was
- * already registered before this run claimed (nothing was signed); the deferred setup recovers
- * the witness from the Registry's `NameClaimed` log. `pending` is resumable, never a failure —
- * the durable record carries the state, and the UI shows in-progress / sign-in copy.
+ * confirmation event and the claim cache both key on it). The deferred setup recovers the
+ * claim witness from the Registry's `NameClaimed` log, never from this session. `pending` is
+ * resumable, never a failure — the durable record carries the state, and the UI shows
+ * in-progress / sign-in copy.
  */
 export type ClaimTagOutcome =
-  | { kind: "custody"; confirmed: boolean; claim?: NameClaimResponse; oxideAccount: string }
-  | {
-      kind: "pending"
-      reason: "ambiguous" | "needs_signin"
-      claim: NameClaimResponse
-      oxideAccount: string
-    }
+  | { kind: "custody"; confirmed: boolean; oxideAccount: string }
+  | { kind: "pending"; reason: "ambiguous" | "needs_signin"; oxideAccount: string }
 
 export async function claimTag(
   handle: string,
@@ -367,33 +361,13 @@ export async function claimTag(
           : "this passkey already claimed another tag — use Enter to recover it",
       )
     case "registered":
-      return {
-        kind: "custody",
-        confirmed: true,
-        claim: result.claim,
-        oxideAccount: result.oxideAccount,
-      }
+      return { kind: "custody", confirmed: true, oxideAccount: result.oxideAccount }
     case "submitted":
-      return {
-        kind: "custody",
-        confirmed: false,
-        claim: result.claim,
-        oxideAccount: result.oxideAccount,
-      }
+      return { kind: "custody", confirmed: false, oxideAccount: result.oxideAccount }
     case "pending_ambiguous":
-      return {
-        kind: "pending",
-        reason: "ambiguous",
-        claim: result.claim,
-        oxideAccount: result.oxideAccount,
-      }
+      return { kind: "pending", reason: "ambiguous", oxideAccount: result.oxideAccount }
     case "needs_credentials":
-      return {
-        kind: "pending",
-        reason: "needs_signin",
-        claim: result.claim,
-        oxideAccount: result.oxideAccount,
-      }
+      return { kind: "pending", reason: "needs_signin", oxideAccount: result.oxideAccount }
   }
 }
 

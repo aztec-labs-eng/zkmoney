@@ -188,7 +188,7 @@ export interface ActivityEntriesState {
  * detail modal (mobile's row-tap → TxDetail sheet).
  */
 export function useActivityEntries(
-  onRowDetail?: (row: ActivityRowView) => void,
+  onRowDetail: (row: ActivityRowView) => void,
 ): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -277,45 +277,37 @@ export function useActivityEntries(
         />
       ),
     })),
-    ...rows.map((row) => {
-      const rowNode = (
-        <ActivityListRow
-          key={onRowDetail ? undefined : row.id}
-          counterparty={row.counterparty}
-          timestamp={row.timestamp}
-          amount={row.amount}
-          statusLabel={row.statusLabel}
-          avatarIcon={row.avatarIcon}
-          avatar={
-            row.contact ? (
-              <GradientInitialAvatar
-                name={row.contact.name}
-                colors={avatarColors(row.contact.id)}
-                size={44}
-              />
-            ) : undefined
-          }
-        />
-      )
-      return {
-        ts: row.timestampMs,
-        direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-        pending: row.statusLabel === "Pending",
-        node: onRowDetail ? (
-          <button
-            key={row.id}
-            type="button"
-            className="zkm-btn-reset zkm-pressable"
-            style={{ width: "100%", display: "block", textAlign: "inherit" }}
-            onClick={() => onRowDetail(row)}
-          >
-            {rowNode}
-          </button>
-        ) : (
-          rowNode
-        ),
-      }
-    }),
+    ...rows.map((row) => ({
+      ts: row.timestampMs,
+      direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
+      pending: row.statusLabel === "Pending",
+      node: (
+        <button
+          key={row.id}
+          type="button"
+          className="zkm-btn-reset zkm-pressable"
+          style={{ width: "100%", display: "block", textAlign: "inherit" }}
+          onClick={() => onRowDetail(row)}
+        >
+          <ActivityListRow
+            counterparty={row.counterparty}
+            timestamp={row.timestamp}
+            amount={row.amount}
+            statusLabel={row.statusLabel}
+            avatarIcon={row.avatarIcon}
+            avatar={
+              row.contact ? (
+                <GradientInitialAvatar
+                  name={row.contact.name}
+                  colors={avatarColors(row.contact.id)}
+                  size={44}
+                />
+              ) : undefined
+            }
+          />
+        </button>
+      ),
+    })),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
         return [

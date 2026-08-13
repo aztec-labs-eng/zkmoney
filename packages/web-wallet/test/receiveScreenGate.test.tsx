@@ -113,7 +113,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { applyIdentityOutcome, getPendingStore, resetDetectionSettledForTests, runBootDetection } =
+const { applyIdentityOutcome, getPendingStore, runBootDetection } =
   await import("../src/features/onboarding/webRegistration")
 
 declare global {
@@ -165,7 +165,6 @@ describe("ReceiveScreen — claiming gate", () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
-    resetDetectionSettledForTests()
     l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -269,7 +268,6 @@ describe("ReceiveScreen — overspend gate", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
-    resetDetectionSettledForTests()
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
     network = "testnet"

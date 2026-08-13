@@ -16,7 +16,6 @@ import {
   ConsentState,
   IdentifierKind,
   LogLevel,
-  Opfs,
   SortDirection,
   type ClientOptions,
   type Conversation,
@@ -72,7 +71,7 @@ export interface WebXmtpClientOptions {
   storage: IStorageAdapter
 }
 
-export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
+function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
   signer: Signer
   material: XmtpSignerMaterial
   identifier: Identifier
@@ -261,12 +260,6 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     })
   }
 
-  /** Revoke this installation on the network (wallet reset). */
-  async revokeInstallation(): Promise<void> {
-    const bytes = this.client.installationIdBytes
-    if (bytes) await this.client.revokeInstallations([bytes])
-  }
-
   /** Best-effort first-installation history sync (KTD-10). */
   async requestHistorySync(): Promise<void> {
     await this.client.sendSyncRequest()
@@ -328,29 +321,3 @@ function wrapMessage(message: DecodedMessage<unknown>): InboxMessage {
   }
 }
 
-/**
- * Wallet reset: revoke this installation (best-effort, needs a live client) and drop the encrypted
- * OPFS DBs + cached inboxId so the next unlock cold-starts. No web reset flow calls this yet; it is
- * the seam that flow wires up.
- */
-export async function wipeXmtpLocalState(
-  storage: IStorageAdapter,
-  liveClient?: WebXmtpClient,
-): Promise<void> {
-  if (liveClient) {
-    try {
-      await liveClient.revokeInstallation()
-    } catch {
-      // Best-effort — a failed revoke never blocks the local wipe.
-    }
-  }
-  await storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
-  try {
-    const opfs = await Opfs.create()
-    for (const file of await opfs.listFiles()) {
-      if (file.includes("xmtp-")) await opfs.deleteFile(file).catch(() => false)
-    }
-  } catch {
-    // OPFS unavailable — nothing to wipe.
-  }
-}

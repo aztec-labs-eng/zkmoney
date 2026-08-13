@@ -11,9 +11,9 @@ const webLock =
     navigator.locks?.request ? (navigator.locks.request(name, () => fn()) as Promise<T>) : fn()
 
 /** Guards ContactStorage plus the connect handshake stores (distinct keys, one mutex). */
-export const CONTACTS_WRITE_LOCK = "contacts-write"
+const CONTACTS_WRITE_LOCK = "contacts-write"
 export const contactsWriteLock: StorageLock = webLock(CONTACTS_WRITE_LOCK)
 
 /** Guards RequestStorage. */
-export const REQUESTS_WRITE_LOCK = "requests-write"
+const REQUESTS_WRITE_LOCK = "requests-write"
 export const requestsWriteLock: StorageLock = webLock(REQUESTS_WRITE_LOCK)
