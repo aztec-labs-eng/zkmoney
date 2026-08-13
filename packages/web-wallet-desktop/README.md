@@ -52,7 +52,7 @@ npm run build:web
 # SKIP_MONOREPO_BUILD=1 npm run build:web     # fast path when front-core is already built
 
 # For a real tier, override the target via shell env (shell wins over desktop.env),
-# e.g. testnet — the same six values deploy-web-wallet.yml bakes; the two RPC URLs
+# e.g. testnet — the same values deploy-web-wallet.yml bakes (account-service is optional); the two RPC URLs
 # are keyed-provider secrets:
 VITE_NETWORK=testnet VITE_NODE_URL=https://… VITE_L1_RPC_URL=https://… \
   VITE_CONFIG_PROFILE_URL=https://config.staging.zk.money/profiles/staging-v5.json \
@@ -216,5 +216,5 @@ Azure Trusted Signing skeleton for when the service is procured.
 ## Follow-ups
 
 Windows code signing (Azure Trusted Signing); auto-update via electron-updater (viable for macOS
-once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself moves
-once the web wallet itself moves; Windows registry App-Paths Chrome lookup.
+once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself
+moves; Windows registry App-Paths Chrome lookup.

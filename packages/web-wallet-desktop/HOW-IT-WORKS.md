@@ -149,8 +149,8 @@ Only this one certificate, on this one computer, is accepted.
 
 ## Does this send anything to the internet?
 
-The wallet website itself never loads anything from the internet — every page, script and image
-comes from the copy bundled inside the app.
+Every page, script and image comes from the copy bundled inside the app — no website assets are
+fetched from the internet.
 
 An internet connection is needed for the wallet to do its actual job: reading your balances and
 sending transactions on the network. It is also needed at startup: the app fetches its configuration

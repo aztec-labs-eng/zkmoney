@@ -3520,8 +3520,7 @@ through to the SPA `index.html`, `WebAssembly.compile` rejects the `text/html` b
 never opens and every route sits on the boot splash; only `vite preview` (the e2e) hits it, dev
 serves straight from node_modules. `wasm-content-type` is the dev-server twin (vite doesn't set
 `application/wasm` for node_modules/@fs paths). In-browser WASM proving is real and
-Playwright-covered (`e2e/`): ~26s wall-clock for claim + sync + prove + mine on a 16-thread desktop
-
+Playwright-covered (`e2e/`): ~26s wall-clock for claim + sync + prove + mine on a 16-thread desktop.
 
 ### 3.9 Desktop launcher (`packages/web-wallet-desktop`)
 
