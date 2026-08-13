@@ -28,7 +28,9 @@ name: Deploy Desktop Download Web (Vercel)
 # browser, so shipping a desktop release needs no deploy here.
 #
 # Derived from deploy-launch-campaign.yml — see the duplication recipe in that
-# file's header before copying this one again.
+# file's header before copying this one again. One addition over the recipe:
+# a provisioning preflight, because this project's one-time Vercel setup may
+# postdate the workflow (see the preflight job).
 
 on:
   push:
@@ -92,16 +94,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # The Vercel project and its id secret are one-time setup (README "One-time
+  # setup") that may postdate this workflow. Until they exist, PR previews skip
+  # with a notice instead of failing every page PR; branch and dispatch deploys
+  # still fail loudly so a missing staging/production deploy can't go unnoticed.
+  # This job also carries the draft/fork guard, so `deploy` inherits both gates
+  # through `needs`.
+  preflight:
     runs-on: ubuntu-latest
-    env:
-      # main hits the production slot, next hits the `staging` custom
-      # environment; PRs and any other ref preview. The dispatch `production`
-      # input set to false downgrades either branch to preview.
-      SLOT:
-        ${{ (github.event_name != 'pull_request' && github.event.inputs.production != 'false' &&
-        (github.ref == 'refs/heads/main' && 'production' || github.ref == 'refs/heads/next' &&
-        'staging')) || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
     # vercel-deploy label opts them in; re-adding that label re-triggers a
     # deploy, while additions of any other label do not. Fork PRs get no
@@ -111,6 +111,36 @@ jobs:
       github.repository && (github.event.action != 'labeled' || github.event.label.name ==
       'vercel-deploy') && (!github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'vercel-deploy')))
+    outputs:
+      provisioned: ${{ steps.check.outputs.provisioned }}
+    steps:
+      - name: Check the Vercel project id secret exists
+        id: check
+        env:
+          PROJECT_ID: ${{ secrets.VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID }}
+        run: |
+          if [ -n "$PROJECT_ID" ]; then
+            echo "provisioned=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "::notice::VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID is unset — the Vercel project has not been created yet (packages/desktop-download-web/README.md, \"One-time setup\"). Skipping the preview deploy."
+            echo "provisioned=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID is unset — create the Vercel project and add its id as this repo secret (packages/desktop-download-web/README.md, \"One-time setup\")."
+            exit 1
+          fi
+
+  deploy:
+    needs: preflight
+    if: needs.preflight.outputs.provisioned == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # main hits the production slot, next hits the `staging` custom
+      # environment; PRs and any other ref preview. The dispatch `production`
+      # input set to false downgrades either branch to preview.
+      SLOT:
+        ${{ (github.event_name != 'pull_request' && github.event.inputs.production != 'false' &&
+        (github.ref == 'refs/heads/main' && 'production' || github.ref == 'refs/heads/next' &&
+        'staging')) || 'preview' }}
     steps:
       - uses: actions/checkout@v4
         with:

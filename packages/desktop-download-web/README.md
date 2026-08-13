@@ -73,7 +73,9 @@ member. A push to `main` hits the project's production slot; a push to `next` de
 `staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
 and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
 and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
-settings are pinned in `vercel.json`.
+settings are pinned in `vercel.json`. Until the one-time setup below is done, a preflight job skips
+PR previews with a notice (instead of failing every page PR on the missing project id) — branch
+deploys still fail loudly.
 
 One-time setup:
 
