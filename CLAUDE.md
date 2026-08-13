@@ -34,8 +34,8 @@ why no update is needed.
 ## Workflow rule: always open PRs as drafts
 
 Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
-guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) — marking the PR
-ready for review is what triggers the CI run.
+guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) —
+marking the PR ready for review is what triggers the CI run.
 
 ## Style
 
@@ -159,6 +159,8 @@ packages/
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
+  web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
+  web-wallet-desktop/ — Electron launcher running the built web wallet locally
   landing-page-web/  — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
 
 scripts/
