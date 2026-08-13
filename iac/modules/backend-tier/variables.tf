@@ -218,6 +218,12 @@ variable "enable_config_service" {
   type        = bool
 }
 
+variable "enable_account_service_profile" {
+  description = "Feed account-service its chain id, L1 RPC, Registry, factory and ENS domain from a config profile instead of the OXIDE_ACCOUNT_* env/SSM values. Requires enable_config_service."
+  type        = bool
+  default     = false
+}
+
 variable "config_service_bucket_name" {
   description = "Globally-unique S3 bucket name for the config service. null derives <name_prefix>-config-service."
   type        = string

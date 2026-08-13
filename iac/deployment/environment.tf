@@ -76,6 +76,10 @@ module "backend_tier" {
   enable_paylink        = var.environment == "prod" ? false : true
   enable_config_service = var.environment == "prod" ? false : true
 
+  # Off on prod, which has no published profile and no config-service to serve one. Turning this on
+  # is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
+  enable_account_service_profile = var.environment == "prod" ? false : true
+
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # Prod tracks; staging pins until the first CI roll registers the renamed (ex-email-registry)
   # family — flip staging's branch to true after that roll.
