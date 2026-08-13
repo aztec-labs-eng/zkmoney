@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAccountContext } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
 
 /**
@@ -15,7 +15,7 @@ import { BootSplash } from "../../ui/PxeBoot"
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
-  const [busy, setBusy] = useState(false)
+  const { busy, run } = useAsyncAction()
 
   if (obsidionAccount) return <>{children}</>
   if (accountExists === false) return <Navigate to="/enter" replace />
@@ -23,17 +23,11 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   // sets either obsidionAccount or unlockError when it lands.
   if (!unlockError) return <BootSplash />
 
-  const unlock = async () => {
-    setBusy(true)
-    try {
+  const unlock = () =>
+    run(async () => {
       await getAuthService().unlock()
       await retryUnlock()
-    } catch (e) {
-      showReportableError(e, "identity:unlock")
-    } finally {
-      setBusy(false)
-    }
-  }
+    }, "identity:unlock")
 
   return (
     <div
