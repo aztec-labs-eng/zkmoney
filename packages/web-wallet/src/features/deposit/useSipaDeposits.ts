@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   SIPADepositStore,
+  startSipaRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
   useCachedRecords,
 } from "@obsidion/front-core"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { fireEvent } from "../../lib/analytics"
 import { getSipaDepositGateway } from "./sipaGateway"
 
@@ -80,6 +82,10 @@ export function useSipaDeposits(): SipaDepositsState {
   const { records, hydrated } = useCachedRecords(store)
   const [syncing, setSyncing] = useState(false)
   const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    return startSipaRequestFulfillmentReconciler(getRequestStorage(new WebStorageAdapter()), store)
+  }, [store])
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
   const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)

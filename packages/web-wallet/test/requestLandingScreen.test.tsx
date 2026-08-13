@@ -106,5 +106,6 @@ describe("RequestLandingScreen accountless embedded SIPA", () => {
     expect(container.querySelector('[aria-label="Payment QR code"]')?.innerHTML).toContain(SIPA)
     expect(container.textContent).not.toContain("up to a minute")
     expect(container.textContent).not.toContain("spinner")
+    expect(container.textContent).not.toContain("marked as paid automatically")
   })
 })

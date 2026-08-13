@@ -5,6 +5,7 @@ import {
   ActivityFeed,
   SIPADepositStore,
   TransactionStorage,
+  buildPaidLinkRows,
   buildRequestRows,
   depositAmounts,
   formatDateLabel,
@@ -31,7 +32,12 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
-import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import {
+  buildActivityRows,
+  isRequestLinkedSipaDeposit,
+  isUnfundedSipaDeposit,
+  type ActivityRowView,
+} from "./activityView"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -269,6 +275,23 @@ export function useActivityEntries(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const sipaTimeByAddress = useMemo(() => {
+    const times = new Map<string, number>()
+    for (const item of items) {
+      if (item.kind !== "bridge.sipaDeposit") continue
+      times.set(item.record.sipaAddress.toLowerCase(), item.record.endTime ?? item.record.startTime)
+    }
+    return times
+  }, [items])
+  const paidLinkRows = useMemo(
+    () => buildPaidLinkRows(requests, sipaTimeByAddress),
+    [requests, sipaTimeByAddress],
+  )
+
+  const openLinkDetail = (id: string) => {
+    const request = requestsById.get(id)
+    if (request) onRequestLinkDetail?.(request)
+  }
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -286,12 +309,26 @@ export function useActivityEntries(
           onRemind={onRemind}
           onOpen={
             row.kind === "outgoingLink" && onRequestLinkDetail
-              ? () => {
-                  const request = requestsById.get(row.id)
-                  if (request) onRequestLinkDetail(request)
-                }
+              ? () => openLinkDetail(row.id)
               : undefined
           }
+        />
+      ),
+    })),
+    ...paidLinkRows.map((row) => ({
+      ts: row.timestampMs,
+      direction: "in" as const,
+      pending: false,
+      node: (
+        <ActivityListRow
+          key={row.id}
+          counterparty={row.counterparty}
+          counterpartyBadge="Requested"
+          timestamp={`${formatDateLabel(row.timestampMs)}, ${formatTimeLabel(row.timestampMs)}`}
+          amount={row.amount}
+          avatarIcon="link"
+          onClick={onRequestLinkDetail ? () => openLinkDetail(row.id) : undefined}
+          ariaLabel={onRequestLinkDetail ? "Open request link details" : undefined}
         />
       ),
     })),
@@ -352,7 +389,9 @@ export function useActivityEntries(
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
-        if (isUnfundedSipaDeposit(item.record)) return []
+        if (isUnfundedSipaDeposit(item.record) || isRequestLinkedSipaDeposit(item.record, requests)) {
+          return []
+        }
         return [
           {
             ts: bridgeItemTime(item),

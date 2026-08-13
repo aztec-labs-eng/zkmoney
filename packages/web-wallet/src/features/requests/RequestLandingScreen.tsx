@@ -9,8 +9,8 @@
  * deposit-QR payment panel (left) beside the existing claim wizard (right).
  * A packet with `sipaAddress` already carries the self-broadcast SIPA, so the QR paints from
  * the fragment; packets without one still CCIP-resolve at consume time.
- * The requester is NOT notified of an L1 payment (no XMTP without an account; a
- * SIPA sweep is not an L2 transfer event) — the money still arrives.
+ * No XMTP signal is sent (no account). The requester's wallet still joins a claimed
+ * embedded SIPA to the minted row by address.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
@@ -318,7 +318,10 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
               )}
               <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
                 One-time address — send once, from any Ethereum wallet. This leg is public on
-                Ethereum, and the requester won&apos;t see this request marked as paid automatically.
+                Ethereum
+                {embeddedSipa
+                  ? "."
+                  : ", and the requester won't see this request marked as paid automatically."}
               </div>
             </div>
           )}
