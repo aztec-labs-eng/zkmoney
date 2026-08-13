@@ -14,6 +14,7 @@ import {
   ogImageKey,
 } from "../lib/invite/constants"
 import type { OgImageEnv } from "./env"
+import { debugLog } from "./log"
 
 export interface OgObjectStore {
   exists(key: string): Promise<boolean>
@@ -94,7 +95,9 @@ export async function loadOgTemplate(): Promise<Uint8Array> {
   ]
   for (const path of candidates) {
     try {
-      return await readFile(path)
+      const template = await readFile(path)
+      debugLog("og template loaded from %s (%d bytes)", path, template.length)
+      return template
     } catch {
       // try the next layout
     }
@@ -105,6 +108,8 @@ export async function loadOgTemplate(): Promise<Uint8Array> {
 /** One xAI Imagine edit call: template in, finished card PNG out. */
 export async function generateCardImage(env: OgImageEnv, handle: string): Promise<Uint8Array> {
   const template = await loadOgTemplate()
+  debugLog("xAI edit request for @%s (model %s)", handle, env.xaiModel)
+  const started = Date.now()
   const res = await fetch(XAI_IMAGE_EDIT_URL, {
     method: "POST",
     headers: {
@@ -121,14 +126,20 @@ export async function generateCardImage(env: OgImageEnv, handle: string): Promis
       response_format: "b64_json",
     }),
   })
+  debugLog("xAI edit answered %d in %dms", res.status, Date.now() - started)
   if (!res.ok) {
     const detail = await res.text().catch(() => "")
     throw new Error(`xAI image edit failed: ${res.status} ${detail.slice(0, 300)}`)
   }
   const payload = (await res.json()) as { data?: { b64_json?: string; url?: string }[] }
   const image = payload.data?.[0]
-  if (image?.b64_json) return Buffer.from(image.b64_json, "base64")
+  if (image?.b64_json) {
+    const bytes = Buffer.from(image.b64_json, "base64")
+    debugLog("xAI returned inline image (%d bytes)", bytes.length)
+    return bytes
+  }
   if (image?.url) {
+    debugLog("xAI returned an image url, downloading")
     const download = await fetch(image.url)
     if (!download.ok) throw new Error(`xAI image download failed: ${download.status}`)
     return new Uint8Array(await download.arrayBuffer())
@@ -144,6 +155,13 @@ export interface OgImageDeps {
 /** Null when the store (S3, or local disk in dev) or xAI is unconfigured (overridable per piece
  * for tests). */
 export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): OgImageService | null {
+  const storeDesc = deps.store
+    ? "injected"
+    : env.bucket && env.region
+      ? `s3 bucket ${env.bucket}`
+      : env.localDir
+        ? `local dir ${env.localDir}`
+        : null
   const store =
     deps.store ??
     (env.bucket && env.region
@@ -153,13 +171,23 @@ export function createOgImageService(env: OgImageEnv, deps: OgImageDeps = {}): O
         : null)
   const generate =
     deps.generate ?? (env.xaiApiKey ? (handle: string) => generateCardImage(env, handle) : null)
-  if (!store || !generate) return null
+  if (!store || !generate) {
+    debugLog("og cards disabled: %s", !store ? "no image store configured" : "no XAI_API_KEY")
+    return null
+  }
+  debugLog("og card service ready (store: %s)", storeDesc)
   return {
     async ensure(handle) {
       const key = ogImageKey(handle)
-      if (await store.exists(key)) return key
+      if (await store.exists(key)) {
+        debugLog("og card %s already stored, reusing", key)
+        return key
+      }
+      debugLog("og card %s not stored yet, generating for @%s", key, handle)
+      const started = Date.now()
       const image = await generate(handle)
       await store.put(key, image, "image/png")
+      debugLog("og card %s stored (%d bytes, %dms total)", key, image.length, Date.now() - started)
       return key
     },
     publicUrl: (key) => store.publicUrl(key),

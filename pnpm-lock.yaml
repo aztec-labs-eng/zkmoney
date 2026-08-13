@@ -204,7 +204,7 @@ importers:
         version: 8.20.0
       vitest:
         specifier: ^3.0.0
-        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/backend/address-registry:
     dependencies:
@@ -275,7 +275,7 @@ importers:
         version: 22.19.20
       vitest:
         specifier: ^3.0.0
-        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/backend/oidc-jwk-cron:
     dependencies:
@@ -355,7 +355,7 @@ importers:
         version: 8.20.0
       vitest:
         specifier: ^3.0.0
-        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/cli/xmtp-bot:
     dependencies:
@@ -708,10 +708,10 @@ importers:
         version: 1.0.0-beta.20
       '@reown/appkit':
         specifier: ^1.8.19
-        version: 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
+        version: 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-adapter-wagmi':
         specifier: ^1.8.19
-        version: 1.8.23(v4xkqcs3lbmx7h7rj3q6thzb7m)
+        version: 1.8.23(a4tletrk5bewkx2bycfztknw64)
       '@tanstack/react-query':
         specifier: ^5.90.0
         version: 5.101.4(react@19.2.0)
@@ -723,7 +723,10 @@ importers:
         version: 0.6.2
       better-auth:
         specifier: ^1.6.27
-        version: 1.6.27(@opentelemetry/api@1.9.1)(pg@8.23.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
+        version: 1.6.27(@opentelemetry/api@1.9.1)(pg@8.23.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
+      debug:
+        specifier: ^4.4.3
+        version: 4.4.3
       h3:
         specifier: ^1.15.11
         version: 1.15.11
@@ -743,6 +746,9 @@ importers:
         specifier: ^3.5.0
         version: 3.7.6(@coinbase/wallet-sdk@4.3.6(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3))(@safe-global/safe-apps-provider@0.18.6(typescript@5.7.3)(zod@4.4.3))(@safe-global/safe-apps-sdk@9.1.0(typescript@5.7.3)(zod@4.4.3))(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(viem@2.52.2(typescript@5.7.3)(zod@4.4.3))
     devDependencies:
+      '@types/debug':
+        specifier: ^4.1.13
+        version: 4.1.13
       '@types/node':
         specifier: ^22.19.20
         version: 22.19.20
@@ -772,7 +778,7 @@ importers:
         version: 6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
       vitest:
         specifier: ^3.2.4
-        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/paylink-web:
     devDependencies:
@@ -4992,6 +4998,9 @@ packages:
 
   '@types/cors@2.8.19':
     resolution: {integrity: sha512-mFNylyeyqN93lfe/9CSxOGREz8cpzAhH+E93xJ4xWQf62V8sQ/24reV2nyzUWM6H6Xji+GGHpkbLe7pVoUEskg==}
+
+  '@types/debug@4.1.13':
+    resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
@@ -13810,7 +13819,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.9.3)
+      abitype: 1.1.0(typescript@5.9.3)(zod@4.4.3)
       isows: 1.0.7(ws@8.18.3)
       ox: 0.9.6(typescript@5.9.3)
       ws: 8.18.3
@@ -14103,9 +14112,9 @@ snapshots:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
 
-  '@base-org/account@2.4.0(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
+  '@base-org/account@2.4.0(@types/react@19.1.17)(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
     dependencies:
-      '@coinbase/cdp-sdk': 1.55.0(typescript@5.7.3)
+      '@coinbase/cdp-sdk': 1.55.0(debug@4.4.3)(typescript@5.7.3)
       '@noble/hashes': 1.4.0
       clsx: 1.2.1
       eventemitter3: 5.0.1
@@ -14210,14 +14219,14 @@ snapshots:
   '@cbor-extract/cbor-extract-win32-x64@2.2.2':
     optional: true
 
-  '@coinbase/cdp-sdk@1.55.0(typescript@5.7.3)':
+  '@coinbase/cdp-sdk@1.55.0(debug@4.4.3)(typescript@5.7.3)':
     dependencies:
       '@solana-program/system': 0.10.0(@solana/kit@5.5.1(typescript@5.7.3))
       '@solana-program/token': 0.9.0(@solana/kit@5.5.1(typescript@5.7.3))
       '@solana/kit': 5.5.1(typescript@5.7.3)
       abitype: 1.0.6(typescript@5.7.3)(zod@4.4.3)
-      axios: 1.16.0
-      axios-retry: 4.5.0(axios@1.16.0)
+      axios: 1.16.0(debug@4.4.3)
+      axios-retry: 4.5.0(axios@1.16.0(debug@4.4.3))
       bs58: 6.0.0
       jose: 6.2.8
       md5: 2.3.0
@@ -15717,14 +15726,14 @@ snapshots:
 
   '@renovatebot/pep440@4.2.1': {}
 
-  '@reown/appkit-adapter-wagmi@1.8.23(v4xkqcs3lbmx7h7rj3q6thzb7m)':
+  '@reown/appkit-adapter-wagmi@1.8.23(a4tletrk5bewkx2bycfztknw64)':
     dependencies:
-      '@reown/appkit': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-common': 1.8.23(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-controllers': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-polyfills': 1.8.23
-      '@reown/appkit-scaffold-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
-      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-scaffold-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-wallet': 1.8.23(typescript@5.7.3)
       '@wagmi/core': 3.6.4(@tanstack/query-core@5.101.4)(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(viem@2.52.2(typescript@5.7.3)(zod@4.4.3))
       '@walletconnect/universal-provider': 2.23.7(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(typescript@5.7.3)(zod@4.4.3)
@@ -15822,12 +15831,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-pay@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
+  '@reown/appkit-pay@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
     dependencies:
       '@reown/appkit-common': 1.8.23(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-controllers': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
-      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
       lit: 3.3.0
       valtio: 2.1.7(@types/react@19.1.17)(react@19.2.0)
     transitivePeerDependencies:
@@ -15870,13 +15879,13 @@ snapshots:
     dependencies:
       buffer: 6.0.3
 
-  '@reown/appkit-scaffold-ui@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)':
+  '@reown/appkit-scaffold-ui@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)':
     dependencies:
       '@reown/appkit-common': 1.8.23(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-controllers': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
-      '@reown/appkit-pay': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-pay': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
-      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-wallet': 1.8.23(typescript@5.7.3)
       lit: 3.3.0
     transitivePeerDependencies:
@@ -15952,7 +15961,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-utils@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)':
+  '@reown/appkit-utils@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)':
     dependencies:
       '@reown/appkit-common': 1.8.23(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-controllers': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
@@ -15964,7 +15973,7 @@ snapshots:
       valtio: 2.1.7(@types/react@19.1.17)(react@19.2.0)
       viem: 2.52.2(typescript@5.7.3)(zod@4.4.3)
     optionalDependencies:
-      '@base-org/account': 2.4.0(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
+      '@base-org/account': 2.4.0(@types/react@19.1.17)(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@coinbase/wallet-sdk': 4.3.6(@types/react@19.1.17)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@safe-global/safe-apps-provider': 0.18.6(typescript@5.7.3)(zod@4.4.3)
       '@safe-global/safe-apps-sdk': 9.1.0(typescript@5.7.3)(zod@4.4.3)
@@ -16015,15 +16024,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@reown/appkit@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
+  '@reown/appkit@1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)':
     dependencies:
       '@reown/appkit-common': 1.8.23(typescript@5.7.3)(zod@4.4.3)
       '@reown/appkit-controllers': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
-      '@reown/appkit-pay': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-pay': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-polyfills': 1.8.23
-      '@reown/appkit-scaffold-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-scaffold-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-ui': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(zod@4.4.3)
-      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
+      '@reown/appkit-utils': 1.8.23(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(debug@4.4.3)(react@19.2.0)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@19.2.0))(valtio@2.1.7(@types/react@19.1.17)(react@19.2.0))(zod@4.4.3)
       '@reown/appkit-wallet': 1.8.23(typescript@5.7.3)
       '@walletconnect/universal-provider': 2.23.7(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.73)(ws@8.20.1))(typescript@5.7.3)(zod@4.4.3)
       bs58: 6.0.0
@@ -17146,6 +17155,10 @@ snapshots:
   '@types/cors@2.8.19':
     dependencies:
       '@types/node': 22.19.20
+
+  '@types/debug@4.1.13':
+    dependencies:
+      '@types/ms': 2.1.0
 
   '@types/deep-eql@4.0.2': {}
 
@@ -18523,10 +18536,6 @@ snapshots:
       typescript: 5.7.3
       zod: 4.4.3
 
-  abitype@1.1.0(typescript@5.9.3):
-    optionalDependencies:
-      typescript: 5.9.3
-
   abitype@1.1.0(typescript@5.9.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 5.9.3
@@ -18541,10 +18550,6 @@ snapshots:
     optionalDependencies:
       typescript: 5.7.3
       zod: 4.4.3
-
-  abitype@1.2.4(typescript@5.9.3):
-    optionalDependencies:
-      typescript: 5.9.3
 
   abitype@1.2.4(typescript@5.9.3)(zod@4.4.3):
     optionalDependencies:
@@ -19085,15 +19090,15 @@ snapshots:
     dependencies:
       possible-typed-array-names: 1.1.0
 
-  axios-retry@4.5.0(axios@1.16.0):
+  axios-retry@4.5.0(axios@1.16.0(debug@4.4.3)):
     dependencies:
-      axios: 1.16.0
+      axios: 1.16.0(debug@4.4.3)
       is-retry-allowed: 2.2.0
     optional: true
 
-  axios@1.16.0:
+  axios@1.16.0(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.16.0
+      follow-redirects: 1.16.0(debug@4.4.3)
       form-data: 4.0.5
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
@@ -19102,7 +19107,7 @@ snapshots:
 
   axios@1.17.0:
     dependencies:
-      follow-redirects: 1.16.0
+      follow-redirects: 1.16.0(debug@4.4.3)
       form-data: 4.0.5
       https-proxy-agent: 5.0.1
       proxy-from-env: 2.1.0
@@ -19509,7 +19514,7 @@ snapshots:
 
   baseline-browser-mapping@2.10.34: {}
 
-  better-auth@1.6.27(@opentelemetry/api@1.9.1)(pg@8.23.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)):
+  better-auth@1.6.27(@opentelemetry/api@1.9.1)(pg@8.23.0)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)):
     dependencies:
       '@better-auth/core': 1.6.27(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.1)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@4.4.3))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2)
       '@better-auth/drizzle-adapter': 1.6.27(@better-auth/core@1.6.27(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.1)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@4.4.3))(jose@6.2.8)(kysely@0.29.5)(nanostores@1.4.2))(@better-auth/utils@0.4.2)
@@ -19532,7 +19537,7 @@ snapshots:
       pg: 8.23.0
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
-      vitest: 3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+      vitest: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
     transitivePeerDependencies:
       - '@cloudflare/workers-types'
       - '@opentelemetry/api'
@@ -21314,7 +21319,9 @@ snapshots:
 
   flatted@3.4.2: {}
 
-  follow-redirects@1.16.0: {}
+  follow-redirects@1.16.0(debug@4.4.3):
+    optionalDependencies:
+      debug: 4.4.3
 
   for-each@0.3.5:
     dependencies:
@@ -23889,7 +23896,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.4(typescript@5.9.3)
+      abitype: 1.2.4(typescript@5.9.3)(zod@4.4.3)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.9.3
@@ -26721,7 +26728,7 @@ snapshots:
       - supports-color
       - terser
 
-  vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
+  vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.6
@@ -26748,6 +26755,7 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@edge-runtime/vm': 3.2.0
+      '@types/debug': 4.1.13
       '@types/node': 22.19.20
       jsdom: 25.0.1
     transitivePeerDependencies:

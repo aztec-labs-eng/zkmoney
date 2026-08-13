@@ -12,6 +12,7 @@ import {
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
 import { dbGet, dbAll, dbRun, type Db } from "./db"
+import { debugLog } from "./log"
 import type { OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
 
@@ -169,7 +170,13 @@ export function ensureOgImageInBackground(
 ): void {
   if (!og || !user.handle) return
   const handle = user.handle
-  scheduleBackground(og.ensure(handle).then((key) => setInviteLinksOgKey(db, user.id, key)))
+  debugLog("scheduling og card generation for @%s (user %s)", handle, user.id)
+  scheduleBackground(
+    og.ensure(handle).then(async (key) => {
+      await setInviteLinksOgKey(db, user.id, key)
+      debugLog("og card %s stamped on user %s invite links", key, user.id)
+    }),
+  )
 }
 
 /**
