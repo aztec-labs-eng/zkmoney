@@ -89,6 +89,10 @@ locals {
         # Stamped on every row so a rotation partitions history instead of corrupting it. Bump with
         # ANALYTICS_PEPPER and the filter in 004_paylink_views.sql.
         ANALYTICS_PEPPER_VERSION = "Integer pepper generation, starting at 1"
+        # Shared with the web wallet's edge middleware, which attaches it to every beacon it proxies;
+        # the ingest is world-writable until both sides hold it. Seed it and deploy the wallet BEFORE
+        # rolling an image that reads it, or the gate 401s a wallet still posting direct.
+        ANALYTICS_INGEST_KEY = "Random 32+ char shared key gating the ingest routes; must equal the wallet deployment's WEB_WALLET_ANALYTICS_INGEST_KEY"
       }
     } : {}
   )

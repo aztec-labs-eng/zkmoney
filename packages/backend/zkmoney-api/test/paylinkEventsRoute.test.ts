@@ -4,7 +4,7 @@ import type { Server } from "node:http"
 import { createHmac } from "node:crypto"
 import express from "express"
 
-import { createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
+import { PAYLINK_GLOBAL_MAX, createPaylinkEventsRouter } from "../src/routes/paylinkEvents.js"
 import { resolveAnalyticsPepper, resolvePepperVersion } from "../src/analyticsPepper.js"
 import type { Pool } from "../src/db/pool.js"
 
@@ -130,10 +130,10 @@ describe("POST /paylink-events", () => {
     errSpy.mockRestore()
   })
 
-  // Last: the limiter counts every request this file has sent from 127.0.0.1.
-  it("rate limits past the per-IP threshold", async () => {
+  // Last: the limiter is global, so it counts every request this file has already sent.
+  it("rate limits past the global threshold", async () => {
     let last = 0
-    for (let i = 0; i < 125; i++) {
+    for (let i = 0; i <= PAYLINK_GLOBAL_MAX; i++) {
       last = (await post(valid)).status
     }
     expect(last).toBe(429)
@@ -148,7 +148,9 @@ describe("analytics pepper gate", () => {
   })
 
   it("rejects the SSM seeding sentinel", () => {
-    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(/ANALYTICS_PEPPER/)
+    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(
+      /ANALYTICS_PEPPER/,
+    )
   })
 
   it("rejects a low-entropy pepper", () => {
