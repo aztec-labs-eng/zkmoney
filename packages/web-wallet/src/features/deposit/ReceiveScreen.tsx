@@ -21,7 +21,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { useCopy } from "../../ui/hooks"
+import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -62,6 +62,7 @@ function friendlyError(e: unknown): string {
  */
 export function ReceiveScreen() {
   const navigate = useNavigate()
+  const back = useBack("/")
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const handle = loadWalletIdentity()?.handle
@@ -192,7 +193,7 @@ export function ReceiveScreen() {
   if (claiming) {
     return (
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={() => navigate("/")} />
+        <ScreenNavBar title="Add funds" leadingIcon="back" onLeading={back} />
         <Card>
           <div
             style={{
@@ -263,7 +264,7 @@ export function ReceiveScreen() {
       <ScreenNavBar
         title="Add funds"
         leadingIcon={phase === "sent" ? "close" : "back"}
-        onLeading={() => navigate("/")}
+        onLeading={back}
       />
 
       {phase === "depositing" && (

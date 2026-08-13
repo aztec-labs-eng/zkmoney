@@ -1,1 +1,1 @@
-export * from "./ConfigService"
+export * from "./LocalConfigStore"

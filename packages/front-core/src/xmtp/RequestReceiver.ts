@@ -1,29 +1,18 @@
 /**
- * Receiver-side orchestrator for the payment-request lifecycle. Takes one
- * decoded `AztecPaymentRequestContent` message and routes it to the injected
- * `RequestStoreWrites` port:
- *
- *   - `request`           → insert an incoming request row (dedup on `requestId`).
- *   - `request-fulfilled` → flip the matching row `→ fulfilled` (+ tx hash).
- *   - `request-declined`  → flip the matching row `→ declined`.
- *
- * With a `RequestTagBindingResolver` wired, every route is gated on the authenticated DM peer
- * owning the Registry's published XMTP binding for the claimed tag — a mismatch is skipped
- * (never stored), a resolver transport failure defers (retryable, never an accept).
- *
- * Single entry point: `process(input)`. **Never throws** — a store-write throw
- * surfaces as `deferred` so the driver holds its cursor and retries. Idempotency
- * and the monotonic status guard live in the store adapter (the source of
- * truth); the receiver only reports the store's `inserted` / `applied` result.
- *
- * No React Native, no XMTP SDK, no PXE imports — unit-testable with a fake port.
+ * Routes one decoded payment-request message into `RequestStoreWrites`.
+ * Optional tag-binding + verified-transfer gates skip mismatches and defer transport failures;
+ * fulfilment is never trusted from the signal alone. `process` never throws — store errors
+ * become `deferred` for retry. Idempotency lives in the store.
  */
 
+import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
+import type { TokenTransaction } from "../types/transactions.js"
 import type {
   RequestReceiveInput,
   RequestReceiveStatus,
   RequestStoreWrites,
   RequestTagBindingResolver,
+  StoredRequestView,
 } from "./requestReceiverTypes.js"
 
 export type RequestReceiverLogger = {
@@ -32,17 +21,34 @@ export type RequestReceiverLogger = {
 
 const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
+/** Verified receive satisfies a request: matching token (when both set) and amount within float epsilon. Requested `0`/unset = any amount. */
+export function fulfillmentSatisfiesRequest(
+  request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenDecimals" | "tokenAddress">,
+  tx: TokenTransaction,
+): boolean {
+  if (
+    request.tokenAddress &&
+    tx.token.address &&
+    request.tokenAddress.toLowerCase() !== tx.token.address.toLowerCase()
+  ) {
+    return false
+  }
+  const requested =
+    request.amountAtomic != null && request.tokenDecimals != null
+      ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
+      : (request.amount ?? 0)
+  if (!(requested > 0)) return true
+  return tx.token.amount >= requested - requested * 1e-9
+}
+
 export class RequestReceiver {
   constructor(
     private readonly store: RequestStoreWrites,
     private readonly logger: RequestReceiverLogger = noopLogger,
-    /**
-     * When provided, every message is accepted only if the authenticated DM peer matches the
-     * Registry's published XMTP binding for the tag it claims (the wire `requesterTag` on a
-     * request, the stored row's `contactTag` on a fulfilled/declined flip). Absent = no binding
-     * check (a platform that cannot resolve bindings keeps content-only dispatch).
-     */
+    /** Optional: accept only if DM peer owns the Registry XMTP binding for the claimed tag. */
     private readonly binding?: RequestTagBindingResolver,
+    /** Optional: flip fulfilled only when the cited tx is a verified matching receive; else record claim. */
+    private readonly verifiedTransfers?: Pick<TransactionStorage, "findByTxHash">,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -77,18 +83,8 @@ export class RequestReceiver {
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
       }
-      case "request-fulfilled": {
-        const gate = await this.flipGate(content.requestId, senderXmtpAddress)
-        if (gate) return gate
-        const { applied } = await this.store.applyStatus(
-          content.requestId,
-          "fulfilled",
-          content.fulfillmentTxHash,
-        )
-        return applied
-          ? { status: "accepted", kind: "request-fulfilled" }
-          : { status: "ignored", reason: "no-matching-request" }
-      }
+      case "request-fulfilled":
+        return this.runFulfilled(content.requestId, content.fulfillmentTxHash, senderXmtpAddress)
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddress)
         if (gate) return gate
@@ -100,7 +96,69 @@ export class RequestReceiver {
     }
   }
 
-  /** Binding check for a fulfilled/declined flip: the peer must own the row's `contactTag`. */
+  /** Fulfilled flip: binding-gated when `contactTag` set; verification-gated when wired (replaces binding for link rows). */
+  private async runFulfilled(
+    requestId: string,
+    fulfillmentTxHash: string,
+    peer: string | null | undefined,
+  ): Promise<RequestReceiveStatus> {
+    const row = this.store.findById ? await this.store.findById(requestId) : undefined
+    if (row === null) return { status: "ignored", reason: "no-matching-request" }
+
+    const canVerify =
+      row !== undefined && !!this.verifiedTransfers && !!this.store.recordFulfillmentClaim
+
+    if (this.binding && row !== undefined) {
+      if (row.contactTag) {
+        const gate = await this.bindingGate(row.contactTag, peer)
+        if (gate) return gate
+      } else if (!canVerify) {
+        return { status: "ignored", reason: "sender-binding-mismatch" }
+      }
+    }
+
+    if (canVerify) {
+      // Only the requester's own outgoing rows are remotely fulfillable — the
+      // payer flips their incoming row locally when they actually send.
+      if (row.direction !== "outgoing") {
+        return { status: "ignored", reason: "not-outgoing" }
+      }
+      const tx = await this.lookupVerifiedReceive(fulfillmentTxHash)
+      if (tx) {
+        if (!fulfillmentSatisfiesRequest(row, tx)) {
+          return { status: "ignored", reason: "fulfillment-mismatch" }
+        }
+        const { applied } = await this.store.applyStatus(requestId, "fulfilled", fulfillmentTxHash)
+        return applied
+          ? { status: "accepted", kind: "request-fulfilled" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      // Transfer not verified (yet). Record the claim; the reconciler flips the
+      // row when a verified receive with this hash lands.
+      await this.store.recordFulfillmentClaim!(requestId, fulfillmentTxHash)
+      return { status: "accepted", kind: "request-fulfilled" }
+    }
+
+    const { applied } = await this.store.applyStatus(requestId, "fulfilled", fulfillmentTxHash)
+    return applied
+      ? { status: "accepted", kind: "request-fulfilled" }
+      : { status: "ignored", reason: "no-matching-request" }
+  }
+
+  /** Lookup failures degrade to "not verified yet" — the claim path handles it. */
+  private async lookupVerifiedReceive(txHash: string): Promise<TokenTransaction | null> {
+    try {
+      const tx = await this.verifiedTransfers!.findByTxHash(txHash)
+      return tx?.action === "receive" ? tx : null
+    } catch (cause) {
+      this.logger.warn("[RequestReceiver] verified-receive lookup threw", {
+        cause: describeCause(cause),
+      })
+      return null
+    }
+  }
+
+  /** Binding check for a declined flip: the peer must own the row's `contactTag`. */
   private async flipGate(
     requestId: string,
     peer: string | null | undefined,

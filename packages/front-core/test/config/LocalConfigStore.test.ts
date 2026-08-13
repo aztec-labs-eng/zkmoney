@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 import { CONFIG_STORAGE_KEY_PREFIX, LOCAL_CONFIG_DEFAULTS } from "@obsidion/core/constants"
-import { ConfigService } from "../../src/core/config/ConfigService"
+import { LocalConfigStore } from "../../src/core/config/LocalConfigStore"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { WatchableStorageAdapter } from "../__test-helpers__/WatchableStorageAdapter"
 
 const DEV_MODE_KEY = CONFIG_STORAGE_KEY_PREFIX + "devMode"
 
-describe("ConfigService", () => {
+describe("LocalConfigStore", () => {
   describe("hydration", () => {
     it("resolves a missing entry to the default", async () => {
-      const service = new ConfigService(new InMemoryStorageAdapter())
+      const service = new LocalConfigStore(new InMemoryStorageAdapter())
       await service.init()
       expect(service.getSnapshot()).toEqual(LOCAL_CONFIG_DEFAULTS)
       expect(service.get("devMode")).toBe(false)
@@ -18,19 +18,19 @@ describe("ConfigService", () => {
     it("hydrates a persisted value on init", async () => {
       const storage = new InMemoryStorageAdapter()
       await storage.setItem(DEV_MODE_KEY, "true")
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       expect(service.get("devMode")).toBe(true)
     })
 
     it("returns the default before init resolves", () => {
-      const service = new ConfigService(new InMemoryStorageAdapter())
+      const service = new LocalConfigStore(new InMemoryStorageAdapter())
       expect(service.get("devMode")).toBe(false)
     })
 
     it("init is idempotent", async () => {
       const storage = new WatchableStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await Promise.all([service.init(), service.init()])
       await service.init()
       expect(storage.watcherCount).toBe(1)
@@ -42,7 +42,7 @@ describe("ConfigService", () => {
           throw new Error("storage unavailable")
         }
       }
-      const service = new ConfigService(new BrokenReadAdapter())
+      const service = new LocalConfigStore(new BrokenReadAdapter())
       await expect(service.init()).resolves.toBeUndefined()
       expect(service.getSnapshot()).toEqual(LOCAL_CONFIG_DEFAULTS)
     })
@@ -53,7 +53,7 @@ describe("ConfigService", () => {
           throw new Error("watch unsupported")
         }
       }
-      const service = new ConfigService(new BrokenWatchAdapter())
+      const service = new LocalConfigStore(new BrokenWatchAdapter())
       await expect(service.init()).resolves.toBeUndefined()
       expect(service.get("devMode")).toBe(false)
     })
@@ -63,7 +63,7 @@ describe("ConfigService", () => {
     it("discards an unparseable entry and falls back to the default for that key", async () => {
       const storage = new InMemoryStorageAdapter()
       await storage.setItem(DEV_MODE_KEY, "not-json{")
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       expect(service.get("devMode")).toBe(false)
     })
@@ -71,7 +71,7 @@ describe("ConfigService", () => {
     it("discards a type-mismatched entry", async () => {
       const storage = new InMemoryStorageAdapter()
       await storage.setItem(DEV_MODE_KEY, "42")
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       expect(service.get("devMode")).toBe(false)
     })
@@ -80,7 +80,7 @@ describe("ConfigService", () => {
   describe("set", () => {
     it("persists one JSON-encoded entry per key and notifies subscribers", async () => {
       const storage = new InMemoryStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       let notified = 0
       service.subscribe(() => notified++)
@@ -95,7 +95,7 @@ describe("ConfigService", () => {
     })
 
     it("does not notify when the value is unchanged", async () => {
-      const service = new ConfigService(new InMemoryStorageAdapter())
+      const service = new LocalConfigStore(new InMemoryStorageAdapter())
       await service.init()
       const before = service.getSnapshot()
       let notified = 0
@@ -108,7 +108,7 @@ describe("ConfigService", () => {
     })
 
     it("unsubscribe stops notifications", async () => {
-      const service = new ConfigService(new InMemoryStorageAdapter())
+      const service = new LocalConfigStore(new InMemoryStorageAdapter())
       await service.init()
       let notified = 0
       const unsubscribe = service.subscribe(() => notified++)
@@ -121,7 +121,7 @@ describe("ConfigService", () => {
   describe("reset", () => {
     it("removes the entry and falls back to the default", async () => {
       const storage = new InMemoryStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       await service.set("devMode", true)
       let notified = 0
@@ -137,13 +137,13 @@ describe("ConfigService", () => {
     it("reset() without a key enumerates known keys and never calls clear()", async () => {
       class ClearGuardAdapter extends InMemoryStorageAdapter {
         override async clear(): Promise<void> {
-          throw new Error("ConfigService must never call adapter.clear()")
+          throw new Error("LocalConfigStore must never call adapter.clear()")
         }
       }
       const storage = new ClearGuardAdapter()
       // An entry outside the config prefix must survive a full reset.
       await storage.setItem("obsidion_contacts", "[]")
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       await service.set("devMode", true)
 
@@ -158,7 +158,7 @@ describe("ConfigService", () => {
   describe("external-change invalidation", () => {
     it("re-reads a key written by another context and notifies subscribers", async () => {
       const storage = new WatchableStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       let notified = 0
       service.subscribe(() => notified++)
@@ -171,7 +171,7 @@ describe("ConfigService", () => {
 
     it("falls back to the default when another context removes the entry", async () => {
       const storage = new WatchableStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       await service.set("devMode", true)
 
@@ -182,7 +182,7 @@ describe("ConfigService", () => {
 
     it("ignores external writes to unknown keys under the prefix", async () => {
       const storage = new WatchableStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       const before = service.getSnapshot()
       let notified = 0
@@ -198,7 +198,7 @@ describe("ConfigService", () => {
 
     it("dispose stops watching", async () => {
       const storage = new WatchableStorageAdapter()
-      const service = new ConfigService(storage)
+      const service = new LocalConfigStore(storage)
       await service.init()
       expect(storage.watcherCount).toBe(1)
       service.dispose()

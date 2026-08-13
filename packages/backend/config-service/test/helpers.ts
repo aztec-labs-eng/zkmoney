@@ -6,11 +6,11 @@ import type { Server } from "http"
 import express from "express"
 import { DEFAULT_PROFILES_DIR, loadProfileFile } from "../src/profiles.ts"
 
-export const TESTNET_PROFILE_PATH = join(DEFAULT_PROFILES_DIR, "testnet.json")
+export const STAGING_PROFILE_PATH = join(DEFAULT_PROFILES_DIR, "staging.json")
 
-/** Deep-cloned real testnet document — the shipped seed is the fixture, mutated per test. */
-export function testnetDoc(): any {
-  return JSON.parse(JSON.stringify(loadProfileFile(TESTNET_PROFILE_PATH).profile))
+/** Deep-cloned real staging document — the shipped seed is the fixture, mutated per test. */
+export function stagingDoc(): any {
+  return JSON.parse(JSON.stringify(loadProfileFile(STAGING_PROFILE_PATH).profile))
 }
 
 export function writeProfilesDir(docs: any[], names?: string[]): string {

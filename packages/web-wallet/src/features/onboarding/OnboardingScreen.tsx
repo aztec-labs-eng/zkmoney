@@ -157,7 +157,8 @@ export function OnboardingScreen() {
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle, config)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed") navigate(`/enter?handle=${encodeURIComponent(session.handle)}`)
+      if (status === "claimed")
+        navigate(`/enter?handle=${encodeURIComponent(session.handle)}`, { replace: true })
       else setStep("passkey")
     }, "signin")
 
@@ -231,7 +232,9 @@ export function OnboardingScreen() {
       claimedAt: Date.now(),
       ...(rec.phase !== "confirmed" ? { pending: true } : {}),
     })
-    navigate("/")
+    // All navigations in this screen replace: onboarding panes must never be back targets once in
+    // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
+    navigate("/", { replace: true })
   }
 
   /** Terminal steering: clear the route pin so the landing tag input is editable. */
@@ -239,7 +242,7 @@ export function OnboardingScreen() {
     setPendingReason(undefined)
     setRetryStage("signin")
     setStep("landing")
-    navigate("/claim")
+    navigate("/claim", { replace: true })
   }
 
   /**
@@ -254,7 +257,7 @@ export function OnboardingScreen() {
     pinned: PendingRegistrationRecord,
   ): boolean => {
     if (outcome === "needs_recovery") {
-      navigate("/enter")
+      navigate("/enter", { replace: true })
       return true
     }
     if (outcome === "taken" || outcome === "failed") {
@@ -275,7 +278,7 @@ export function OnboardingScreen() {
     if (latest?.phase === "confirmed") {
       setPendingReason(undefined)
       const identity = loadWalletIdentity()
-      navigate(identity && identity.handle === latest.tag ? "/" : "/enter")
+      navigate(identity && identity.handle === latest.tag ? "/" : "/enter", { replace: true })
       return true
     }
     return false
@@ -438,8 +441,8 @@ export function OnboardingScreen() {
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) navigate("/")
-      else navigate("/enter")
+      if (identity && identity.handle === record.tag) navigate("/", { replace: true })
+      else navigate("/enter", { replace: true })
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
   }, [step, record, navigate])
@@ -473,7 +476,7 @@ export function OnboardingScreen() {
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    navigate(next ?? "/")
+    navigate(next ?? "/", { replace: true })
   }
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
@@ -543,7 +546,7 @@ export function OnboardingScreen() {
           handle={routeHandle}
           busy={busy}
           onSignIn={signIn}
-          onEnter={() => navigate("/enter", { state: { next } })}
+          onEnter={() => navigate("/enter", { state: { next }, replace: true })}
           onCancel={() => signInAbort.current?.abort()}
         />
       )}

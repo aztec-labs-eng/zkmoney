@@ -40,7 +40,7 @@ is the *only* code allowed to touch an old generation.
 The manifest is `GENERATIONS` in `@obsidion/core/constants` — keyed by on-chain rollup version,
 with the canonical current entry plus a frozen entry per old rollup (node URL, portal, L1 asset,
 and which runner asset handles it). `MigrationService` is the single seam that consumes it. And
-because the boundary to the old runner is a **versioned envelope** (`EXIT_BUNDLE_PROTOCOL_VERSION`),
+because the boundary to the old runner is a **versioned envelope** (the exit-bundle codec's wire version),
 every exit request/result is version-tagged — nothing else in the app is generation-aware.
 
 ## What the user experiences

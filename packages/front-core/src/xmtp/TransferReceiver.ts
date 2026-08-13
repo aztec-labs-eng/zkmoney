@@ -18,6 +18,9 @@
  *      `offchainEvent.recipient`; the verifier is now the sole
  *      authority for recipient equality)
  *   5. forward-resolve `senderTag → senderL2Address` via the tag registry
+ *   5a. reject `own-outbound` when that L2 is the current account (DM history
+ *       re-presents our own TransferBroadcaster sends; verifying them as
+ *       inbound would search for a self-transfer and wedge the cursor)
  *   6. build verifier claims (`useRawAmount: true`)
  *   6a. `node.getTxReceipt(txHash)` — if `receipt.blockNumber` is undefined
  *       (tx not mined OR receiver's PXE hasn't scanned the block yet),
@@ -150,6 +153,18 @@ export class TransferReceiver {
     }
     const senderL2Address = resolved.l2Address
 
+    // 5a. Own outbound echo — DM sync returns messages we sent; the receive
+    //     path must not try to verify them as inbound (recipient is forced to
+    //     self below, so verify would spin on not-yet-available forever).
+    if (equalsCanonical(senderL2Address, currentAccount.l2Address)) {
+      this.logger.warn("[TransferReceiver] skipping own outbound transfer message", {
+        senderTag,
+        senderL2: senderL2Address,
+        txHash: content.txHash,
+      })
+      return rejected("own-outbound")
+    }
+
     // 6. Build the verifier claims directly from the wire payload. Under
     //    2.0 there is no offchain envelope — the verifier scopes its
     //    on-chain event lookup by `txHash` and asserts the decoded event
@@ -186,6 +201,13 @@ export class TransferReceiver {
     }
 
     if (receiptBlockNumber === undefined) {
+      this.logger.warn("[TransferReceiver] receipt has no blockNumber yet", {
+        senderTag,
+        senderL2: senderL2Address,
+        recipientL2: currentAccount.l2Address,
+        txHash: content.txHash,
+        amount: content.amount,
+      })
       const pendingHint: PendingHintWritePayload = {
         txHash: content.txHash,
         claims,
@@ -209,12 +231,19 @@ export class TransferReceiver {
     //    and the wiring decides when to flush to a final rejection.
     const verifyResult = await this.verifier.verify(finalClaims)
     if (!verifyResult.ok) {
+      this.logger.warn("[TransferReceiver] verify failed", {
+        reason: verifyResult.reason,
+        cause: describeCause(verifyResult.cause),
+        senderTag,
+        senderL2: finalClaims.sender,
+        recipientL2: finalClaims.recipient,
+        txHash: finalClaims.txHash,
+        amount: finalClaims.amount,
+        blockNumber: finalClaims.blockNumber,
+      })
       if (verifyResult.reason === "rejected") {
         return deferred("verifier-rejected-transient")
       }
-      this.logger.warn("[TransferReceiver] verifier threw", {
-        cause: describeCause(verifyResult.cause),
-      })
       return { status: "deferred", reason: "verifier-threw", retryAfter: undefined }
     }
     const event = verifyResult.event

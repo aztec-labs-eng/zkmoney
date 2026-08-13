@@ -16,6 +16,11 @@ import { RequestStorage, type PaymentRequest } from "../../utils/requestStorage"
 
 export function createRequestStoreWrites(): RequestStoreWrites {
   return {
+    findById: (requestId: string) => RequestStorage.findById(requestId),
+
+    recordFulfillmentClaim: (requestId: string, txHash: string) =>
+      RequestStorage.recordFulfillmentClaim(requestId, txHash),
+
     async addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }> {
       const amount = Number(input.amountAtomic) / 10 ** input.decimals
       const request: PaymentRequest = {

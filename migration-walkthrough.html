@@ -448,7 +448,7 @@
       </div>
     </div>
     <div class="col">
-      <p>The boundary between them is a <strong>versioned envelope</strong> — <code>ExitBundleRequest</code> in, <code>ExitBundleResult</code> out, tagged with <code>EXIT_BUNDLE_PROTOCOL_VERSION</code> and validated fail-closed. Nothing else in the app is generation-aware.</p>
+      <p>The boundary between them is a <strong>versioned envelope</strong> — <code>ExitBundleRequest</code> in, <code>ExitBundleResult</code> out, tagged with the exit-bundle codec's wire version and validated fail-closed. Nothing else in the app is generation-aware.</p>
     </div>
   </div>
 </section>

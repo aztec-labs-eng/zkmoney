@@ -20,6 +20,7 @@ import {
   TransferReceiver,
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
+  startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
@@ -124,14 +125,16 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Binding-gated: a payment-request message only lands when the DM peer owns the Registry's
-  // published XMTP binding for the tag it claims (fresh manifest, same authority as the transfer
-  // lane's sender resolution).
+  // Binding- and verification-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(getRequestStorage(storage)),
     receiverLogger,
     createRequestBindingResolver(),
+    TransactionStorage.get(storage),
   )
+
+  // Flip pending request rows whose claimed fulfilment tx verifies later.
+  const stopReconciler = startRequestFulfillmentReconciler(getRequestStorage(storage))
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
@@ -183,6 +186,7 @@ async function mountReceivePipeline(
       disposed = true
       setXmtpSender(null)
       setXmtpInboxState("idle")
+      stopReconciler()
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
     },
