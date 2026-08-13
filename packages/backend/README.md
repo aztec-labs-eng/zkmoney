@@ -66,19 +66,6 @@ USE_HARDCODED_ARTIFACT=true
 ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
 ```
 
-### Deploy to server
-
-```bash
-# Address registry
-rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
-```
-
-### Server tmux sessions
-
-```bash
-tmux a -t address   # Address registry logs
-```
-
 ### Nginx
 
 ```bash
