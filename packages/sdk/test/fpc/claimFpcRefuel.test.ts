@@ -25,9 +25,13 @@ import { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createPublicClient, getContract, http, parseEventLogs, type Hex } from "viem"
 import { mnemonicToAccount } from "viem/accounts"
-import { ClaimFPCContract } from "@obsidion/contracts"
+import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
+import type { TxHash } from "@aztec/stdlib/tx"
 import { KIND_BY_ADDRESS, claimFpcRefuelFee } from "../../src/feePaymentMethod/index.js"
+import type { ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/claimFpcGasTable.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
+import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { FpcRefuelService } from "../../src/services/FpcRefuelService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -182,16 +186,60 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         requested.extraHashedArgs,
         fpc.fpcAddress,
       )
-      await wallet.sendTx(payload, {
+      // refuel is a fixed-shape tx (its side effects don't vary with the args), so this send IS
+      // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly, like
+      // CLAIM_FPC_OVERHEAD_GAS to its noop batch.
+      let simulated: ClaimFpcMeasuredTx | undefined
+      const baseOpts: {
+        from: typeof NO_FROM
+        additionalScopes: AztecAddress[]
+        fee: ReturnType<typeof claimFpcRefuelFee>
+        finalize?: PayloadFinalizer
+      } = {
         from: NO_FROM,
         additionalScopes: [fpc.fpcAddress],
         fee: claimFpcRefuelFee(),
+      }
+      const sent = await wallet.sendTx(
+        payload,
+        withClaimFpcGasCapture(
+          payload,
+          withClaimFpcGasRecord("refuel", payload, baseOpts),
+          (gas) => {
+            simulated = gas
+          },
+        ),
+      )
+      expect(simulated).toEqual(claimFpcRefuelGas())
+
+      const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
+      const effect = await wallet.node.getTxEffect(txHash)
+      expect(effect, "refuel tx effect not indexed").toBeDefined()
+      const { nullifiers, noteHashes, privateLogs, publicDataWrites, l2ToL1Msgs } = effect!.data
+      expect({
+        // The tx-request nullifier plus the L1->L2 message consumption.
+        nullifiers: nullifiers.length,
+        noteHashes: noteHashes.length,
+        privateLogs: privateLogs.length,
+        // The FPC's fee-juice balance: credited by `_increase_public_balance`, debited by the fee
+        // charge — same leaf, squashed into one write.
+        publicDataWrites: publicDataWrites.length,
+        l2ToL1Msgs: l2ToL1Msgs.length,
+      }).toEqual({
+        nullifiers: 2,
+        noteHashes: 0,
+        privateLogs: 0,
+        publicDataWrites: 1,
+        l2ToL1Msgs: 0,
       })
 
       const after = await feeJuiceBalance(fpc.fpcAddress)
       const credited = after - before
       // Full claim minus at most the refuel fee cap (REFUEL_OVERHEAD_GAS at the config price).
-      const maxRefuelFee = 1500n * config.max_fee_per_da_gas + 700_000n * config.max_fee_per_l2_gas
+      const refuelGas = claimFpcRefuelGas()
+      const maxRefuelFee =
+        BigInt(refuelGas.daGas) * config.max_fee_per_da_gas +
+        BigInt(refuelGas.l2Gas) * config.max_fee_per_l2_gas
       expect(credited).toBeGreaterThan(0n)
       expect(credited).toBeGreaterThanOrEqual(amount - maxRefuelFee)
       expect(credited).toBeLessThanOrEqual(amount)

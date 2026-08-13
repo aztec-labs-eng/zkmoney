@@ -95,12 +95,13 @@ pub contract ClaimFPC {
     global CLAIM_FPC_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 800, l2_gas: 483700 };
 
     /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
-    /// nullifier + enqueued `_increase_public_balance`), and the public balance write. PROVISIONAL:
-    /// generous by construction until pinned by a measured test like `CLAIM_FPC_OVERHEAD_GAS`'s.
+    /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
+    /// shape, so the literals are the measured whole-tx gas, pinned exactly by the sdk's
+    /// `claimFpcRefuel.test.ts` (simulated gas == this global == the measured gas table entry).
     /// The cap this prices is also the most a griefer can burn per funding message into sequencer
     /// fees, so it must stay well under the pool's minimum skim deposit.
     #[abi(fpc_refuel_gas)]
-    global REFUEL_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 1500, l2_gas: 700000 };
+    global REFUEL_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 224, l2_gas: 659123 };
 
     #[storage]
     struct Storage<Context> {
