@@ -1406,6 +1406,24 @@ button {
   color: var(--accent-gold);
 }
 
+/* Eligible, but for the other verify flow: informative, neither valid nor invalid. */
+.lcw-field__switch {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #bfc2d7;
+}
+
+.lcw-field__switch-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: #7de0b0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .lcw-field__roles {
   width: 100%;
   margin-top: 4px;

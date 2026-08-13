@@ -5,6 +5,11 @@
   "devCommand": "vite --port $PORT",
   "outputDirectory": "dist",
   "installCommand": "",
+  "functions": {
+    "api/index.ts": {
+      "includeFiles": "node_modules/@aztec/bb.js/dest/node/**/*.wasm.gz"
+    }
+  },
   "rewrites": [{ "source": "/api/:apiPath*", "destination": "/api/index" }],
   "headers": [
     {

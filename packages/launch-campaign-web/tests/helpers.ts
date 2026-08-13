@@ -24,7 +24,7 @@ export async function createTestBackend(baseURL = "http://localhost:3000"): Prom
     secret: TEST_SECRET,
     x: { clientId: "test-x-client-id", clientSecret: "test-x-client-secret" },
   })
-  return { handler: toWebHandler(createApiApp(auth)), db: db as TestBackend["db"], baseURL }
+  return { handler: toWebHandler(createApiApp(auth, db)), db: db as TestBackend["db"], baseURL }
 }
 
 export const X_USER = {

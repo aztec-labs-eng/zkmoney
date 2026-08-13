@@ -1,0 +1,7 @@
+# SAMPLE Aztec token sale participant addresses (category 2). Replace with the real list and
+# re-run pnpm generate:eligibility-tree before launch. Includes well-known dev keys:
+#   0x19e7... = private key 0x1111...1111 (also in the zk.money list, exercising dual eligibility)
+#   0x7099... = Hardhat/Anvil account #1 (sale-only, exercising the switch-category prompt)
+0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a
+0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+0x3333333333333333333333333333333333333333

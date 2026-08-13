@@ -37,15 +37,7 @@ export interface QueueStats {
   joined24h: number
 }
 
-export type RoleLookupResult = { kind: "not-found" } | { kind: "found"; roles: RoleId[] }
-
 export type SignOutcome = "success" | "already-claimed" | "failure"
-
-/** Signature verification result; success carries the verifier-granted roles. */
-export type SignResult =
-  | { outcome: "success"; roles: RoleId[] }
-  | { outcome: "already-claimed" }
-  | { outcome: "failure" }
 
 export interface ReferralStats {
   /** Referral link shown and copied everywhere it is user-facing. */
@@ -53,8 +45,6 @@ export interface ReferralStats {
   /** Running count of friends who joined via the link. Never locks the row. */
   joinedCount: number
 }
-
-export type WalletId = "rainbow" | "metamask" | "coinbase" | "walletconnect"
 
 /** Pre-filled X post draft used by both share-tag entry points. */
 export const SHARE_POST_DRAFT =
@@ -72,11 +62,11 @@ export const DEV_TOOLS_ENABLED =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === "true"
 
 export interface DevKnobs {
-  /** Outcome of the next address lookup. "auto" resolves to one role. */
+  /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
   lookup: "auto" | "not-found" | "one-role" | "two-roles"
-  /** Outcome of the next signature attempt. */
+  /** Outcome of the next signature attempt. "success" runs the real sign/prove/submit flow. */
   sign: SignOutcome
-  /** Mock latency in ms for lookups / signing. */
+  /** Mock latency in ms for forced lookup / signing outcomes. */
   latencyMs: number
 }
 
@@ -122,8 +112,6 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 // ---------------------------------------------------------------------------
 // Mock API. Every method mirrors a backend call the integration will supply.
 // ---------------------------------------------------------------------------
@@ -140,45 +128,6 @@ export const mockUser: WaitlistUser = {
 
 export function referralLink(user: WaitlistUser): string {
   return `invite.zk.money/?${user.handle}`
-}
-
-/**
- * Address lookup, runs automatically on paste; claim status is NOT knowable here (the nullifier
- * check needs a signature). `flavor` is the role of the flow the lookup was started from, used as
- * the single-role result.
- *
- * Integration constraint (ULT-453): the caller is signed in with X, so the transport must not let
- * the backend link this address to that identity — eligibility discovery needs local data or an
- * unlinkable membership proof, never an authenticated request carrying the raw address.
- */
-export async function lookupRoles(_address: string, flavor: RoleId): Promise<RoleLookupResult> {
-  await delay(devKnobs.latencyMs)
-  switch (devKnobs.lookup) {
-    case "not-found":
-      return { kind: "not-found" }
-    case "two-roles":
-      return { kind: "found", roles: ["past-zk-user", "aztec-sale"] }
-    default:
-      return { kind: "found", roles: [flavor] }
-  }
-}
-
-/**
- * One signature verifies every role the address holds; already-claimed only surfaces here.
- *
- * Integration constraint (ULT-453): the real request carries a signed challenge / unlinkable proof
- * binding wallet ownership, eligible-set membership, and the claim nullifier. Granted roles come
- * from the verified proof outputs, never from client-supplied role IDs or the raw address.
- * `flavor` is mock plumbing standing in for those outputs, like the `lookupRoles` single-role
- * result.
- */
-export async function signToVerify(flavor: RoleId): Promise<SignResult> {
-  await delay(devKnobs.latencyMs * 2)
-  if (devKnobs.sign !== "success") return { outcome: devKnobs.sign }
-  return {
-    outcome: "success",
-    roles: devKnobs.lookup === "two-roles" ? [...ROLE_ORDER] : [flavor],
-  }
 }
 
 /**

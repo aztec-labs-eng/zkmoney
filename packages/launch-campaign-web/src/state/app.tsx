@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react"
 import { fetchSessionUser } from "../auth"
+import { fetchClaimedRoles } from "../eligibility"
 import {
   getVerifiedRoles,
   initialScreenParam,
@@ -135,6 +136,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (sessionUser) {
           if (isJoined()) setUser(sessionUser)
           else join(sessionUser)
+          // Server-recorded eligibility claims are the durable verified state; merge them so a
+          // new device or cleared cache still shows claimed roles.
+          void fetchClaimedRoles()
+            .then((roles) => {
+              if (!cancelled && roles.length > 0) markRolesVerified(roles)
+            })
+            .catch(() => {})
         } else if (isJoined()) {
           setJoined(false)
           setUser(null)

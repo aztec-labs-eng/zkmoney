@@ -1,0 +1,156 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { vi } from "vitest"
+import { privateKeyToAccount } from "viem/accounts"
+import { toHex, type Hex } from "viem"
+import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
+import { ELIGIBLE_ADDRESS_CATEGORY_ID, SIGN_MESSAGE } from "../lib/eligibility/constants"
+import { EligibilityChecker } from "../lib/eligibility/local-check"
+import { MerkleTree } from "../lib/eligibility/imt"
+import { buildEligibilityInputs } from "../lib/eligibility/prover/inputs"
+import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
+import { proveEligibility } from "../lib/eligibility/prover/prove"
+import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
+import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+// In both sample category lists, so one signature can claim category 1 and category 2.
+const account = privateKeyToAccount(`0x${"11".repeat(32)}`)
+const checker = new EligibilityChecker(tree as EligibleAddressTreeJson)
+
+async function proveClaim(signature: Hex, category: 1 | 2) {
+  const { inputs, merkleRoot } = await buildEligibilityInputs({ signature, category, checker })
+  const { proof } = await proveEligibility(inputs)
+  return { proof, merkleRoot, nullifier: eligibilityNullifier(signature), category }
+}
+
+async function signedInBackend(): Promise<{ backend: TestBackend; cookie: string }> {
+  const backend = await createTestBackend()
+  mockXOAuth()
+  const jar = await signInWithMockedX(backend)
+  vi.unstubAllGlobals()
+  return { backend, cookie: jar.header() }
+}
+
+function postClaim(backend: TestBackend, cookie: string, body: unknown) {
+  return backend.handler(
+    new Request(`${backend.baseURL}/api/eligibility/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify(body),
+    }),
+  )
+}
+
+describe("GET /api/eligibility/tree", () => {
+  it("serves the exact tree the claim endpoint trusts, without auth", async () => {
+    const backend = await createTestBackend()
+    const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/tree`))
+    expect(res.status).toBe(200)
+    const served = (await res.json()) as EligibleAddressTreeJson
+
+    // The served leaves must rebuild to the served root, and match the committed tree.
+    const rebuilt = new MerkleTree(served.leaves.map((l) => BigInt(l.leaf)))
+    expect(rebuilt.root.toString()).toBe(served.root)
+    expect(served.root).toBe(tree.root)
+    expect(toHex(BigInt(served.root), { size: 32 })).toBe(checker.root)
+  })
+})
+
+describe("POST /api/eligibility/claim", () => {
+  it("rejects without a session", async () => {
+    const backend = await createTestBackend()
+    const res = await postClaim(backend, "", {
+      proof: "0x00",
+      merkleRoot: checker.root,
+      nullifier: "0x01",
+      category: 1,
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it("verifies, awards once per (category, nullifier), and lists claims", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const signature = (await account.signMessage({ message: SIGN_MESSAGE })) as Hex
+
+    const userFlags = () =>
+      backend.db.database
+        .prepare('SELECT past_zkmoney_user, aztec_token_sale_participant FROM "user"')
+        .get() as { past_zkmoney_user: number; aztec_token_sale_participant: number }
+    expect(userFlags()).toEqual({ past_zkmoney_user: 0, aztec_token_sale_participant: 0 })
+
+    const claim1 = await proveClaim(signature, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
+    const first = await postClaim(backend, cookie, claim1)
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ verified: true, awarded: true, category: 1 })
+
+    // An awarded category-1 claim marks the user a past zk.money user, and only that.
+    expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
+
+    // Same proof again: still verifies, awards nothing (nullifier burned for category 1).
+    const replay = await postClaim(backend, cookie, claim1)
+    expect(replay.status).toBe(200)
+    expect(await replay.json()).toMatchObject({ verified: true, awarded: false })
+    expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
+
+    // The same wallet claims its other category with a second proof; the nullifier is the same
+    // but (category 2, nullifier) is fresh.
+    const claim2 = await proveClaim(
+      signature,
+      ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT,
+    )
+    const second = await postClaim(backend, cookie, claim2)
+    expect(second.status).toBe(200)
+    expect(await second.json()).toMatchObject({ verified: true, awarded: true, category: 2 })
+    expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 1 })
+
+    const claims = await backend.handler(
+      new Request(`${backend.baseURL}/api/eligibility/claims`, { headers: { cookie } }),
+    )
+    expect(claims.status).toBe(200)
+    expect(((await claims.json()) as { categories: number[] }).categories.sort()).toEqual([1, 2])
+
+    // DB rows link claims to the user; the address never appears anywhere.
+    const rows = backend.db.database
+      .prepare('SELECT category, nullifier, proof FROM "eligibility_claim"')
+      .all() as { category: number; nullifier: string; proof: string }[]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row.nullifier).toBe(eligibilityNullifier(signature))
+      expect(JSON.stringify(row).toLowerCase()).not.toContain(
+        account.address.slice(2).toLowerCase(),
+      )
+    }
+  }, 300_000)
+
+  it("rejects a stale or unknown merkle root without verifying", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const res = await postClaim(backend, cookie, {
+      proof: "0x00",
+      merkleRoot: toHex(123n, { size: 32 }),
+      nullifier: "0x01",
+      category: 1,
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it("rejects a tampered proof", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const signature = (await account.signMessage({ message: SIGN_MESSAGE })) as Hex
+    const claim = await proveClaim(signature, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
+    // Flip the last byte of the proof.
+    const tampered = claim.proof.slice(0, -2) + (claim.proof.endsWith("00") ? "01" : "00")
+    const res = await postClaim(backend, cookie, { ...claim, proof: tampered })
+    expect(res.status).toBe(400)
+  }, 300_000)
+
+  it("rejects a claim for a category the proof does not cover", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const signature = (await account.signMessage({ message: SIGN_MESSAGE })) as Hex
+    const claim = await proveClaim(signature, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
+    const res = await postClaim(backend, cookie, { ...claim, category: 2 })
+    expect(res.status).toBe(400)
+  }, 300_000)
+})

@@ -65,6 +65,14 @@ export const authSchemaOptions = {
         required: false,
         fieldName: "x_verified_followers_count",
       },
+      // Set by the eligibility claim endpoint (raw SQL, server/eligibility.ts) when a verified
+      // proof awards the category; the update hook below freezes them against client writes.
+      pastZkmoneyUser: { type: "boolean", required: false, fieldName: "past_zkmoney_user" },
+      aztecTokenSaleParticipant: {
+        type: "boolean",
+        required: false,
+        fieldName: "aztec_token_sale_participant",
+      },
     },
   },
   session: {
@@ -232,22 +240,28 @@ export function createAuth(config: AuthConfig) {
   })
 }
 
-let authPromise: Promise<Auth> | undefined
+export interface ServerContext {
+  auth: Auth
+  db: Db
+}
+
+let contextPromise: Promise<ServerContext> | undefined
 
 // Lazy singleton from process env, used by the serverless entry (and by
 // `vercel dev`, which emulates it). SQLite (local dev) auto-migrates on
 // first use; Postgres (deployed) is migrated explicitly via `pnpm db:migrate`.
-export function getAuth(): Promise<Auth> {
-  return (authPromise ??= (async () => {
+export function getServerContext(): Promise<ServerContext> {
+  return (contextPromise ??= (async () => {
     const env = loadServerEnv()
     const db = await createDb(env.db)
     if (db.kind === "sqlite") await migrate(db)
-    return createAuth({
+    const auth = createAuth({
       db,
       baseURL: env.baseURL,
       secret: env.authSecret,
       x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
     })
+    return { auth, db }
   })())
 }
 

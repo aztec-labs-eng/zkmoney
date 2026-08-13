@@ -1,0 +1,143 @@
+// Front-end eligibility orchestration. The tree is downloaded once per session from the backend
+// (the same JSON the server verifies against), then every address check and Merkle path happens
+// locally, so an address is never sent to our servers. Dev knobs (src/mocks) can still force
+// lookup/sign outcomes for UI state testing; the default knob values take the real path.
+
+import {
+  ELIGIBLE_ADDRESS_CATEGORY_ID,
+  type EligibleAddressCategoryId,
+} from "../../lib/eligibility/constants"
+import { EligibilityChecker } from "../../lib/eligibility/local-check"
+import type { ProofResult } from "../../lib/eligibility/prover"
+import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
+import { DEV_TOOLS_ENABLED, ROLE_ORDER, devKnobs, type RoleId, type SignOutcome } from "../mocks"
+
+export const ROLE_CATEGORY: Record<RoleId, EligibleAddressCategoryId> = {
+  "past-zk-user": ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER,
+  "aztec-sale": ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT,
+}
+
+export const CATEGORY_ROLE: Record<EligibleAddressCategoryId, RoleId> = {
+  [ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER]: "past-zk-user",
+  [ELIGIBLE_ADDRESS_CATEGORY_ID.AZTEC_TOKEN_SALE_PARTICIPANT]: "aztec-sale",
+}
+
+let checkerPromise: Promise<EligibilityChecker> | null = null
+
+/** Hash the tree's Merkle layers in a worker so the build never janks the UI thread. */
+function buildLayersInWorker(treeJson: EligibleAddressTreeJson): Promise<bigint[][]> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("../../lib/eligibility/tree-worker.ts", import.meta.url), {
+      type: "module",
+    })
+    worker.onmessage = (event: MessageEvent) => {
+      worker.terminate()
+      const { ok, layers, error } = event.data
+      if (ok) resolve(layers as bigint[][])
+      else reject(new Error(error ?? "tree build failed"))
+    }
+    worker.onerror = () => {
+      worker.terminate()
+      reject(new Error("tree worker failed"))
+    }
+    worker.postMessage(treeJson)
+  })
+}
+
+/** The downloaded tree wrapped for local checks; cached for the session, refetched on failure. */
+export function getChecker(): Promise<EligibilityChecker> {
+  if (!checkerPromise) {
+    checkerPromise = (async () => {
+      const res = await fetch("/api/eligibility/tree", { headers: { accept: "application/json" } })
+      if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)
+      const treeJson = (await res.json()) as EligibleAddressTreeJson
+      const layers = await buildLayersInWorker(treeJson).catch(() => undefined)
+      return new EligibilityChecker(treeJson, layers)
+    })()
+    checkerPromise.catch(() => {
+      checkerPromise = null
+    })
+  }
+  return checkerPromise
+}
+
+/**
+ * Download the tree and build the checker as soon as the app starts (off the first paint via
+ * idle callback), so opening a verify modal answers address checks instantly and visibly without
+ * any network round trip. Failures are swallowed; the first lookup retries via getChecker().
+ */
+export function prefetchEligibilityTree(): void {
+  const whenIdle = (fn: () => void) =>
+    "requestIdleCallback" in window ? requestIdleCallback(fn) : setTimeout(fn, 0)
+  whenIdle(() => {
+    getChecker().catch(() => {})
+  })
+}
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Every role the address is eligible for, checked locally against the downloaded tree. */
+export async function lookupEligibleRoles(address: string, flavorRole: RoleId): Promise<RoleId[]> {
+  if (DEV_TOOLS_ENABLED && devKnobs.lookup !== "auto") {
+    await delay(devKnobs.latencyMs)
+    if (devKnobs.lookup === "not-found") return []
+    if (devKnobs.lookup === "two-roles") return [...ROLE_ORDER]
+    return [flavorRole]
+  }
+  const checker = await getChecker()
+  return checker.categoriesFor(address).map((category) => CATEGORY_ROLE[category])
+}
+
+/** Forced signature outcome from the dev knobs, or null for the real flow. */
+export function devSignOutcome(): Exclude<SignOutcome, "success"> | null {
+  return DEV_TOOLS_ENABLED && devKnobs.sign !== "success" ? devKnobs.sign : null
+}
+
+export function devLatency(): Promise<void> {
+  return delay(devKnobs.latencyMs * 2)
+}
+
+/** Submit a generated proof; awarded=false means this (category, nullifier) was already claimed. */
+export async function submitClaim(result: ProofResult): Promise<{ awarded: boolean }> {
+  const res = await fetch("/api/eligibility/claim", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      proof: result.proof,
+      merkleRoot: result.merkleRoot,
+      nullifier: result.nullifier,
+      category: result.category,
+    }),
+  })
+  if (!res.ok) throw new Error(`claim rejected: ${res.status}`)
+  const data = (await res.json()) as { verified: boolean; awarded: boolean }
+  return { awarded: data.awarded }
+}
+
+/** Roles the signed-in user already claimed (server-side, survives devices); [] when signed out. */
+export async function fetchClaimedRoles(): Promise<RoleId[]> {
+  const res = await fetch("/api/eligibility/claims", { headers: { accept: "application/json" } })
+  if (!res.ok) return []
+  const { categories } = (await res.json()) as { categories: number[] }
+  return categories
+    .filter((c): c is EligibleAddressCategoryId => c === 1 || c === 2)
+    .map((c) => CATEGORY_ROLE[c])
+}
+
+// Carries the entered address across the verify-modal switch ("eligible as X, click to switch"):
+// the flows are separate component instances, so the new modal picks the address up on mount.
+// Peek/clear are separate because StrictMode double-invokes state initializers; a consuming read
+// there would lose the address on the second call.
+let handoffAddress: string | null = null
+
+export function setHandoffAddress(address: string): void {
+  handoffAddress = address
+}
+
+export function peekHandoffAddress(): string | null {
+  return handoffAddress
+}
+
+export function clearHandoffAddress(): void {
+  handoffAddress = null
+}

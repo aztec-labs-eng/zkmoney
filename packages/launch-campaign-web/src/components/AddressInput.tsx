@@ -7,6 +7,8 @@ export type LookupState =
   | { kind: "loading" }
   | { kind: "not-found" }
   | { kind: "found"; roles: RoleId[] }
+  /** Eligible, but only for the other verify flow; neither valid nor invalid here. */
+  | { kind: "other-category"; role: RoleId }
   /** The lookup request itself failed; editing or re-pasting the address retries. */
   | { kind: "error" }
   /** Residual state after dismissing the already-claimed modal; never a lookup result. */
@@ -43,11 +45,14 @@ export function AddressInput({
   state,
   onAddress,
   onClear,
+  onSwitch,
 }: {
   address: string
   state: LookupState
   onAddress: (address: string) => void
   onClear: () => void
+  /** Jump to the other verify flow when the address is eligible only there. */
+  onSwitch: (role: RoleId) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState(false)
@@ -109,7 +114,10 @@ export function AddressInput({
             />
           </svg>
         )}
-        {(state.kind === "not-found" || state.kind === "error" || state.kind === "claimed") && (
+        {(state.kind === "not-found" ||
+          state.kind === "error" ||
+          state.kind === "claimed" ||
+          state.kind === "other-category") && (
           <CloseButton onClick={onClear} className="lcw-field__clear" />
         )}
         {state.kind === "idle" && !address && (
@@ -129,6 +137,14 @@ export function AddressInput({
       )}
       {state.kind === "claimed" && (
         <p className="lcw-field__claimed">This address has already been claimed</p>
+      )}
+      {state.kind === "other-category" && (
+        <p className="lcw-field__switch">
+          This address is eligible as a {ROLE_LABELS[state.role]}.{" "}
+          <button className="lcw-field__switch-link" onClick={() => onSwitch(state.role)}>
+            Click here to switch
+          </button>
+        </p>
       )}
       {state.kind === "found" && (
         <div className="lcw-field__roles">

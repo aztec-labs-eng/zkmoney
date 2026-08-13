@@ -1,0 +1,9 @@
+# SAMPLE past zk.money user addresses (category 1). Replace with the real list and re-run
+# pnpm generate:eligibility-tree before launch. Includes well-known dev keys so local flows and
+# tests can sign for an eligible address:
+#   0x19e7... = private key 0x1111...1111 (the circuit test vector)
+#   0xf39F... = Hardhat/Anvil account #0
+0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a
+0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+0x1111111111111111111111111111111111111111
+0x2222222222222222222222222222222222222222

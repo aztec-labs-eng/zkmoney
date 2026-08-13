@@ -6,7 +6,12 @@ import { authSchemaOptions } from "../server/auth"
 import type { Db } from "../server/db"
 import { migrate } from "../server/migrate"
 
-const ALL_MIGRATIONS = ["0001_init.sql", "0002_contact_email.sql"]
+const ALL_MIGRATIONS = [
+  "0001_init.sql",
+  "0002_contact_email.sql",
+  "0003_eligibility_claims.sql",
+  "0004_user_eligibility_flags.sql",
+]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
 // expects (core tables plus our additional fields, snake_case mappings

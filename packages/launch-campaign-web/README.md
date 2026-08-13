@@ -94,6 +94,72 @@ backend and unknown `/api` routes get the API's JSON 404 instead of the SPA. Two
 Auth tables around the run), and point `DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the
 gate is on) at a real deployment to run the routing expectations against it live.
 
+## Eligibility
+
+Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
+address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligible pair as a leaf
+`H(category, address)`; the pieces:
+
+- `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
+  `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
+  (`tree.ts`, leaves sorted ascending by value), `local-check.ts` (`EligibilityChecker`: instant
+  membership + Merkle paths over a downloaded tree), and `prover/` (witness building from the
+  wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
+  `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
+  needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
+  regenerate it with `pnpm build:circuit` after any circuit change.
+- `scripts/generate-eligible-address-tree.ts` — builds the serialised tree JSON from
+  one-address-per-line lists (blank lines and `#` comments allowed):
+
+  ```shell
+  pnpm generate:eligibility-tree \
+    --zkmoney-addresses zkmoney_addresses.txt \
+    --aztec-token-sale-addresses aztec_token_sale_addresses.txt \
+    --output-merkle-tree lib/eligibility/data/eligible-addresses-tree.json
+  ```
+
+  Relative paths resolve against the directory pnpm was invoked from. The output path above is the
+  canonical committed location: the server imports that file as its trust anchor and serves it to
+  clients, so regenerating it and redeploying rotates the one valid root everywhere at once. Re-run
+  after removing an address (e.g. a leaked key). The committed tree is currently built from the
+  `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists and
+  Hardhat #0/#1 in one each); swap in the real lists before launch.
+
+- `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
+  backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
+
+**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
+the tree at app start (`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first
+paint) and hashes its Merkle layers in a dedicated worker (`lib/eligibility/tree-worker.ts`,
+seconds of Poseidon2 at production tree sizes that must not jank the UI thread); the finished
+checker is cached for the session, so by the time a verify modal opens, address checks answer
+instantly with zero network activity, visibly client-side. Every check is local: pasting an
+address, or connecting a wallet (Reown AppKit over WalletConnect; the connected address auto-fills
+the same field), answers instantly from the tree, and the address never reaches our servers. An
+address eligible only for the other flow gets a "This address is eligible as a X. Click here to
+switch" prompt (no valid/invalid verdict) that jumps to the other modal with the address carried
+over. Signing `SIGN_MESSAGE` (plain EIP-191, no gas) produces the witness; the UltraHonk proof is
+generated in-browser in a Web Worker and submitted to `POST /api/eligibility/claim` as just
+`{proof, merkleRoot, nullifier, category}`. Wallet privacy: AppKit runs with `analytics`/`history`
+off, `src/wallet/block-wc-telemetry.ts` drops every request to `pulse.walletconnect.org` /
+`rpc.walletconnect.org` (the hosts that would carry the address, including WC's mandatory events)
+at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never cookies, so the
+address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
+lookup/sign outcomes for UI testing; their default values run this real path.
+
+**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree. `POST
+/api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
+the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
+`eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still
+verifies but `awarded` comes back false, which the UI shows as "already claimed". An awarded claim
+also sets the matching flag on the user row, `past_zkmoney_user` or `aztec_token_sale_participant`
+(migration 0004; declared in `authSchemaOptions` so the update hook freezes them against client
+writes). `GET
+/api/eligibility/claims` (session required) lists the user's claimed categories; the app merges
+them into the verified-roles state at session load so claims survive devices. `vercel.json` pins
+bb.js's wasm into the function bundle (`functions.includeFiles`); after the first deploy with this
+stack, confirm a real claim round-trips against the deployed function.
+
 ## Deploy
 
 `.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel: `vercel build` runs in CI
