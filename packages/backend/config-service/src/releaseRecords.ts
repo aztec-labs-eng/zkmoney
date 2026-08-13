@@ -317,6 +317,46 @@ export class ReleaseStore {
     return record.plan ? "corrected" : "created"
   }
 
+  /**
+   * One service, its own subtree: services roll one at a time and in any order, so a write must never
+   * carry the rest of the map. Recording a service the plan never mentioned is refused — the roll has
+   * already happened by then, but a release that claims work nobody planned is worse than a loud
+   * failure the operator resolves with --correct-plan.
+   */
+  async recordBackendService(
+    identity: ReleaseIdentity,
+    service: string,
+    result: Omit<BackendReleaseService, "recordedAt">,
+  ): Promise<void> {
+    const record = await this.ensure(identity)
+    if (!record.plan) throw new Error(`release ${identity.sourceCommit} has no declared plan`)
+    if (!record.plan.backendServices.includes(service)) {
+      throw new Error(
+        `${service} is not in the plan for ${identity.sourceCommit} (${record.plan.backendServices.join(", ") || "none"})`,
+      )
+    }
+    await this.update(
+      identity,
+      "components.backend.#service = :result",
+      { ":result": { ...result, recordedAt: this.now().toISOString() } },
+      { "#service": service },
+    )
+  }
+
+  /** Pre-flight for a roll: fail before touching ECS if these services were never planned. */
+  async assertBackendPlanned(identity: ReleaseIdentity, services: string[]): Promise<void> {
+    const record = await this.get(identity.sourceCommit)
+    if (!record?.plan) throw new Error(`release ${identity.sourceCommit} has no declared plan`)
+    const unplanned = services.filter((service) => !record.plan!.backendServices.includes(service))
+    if (unplanned.length > 0) {
+      throw new Error(
+        `not planned for ${identity.sourceCommit}: ${unplanned.join(", ")} (planned: ${
+          record.plan.backendServices.join(", ") || "none"
+        })`,
+      )
+    }
+  }
+
   async recordInfra(identity: ReleaseIdentity, facts: Record<string, string>): Promise<void> {
     await this.ensure(identity)
     await this.update(identity, "components.infra = :infra", {

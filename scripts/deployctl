@@ -19,8 +19,8 @@ Usage: scripts/deployctl <layer> <action> --env <env>
   infra deploy      --env staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
   release plan      --env staging|prod --components infra,backend,contracts
                     [--services <csv>] [--contracts <csv>] [--correct-plan]
+  backend deploy    --env staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy      (not wired yet)
-  backend build|roll    (not wired yet)
   config reconcile      (not wired yet)
 
 Environments are defined in iac/deployment/envs/<env>.json.
@@ -33,7 +33,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-env="" dry_run=false components="" services="" contracts="" correct_plan=false
+env="" dry_run=false components="" services="" contracts="" correct_plan=false build_only=false roll_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --env) env="${2:?--env needs a value}"; shift 2 ;;
@@ -42,6 +42,8 @@ while [ $# -gt 0 ]; do
     --services) services="${2:?--services needs a value}"; shift 2 ;;
     --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
     --correct-plan) correct_plan=true; shift ;;
+    --build-only) build_only=true; shift ;;
+    --roll-only) roll_only=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -79,7 +81,7 @@ require_clean_tracked_worktree() {
 
 case "${layer} ${action}" in
   "infra deploy")
-    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}" = false ] ||
+    [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}${build_only}${roll_only}" = falsefalsefalse ] ||
       die "'infra deploy' takes only --env and --dry-run"
     need terraform
     check_aws_account
@@ -91,7 +93,8 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "apply-${env}-app"
     ;;
   "release plan")
-    [ "${dry_run}" = false ] || die "'release plan' does not take --dry-run"
+    [ "${dry_run}${build_only}${roll_only}" = falsefalsefalse ] ||
+      die "'release plan' takes no deploy flags"
     [ -n "${components}" ] || die "--components is required"
     need pnpm
     check_aws_account
@@ -102,8 +105,25 @@ case "${layer} ${action}" in
     [ "${correct_plan}" != true ] || args+=(--correct-plan)
     exec pnpm --dir packages/backend/config-service release -- "${args[@]}"
     ;;
-  "contracts deploy"|"backend build"|"backend roll"|"config reconcile")
-    [ "${dry_run}" = false ] && [ -z "${components}${services}${contracts}" ] && [ "${correct_plan}" = false ] ||
+  "backend deploy")
+    [ "${dry_run}${correct_plan}" = falsefalse ] && [ -z "${components}${contracts}" ] ||
+      die "'backend deploy' takes only --env, --services, --build-only, and --roll-only"
+    [ "${build_only}${roll_only}" != truetrue ] || die "--build-only and --roll-only are mutually exclusive"
+    need pnpm
+    check_aws_account
+    require_clean_tracked_worktree
+    commit="$(source_commit)"
+    if [ "${roll_only}" != true ]; then
+      need docker
+      .github/scripts/backend-build.sh "${env}" "${commit}" "${services}"
+    fi
+    if [ "${build_only}" != true ]; then
+      .github/scripts/backend-roll.sh "${env}" "${commit}" "${services}"
+    fi
+    ;;
+  "contracts deploy"|"config reconcile")
+    [ "${dry_run}${correct_plan}${build_only}${roll_only}" = falsefalsefalsefalse ] &&
+      [ -z "${components}${services}${contracts}" ] ||
       die "'${layer} ${action}' does not take these arguments"
     die "'${layer} ${action}' is not wired yet"
     ;;

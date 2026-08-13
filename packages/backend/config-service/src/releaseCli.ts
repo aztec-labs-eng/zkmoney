@@ -28,7 +28,9 @@ export function parseFacts(pairs: string[]): Record<string, string> {
 
 function parseArgs(argv: string[]) {
   const command = argv.find((arg) => arg !== "--")
-  if (!command) throw new Error("release command required: plan | record-infra")
+  if (!command) {
+    throw new Error("release command required: plan | record-infra | record-backend | check-backend")
+  }
   let env: string | undefined
   let table: string | undefined
   let sourceCommit: string | undefined
@@ -36,6 +38,9 @@ function parseArgs(argv: string[]) {
   let services: string | undefined
   let contracts: string | undefined
   let correctPlan = false
+  let service: string | undefined
+  let imageTag: string | undefined
+  let imageDigest: string | undefined
   const facts: string[] = []
   const start = argv.indexOf(command) + 1
   for (let i = start; i < argv.length; i++) {
@@ -48,6 +53,9 @@ function parseArgs(argv: string[]) {
     else if (arg === "--services") services = argv[++i]
     else if (arg === "--contracts") contracts = argv[++i]
     else if (arg === "--fact") facts.push(argv[++i])
+    else if (arg === "--service") service = argv[++i]
+    else if (arg === "--image-tag") imageTag = argv[++i]
+    else if (arg === "--image-digest") imageDigest = argv[++i]
     else if (arg === "--correct-plan") correctPlan = true
     else throw new Error(`unknown argument: ${arg}`)
   }
@@ -55,7 +63,20 @@ function parseArgs(argv: string[]) {
   // Resolved by the caller from the facts bus (.github/scripts/read-ssm-facts.sh): a parameter read is
   // shell's job, not a reason for this process to hold SSM credentials.
   if (!table) throw new Error("--table <name> is required")
-  return { command, env, table, sourceCommit, components, services, contracts, correctPlan, facts }
+  return {
+    command,
+    env,
+    table,
+    sourceCommit,
+    components,
+    services,
+    contracts,
+    correctPlan,
+    facts,
+    service,
+    imageTag,
+    imageDigest,
+  }
 }
 
 function headSha(explicit?: string): string {
@@ -110,6 +131,27 @@ async function main() {
     console.log(`release ${identity.sourceCommit}: recorded ${Object.keys(facts).length} client-safe infra facts`)
     return
   }
+  if (args.command === "check-backend") {
+    const services = csv(args.services)
+    if (services.length === 0) throw new Error("check-backend needs --services")
+    await store.assertBackendPlanned(identity, services)
+    console.log(`release ${identity.sourceCommit}: ${services.join(", ")} planned`)
+    return
+  }
+
+  if (args.command === "record-backend") {
+    if (!args.service) throw new Error("record-backend needs --service")
+    if (!args.imageTag || !args.imageDigest) {
+      throw new Error("record-backend needs --image-tag and --image-digest")
+    }
+    await store.recordBackendService(identity, args.service, {
+      imageTag: args.imageTag,
+      imageDigest: args.imageDigest,
+    })
+    console.log(`release ${identity.sourceCommit}: recorded ${args.service} as ${args.imageTag}`)
+    return
+  }
+
   throw new Error(`unknown release command: ${args.command}`)
 }
 

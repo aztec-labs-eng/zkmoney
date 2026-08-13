@@ -145,11 +145,21 @@ resource "aws_ssm_parameter" "fact" {
       "address-registry/bucket"          = module.backend_tier.address_registry_bucket
       "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
       "deployments/table-name"           = module.deployments.name
-      "services/account-service/url"     = module.backend_tier.account_service_url
+      # What backend deploy needs to find the tier: where images live, what to roll them on, and
+      # which services this tier runs. Observed image results go to the commit-scoped release, never
+      # back onto this current-state bus.
+      "backend/ecr-url"              = module.backend_tier.ecr_url
+      "backend/cluster"              = module.backend_tier.ecs_cluster_name
+      "backend/services"             = join(",", module.backend_tier.backend_services)
+      "services/account-service/url" = module.backend_tier.account_service_url
     },
     # A URL for a service the tier does not run would be a fact that resolves to nothing.
     local.enable_zkmoney_api ? {
       "services/zkmoney-api/url" = module.backend_tier.zkmoney_api_url
+    } : {},
+    # Presence is the signal: a tier that builds from scratch publishes no buildcache fact.
+    module.backend_tier.buildcache_url != null ? {
+      "backend/buildcache-url" = module.backend_tier.buildcache_url
     } : {},
     # Published in the same apply that creates the config-service, never before it.
     local.enable_config_service ? {

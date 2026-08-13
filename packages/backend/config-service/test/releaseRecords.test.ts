@@ -46,6 +46,10 @@ class MemoryDynamo implements DynamoSender {
     if (input.UpdateExpression.includes("#plan")) this.item.plan = values[":plan"] as DeploymentRelease["plan"]
     else if (input.UpdateExpression.includes("components.infra")) {
       this.item.components.infra = values[":infra"] as DeploymentRelease["components"]["infra"]
+    } else if (input.UpdateExpression.includes("components.backend.#service")) {
+      this.item.components.backend[input.ExpressionAttributeNames["#service"]] = values[
+        ":result"
+      ] as DeploymentRelease["components"]["backend"][string]
     }
     this.item.updatedAt = values[":updatedAt"]
     return {}
@@ -208,5 +212,39 @@ describe("ReleaseStore", () => {
         contracts: [],
       }),
     ).rejects.toThrow(/identity mismatch/)
+  })
+})
+
+describe("backend results", () => {
+  const IMAGE = { imageTag: "account-service-deadbeef", imageDigest: `sha256:${"b".repeat(64)}` }
+
+  it("records one service into its own subtree, leaving the others alone", async () => {
+    const { db, releases } = store()
+    await releases.declarePlan(IDENTITY, {
+      infra: false,
+      backendServices: ["account-service", "zkmoney-api"],
+      contracts: [],
+    })
+    await releases.recordBackendService(IDENTITY, "account-service", IMAGE)
+
+    expect(db.item?.components.backend["account-service"]).toEqual({ ...IMAGE, recordedAt: AT })
+    // The second service has not rolled yet, so the release is still visibly incomplete.
+    expect(db.item?.components.backend["zkmoney-api"]).toBeUndefined()
+    expect(() => assertReleaseComplete(db.item!)).toThrow(/zkmoney-api/)
+  })
+
+  it("refuses to record a service nobody planned", async () => {
+    const { releases } = store()
+    await releases.declarePlan(IDENTITY, { infra: false, backendServices: ["account-service"], contracts: [] })
+    await expect(releases.recordBackendService(IDENTITY, "zkmoney-api", IMAGE)).rejects.toThrow(/not in the plan/)
+  })
+
+  it("fails a roll before it starts when the services were never planned", async () => {
+    const { releases } = store()
+    await releases.declarePlan(IDENTITY, { infra: false, backendServices: ["account-service"], contracts: [] })
+    await releases.assertBackendPlanned(IDENTITY, ["account-service"])
+    await expect(releases.assertBackendPlanned(IDENTITY, ["account-service", "zkmoney-api"])).rejects.toThrow(
+      /not planned/,
+    )
   })
 })
