@@ -39,7 +39,7 @@ echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/
 # snapshots its client-safe SSM facts into this checkout's release; plan-only runs return above.
 if [ "${ROOT}" = "iac/deployment" ] && [ -n "${ENV}" ]; then
   source_commit="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
-  table="$("${HERE}/ssm-fact.sh" "${ENV}" deployments/table-name)"
+  table="$("${HERE}/read-ssm-facts.sh" "${ENV}" deployments/table-name)"
   pnpm --dir "${REPO_ROOT}/packages/backend/config-service" release -- \
     record-infra --env "${ENV}" --table "${table}" --source-commit "${source_commit}"
 fi

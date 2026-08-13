@@ -32,7 +32,7 @@ function parseArgs(argv: string[]) {
     else throw new Error(`unknown argument: ${arg}`)
   }
   if (!env) throw new Error("--env <name> is required")
-  // Resolved by the caller from the facts bus (.github/scripts/ssm-fact.sh): one parameter read is
+  // Resolved by the caller from the facts bus (.github/scripts/read-ssm-facts.sh): a parameter read is
   // shell's job, not a reason for this process to hold SSM credentials.
   if (!table) throw new Error("--table <name> is required")
   return { command, env, table, sourceCommit, components, services, contracts, correctPlan }

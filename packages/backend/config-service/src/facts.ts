@@ -7,7 +7,7 @@ import { GetParametersByPathCommand, SSMClient } from "@aws-sdk/client-ssm"
  * Published deployment facts. `iac/deployment/environment.tf` writes non-secret infra outputs as
  * SSM parameters under `<ssmPrefix>/facts/`; this is the read side, and only for the case shell
  * cannot serve: projecting the whole subtree into a document. Reading a single fact is one
- * `aws ssm get-parameter` — `.github/scripts/ssm-fact.sh`, which is how callers get the table name.
+ * `aws ssm get-parameter` — `.github/scripts/read-ssm-facts.sh`, which is how callers get the table name.
  */
 
 const ENVS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../iac/deployment/envs")

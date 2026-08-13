@@ -69,7 +69,7 @@ source_commit() {
 # The facts bus is plain SSM strings; reading one needs the CLI, not a TS entrypoint.
 deployments_table() {
   need aws
-  .github/scripts/ssm-fact.sh "${env}" deployments/table-name
+  .github/scripts/read-ssm-facts.sh "${env}" deployments/table-name
 }
 
 require_clean_tracked_worktree() {
