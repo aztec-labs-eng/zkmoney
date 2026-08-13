@@ -41,7 +41,8 @@ import {
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import type { ContractSource, EffectiveOxidePointer } from "./config.ts"
+import type { ContractServiceConfig } from "@obsidion/core/types"
+import type { EffectiveOxidePointer } from "./config.ts"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
@@ -49,7 +50,7 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (BOLD) address resolved from the address registry. */
+  /** Default token (BOLD) address resolved through the contract service's oxide overlay. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
@@ -89,9 +90,8 @@ export interface GetOrCreateWalletOptions {
   identity: Identity
   nodeUrl: string
   network: string
-  /** Registry mode only; ignored when contractSource is a profile. */
-  addressRegistryUrl: string
-  contractSource: ContractSource
+  /** Addresses + class ids from the config profile. */
+  snapshot: ContractServiceConfig
   /** One pointer for every manifest reader, so they cannot land on different documents. */
   oxidePointer: EffectiveOxidePointer
   /** L1 config for the TEE co-signer (sends dispatch through it). */
@@ -102,7 +102,7 @@ export interface GetOrCreateWalletOptions {
  * Resolve the fee payment method for sandbox txs.
  *
  * Priority (matches deploy.ts setupFeePaymentMethod):
- *   1. Our deployed `sponsorFPC` from the address registry, wrapped in
+ *   1. Our deployed `sponsorFPC` from the profile snapshot, wrapped in
  *      `ObsidionFeeJuicePaymentMethod` (the FPC the wallet uses in production).
  *   2. Aztec Labs' default `SponsoredFPC` registered manually on the PXE.
  */
@@ -144,7 +144,7 @@ async function resolveFeePaymentMethod(
 }
 
 export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise<AztecWallet> {
-  const { identity, nodeUrl, network, addressRegistryUrl } = opts
+  const { identity, nodeUrl, network } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createAztecNodeClient(nodeUrl)
@@ -161,32 +161,24 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
-  // Profile mode passes the pointer explicitly so the TEE signer, tag resolution and this service
-  // all overlay the SAME manifest. Registry mode must keep passing none — omitting it selects the
-  // per-network default, while supplying one wins outright and would change today's behaviour.
-  const contractService =
-    opts.contractSource.kind === "profile"
-      ? ContractService.getInstance(csStorage, aztecNode, backend.pxe, networkType, {
-          useHardcodedArtifact: true,
-          source: "profile",
-          config: opts.contractSource.snapshot,
-          oxideEnvProfile: {
-            manifestUrl: opts.oxidePointer.manifestUrl,
-            version: opts.oxidePointer.version,
-            expectedGitSha: opts.oxidePointer.expectedGitSha,
-          },
-        })
-      : ContractService.getInstance(
-          csStorage,
-          aztecNode,
-          backend.pxe,
-          networkType,
-          { useHardcodedArtifact: true },
-          addressRegistryUrl,
-        )
-  if (opts.contractSource.kind === "registry") {
-    await contractService.fetchAddressesForRegistry()
-  }
+  // The pointer is passed explicitly so the TEE signer, tag resolution and this service all
+  // overlay the SAME manifest.
+  const contractService = ContractService.getInstance(
+    csStorage,
+    aztecNode,
+    backend.pxe,
+    networkType,
+    {
+      useHardcodedArtifact: true,
+      source: "profile",
+      config: opts.snapshot,
+      oxideEnvProfile: {
+        manifestUrl: opts.oxidePointer.manifestUrl,
+        version: opts.oxidePointer.version,
+        expectedGitSha: opts.oxidePointer.expectedGitSha,
+      },
+    },
+  )
 
   const sponsoredFeePaymentMethod = await resolveFeePaymentMethod(backend, contractService)
 

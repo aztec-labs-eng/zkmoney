@@ -50,7 +50,6 @@ function loadDotenvFiles(): void {
 interface GlobalOpts {
   tag?: string
   ensGatewayUrl?: string
-  addressRegistryUrl?: string
   configProfileUrl?: string
   l1RpcUrl?: string
   aztecNodeUrl?: string
@@ -66,7 +65,6 @@ export async function buildConfig(
   const globals = program.optsWithGlobals<GlobalOpts>()
   const overrides: ConfigOverrides = {
     ensGatewayUrl: globals.ensGatewayUrl,
-    addressRegistryUrl: globals.addressRegistryUrl,
     configProfileUrl: globals.configProfileUrl,
     l1RpcUrl: globals.l1RpcUrl,
     aztecNodeUrl: globals.aztecNodeUrl,
@@ -100,7 +98,6 @@ export function createProgram(): Command {
     .description("zk.money XMTP test counterparty CLI")
     .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
     .option("--ens-gateway-url <url>", "override ens-gateway URL")
-    .option("--address-registry-url <url>", "override address-registry URL (registry mode only)")
     .option("--config-profile-url <url>", "resolve config from this profile document")
     .option("--l1-rpc-url <url>", "override L1 RPC URL")
     .option("--aztec-node-url <url>", "override Aztec node URL")

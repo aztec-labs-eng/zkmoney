@@ -52,8 +52,7 @@ export async function runSendRequest(opts: SendRequestOptions): Promise<void> {
     identity,
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
-    contractSource: opts.config.contractSource,
+    snapshot: opts.config.snapshot,
     oxidePointer: opts.config.oxidePointer,
     l1RpcUrl: opts.config.l1RpcUrl,
   })

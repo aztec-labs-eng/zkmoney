@@ -1,13 +1,13 @@
 /**
  * Endpoint overrides have to be reachable from the actual CLI, not just from ConfigOverrides — a
  * precedence table whose top row only a unit test can set is not an operator feature. Identity
- * values (the oxide pointer, the chain id) deliberately have no flag: in profile mode they come
- * from the document and nothing displaces them.
+ * values (the oxide pointer, the chain id) deliberately have no flag: they come from the document
+ * and nothing displaces them.
  *
  * Importing cli.ts must not execute the CLI; the direct-entry guard is what allows this file.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { buildConfig, createProgram } from "../src/cli.ts"
 import { resolveConfig } from "../src/config.ts"
 
@@ -15,8 +15,6 @@ const KEYS = [
   "XMTP_BOT_CONFIG_PROFILE_URL",
   "XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID",
   "XMTP_BOT_CONFIG_VERSION",
-  "OXIDE_MANIFEST_URL",
-  "OXIDE_MANIFEST_VERSION",
   "L1_RPC_URL",
   "NETWORK",
 ]
@@ -33,7 +31,41 @@ afterEach(() => {
     if (saved[k] === undefined) delete process.env[k]
     else process.env[k] = saved[k]
   }
+  vi.unstubAllGlobals()
 })
+
+const PROFILE_URL = "https://config.example/profiles/sandbox.json"
+
+const profile = {
+  schemaVersion: "1",
+  profileId: "sandbox",
+  network: "sandbox",
+  publishedAt: "2026-08-01T10:00:00.000Z",
+  canonical: "v5",
+  shared: { l1ChainId: 31337, xmtpEnv: "local" },
+  versions: {
+    v5: {
+      rollupVersion: "1",
+      nodeUrl: "http://localhost:8080",
+      l1RpcUrl: "http://localhost:8545",
+      accountServiceUrl: "http://localhost:5060",
+      zkmoneyApiUrl: "http://localhost:5070",
+      paylinkDomain: "http://localhost:3000",
+      oxide: {
+        manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+        stack: "v5",
+        expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+      },
+      contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
+    },
+  },
+}
+
+const serving = (async () =>
+  new Response(JSON.stringify(profile), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  })) as unknown as typeof fetch
 
 /**
  * Parse argv through a FRESH program, then build config off it — no command action runs.
@@ -50,57 +82,40 @@ async function parseAndBuild(argv: string[]) {
 describe("CLI flags reach the resolved config", () => {
   test("--l1-rpc-url lands", async () => {
     // The only endpoint override left. Identity values — the oxide pointer and chain id — come from
-    // the profile and have no flag on purpose.
-    const { config } = await parseAndBuild(["--l1-rpc-url", "http://flag-rpc:8545"])
+    // the profile and have no flag on purpose. The CLI has no fetch-injection seam, so the global
+    // fetch serves the document.
+    vi.stubGlobal("fetch", serving)
+    const { config } = await parseAndBuild([
+      "--config-profile-url",
+      PROFILE_URL,
+      "--l1-rpc-url",
+      "http://flag-rpc:8545",
+    ])
 
     expect(config.l1RpcUrl).toBe("http://flag-rpc:8545")
   })
 
   test("a flag beats the env var", async () => {
+    vi.stubGlobal("fetch", serving)
     process.env.L1_RPC_URL = "http://env-rpc:8545"
 
-    const { config } = await parseAndBuild(["--l1-rpc-url", "http://flag-rpc:8545"])
+    const { config } = await parseAndBuild([
+      "--config-profile-url",
+      PROFILE_URL,
+      "--l1-rpc-url",
+      "http://flag-rpc:8545",
+    ])
 
     expect(config.l1RpcUrl).toBe("http://flag-rpc:8545")
   })
+
+  test("a missing profile URL is fatal from the CLI too", async () => {
+    await expect(parseAndBuild([])).rejects.toThrow(/XMTP_BOT_CONFIG_PROFILE_URL/)
+  })
 })
 
-
 describe("the oxide pointer is profile identity, not an override", () => {
-  const PROFILE_URL = "https://config.example/profiles/sandbox.json"
-
-  const profile = {
-    schemaVersion: "1",
-    profileId: "sandbox",
-    network: "sandbox",
-    publishedAt: "2026-08-01T10:00:00.000Z",
-    canonical: "v5",
-    shared: { l1ChainId: 31337, xmtpEnv: "local" },
-    versions: {
-      v5: {
-        rollupVersion: "1",
-        nodeUrl: "http://localhost:8080",
-        l1RpcUrl: "http://localhost:8545",
-        accountServiceUrl: "http://localhost:5060",
-        zkmoneyApiUrl: "http://localhost:5070",
-        paylinkDomain: "http://localhost:3000",
-        oxide: {
-          manifestUrl: "http://localhost:8083/oxide/sandbox.json",
-          stack: "v5",
-          expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-        },
-        contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
-      },
-    },
-  }
-
-  const serving = (async () =>
-    new Response(JSON.stringify(profile), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    })) as unknown as typeof fetch
-
-  test("OXIDE_MANIFEST_URL and _VERSION cannot move the pointer in profile mode", async () => {
+  test("a stale dotenv manifest URL cannot move the pointer", async () => {
     // The bot auto-loads .env from five locations, so an env var here is not "explicit" in any
     // useful sense — and moving the pointer silently is the split the single-pointer rule exists to
     // prevent. To point elsewhere on sandbox, edit the sandbox profile.
@@ -115,14 +130,8 @@ describe("the oxide pointer is profile identity, not an override", () => {
     expect(config.oxidePointer.expectedGitSha).toBe(
       "5e839cdbfedb7cba359c20efa0324d52ab3af184",
     )
-  })
 
-  test("registry mode still honours them — it has no document to read", async () => {
-    process.env.OXIDE_MANIFEST_URL = "http://explicit/x.json"
-
-    const config = await resolveConfig({})
-
-    expect(config.oxidePointer.manifestUrl).toBe("http://explicit/x.json")
-    expect(config.oxidePointer.expectedGitSha).toBeUndefined()
+    delete process.env.OXIDE_MANIFEST_URL
+    delete process.env.OXIDE_MANIFEST_VERSION
   })
 })

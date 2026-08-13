@@ -5,7 +5,7 @@ import {
   type ConfigProfile,
 } from "@obsidion/config-service"
 import type { ContractServiceConfig } from "@obsidion/core/types"
-import { Network, TESTNET_NODE_URL, AZTEC_NODE_URL } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
 import { z } from "zod"
 
 export const XMTP_ENVS = ["dev", "production", "local"] as const
@@ -13,14 +13,6 @@ export type XmtpEnv = (typeof XMTP_ENVS)[number]
 
 export const NETWORKS = [Network.SANDBOX, Network.TESTNET] as const
 export type SupportedNetwork = (typeof NETWORKS)[number]
-
-/**
- * Where contract addresses come from. Both arms are complete: registry mode has no snapshot and
- * profile mode does not fall back to a registry, so no consumer has to guess which is live.
- */
-export type ContractSource =
-  | { kind: "registry" }
-  | { kind: "profile"; snapshot: ContractServiceConfig }
 
 /**
  * The effective oxide manifest after precedence. Four things in this package read the manifest —
@@ -36,8 +28,8 @@ export interface EffectiveOxidePointer {
 
 export interface ResolvedConfig {
   ensGatewayUrl: string
-  addressRegistryUrl: string
-  contractSource: ContractSource
+  /** Addresses + class ids from the config profile. */
+  snapshot: ContractServiceConfig
   oxidePointer: EffectiveOxidePointer
   aztecNodeUrl: string
   /** L1 RPC for Registry tag resolution (forward-resolves sender tags). */
@@ -51,7 +43,6 @@ export interface ResolvedConfig {
 
 export interface ConfigOverrides {
   ensGatewayUrl?: string
-  addressRegistryUrl?: string
   aztecNodeUrl?: string
   l1RpcUrl?: string
   configProfileUrl?: string
@@ -71,34 +62,14 @@ function firstEnv(...keys: string[]): string | undefined {
   return undefined
 }
 
-const DEFAULTS: Omit<
-  ResolvedConfig,
-  | "l1RpcUrl"
-  | "l1ChainId"
-  | "contractSource"
-  | "oxidePointer"
-> = {
-  // No local gateway exists post-decommission; resolution needs an explicit
-  // DEPLOYED legacy gateway URL (registration is retired entirely).
+const DEFAULTS = {
+  // Resolution needs an explicit DEPLOYED legacy gateway URL (registration is retired entirely).
   ensGatewayUrl: "",
-  addressRegistryUrl: "http://localhost:8082",
-  aztecNodeUrl: AZTEC_NODE_URL,
-  xmtpEnv: "dev",
   // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
   // must use the same value or resolvers return 404.
   rollupId: "",
-  network: Network.SANDBOX,
   home: defaultHome(),
-}
-
-// Per-network node URL defaults. Backends (ens-gateway, address-registry,
-// bridge-relayer) are still expected to run locally on testnet — see
-// `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` — so only
-// the Aztec node URL switches automatically.
-const NETWORK_NODE_URLS: Record<SupportedNetwork, string> = {
-  [Network.SANDBOX]: AZTEC_NODE_URL,
-  [Network.TESTNET]: TESTNET_NODE_URL,
 }
 
 export async function fetchRollupIdFromNode(aztecNodeUrl: string): Promise<string> {
@@ -185,27 +156,30 @@ interface ProfileLayer {
 
 export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<ResolvedConfig> {
   const profileUrl = overrides.configProfileUrl ?? process.env.XMTP_BOT_CONFIG_PROFILE_URL
-  const layer = profileUrl ? await resolveFromProfile(profileUrl, overrides.fetchImpl) : undefined
+  if (!profileUrl) {
+    throw new Error(
+      "XMTP_BOT_CONFIG_PROFILE_URL is not set (or pass --config-profile-url) — the CLI boots " +
+        "from a config profile and has no other address source.",
+    )
+  }
+  const layer = await resolveFromProfile(profileUrl, overrides.fetchImpl)
 
   const envFromVar = process.env.XMTP_BOT_ENV
-  const envCandidate =
-    overrides.xmtpEnv ?? envFromVar ?? layer?.xmtpEnv ?? DEFAULTS.xmtpEnv
+  const envCandidate = overrides.xmtpEnv ?? envFromVar ?? layer.xmtpEnv
   const parsedEnv = xmtpEnvSchema.safeParse(envCandidate)
   if (!parsedEnv.success) {
     throw new Error(`Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`)
   }
 
-  // Network is captured as OPTIONAL first: it drives the registry-mode defaults below, so it cannot
-  // be materialized before mode selection. Explicitly set and disagreeing with the document is
-  // fatal; unset, profile mode adopts the document's rather than refusing it against a sandbox
-  // default the operator never chose.
+  // Explicitly set and disagreeing with the document is fatal; unset, the document's network
+  // applies rather than a default the operator never chose.
   const explicitNetwork = overrides.network ?? process.env.NETWORK
-  if (layer && explicitNetwork && explicitNetwork !== layer.network) {
+  if (explicitNetwork && explicitNetwork !== layer.network) {
     throw new Error(
       `Profile is for network "${layer.network}" but "${explicitNetwork}" was requested`,
     )
   }
-  const networkCandidate = explicitNetwork ?? layer?.network ?? DEFAULTS.network
+  const networkCandidate = explicitNetwork ?? layer.network
   const parsedNetwork = networkSchema.safeParse(networkCandidate)
   if (!parsedNetwork.success) {
     throw new Error(
@@ -213,67 +187,34 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
     )
   }
 
-  const addressRegistryUrl =
-    overrides.addressRegistryUrl ??
-    firstEnv(
-      "ADDRESS_REGISTRY_URL",
-      "EXPO_PUBLIC_ADDRESS_REGISTRY_URL",
-      "VITE_ADDRESS_REGISTRY_URL",
-    ) ??
-    DEFAULTS.addressRegistryUrl
-
-  if (layer && overrides.addressRegistryUrl) {
-    throw new Error(
-      "--address-registry-url conflicts with a config profile: the profile supplies the addresses. " +
-        "Drop one.",
-    )
+  // Which oxide deployment this is talking to is deployment IDENTITY, not a local endpoint: it
+  // comes from the document and nothing overrides it. An env var that could move it would
+  // recreate the split it exists to prevent, and would strand `expectedGitSha` — a pin only
+  // describes the manifest it was published against. To point somewhere else on sandbox, edit
+  // the sandbox profile; the document stays the single knob.
+  const oxidePointer: EffectiveOxidePointer = {
+    manifestUrl: layer.oxide.manifestUrl,
+    version: layer.oxide.stack,
+    expectedGitSha: layer.oxide.expectedGitSha,
   }
-
-  // Which oxide deployment this is talking to is deployment IDENTITY, not a local endpoint, so in
-  // profile mode it comes from the document and nothing overrides it. An env var that could move it
-  // would recreate the split it exists to prevent, and would strand `expectedGitSha` — a pin only
-  // describes the manifest it was published against. To point somewhere else on sandbox, edit the
-  // sandbox profile; the document stays the single knob.
-  //
-  // Registry mode has no document, so it keeps the env var and the derivation, and both retire with
-  // it.
-  const oxidePointer: EffectiveOxidePointer = layer
-    ? {
-        manifestUrl: layer.oxide.manifestUrl,
-        version: layer.oxide.stack,
-        expectedGitSha: layer.oxide.expectedGitSha,
-      }
-    : {
-        manifestUrl:
-          firstEnv("OXIDE_MANIFEST_URL") ??
-          `${addressRegistryUrl}/oxide/${parsedNetwork.data === Network.SANDBOX ? "sandbox" : "testnet"}.json`,
-        version: firstEnv("OXIDE_MANIFEST_VERSION") ?? "v4",
-      }
 
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ??
       firstEnv("ENS_GATEWAY_URL", "EXPO_PUBLIC_ENS_GATEWAY_URL", "VITE_ENS_GATEWAY_URL") ??
       DEFAULTS.ensGatewayUrl,
-    addressRegistryUrl,
-    contractSource: layer ? { kind: "profile", snapshot: layer.snapshot } : { kind: "registry" },
+    snapshot: layer.snapshot,
     oxidePointer,
     // An RPC endpoint is infrastructure, not identity — wanting your own key or a local anvil is
     // legitimate, so this one keeps its override.
     l1RpcUrl:
-      overrides.l1RpcUrl ??
-      firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ??
-      layer?.l1RpcUrl ??
-      (parsedNetwork.data === Network.SANDBOX
-        ? "http://localhost:8545"
-        : "https://ethereum-sepolia-rpc.publicnode.com"),
+      overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
     // Identity, like the oxide pointer: pinned to the network the profile declares.
-    l1ChainId: layer?.l1ChainId ?? (parsedNetwork.data === Network.SANDBOX ? 31337 : 11155111),
+    l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
       overrides.aztecNodeUrl ??
       firstEnv("AZTEC_NODE_URL", "EXPO_PUBLIC_AZTEC_NODE_URL", "VITE_AZTEC_NODE_URL") ??
-      layer?.nodeUrl ??
-      NETWORK_NODE_URLS[parsedNetwork.data],
+      layer.nodeUrl,
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network: parsedNetwork.data,
