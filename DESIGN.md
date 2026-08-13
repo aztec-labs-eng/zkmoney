@@ -1,7 +1,7 @@
 # zk.money Wallet — Technical Design
 
-Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
-small fleet of Express services and oxide-provided L1 contracts.
+Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), with a small
+set of Express services and oxide-provided L1 contracts.
 
 - **Aztec SDK:** `v5.1.0`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
@@ -9,44 +9,44 @@ small fleet of Express services and oxide-provided L1 contracts.
   (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
   `l1-bridge` package is retired; deployed L1 contracts come from oxide manifests.
 - **This doc reflects branch `next`.** Cross-impl parity vectors and the selector-parity gates
-  referenced in some commits live on `mitch/match-oxide-interface` and are not yet on `next`.
+  referenced in some commits are on `mitch/match-oxide-interface` and are not yet on `next`.
 
 ---
 
 ## 1. High-Level Overview
 
-### What the product is
+### Product capabilities
 
 A privacy-preserving wallet that lets a user:
 
-1. Hold ERC-20 value as **private notes on Aztec L2** (BOLD, EURC, etc.).
+1. Store ERC-20 value as **private notes on Aztec L2** (BOLD, EURC, etc.).
 2. **Deposit from L1** by sending tokens to a counterfactual SIPA address resolved for the
    recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
    neither L1 gas nor L1 secrets.
 3. **Withdraw to L1** through the same portal.
-4. **Send to humans, not addresses** — via human-readable tags (`alice.zk.money`) or email.
+4. **Send using human-readable identifiers** such as tags (`alice.zk.money`) or email.
    Recipients claim via a zkJWT proof, or directly from the link itself.
-5. **Pay L2 fees without holding L2 gas** — via either a simple sponsor FPC or the Obsidion FPC,
+5. **Pay L2 fees without holding L2 gas** — via either SponsorFPC or the Obsidion FPC,
    which sponsors transactions in exchange for an App Attest-verified device approval (signed by the
    backend) or a zkPassport-cert-chain recursive proof.
 6. **Recover from a lost passkey** using the master secret key stored in iCloud Keychain.
 
-The wallet is "mobile-first": packaging treats the iOS app as the primary runtime. Backend services
-exist only to perform tasks that are either impossible from-device (L1 sweeping, tag DNS, email JWK
+The iOS app is the primary runtime. Backend services perform tasks that are not available on-device
+(L1 sweeping, tag DNS, email JWK
 rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate limiting).
 
-### What it is not
+### Product exclusions
 
 - **Not a custodian.** No backend has user signing keys. Every backend can refuse or delay service;
   none can move funds.
-- **Not a chain.** Aztec is the rollup. This repo wraps it.
+- **Not a chain.** Aztec provides the rollup. This repository integrates with it.
 - **Not Android.** iOS only today (18.4+, ARM64). The 18.4 floor exists because the wallet derives
   its MSK from WebAuthn PRF: PRF is absent below iOS 18 and its output can diverge on 18.0-18.3, so
   affected devices must not be able to install the app. A runtime gate
   (`wallet-mobile/src/platform/passkey/prfOsFloor.ts`) enforces the same floor before any passkey
-  create/recover as a backstop.
+  create/recover as a secondary check.
 
-### Major moving parts
+### System components
 
 | Part                             | Role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,8 +54,8 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 | `@obsidion/contracts`            | Noir contract sources + codegen output + `ContractService` artifact loader.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `@obsidion/sdk`                  | Direct contract callers plus oxide L1 read/ABI helpers used by wallet tests and withdrawal finalization: `ObsidionAccountEntrypoint`, `TokenService`, `PaylinkService`, `ClientFeeService`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK + mobile UI to drive proving-stage UI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `packages/backend/*`             | Express services (address-registry, account-service — plus `config-service`, the address-registry successor serving per-profile config documents, §5.3) plus deployment scripts and, for local sandbox parity, the vendored `oxide-relayer` + `resolver-service` (the SIPA-deposit sweep + L2→L1 withdrawal finalization runner — production is oxide-hosted — and the CCIP deposit-address gateway; run from source, not workspace members — §3.5) and a sandbox-only mock TEE/enclave (`mock-oxide-tee`, §3.5). The ens-gateway, bridge-relayer, and l1-bridge packages are retired; dev/staging service and CI wiring for them is removed. |
+| `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK and mobile UI to update the proving-stage UI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/backend/*`             | Express services (address-registry, account-service — plus `config-service`, the address-registry successor serving per-profile config documents, §5.3) plus deployment scripts and, for local sandbox parity, the vendored `oxide-relayer` + `resolver-service` (the SIPA-deposit sweep + L2→L1 withdrawal finalization runner — production is oxide-hosted — and the CCIP deposit-address gateway; run from source, not workspace members — §3.5) and a sandbox-only mock TEE/enclave (`mock-oxide-tee`, §3.5). The ens-gateway, bridge-relayer, and l1-bridge packages are retired; their development and staging service configuration and CI jobs are removed. |
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `packages/web-wallet`            | Launch-campaign browser wallet (React + Vite): full PXE in the browser over an OPFS-sqlite store, passkey-PRF auth, X-gated onboarding, sponsored paylinks, SIPA deposits (§3.8).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -65,8 +65,8 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 
 ## 2. Core Protocol
 
-This section describes every flow end-to-end: who signs what, what is checked, and where trust
-lives. Edge cases are called out inline.
+This section describes every flow end-to-end: who signs what, what is checked, and the trust
+boundaries. It includes edge cases inline.
 
 ### 2.1 Account model — `ObsidionAccountAlpha`
 
@@ -81,11 +81,11 @@ delegated to module contracts and cost ~107k extra gates per tx).
 | `entrypoint_with_intent`                                             | Tx that also authorizes an authwit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `entrypoint_setup`                                                   | First tx of an account: initializes + enables first key + validates sig.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `entrypoint_setup_with_intent`                                       | Setup + authwit in one call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `entrypoint_setup_intents_only(intent_hashes, pub_key_x, pub_key_y)` | Sponsored-onboarding constructor: initializes the account, enables the key, and authorizes an intent batch — and executes NOTHING. Dispatched by a sponsoring FPC as a `ByClass`-whitelisted call (§2.2.3); the no-payload shape is what makes it whitelistable — a sponsor cannot be made to pay for caller-chosen calls through it. Signature: the intents-only hash, as in `authorize_intents`.                                                                                                                                                                                                                                                                                                                             |
+| `entrypoint_setup_intents_only(intent_hashes, pub_key_x, pub_key_y)` | Sponsored-onboarding constructor: initializes the account, enables the key, and authorizes an intent batch without executing calls. Dispatched by a sponsoring FPC as a `ByClass`-whitelisted call (§2.2.3); the no-payload shape makes it whitelistable because a caller cannot use it to make the sponsor pay for arbitrary calls. Signature: the intents-only hash, as in `authorize_intents`.                                                                                                                                                                                                                                                                                                                             |
 | `entrypoint_cancel`                                                  | Cancel an in-flight mempool tx by burning its `tx_nonce`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `enable_key(x, y)`                                                   | Add a new pubkey post-initialization; self-call only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `recover_account(...)`                                               | Re-enable a fresh pubkey by proving knowledge of the master secret key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `authorize_intents(intent_hashes)`                                   | Authorize an intent batch when the account is NOT the tx entrypoint (FPC-sponsored mode, §2.2.3): verifies one signature over `poseidon2_with_separator(intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)` (length-domain-separated from the 5-element combined form) and writes the same `intents_hashes` batch note as `entrypoint_with_intent`, so `verify_private_authwit` works unchanged. Deliberately not msg_sender-gated (the caller is the sponsoring FPC; authorization is the signature) and deliberately NOT initialization-checked: pre-init there are no enabled keys, so `validate_normal` is the gate. Under an FPC entrypoint this is dispatched as a `ByClass`-whitelisted batch call, built client-side (§2.2.3). |
+| `authorize_intents(intent_hashes)`                                   | Authorize an intent batch when the account is not the tx entrypoint (FPC-sponsored mode, §2.2.3): verifies one signature over `poseidon2_with_separator(intent_hashes, DOM_SEP__SIGNATURE_PAYLOAD)` (length-domain-separated from the 5-element combined form) and writes the same `intents_hashes` batch note as `entrypoint_with_intent`, so `verify_private_authwit` works unchanged. It is not msg_sender-gated because the caller is the sponsoring FPC and the signature provides authorization. It does not check initialization because no keys are enabled before initialization, so `validate_normal` enforces the requirement. Under an FPC entrypoint this is dispatched as a `ByClass`-whitelisted batch call, built client-side (§2.2.3). |
 
 **Storage:**
 
@@ -100,7 +100,7 @@ delegated to module contracts and cost ~107k extra gates per tx).
 | ---------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `WEB_AUTHN` (P-256, domain-bound to `auth.zk.money`) | Production.                                                                       |
 | `ECDSA_K256`                                         | Test mode (`EXPO_PUBLIC_IS_TEST_ACCOUNT=true`) — no biometrics, used for Maestro. |
-| `SCHNORR`, `MULTISIG`                                | Reserved; not wired in alpha.                                                     |
+| `SCHNORR`, `MULTISIG`                                | Reserved; not implemented in alpha.                                               |
 
 **Witness layout (inline verifier):**
 
@@ -113,14 +113,14 @@ delegated to module contracts and cost ~107k extra gates per tx).
 The account verifies the signature directly against the witness pubkey, then asserts that pubkey is
 enabled (its `key_id` exists in `enabled_keys`).
 
-**Edge case: setup vs entrypoint.** `entrypoint_setup` is the _only_ path that can flip
+**Edge case: setup vs entrypoint.** `entrypoint_setup` is the only path that can set
 `is_initialized` and enable the first key. Subsequent calls to `entrypoint_setup` will fail because
 `is_initialized` cannot be written twice. There is a matching `recover_account_setup` for accounts
 that were never initialized — needed because a user can lose their passkey before ever sending a tx.
 
 #### 2.1.1 Recovery via master-secret-key derivation
 
-Problem: passkeys are domain-bound. If `auth.zk.money` is unreachable (or the user's iCloud Keychain
+Passkeys are domain-bound. If `auth.zk.money` is unreachable (or the user's iCloud Keychain
 doesn't have the passkey on a new device), the user cannot sign. They _can_, however, still have the
 master secret key (stored in iCloud Keychain on the original device; the master key has its own
 backup path).
@@ -149,7 +149,7 @@ Step 2 transitively proves knowledge of the master secret: only someone who can 
 **Trust assumption:** the master secret never leaves the device. The mobile app gates reads of it
 behind Face ID with a device-passcode fallback (`MobileAlphaAuthService` → `SecureKeys.*` JSI
 bindings → iOS Keychain), so the MSK stays reachable when Face ID is unavailable or not enrolled. In
-test mode it sits in plain `AsyncStorage` — that is why a release build refuses to run with
+test mode it is stored in plain `AsyncStorage` — that is why a release build refuses to run with
 `IS_TEST_ACCOUNT=true`.
 
 ### 2.2 Fee payment
@@ -157,15 +157,15 @@ test mode it sits in plain `AsyncStorage` — that is why a release build refuse
 L2 transactions pay fees in "fee juice". The wallet uses one of two fee-payment contracts (FPCs),
 chosen at tx-build time by `ClientFeeService`.
 
-#### 2.2.1 SponsorFPC (simple)
+#### 2.2.1 SponsorFPC
 
-The vanilla Aztec sponsor pattern. The FPC pays fees unconditionally on behalf of any caller. Used
-in dev/simulator mode and as a fallback. Configured via `EXPO_PUBLIC_USE_SPONSOR_FPC=true`. NEVER TO
-BE AVAILABLE IN PRODUCTION
+The standard Aztec sponsor pattern. The FPC pays fees unconditionally on behalf of any caller. It is
+used in development and simulator mode as a fallback. Configure it with
+`EXPO_PUBLIC_USE_SPONSOR_FPC=true`. Do not enable it in production.
 
 #### 2.2.2 ObsidionFPC with `fee_entrypoint_sponsor_zk`
 
-Goal: same outcome, no backend in the loop. The device proves it owns a Grumpkin private key bound
+This provides the same outcome without a backend. The device proves that it owns a Grumpkin private key bound
 to a zkPassport-attested certificate chain rooted in a trusted CA.
 
 Per-tx the FPC verifies:
@@ -178,21 +178,22 @@ Per-tx the FPC verifies:
 6. Grumpkin pubkey is on-curve.
 7. Date freshness: `date == pack_date(anchor_date)` and within 1 hour.
 8. Schnorr signature over `Poseidon2WithSeparator([date, tx_index, tpkMHash], selector)` with the
-   user's Grumpkin pubkey (noir-lang/schnorr v0.4.0 Poseidon2-challenge scheme; signature travels as
+   user's Grumpkin pubkey (noir-lang/schnorr v0.4.0 Poseidon2-challenge scheme; the signature uses
    the `[Field; 4]` s/e limb encoding of TS `SchnorrSignature.toLimbFields()`).
 9. Emit the same nullifier shape for replay protection.
 
 Two entrypoint shapes:
 
-- `fee_entrypoint_sponsor_zk` — user's account is at the top of the stack and drives execution; FPC
+- `fee_entrypoint_sponsor_zk` — the user's account is the transaction entrypoint and controls execution; FPC
   pays in setup phase.
 
 #### 2.2.3 ClaimFPC — NameClaim-gated campaign sponsorship (web wallet)
 
-For clients without App Attest (the web wallet), a SEPARATE campaign FPC
+For clients without App Attest (the web wallet), a separate campaign FPC
 (`packages/contracts/contracts/fee_paying/claim_fpc/`) sponsors fees, leaving ObsidionFPC's deployed
-App-Attest surface untouched. The FPC itself is the tx entrypoint (`from: NO_FROM`,
-`maybe_msg_sender() == none`) and controls the whole callstack — the griefing defense.
+App-Attest interface unchanged. The FPC itself is the tx entrypoint (`from: NO_FROM`,
+`maybe_msg_sender() == none`) and controls the complete call stack. This prevents callers from
+adding unauthorized calls.
 
 **Eligibility (`subscribe_with_name_claim`)** is chained from public L1 artifacts, verified
 in-circuit (6 keccaks + 2 secp256k1 verifies, `src/eligibility.nr` replicates the L1 bytes exactly):
@@ -203,38 +204,38 @@ ERC-1167 clone-with-immutable-args, salt 0, byte-for-byte
 `OxideAccountFactory.predictAccountAddress`); the domain owner's EIP-712 signature over
 `NameClaim{name_hash, oxide_account, nonce, deadline}` is verified against the Registry's domain
 separator; and a bootstrap-key signature over `keccak("OBSIDION_L2_BINDING_V1" ‖ l2_address)` binds
-THIS L2 account. `deadline` is signed data only, never enforced — after a rollup-version migration
+the specified L2 account. `deadline` is signed data only and is not enforced because, after a rollup-version migration,
 the witness set must still reconstruct from the master secret + public L1. Nullifier:
 `poseidon2([oxide_account], DOM_SEP__CLAIM_SUBSCRIPTION)` — one subscription per claimed account per
 rollup version. The claiming tx mints the user's `SubscriptionNote{uses}` in the setup phase, so the
 note is non-revertible together with the claim nullifier — a reverting whitelisted call cannot burn
-the one-per-account claim without minting the subscription. Account onboarding is NOT
+the one-per-account claim without minting the subscription. Account onboarding is not
 an FPC concern: the FPC knows nothing about accounts (no typed imports, no key forwarding) — the
-batch simply includes a client-built call to the account class's no-payload setup constructor
+batch includes a client-built call to the account class's no-payload setup constructor
 `entrypoint_setup_intents_only` (§2.1), whitelisted `ByClass`, followed by the sponsored calls it
 authorized. Only the no-exec setup variant is ever whitelisted — the payload-executing
-`entrypoint_setup_with_intent` is not, so a claimer cannot smuggle self-chosen calls onto the
-sponsor's dime. A fresh user's first-ever tx initializes the account AND executes its first
+`entrypoint_setup_with_intent` is not, so a claimer cannot add arbitrary calls for the sponsor to
+pay for. A new user's first transaction initializes the account and executes its first
 sponsored batch, with zero funds.
 
 **`sponsor`** (follow-up txs) calls shared
 `consume_subscription` — pops the user's `SubscriptionNote` (the note itself is the identity
 binding: only the owner's PXE can produce it, so quota-burning on someone else's behalf is
-structurally impossible) and the note chain is also the rate limiter: the note carries
+structurally impossible) and the note chain is also the rate limiter: the note contains
 `{uses, refilled_at}`, each use re-mints `uses-1`, and an exhausted note refills to
 `config.max_daily_tx` once `config.refill_period` seconds of chain time have passed since
-`refilled_at` (anchor-timestamped; a popped note only exists in anchors at or after its insertion,
-so the elapsed check cannot be gamed with a stale anchor). Pure refresh lives in
+`refilled_at` (anchor-timestamped; a popped note exists only in anchors at or after its insertion,
+so a stale anchor cannot bypass the elapsed-time check). Pure refresh is implemented in
 `notes.nr::refresh_subscription_note`. No client-side state, no date argument, no per-day nullifier
 for the subscription itself — the client passes nothing and there is nothing to reset. `sponsor`
-caps tx expiration at anchor+TTL for mempool hygiene; the SIPA broadcast tightens that to epoch-day
+caps transaction expiration at anchor+TTL to limit mempool retention; the SIPA broadcast tightens that to epoch-day
 freshness from inside the batch (`set_expiration_timestamp` keeps the minimum, so the two compose).
 
-**Which entrypoint a batch rides is a question for the chain, not for client state.** Three facts
-gate a sponsored tx and they are orthogonal: the L1 name claim (permanent, per tag), the L2 account
-initialization (per account, `getIsInitialized()`), and the subscription (per **ClaimFPC INSTANCE**
-per account, since the notes live in the deployed contract's storage — a redeployed FPC leaves every
-existing user unsubscribed at once). `has_subscription(user)` is the utility that answers the third;
+**Chain state determines the entrypoint for a batch.** Three independent conditions control a
+sponsored transaction: the L1 name claim (permanent, per tag), the L2 account
+initialization (per account, `getIsInitialized()`), and the subscription (per **ClaimFPC instance**
+and account). The notes are stored in the deployed contract, so redeploying the FPC removes every
+existing user's subscription. `has_subscription(user)` returns the third value;
 it is deliberately separate from `get_subscription_uses`, whose `0` means either "no note" or "note
 exhausted until refill", and subscribing over a live note re-nullifies a spent nullifier and
 reverts. The eligibility witness is not a fourth fact but a derivation: `nonce`/`deadline`/signature
@@ -244,12 +245,11 @@ master key per call, so `readNameClaimLog` (sdk) rebuilds it from L1 whenever th
 costs one log query, not the account's sponsored fees. The cache is never cleared on a successful
 subscribe: the nullifier is siloed by the FPC's address, so the same artifacts subscribe again on
 the next instance. Reading L1 rather than replaying account-service's `domain_claims` ledger keeps
-fee eligibility off the trusted-server path.
+fee eligibility independent of the trusted server.
 
 **Config is fixed at `configure` time; there is no admin surface.** The DEPLOY carries no config at all — the constructor's only argument is the poseidon2 hash of an operator password, so the address is fully deterministic: universal deploy (zero deployer) at the fixed versioned `CLAIM_FPC_SALT` (sdk `claimFpcRefuel.ts`), computable offline from (artifact, salt, password hash). That is what breaks the circular dependency with oxide's skim pool: the pool needs the FPC's address at ITS deploy time, while our config needs oxide's addresses — so the address is handed over first and the config lands later. `configure(password, config)` is the one-shot enable: a PRIVATE entrypoint proves knowledge of the password preimage against the committed hash (private so the password never appears in calldata — a public check could be front-run with a hostile config, permanently bricking the deterministic address, since config is one-config-ever) and enqueues the `#[only_self]` public `_configure`, which stores the one `PublicImmutable<Config>` (WithHash-backed: a private read is ONE historical storage proof); the initialization nullifier makes a second configure revert, and until the first one lands every entrypoint fails its config read, so a deployed-but-unconfigured FPC is inert (`is_configured` is the utility deploy tooling gates on). Each entrypoint reads that config. The config carries the L1 constants (domain owner, Registry domain separator halves, factory + implementation addresses), SIPA pins, `max_daily_tx` + `refill_period` (the per-window allowance and its length; 86400s in production, short in test deployments), fee-per-gas ceilings, and one `policy_root`. The sponsorable-call policy itself is a public canonical manifest stored in the address-registry record, not secret or trusted mutable state. It is a fixed-depth binary Poseidon2 tree with 64 leaves (`depth = 6`): each real leaf commits `[kind, target, selector, max_fee]` under leaf separator `1239`, unused leaves are the canonical zero/empty entry, and internal nodes hash `[left, right]` under separator `1240`. Moving the entries out of `Config` removes their constructor public-data writes—the original eight-entry struct exceeded Aztec's transaction storage-write ceiling—while preserving atomic immutability because changing any entry changes the root and therefore requires deploying and funding a new FPC.
 
-Every non-empty call carries a `PolicyMerkleProof{entry, leaf_index, sibling_path[6]}` plus the existing `ClassWitness`. The contract constrains `leaf_index < 64`, recomputes the root bottom-up according to the index bits, and requires equality with `config.policy_root` before interpreting the committed entry as `ByAddress(target, selector)`, `ByClass(class_id, selector)` (the `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and fresh account instances), or `BySelf(selector)`—a call back into the FPC's own `#[only_self]` code, where the target is the FPC by definition and `entry.target` must be zero. Each committed entry carries its own `max_fee` (the batch cap is the contract's own `CLAIM_FPC_OVERHEAD_GAS` — the
-entrypoint's overhead, an `#[abi(fpc_gas)]` global in `claim_fpc/src/main.nr` pinned to the protocol's metering constants by the contract's `overhead_gas_matches_metering` nargo test — priced at the config's `max_fee_per_{da,l2}_gas` and charged once per batch, plus the SUM of the matched entries' MARGINAL max_fees, so each call brings its own budget, batches compose, and no batch pays the overhead twice; asserted in private so an over-limit tx cannot even be proven. The overhead is a property of the FPC's code, not a deploy input: a config carries only the price, never the gas). **The cap bounds what a tx DECLARES** — `(gas_limits + teardown_gas_limits) × max_fees_per_gas` — not what it spends, so a sponsored send has to declare the same inventory the ceilings were derived from: `claimFpcSponsoredFee(innerCalls)` (sdk) sums `CLAIM_FPC_OVERHEAD_GAS` plus each batched call's marginal into the tx's `gasLimits` and lets the wallet price them, and `ObsidionWallet.sendTx` forwards those limits into its gas-estimation pre-simulation, where the assert also runs. Left to upstream defaults a send declares the network's per-tx admission ceiling and an estimation pass three times `MAX_PROCESSABLE_L2_GAS` — 5–12× the tightest ceiling at testnet fees, i.e. every sponsored flow rejected at any base fee, which is exactly what happened when the derived ceilings replaced a uniform 1e21. With the inventory declared, the assert reduces to the comparison it is meant to be: the tx's fee-per-gas against the config's, so the headroom is `max_fee_per_l2_gas / (padded min fee)` (~3× on testnet today) and sponsorship pauses — by design — only when a sustained base-fee spike closes it. Every non-empty call in the
+Every non-empty call includes a `PolicyMerkleProof{entry, leaf_index, sibling_path[6]}` plus the existing `ClassWitness`. The contract constrains `leaf_index < 64`, recomputes the root from the index bits, and requires equality with `config.policy_root` before interpreting the committed entry as `ByAddress(target, selector)`, `ByClass(class_id, selector)` (the `ClassWitness{class_id, salted_initialization_hash, public_keys}` proves `target == AztecAddress::compute_from_class_id(...)`, covering per-link paylink escrows and new account instances), or `BySelf(selector)` (a call into the FPC's own `#[only_self]` code, where the target is the FPC and `entry.target` must be zero). Each committed entry has its own `max_fee`. The batch cap is the FPC's `CLAIM_FPC_OVERHEAD_GAS`, an `#[abi(fpc_gas)]` global in `claim_fpc/src/main.nr` checked against the protocol's metering constants by the contract's `overhead_gas_matches_metering` nargo test. The overhead is priced at the config's `max_fee_per_{da,l2}_gas` and charged once per batch. The cap adds this overhead to the sum of the matched entries' marginal `max_fee` values. Each call has its own budget, and no batch pays the overhead twice. The contract asserts the limit privately, so an over-limit transaction cannot be proven. The overhead is a property of the FPC code, not a deployment input: the config contains only the price, not the gas amount. **The cap applies to declared transaction gas:** `(gas_limits + teardown_gas_limits) × max_fees_per_gas`. It does not apply to actual gas use. A sponsored send must therefore declare the gas values used to derive the ceilings. `claimFpcSponsoredFee(innerCalls)` (sdk) adds `CLAIM_FPC_OVERHEAD_GAS` and each batched call's marginal value to the transaction's `gasLimits` and lets the wallet price them. `ObsidionWallet.sendTx` passes those limits to its gas-estimation pre-simulation, where the assertion also runs. With upstream defaults, a send declares the network's per-transaction admission ceiling and an estimation pass three times `MAX_PROCESSABLE_L2_GAS`. At testnet fees, this is 5–12 times the tightest ceiling and rejects every sponsored flow at any base fee. This occurred when the derived ceilings replaced the previous uniform value of 1e21. With explicit gas values, the assertion compares the transaction's fee per gas with the config limit. The allowed ratio is `max_fee_per_l2_gas / (padded min fee)` (about 3 times on testnet today). Sponsorship pauses when a sustained base-fee increase reaches that limit. Every non-empty call in the
 `MAX_SPONSORED_CALLS = 4` batch must match its supplied committed entry; dispatch is a pure ordered loop (public via
 calldata hash, private via args hash; `hide_msg_sender` rejected — consumers must see the FPC as
 `msg_sender` for `verify_private_authwit`). Nothing is special-cased: the account's
@@ -273,34 +273,34 @@ Note tagging is TS-side (`sendMessagesAs`), never `set_sender_for_tags` (removed
 SDK-side, `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts` builds the `NO_FROM`
 `ExecutionPayload`s (over the shared call-batch/capsule helpers in `sponsoredCall.ts`: Noir
 `FunctionCall` structs with `HashedValues` preimages on `extraHashedArgs`, the intents-only
-signature hash, the `CAPSULE_SLOT` intent capsule). It parses the public manifest, rebuilds all 64 leaves and the root, precomputes the six-sibling witnesses, selects the matching `ByAddress` / `ByClass` / `BySelf` leaf for each call, and rejects an unknown call before simulation; the contract remains the authority and rejects a forged entry, fee, index, or path. Binding usage requirement: `NO_FROM` sends carry
-EMPTY PXE note scopes by default and the note store returns zero notes for an empty scope set —
-callers must pass `additionalScopes: [fpc, user]` or every note read in the tx silently sees
-nothing. `NO_FROM` is a first-class sender in `ObsidionWallet.sendTx`: it rides the SAME single-sim
+signature hash, the `CAPSULE_SLOT` intent capsule). It parses the public manifest, rebuilds all 64 leaves and the root, precomputes the six-sibling witnesses, selects the matching `ByAddress` / `ByClass` / `BySelf` leaf for each call, and rejects an unknown call before simulation; the contract remains the authority and rejects a forged entry, fee, index, or path. Binding usage requirement: `NO_FROM` sends use
+empty PXE note scopes by default and the note store returns zero notes for an empty scope set —
+callers must pass `additionalScopes: [fpc, user]` or every note read in the transaction returns no
+notes. `ObsidionWallet.sendTx` supports `NO_FROM` as a sender. It uses the same single-simulation
 pipeline as account sends (`simulateTxAssumingSynced` and `buildSendRequest` dispatch to upstream's
-`DefaultEntrypoint`; staged `finalize`, gas-delta enforcement, and the parked-prove machinery apply
-uniformly; pending-record persistence is skipped — no user fee leg to bump on a sponsored batch).
-This is load-bearing for the sponsored×TEE composition: `buildSponsoredTeeOperation` (sdk) assembles
+`DefaultEntrypoint`; staged `finalize`, gas-delta enforcement, and delayed proving apply
+uniformly; pending-record persistence is skipped because a sponsored batch has no user fee leg to increase).
+The sponsored×TEE composition depends on this behavior: `buildSponsoredTeeOperation` (sdk) assembles
 TEE-attested asserted-token operations as ClaimFPC batches (`[account auth, op, publish_da]` — the
 token's randomness index is transient-storage-backed, so no reset call opens the batch — capsules
-riding the payload via `buildClaimSponsorPayload`'s `extraCapsules`), and NO_FROM sends ride the
-SAME staged single-sim finalizer as account sends, so the sponsored batch publishes DA and its
+are included in the payload through `buildClaimSponsorPayload`'s `extraCapsules`), and NO_FROM sends use the
+same staged single-simulation finalizer as account sends, so the sponsored batch publishes DA and its
 minted notes stay discoverable (`packages/sdk/test/fpc/claimFpcAssertedTee.test.ts` proves sponsored
 create + claim of a real-token paylink, single sim each).
 
-Status: sandbox e2e green (`packages/sdk/test/fpc/claimFpc.test.ts`, synthetic
-domain-owner/bootstrap identity): claim + account setup + first transfer in ONE sponsored tx,
+Status: sandbox end-to-end tests pass (`packages/sdk/test/fpc/claimFpc.test.ts`, synthetic
+domain-owner/bootstrap identity): claim + account setup + first transfer in one sponsored transaction,
 sponsor decrementing the note allowance, negative paths (exhausted allowance refusing then refilling
-after the window, non-whitelisted call rejected by the SDK, a forged inclusion witness rejected by ClaimFPC, tampered claim signature), and SPONSORED DIRECT-PAYLINK
-CREATION **and CLAIMING** via the `ByClass` whitelist — the batch dispatches `deposit` / `claim` on
+after the window, non-whitelisted call rejected by the SDK, a forged inclusion witness rejected by ClaimFPC, tampered claim signature), and sponsored direct-paylink
+creation and claiming via the `ByClass` whitelist. The batch dispatches `deposit` / `claim` on
 a counterfactual escrow whose address is proven in-circuit from the class witness; on creation the
 escrow pulls funding from the user through the collapsed authwit, and the sdk e2e then claims the
 same link back through a second sponsored batch. To make creation sponsorable,
 `PaylinkDirect.deposit` takes an explicit `sender` (the funding account; refund rights bind to it)
 and delegates authorization entirely to the token's standard gate on the pull: a self-created link
-(account entrypoint, msg_sender == sender) needs nothing, a sponsored one (msg_sender is the FPC)
-consumes the sender's authwit — ONE flow, no zero-address branch. `PaylinkService` injects the
-creator as `sender`. To make CLAIMING sponsorable, `PaylinkDirect.claim` takes an explicit
+(account entrypoint, msg_sender == sender) needs no authwit; a sponsored one (msg_sender is the FPC)
+consumes the sender's authwit. Both use the same flow with no zero-address branch. `PaylinkService` injects the
+creator as `sender`. To make claiming sponsorable, `PaylinkDirect.claim` takes an explicit
 `recipient` (the payout target) instead of paying `msg_sender` — which would have paid the FPC on a
 sponsored claim — and the claim is authorized BY the recipient via
 `#[authorize_once("recipient", "authwit_nonce")]`: a self-claim (account entrypoint, msg_sender ==
@@ -308,89 +308,89 @@ recipient) needs no authwit and passes `authwit_nonce = 0` (the macro asserts ze
 path); any other callstack (a sponsoring FPC, a wrapper) consumes the recipient's authwit over a
 fresh-nonce'd call, so a foreign callstack cannot redirect the payout to an unconsenting address —
 and the nonce makes each such authorization single-use, so a claim authwit cannot be replayed for a
-later call on the same account. The sponsored claim batch therefore carries `authorize_intents` over
-the claim intent — a unique NON-empty set; an empty-intents authorization must never ride a second
+later call on the same account. The sponsored claim batch therefore includes `authorize_intents` over
+the claim intent — a unique non-empty set; an empty-intents authorization must not be included in a second
 batch for the same account, because `authorize_intents` initializes the intents-hash note slot and
 the empty set is a constant (collides with the setup-only onboarding batch as "Existing nullifier").
 `claim` is whitelisted `ByClass` (the deploy pipeline's config builder + sdk fixture; the whitelist
 is deploy-time immutable — `--force` redeploys), the paylinkDirect class-id pin in `@obsidion/core`
 is refreshed for the new artifact, and `PaylinkDirectClaimService` passes the recipient.
-`PaylinkEmail.deposit` takes the SAME explicit `sender` (same authwit-gated pull, same one-flow
-shape), so email-locked CREATION is sponsorable too: its `deposit` gets a `ByClass` policy entry at
+`PaylinkEmail.deposit` takes the same explicit `sender` (same authwit-gated pull and flow
+shape), so email-locked creation is also sponsorable: its `deposit` gets a `ByClass` policy entry at
 the direct deposit's budget (identical note + pull shape) and the paylinkEmail class-id pin is
 refreshed for the new artifact. `PaylinkEmail.refund_pre_claim` / `refund_post_claim` take the same
 `sender` + `#[authorize_once]` treatment — `execute_refund` still binds the payout to the note's
 sender_hash, so the authwit adds consent without widening who can be paid — and `refund_post_claim`
 gets a `ByClass` policy entry at the claim budget (same escrow-note spend, one timestamp check
 instead of two + the registry view; `claimFpcCallGas` mirrors the mapping client-side). The grace
-refund keeps the treatment but NOT a policy entry: web deposits open immediately (no grace window
+refund keeps the treatment but has no policy entry: web deposits open immediately (no grace window
 exists to refund in) and mobile grace refunds are fee-paying, so an entry would be unused sponsored
-surface. Email refunds matter more than direct's: a direct creator can always sponsored-claim their
+action. Email refunds matter more than direct's: a direct creator can always sponsored-claim their
 own link back, but an email escrow with a mistyped address is claimable by nobody, and the web
-account has no fee rail — the sponsored refund is its only exit.
-`PaylinkEmail.claim` gets the SAME recipient treatment: it drops
+account has no other fee-payment path, so the sponsored refund is its only recovery method.
+`PaylinkEmail.claim` uses the same recipient treatment: it removes
 the separate `caller` arg — the zkJWT proof is verified with `recipient` in the caller slot, so
-the proof binding and the payout target are structurally one value — and is authorized BY the
+the proof binding and the payout target are structurally one value — and is authorized by the
 recipient via the same `#[authorize_once("recipient", "authwit_nonce")]` (self-claim passes nonce
 0; a sponsored claim consumes the recipient's authwit over the fresh-nonce'd call). It gets a
-`ByClass` policy entry with its OWN budget: the structural spend matches the direct claim, but the
-tx enqueues a THIRD public call (the bound OidcKeyRegistry's `assert_valid` view, carrying the
+`ByClass` policy entry with its own budget: the structural spend matches the direct claim, but the
+transaction enqueues a third public call (the bound OidcKeyRegistry's `assert_valid` view, including the
 JWK/AUD allowlist check + iat freshness) with its own measured AVM residual —
-`worstPaylinkClaimMarginal` takes the public-call count and the email flavor's measured bare tx
+`worstPaylinkClaimMarginal` takes the public-call count and the email type's measured bare transaction
 (`sponsor[authorize_intents,paylink_email.claim]` in the gas table; the `+publish_da` shape is the
-dominance canary). Wallet-side, both flavors name their claim `claim`; `claimFpcCallGas`
-disambiguates by the zkJWT vkey+proof riding the email claim's flattened args. The zkJWT vkey the
+maximum-cost check). In the wallet, both paylink types name their claim `claim`; `claimFpcCallGas`
+disambiguates by the zkJWT vkey and proof included in the email claim's flattened args. The zkJWT vkey the
 claim sends is pinned beside its hash (`ZKJWT_VK_BASE64` in `@obsidion/core/constants`, written by
 the same `refreshZkJwtVkeyHash` bb output as `ZKJWT_VKEY_HASH` and the committed binary vk; Check D
-enforces all three agree; sdk `getZkJwtVkey()` hash-checks on first use) — shipping the key spares
-clients bb.js's `getVerificationKey`, which costs a second prove.
+enforces all three agree; sdk `getZkJwtVkey()` hash-checks on first use). Including the key prevents
+clients from calling bb.js's `getVerificationKey`, which costs as much as a second proof.
 
-The web wallet runs the sponsored rail for real over the SAME `PaylinkService` as mobile: the
-ClaimFPC-sponsored, TEE-attested create/claim orchestration lives in
+The web wallet uses the sponsored fee path through the same `PaylinkService` as mobile. The
+ClaimFPC-sponsored, TEE-attested create and claim process is implemented in
 `PaylinkService.createSponsoredPaylink` / `claimSponsoredPaylink` (each wrapping
 `buildSponsoredTeeOperation` — create resolves the funding-pull note via
 `account.makeSpendMetadataResolver()`, claim via the escrow-keyed
-`makePaylinkSpendMetadataResolver`), an additive convergence that leaves mobile's self-paid
-`createPaylinkContract` / `claimPaylink` byte-for-byte untouched. `createSponsoredPaylink` covers
-both flavors: an optional `email` arg (address + OidcKeyRegistry address + zkJWT vkey hash) flips
-the escrow to `paylinkEmail`, routing the deposit args through the flavor processor; the web
-NewLink screen exposes it as "Require email to claim" and the fragment carries the flavor + email
+`makePaylinkSpendMetadataResolver`). These added methods leave mobile's self-paid
+`createPaylinkContract` / `claimPaylink` byte-for-byte unchanged. `createSponsoredPaylink` covers
+both paylink types: an optional `email` argument (address, OidcKeyRegistry address, and zkJWT vkey hash) selects
+the `paylinkEmail` escrow and passes the deposit arguments through the corresponding processor; the web
+NewLink screen exposes it as "Require email to claim" and the fragment includes the paylink type and email
 hint, and an optional `from_claimable` opens a grace window (default 0 = claimable immediately).
-`claimSponsoredPaylink` covers both flavors too: an email claim passes `options.zkProof` (a
-claimer-bound zkJWT proof) and the method builds the proof-carrying claim interaction with the
+`claimSponsoredPaylink` supports both paylink types: an email claim passes `options.zkProof` (a
+claimer-bound zkJWT proof) and the method builds the claim interaction that includes the proof with the
 recipient + fresh authwit nonce appended. The web /link view claims email links in the browser
-when a Google OAuth client is configured: the proof comes from an encrypted cache
+when a Google OAuth client is configured. The proof uses either an encrypted cache
 (`ZkJwtStorage` over an MSK-derived WebCrypto AES-GCM `EncryptedStorageAdapter`, key domain
-`zkjwt-store`) or fresh — a Google OIDC id_token popup whose `nonce` is
+`zkjwt-store`) or a new Google OIDC id_token from a popup whose `nonce` is
 `poseidon2(preimage, claimer address)` (same relay-through-localStorage shape as the X popup;
-COOP severs `window.opener`), then witness + UltraHonk proof in the browser
+COOP removes access to `window.opener`), followed by the witness and UltraHonk proof in the browser
 (`zkJwtProver.ts`, the ACVM/noirc_abi WASM `web/` entrypoints + bb.js `noir-recursive`, mirroring
-the SIPA resolution prover). Both claim surfaces guard against a wrong-account sign-in before the
-prove: the Google request carries the link's email hint as `login_hint` (pre-selecting the right
+the SIPA resolution prover). Both claim interfaces reject a wrong-account sign-in before generating the
+proof: the Google request includes the link's email hint as `login_hint` (pre-selecting the right
 account in the chooser), and the sdk's `assertJwtEmailMatchesCommitment` hashes the id_token's
-email against the link's commitment, failing fast with a named-email error instead of after a
-wasted prove (the circuit still enforces the match authoritatively). Apple stays app-only on web:
+email against the link's commitment and returns a named-email error before generating the
+proof (the circuit still enforces the match). Apple remains app-only on web:
 its email-scoped flow requires `response_mode=form_post` — a server endpoint this stack doesn't
-have — so an unconfigured deployment (and any non-Google-account email) still hands off to the app.
-`refundSponsoredPaylink` (email-only, mirroring the claim leg with the refund intent)
-backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
-created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
+have — so an unconfigured deployment (and any non-Google-account email) still opens the app.
+`refundSponsoredPaylink` (email-only, using the refund intent instead of the claim intent)
+supports the /link view's creator-side "Reclaim funds" action. It is offered once an email link this device
+created remains unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
 only refund window; the stored create row supplies creator identity and expiry, looked up by link
-secret PLUS flavor — the deterministic `(masterSecret, day, n)` key derivation is flavor-blind and
-its free-slot check is per-flavor address, so a direct and an email link created the same day share
-a secret. An expired creator link takes the reclaim affordance over the claim CTA, since its claim
-window is over). The browser-side wiring — config resolution, the X-session popup, the paylink/SIPA
-glue, the PXE boot chain, the vite plugins, the Playwright e2e — is §3.8.
+secret and paylink type. The deterministic `(masterSecret, day, n)` key derivation does not depend on the type, and
+its free-slot check uses an address for each type, so a direct and an email link created the same day share
+a secret. An expired creator link shows the reclaim action instead of the claim action because its claim
+window has ended). The browser integration — config resolution, the X-session popup, the paylink/SIPA
+components, the PXE startup sequence, the Vite plugins, and the Playwright end-to-end tests — is described in §3.8.
 
-ClaimFPC deploys through the SAME network-generic pipeline as every other contract: `claimFpc` is a
+ClaimFPC deploys through the same network-generic pipeline as every other contract: `claimFpc` is a
 `DEFAULT_CONTRACTS` entry, so `pnpm run:deploy -n <sandbox|testnet|mainnet> --includes claimFpc`
 gets the shared `deployIfNeeded` idempotency (registry address + on-chain liveness + artifact hash),
 `FPCManager.deployAndFundClaimFPC` → `FeeJuiceBridgeHandler` funding, and the registry write;
-`ContractService` then resolves its address like any other contract on every client. Past the
-bootstrap window the deploy pays through the wallet's own funded sponsorFPC, which is what
-`ObsidionWalletBackend.getDefaultSendOptions` returns — but only for callers that ASK for it:
-handing `.send()` a literal `{ from }` REPLACES those defaults rather than merging into them,
-silently reverting the fee payer to the admin, who holds no fee juice. `deployAndFundClaimFPC` and
+`ContractService` then resolves its address like any other contract on every client. After the
+initial deployment, deployment transactions pay through the wallet's funded sponsorFPC, which is what
+`ObsidionWalletBackend.getDefaultSendOptions` returns, but callers must request it.
+Passing `.send()` a literal `{ from }` replaces those defaults rather than merging them and
+sets the fee payer to the admin, who has no fee juice. `deployAndFundClaimFPC` and
 the standalone PublicChecks publish therefore both resolve the defaults explicitly instead of
 passing a bare `{ from }`. `FPCDeployer.deployClaimFPC` runs the TWO-PHASE shape the deterministic address requires: a universal deploy at `CLAIM_FPC_SALT` whose only initializer arg is the `CLAIM_FPC_PASSWORD` hash (sandbox uses the fixed `SANDBOX_CLAIM_FPC_PASSWORD`; `claimFpcPasswordHash`, sdk, mirrors the circuit's FieldCompressedString packing), then — gated on the `is_configured` utility, so a run that died between the phases resumes at configure — the one-shot `configure(password, config)` send. Both phases are idempotent by chain state, not by registry record. The counterfactual itself is PINNED per network in `CLAIM_FPC_ADDRESS_PINS` (`@obsidion/core/constants`, `{passwordHash, address}` — the address oxide's skim pool deposits to, so the pin is the value handed to their team): the sdk's `claimFpcAddressPin` test recomputes every pin from the freshly built artifact (an artifact, salt, or password change fails it — the signal to update the pin and re-share with oxide), and `deployClaimFPC` refuses to deploy a counterfactual that diverges from its network's pin. The only ClaimFPC-specific piece is its one-shot `configure` config,
 built by `packages/backend/src/claimFpcConfig.ts`: the Registry EIP-712 domain separator, the
@@ -399,18 +399,18 @@ the sponsorable-call policy manifest. `buildClaimFpcConfig` derives every entry,
 `test/fpc/` suites with `CLAIMFPC_GAS_REPORT=1` against a fresh sandbox; the recorder rides each
 suite's real sends as a staged-`finalize` wrapper, capturing the same
 `totalGas + teardownGas + finalize delta` that `sendTx` turns into gas limits, so measurement adds
-zero extra simulation) is the model's CANARY, not its source: fixed shapes must match it exactly, worst-case budgets must dominate it per dimension, and the `publish_da` chunking model must reproduce the measured claim pair (with/without the `publish_da` leg) to the gas. Any cross-check failing throws at config build. Pricing applies the deployer's fee-per-gas knob (`MAX_FEE_PER_DA_GAS` /
-`MAX_FEE_PER_L2_GAS`, `claimFpcConfig.ts`; knob values set from live base-fee
-stats — `api.clustec.xyz/networks/{testnet,mainnet}/fees/stats`), which also ships IN the config as `max_fee_per_{da,l2}_gas` so the circuit can price the overhead itself — the one fee decision a deploy
-reviews is the price per gas, never gas itself. EVERY whitelisted flavor is measured — directly
-sponsored `transfer` and `withdraw` included, via their production batch shapes in the
-AssertedToken TEE suite; `publish_da`'s entry is zero because it only ever rides beside the op
-whose DA it publishes and that op's worst-case budget already carries its capsule ceiling — and a
-missing measurement or failed model cross-check throws at config build rather than shipping a
-guess. Those constants come from the OXIDE TUPLE rather than any
-sandbox-local file, which is what makes the path network-generic — `loadOxideTupleForDeploy` reads
+zero extra simulation) verifies the model but does not define it: fixed shapes must match it exactly, worst-case budgets must dominate it per dimension, and the `publish_da` chunking model must reproduce the measured claim pair (with/without the `publish_da` leg) to the gas. Any failed cross-check throws at config build. Pricing applies the deployer's fee-per-gas setting (`MAX_FEE_PER_DA_GAS` /
+`MAX_FEE_PER_L2_GAS`, `claimFpcConfig.ts`; configuration values set from current base-fee
+stats — `api.clustec.xyz/networks/{testnet,mainnet}/fees/stats`), which is also included in the config as `max_fee_per_{da,l2}_gas` so the circuit can price the overhead itself. The one fee decision a deploy
+reviews is the price per gas, not the gas amount. Every whitelisted call type is measured. This includes
+sponsored `transfer` and `withdraw` through their production batch shapes in the
+AssertedToken TEE suite. The `publish_da` entry is zero because it is always included with the operation
+whose DA it publishes, and that operation's worst-case budget already includes its capsule limit. A
+missing measurement or failed model check stops the config build instead of deploying an
+unverified value. Those constants come from the oxide tuple rather than any
+sandbox-local file. `loadOxideTupleForDeploy` provides network-generic behavior by reading
 the local `sandbox.json` on sandbox and the shipped `OXIDE_ENV_PROFILES` manifest elsewhere (deploy
-runs ContractService with the oxide overlay deliberately disabled, so it cannot go through
+runs ContractService with the oxide overlay deliberately disabled, so it cannot use
 `getOxideClient()`). Because that config is immutable on-chain and every input is
 deployment-coupled, `deployIfNeeded`'s address-based idempotency cannot tell a still-correct
 ClaimFPC from one bound to a retired oxide deployment — the address does not move when the token,
@@ -427,45 +427,45 @@ the policy is configure-time immutable.
 
 Pending: an actual testnet ClaimFPC deployment (the pipeline supports it; nothing is deployed to the
 v5 testnet registry yet), and a registered X app plus its `OXIDE_ACCOUNT_X_*` secrets on the staging
-tier — the X-session gate itself ships (§3.5), so enabling it there is configuration, not code. The
+tier — the X-session gate is implemented (§3.5), so enabling it there is configuration, not code. The
 `deploy-contracts-{dev,staging}` workflows fetch `CLAIM_FPC_DOMAIN_OWNER_PUBKEY` from
 `/obsidion/<env>/deploy/` warn-only (the currently deployed account-services predate the
 `/domain/info` `domainOwnerPubKey` field, so the SSM pin is the only CI-viable source until they are
 redeployed); the same warn-only fetch also pulls `/obsidion/<env>/deploy/` `CLAIM_FPC_PASSWORD` (the configure gate — deploy.ts fails closed via `assertFpcPassword` off-sandbox), so seeding those two SSM parameters is the manual prep before a `--includes claimFpc` dispatch (`iac/scripts/seed-staging-secrets.sh` generates the password; the shells come from the `deploy` bundle in `iac/modules/backend-tier`). The password reaches `deploy.ts` the same way every deploy secret does: the workflow's OIDC role runs `.github/scripts/fetch-deploy-params.sh`, which reads SSM Parameter Store (eu-west-2, `--with-decryption`), masks each value, and exports it into `GITHUB_ENV` for the deploy step's `process.env`. The skim-pool claim secret needs no SSM parameter or env var: `buildClaimFpcConfig` imports oxide's `PORTAL_CONSTANT_SECRET` from the vendored `@oxide/oxide-lib` (the preimage is the constant 0; its hash is pinned in their generated constants and verified equal to our aztec pin's `computeSecretHash(0)`). `REFUEL_OVERHEAD_GAS` is MEASURED and pinned like the entrypoint overhead: refuel is a fixed-shape tx, so the contract global carries the measured whole-tx gas exactly (da 224 / l2 659123), the gas table's `refuel` entry records the same measurement (regenerated with `CLAIMFPC_GAS_REPORT=1`), `claimFpcRefuelFee` asserts artifact == table before declaring limits, and the sdk e2e asserts a real send's simulated gas == the artifact global plus the tx-effect shape the number is built from. The configure + refuel path is sandbox-e2e'd in `packages/sdk/test/fpc/claimFpcRefuel.test.ts`: the password gate (wrong password rejected, second configure rejected), a portal deposit with the config secret claimed by a bare `NO_FROM` refuel whose fee comes out of the claim, and the `FpcRefuelService` discovering the deposit from L1 logs (filtering to the config secret's hash and skipping messages whose siloed consumption nullifier is already in the tree — admin funding bridges to the same address with one-off secrets and consumed skims both fall out here) and topping the FPC up end to end.
 
 **Proof-gated SIPA self-broadcast (`broadcast_sipa_with_proof`, spike).** An `#[only_self]` private
-function — a whitelisted `BySelf` batch member, NOT an entrypoint — sponsors a
-`SIPABroadcaster.broadcast_sipa` call with NO user signature; eligibility is a recursive Honk proof of
-a user-side stealth resolution. Being a batch member rather than an entrypoint is what lets a
-**first-ever broadcast ride `subscribe_with_name_claim`**: one tx mints the fee subscription,
-initializes the account, and publishes the deposit address, so the SIPA rail no longer needs a
-standalone subscribe tx of its own (§3.8). Later broadcasts ride `sponsor` as a one-call batch,
-spending one `SubscriptionNote` use — quota, fee payment and phase handling all belong to the
-dispatching entrypoint, so neither of them knows anything about SIPA and the broadcast never
-double-counts a use. `#[only_self]` is the access control (aztec-nr injects
+function — a whitelisted `BySelf` batch member, not an entrypoint — sponsors a
+`SIPABroadcaster.broadcast_sipa` call without a user signature; eligibility is a recursive Honk proof of
+a user-side stealth resolution. Because it is a batch member rather than an entrypoint, the
+**first broadcast uses `subscribe_with_name_claim`**: one transaction mints the fee subscription,
+initializes the account, and publishes the deposit address, so the SIPA flow no longer needs a
+standalone subscribe transaction (§3.8). Later broadcasts use `sponsor` as a one-call batch,
+spending one `SubscriptionNote` use. The dispatching entrypoint handles quota, fee payment, and
+phase behavior without SIPA-specific logic, and the broadcast does not
+double-count a use. `#[only_self]` is the access control (aztec-nr injects
 `assert(msg_sender == this_address)`), and being its own circuit is deliberate: the recursive verify
-never lands in the same circuit as subscribe's 6 keccaks and 2 secp256k1 verifies, and a batch
-carrying no broadcast pays nothing for one — which a typed optional-leg parameter could not achieve,
+is not included in the same circuit as subscribe's 6 keccaks and 2 secp256k1 verifies, and a batch
+without a broadcast pays nothing for one — which a typed optional-leg parameter could not achieve,
 since a Noir conditional cannot branch out of a recursive verify's constraint cost. The owner's PXE
-still supplies the subscription note via `additionalScopes: [fpc, user, …]`. One accepted looseness:
-`user` rides the call's own args, which the entrypoint sees only as an opaque args_hash, so the
+still supplies the subscription note via `additionalScopes: [fpc, user, …]`. Accepted constraint:
+`user` is included in the call's arguments, which the entrypoint sees only as an opaque args_hash, so the
 account whose quota paid and the account receiving the note need not match — benign, because the
 proof binds `user` to a stealth key the sender must hold anyway and the quota spent is their own.
 The `sipa_user_resolution` circuit
 (`packages/contracts/circuits/sipa_user_resolution/`, the shared 115/458 recursion sizes) is the
 recipient's mirror of oxide's `resolver_circuit`: same public-input layout, but the witness is the
-USER's stealth key (`G·user_priv == user_public_key`) and the shared secret comes from the ECDH's
+user's stealth key (`G·user_priv == user_public_key`) and the shared secret comes from the ECDH's
 other side (`resolver_pub · (user_priv · k)` — bilinear, so identical to the resolver's derivation;
 the circuit fixture pins byte-equality of the recipient hash against the vendored resolver-side
 fixture), while the recovery address stays bound to the user's key (a raw input-swap of the resolver
-circuit would derive it from the resolver's key and kill the recovery escape hatch). The FPC
+circuit would derive it from the resolver's key and remove the recovery option). The FPC
 recomputes oxide's `compute_recipient_commitment(message_secret, user)` (poseidon2 over
 `[shared_secret_salt, recipient]` under `DOM_SEP__SECRET_HASH`) as publics[0] — binding the
 sponsored note content to the proof — pins `user_l2_address == user`, the config resolver pubkey,
 and the config VK hash, enforces epoch-day freshness (anchor day ±1h midnight tolerance, expiration
 capped like the fpc_lib date check), and emits a resolution nullifier
 `poseidon2([recipient_hash], DOM_SEP__SIPA_RESOLUTION)` (a resolution is single-use). The config
-gains the broadcaster address, resolver pubkey limbs, and VK hash — the fee ceiling is the `BySelf`
+adds the broadcaster address, resolver pubkey limbs, and VK hash. The fee ceiling is the `BySelf`
 entry's `max_fee`, so there is no separate config field for it; dispatch is a typed cross-contract
 call into the vendored
 `sipa_broadcaster_contract` (new claim_fpc deps: vendored `oxide_lib` +
@@ -483,47 +483,47 @@ claimed/subscribed; broadcasts share `max_daily_tx` with other sponsored uses). 
 hash → recovery address from the user's stealth key and the resolver's registry pubkey — the stealth
 ECDH helpers moved from front-core to sdk (`services/sipaStealth.ts`; front-core re-exports for its
 existing consumers) — and `buildSipaBroadcastCall` (`claimSponsoredCall.ts`) builds the batch member
-for whichever entrypoint carries it, with `sipaBroadcastSelector` supplying the `BySelf` entry's
+for the entrypoint that includes it, with `sipaBroadcastSelector` supplying the `BySelf` entry's
 selector to config builders; proofs are generated by aztec-nargo + bb.js UltraHonk in
 `test/utils/sipaResolutionProof.ts` (mobile would prove through bb-rn). **The web wallet's deposit
-rail runs on this path, and the CCIP one is gone from it**
-(`packages/web-wallet/src/features/deposit/sipaGateway.ts`): a Receive resolves nothing over HTTP —
-it derives the address from the user's own stealth key, proves the derivation in the browser, and
-sponsors the broadcast, so the resolver gateway leaves the browser's dependency set entirely and the
-CORS/proxy problem it posed (`/svc/resolver`) goes with it. Everything downstream is untouched: the
+flow uses this path and no longer uses CCIP.** In
+`packages/web-wallet/src/features/deposit/sipaGateway.ts`, Receive does not resolve data over HTTP.
+It derives the address from the user's own stealth key, proves the derivation in the browser, and
+sponsors the broadcast, so the browser no longer depends on the resolver gateway or its
+`/svc/resolver` CORS proxy. The remaining deposit processing is unchanged: the
 minted note is a real `SIPANote` on the same broadcaster, so `setupSipaDiscovery` /
 `syncSipaDeposits` / `claimSweptDeposit` do not know the difference. Browser proving is
 `features/deposit/sipaResolutionProver.ts` — witness through the ACVM + noirc_abi **`web/` WASM
-entrypoints** (the packages' default export is the Node build and reaches for `fs`), proof through
+entrypoints** (the packages' default export is the Node build and imports `fs`), proof through
 bb.js UltraHonk on `noir-recursive`. The sdk's SIPA suite proves the same shape — noir_js witness,
 bb.js proof, pinned vkey — over the compiled circuit read from `contracts/src/artifacts/target/`,
-i.e. the build output CI caches and ships to consumer jobs exactly as it does contract artifacts. No
+i.e. the build output CI caches and uploads to consumer jobs exactly as it does contract artifacts. No
 aztec-nargo in the test path: `nargo execute` recompiles the circuit on every invocation (~17s of its
-~18s), so a per-proof shell-out re-paid for a compile the build had already done. The vkey is never derived at runtime: deriving it costs about
+~18s), so a per-proof shell command repeats compilation already completed by the build. The vkey is not derived at runtime because deriving it costs about
 what proving does, so it is pinned as `SIPA_RESOLUTION_VK_BASE64` in `@obsidion/core/constants` and
 regenerated by `build_contracts.sh`, whose app_attest_chain VK-SSoT block is now a two-circuit table
-driving the same (`--circuit`-parameterized) generator. That pin is load-bearing in two directions
-at once — the deploy hashes it into ClaimFPC's immutable config and the client sends the fields it
-hashes to — so a drifted pin rejects every broadcast, silently and unfixably without a redeploy;
+using the same (`--circuit`-parameterized) generator. Both deployment and client behavior depend on
+that pin: the deploy hashes it into ClaimFPC's immutable config, and the client sends the fields it
+hashes. A mismatched pin rejects every broadcast and requires a redeploy;
 `packages/sdk/test/services/sipaResolutionVkey.test.ts` pins it byte-for-byte against the circuit's
 committed `target/vk/vk`. The deploy side is `resolveClaimFpcSipaPins`
 (`packages/backend/src/claimFpcConfig.ts`), which reads the broadcaster off the oxide tuple and the
 resolver's `stealthPublicKey` off the Registry record; `sipa` absent leaves the broadcast
 deployed-but-unreachable (zero config — no vkey hashes to zero — and no `BySelf` entry). Resolver
-SELECTION has to agree
-between that deploy and every client or the config check fails on a key nobody chose wrong, so
+selection must match
+between that deploy and every client, or the config check fails even when each selected key is valid. Therefore,
 `resolverSelectionPolicy` + `PREFERRED_RESOLVER_OWNER` moved from front-core down to sdk beside
-`selectManifestSipaResolver`, where signup, discovery, and the deploy all read one definition.
+`selectManifestSipaResolver`, which defines resolver selection for signup, discovery, and deployment.
 Client-side bookkeeping: each address is single-use, so a view derives its own and no two senders
 share one; the cost is a proof and one subscription slot per view, bounded by the same
-`max_daily_tx` as every other sponsored use. The only entry carried across views is a derivation
-whose broadcast never landed — abandoning it would strand anything already sent to it, so the next
-view finishes publishing it instead. Sandbox e2e
-(`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): ONE tx that subscribes, initializes the
+`max_daily_tx` as every other sponsored use. The only entry reused across views is a derivation
+whose broadcast was not included. The next view finishes publishing it because an address may
+already have received funds. Sandbox end-to-end tests
+(`packages/sdk/test/fpc/claimFpcSipaBroadcast.test.ts`): one transaction that subscribes, initializes the
 account and broadcasts (asserting the note is discoverable, the account initialized, and the
 allowance at `max_daily_tx - 1` — one tx, one use, not two), a second broadcast on `sponsor` taking
 it to `- 2`, a direct-call negative proving `#[only_self]` rejects the old entrypoint shape, a
-replayed-resolution negative, a per-circuit gate profile (the evidence the recursive verify sits in
+replayed-resolution negative, a per-circuit gate profile (evidence that the recursive verify is in
 its own circuit), and the full L1 loop — Registry `predictSIPA`, fund the counterfactual address,
 relayer-shaped deploy+sweep through `Pool.tippedDeposit` into the portal, then `store_deposit` from
 the note's secret. No tampered-proof negative: validity is enforced at proving time and the sandbox
@@ -531,15 +531,15 @@ runs proverless.
 Production open question: who generates proofs at scale — the user-side circuit as shipped, users
 registered as their own resolver, or gateway-issued resolver-side proofs.
 
-**Sensitivity:** the device cache holds the Grumpkin private key and the cert chain proof; both are
+**Sensitivity:** the device cache stores the Grumpkin private key and the cert chain proof; both are
 loaded from secure storage per-session.
 
-### 2.3 Paylink — two flavors
+### 2.3 Paylink types
 
-A paylink lets a sender escrow tokens against an off-chain identity claim. Both flavors share a
+A paylink lets a sender escrow tokens against an off-chain identity claim. Both types use the same
 pipeline:
 
-1. **Sender** computes a flavor-specific commitment to the recipient identity.
+1. **Sender** computes a commitment specific to the paylink type and recipient identity.
 2. Registers a small counterfactual, initializerless per-paylink escrow via `PaylinkService`, then
    calls `deposit(...)`. The deposit params
    `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` are ordinary
@@ -551,10 +551,10 @@ pipeline:
    macro. `amount`, `token` and the funder are transitively bound by the funding pull's authwit.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
-   `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
-   inline in the URL fragment as plaintext CBOR
-   (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The email flavor additionally
-   carries the plaintext recipient email (`email?`, ≤ `EMAIL_LEN` bytes) as a claimer-side display
+   `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — is
+   included in the URL fragment as plaintext CBOR
+   (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The email type also
+   includes the plaintext recipient email (`email?`, ≤ `EMAIL_LEN` bytes) as a claimer-side display
    hint — the claim sheet shows which account to sign in with; enforcement stays with the on-chain
    commitment. Anyone holding the link can read the email, which is acceptable because the link is
    already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
@@ -564,21 +564,21 @@ pipeline:
    fallback. `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
    the chain and the local PXE (two devices racing the same slot revert on the duplicate
    initialization nullifier and retry). Because the contract instance is initializerless,
-   `initHash` is always zero and the escrow address is a pure function of the key material — which is
-   what makes master-secret-only recovery possible (see Refunds). A link
+   `initHash` is always zero and the escrow address is a pure function of the key material. This
+   enables master-secret-only recovery (see Refunds). A link
    holder knows `secret` but not the master secret, so the tagging secret stays creator-only;
-   `taggingPublicKey` is therefore always carried and is the _only_ public key the link holds — the recipient derives the
+   `taggingPublicKey` is therefore always included and is the _only_ public key the link includes — the recipient derives the
    other three master public keys (nullifier, incoming-viewing, outgoing-viewing) from `secret`,
    combines them with `taggingPublicKey` to reconstruct the address, and never learns the tagging
    secret. In v5 `PublicKeys` exposes only `ivpkM` as a raw point and keeps the other master keys as
    hashes, so the SDK caches the derived raw paylink master keys locally and answers PXE
-   key-validation lookups by `pkMHash`. There is no server and no encryption: the link is a bearer
-   secret, so an encryption layer protected nothing. The fragment is never sent to a host, keeping
+   key-validation lookups by `pkMHash`. There is no server or encryption. The link is a bearer
+   secret, so encryption would not protect it. The fragment is never sent to a host, keeping
    the payload out of request logs and `Referer` headers.
 4. **Recipient** opens the link, decodes the fragment locally (no network call), and reconstructs
    the escrow contract address. Claimable balance, token, and claim window are read from the
    on-chain note.
-5. Recipient calls `claim(...flavor_proof...)`. The contract verifies the flavor proof commits to
+5. Recipient calls `claim(...flavor_proof...)`. The contract verifies that the proof for that type commits to
    the recipient's identity, nullifies the paylink note (marking it "claimed"), and transfers tokens
    to the recipient.
 
@@ -589,16 +589,16 @@ pay). iOS treats these as universal links via the Associated Domains entitlement
 (`applinks:paylink.zk.money`, `applinks:paylink.test.zk.money` in
 `packages/mobile/wallet-mobile/ios/walletmobile/*.entitlements` + `app.json`), so tapping a paylink
 opens the app when installed. The domains are served by `packages/paylink-web` — a static site on
-Vercel whose current job is serving the `apple-app-site-association` file
+Vercel that serves the `apple-app-site-association` file
 (`.well-known/apple-app-site-association`, pinned to `Content-Type: application/json` via
 `vercel.json`, scoped to the `/claim*` and `/request*` components) that binds the domains to app ID
 `YL5MS3Z639.xyz.obsidion.mobile`. With the app uninstalled the browser falls back to that (currently
 blank) page — `vercel.json` rewrites `/claim` and `/request` to `index.html` so the bare path (the
-payload is fragment-only, never sent to the host) renders instead of 404ing; the paylink UI will
-land in this package later. DNS CNAMEs to Vercel live in `iac/accounts/prod/dns.tf`.
+payload is fragment-only, never sent to the host) renders instead of returning a 404; the paylink UI will
+be added to this package later. DNS CNAMEs to Vercel are defined in `iac/accounts/prod/dns.tf`.
 
 **WebAuthn RP domain (`auth.zk.money`):** passkey credentials are a separate association from
-paylink universal links, so they live on their own host. `auth.zk.money` is the WebAuthn Relying
+paylink universal links, so they use a separate host. `auth.zk.money` is the WebAuthn Relying
 Party — `PASSKEY_RP_ID` in `packages/mobile/wallet-mobile/src/platform/passkey/rp.ts`, mirrored by
 the `webcredentials:auth.zk.money` entitlement (both `*.entitlements` + `app.json`). It is served by
 `packages/auth-web`, a second static Vercel site (kept separate from paylink-web so the RP files are
@@ -607,10 +607,10 @@ not co-served on paylink domains) whose `.well-known/apple-app-site-association`
 (currently `recovery.zk.money`) the right to use this RP. The RP cutover from the prior
 `obsidion.xyz` binding invalidates existing passkeys; the synced passkey identity map
 (`PasskeyIdentityMapStore`) handles this via a schema-version bump (`IDENTITY_MAP_VERSION` 1 → 2) —
-a pre-cutover document is dropped on read and each entry is now tagged with the RP it was registered
+a pre-cutover document is discarded when read and each entry is now tagged with the RP it was registered
 under, so obsidion.xyz-era credentials never resolve and the user re-registers under
-`auth.zk.money`. Deploy order is load-bearing: `auth.zk.money` must serve its AASA and Apple's CDN
-must cache it (~24h) before an app build carrying the flipped RP ships, or passkey ceremonies fail.
+`auth.zk.money`. Deployment order is required: `auth.zk.money` must serve its AASA and Apple's CDN
+must cache it (~24h) before an app build with the changed RP is released, or passkey operations fail.
 
 In-app routing of an opened **claim** link runs through `usePaylinkDeeplink`, which normalises the
 link and presents the global claim sheet; a `/request` link is normalised by `useRequestDeeplink`
@@ -625,7 +625,7 @@ test host is `paylink.test.zk.money`, the API is `paylink.staging.zk.money`, and
 doesn't enable paylink yet), but when prod enables it, `paylink.zk.money` must serve **both** the
 static AASA/fallback here and the API's hash paths via one host's path routing.
 
-| Flavor                    | Identity → commitment                                                                            | Claim proof                                                      | Registry contract?      |
+| Type                      | Identity → commitment                                                                            | Claim proof                                                      | Registry contract?      |
 | ------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------- |
 | **Email** (`sendToEmail`) | `poseidon2(31-byte little-endian packed email bytes)`, fixed 3-field domain for `EMAIL_LEN = 64` | Google/Apple zkJWT; packed `iss`/`sub`/`email`/`aud` commitments | Yes (`OidcKeyRegistry`) |
 | Direct                    | 0                                                                                                | N/A                                                              | No                      |
@@ -646,16 +646,16 @@ account — so a cold claimer discovers the note from the link alone, with no
 `(paylink → creator)`; its discovery then depends on the creator's paylink registration being live
 at the next balance sync (refund reconstructs the paylink first, so it is unaffected). Speed-up of a
 pending create would re-tag `(creator → paylink)` — currently UI-unreachable, so left as a guarded
-TODO rather than threaded through `PendingTxRecord`.
+TODO rather than passed through `PendingTxRecord`.
 
 **Refunds:** the deposit calldata includes `from_claimable` and `until_claimable` timestamps. If the
 recipient never claims, the depositor can claim back. Refund is depositor-only and rebuilds the
 paylink key material from `secret` plus the **tagging secret**, so the reconstructed address matches
-the deposit's and the spend carries the real master tagging secret key. A claimant instead
-reconstructs the address from `secret` + the `taggingPublicKey` carried in the link and never needs
+the deposit's and the spend includes the real master tagging secret key. A claimant instead
+reconstructs the address from `secret` + the `taggingPublicKey` included in the link and never needs
 the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` and `taggingSecret` —
-of which the share link carries the first three; the tagging secret never rides the link. It reaches
-a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or the
+of which the share link includes the first three; the link never includes the tagging secret. A refund gets the required data from
+one of two sources: the stored paylink row (`PaylinkTransaction.taggingSecret`) or the
 master-secret-only recovery scan (`PaylinkService.recoverPaylinks`), which needs no link and no
 local state — derive the `(day, n)` key grid, compute each counterfactual address (zero
 `initHash`, keys as the only variable input), probe its private initialization nullifier in the
@@ -669,44 +669,44 @@ packing. This deliberately changes `pre_email_hash`, `sub_hash`, `email_hash`, `
 `h_iss`, so old email paylinks, zkJWT proof caches, registry `sub_hash` mappings, and allowlist
 entries must be reseeded rather than migrated in place.
 
-**OIDC key registry (`OidcKeyRegistry`):** the email flavor's zkJWT proof is verified against an
+**OIDC key registry (`OidcKeyRegistry`):** the email type's zkJWT proof is verified against an
 on-chain registry of trusted Apple/Google JWKS. The zkJWT circuit emits the issuer hash `h_iss` (7th
 public input, packed identically to the registry's `processIssuer`), and keys are scoped per issuer
 behind a monotonic generation counter — validity is `jwks_allowlist[poseidon2(h_iss, gen, jwk_id)]`
 at the issuer's current `gen`. Rotation is one atomic
 `set_issuer_jwks(h_iss, [jwk_id; MAX_KEYS_PER_ISSUER=10], count)` call that bumps the generation and
 rewrites the whole current set; invalidating an issuer is bumping the generation with no writes
-(O(1)). The generation lives on-chain only and is never a proof input, so a routine re-sync that
+(O(1)). The generation is stored only on-chain and is never a proof input, so a routine re-sync that
 re-lists the same keys keeps already-issued proofs valid. Two roles: a hot **operator** (the backend
 JWK cron) rotates keys/auds; a cold **guardian** can invalidate issuers, pause claims, and rotate
 the operator, but cannot write keys. `PaylinkEmail` binds the registry address + zkJWT `vkey_hash`
 at deposit and reads them at claim. The claim-time check `assert_valid(h_iss, aud, jwk_id, iat)`
 also gates token freshness — it asserts `now <= iat + IAT_ALLOWED_DELAY` (14 days) so a cached zkJWT
-proof cannot claim indefinitely after the email is reassigned to a new owner. Freshness lives here,
-folded into the single enqueued public view `claim` already makes, so `claim` pays no extra public
-call to read the block timestamp; it runs after the aud/jwk asserts so those revert reasons surface
+proof cannot claim indefinitely after the email is reassigned to a new owner. This freshness check is
+included in the single enqueued public view that `claim` already makes, so `claim` makes no extra public
+call to read the block timestamp; it runs after the aud/jwk asserts so those revert reasons are returned
 first. (The contract is `OidcKeyRegistry`; the `oidc-jwk-cron` worker maintains it — see §3.5.)
 
-**Claim status model:** "claimed" is _not_ a stored bit. It's `nullifierExists(paylinkNullifier)` —
-derived from the nullifier tree. This prevents double-claim trivially.
+**Claim status model:** "claimed" is _not_ a stored bit. It is `nullifierExists(paylinkNullifier)`,
+derived from the nullifier tree. The same nullifier cannot be claimed twice.
 
-**No backend:** paylinks are fully serverless — the payload lives only in the link, nothing is
+**No backend:** paylinks do not use a backend. The payload is stored only in the link; nothing is
 stored off-device. The decoder fails closed on malformed/oversized fragments (hard ≤512-byte cap
 before CBOR decode). A leaked link is recoverable by the sender via the on-chain `refund_pre_claim`
 / `refund_post_claim` path.
 
-**Payment requests (the paylink inverse).** A payment request is a _pull_: the requester asks to be
-paid _X_ and someone else fulfils it by sending money to the requester. Nothing is escrowed and no
+**Payment requests.** A payment request asks another person to send a specified amount to the
+requester. Nothing is escrowed and no
 contract is deployed — a request is off-chain metadata plus a notification, resolved by reusing the
-existing L2-send rail (`usePaymentFlow` → `resolveTagViaRegistry` → `TokenService.sendToken`). Two
+existing L2 send flow (`usePaymentFlow` → `resolveTagViaRegistry` → `TokenService.sendToken`). Two
 paths share that fulfilment: a **contact** request (announced to a saved contact) and a **shareable
-link** (`…/request#<fragment>`, openable by any app user). Both are threaded by a `requestId` join
-key so a fulfilment matches its request across devices. Delivery uses two codecs. Contact requests +
-their fulfilled/declined signals ride a custom XMTP content type
+link** (`…/request#<fragment>`, openable by any app user). Both use a `requestId` join
+key so a fulfilment matches its request across devices. Delivery uses two codecs. Contact requests and
+their fulfilled or declined signals use a custom XMTP content type
 **`obsidion.xyz/payment-request:1.0`** (`packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`) — a
 `kind`-discriminated `request` / `request-fulfilled` / `request-declined` union (JSON payload,
 mirroring `aztec-send-transfer` / `connect-back`), with generic per-kind fallbacks to avoid leaking
-request details to non-Obsidion clients. Link requests carry the request inline in the URL fragment
+request details to non-Obsidion clients. Link requests encode the request in the URL fragment
 as integer-keyed CBOR (`packages/front-core/src/core/paymentRequest/requestInlineCodec.ts`) — same
 fail-closed ≤512-byte posture as the paylink codec, with the amount as a 16-byte u128; expiry is
 checked **soft at the UI**, never in decode. The encoder emits **wire format v3** (v1/v2 remain decode-only): the `requestId` is a 254-bit BN254 field carried as 32 raw bytes (minted via
@@ -719,69 +719,68 @@ counterpart derivable; this is also what fulfilment verification compares), an o
 (`RequestBroadcaster.announce/signalFulfilled/signalDeclined`, `RequestReceiver` over an injected
 `RequestStoreWrites` port); the shared `XmtpInboxReceiverDriver`
 (`packages/front-core/src/xmtp/inboxDriver.ts`, consuming the platform XMTP client behind the
-
 `XmtpClientManagerLike` port in `xmtp/types.ts`) dispatches inbound `payment-request` messages to
 the receiver, and `RequestDelivery.announce` (a no-op stub in `requestStorage.ts`) is reassigned at
-bootstrap to the real `RequestBroadcaster` seam. The payer's accept surface is the **RequestPay
+bootstrap to the real `RequestBroadcaster` interface. The payer uses the **RequestPay
 review sheet** (`NativeRequestPayView` on `PaymentLandingScreen`), opened for both a fixed-amount
 link (`?openRequest`) and a stored incoming request (`?openRequestId`, from the Home card / pending
-/ activity rows); its Send drives `usePaymentFlow` (arming the confirm gate on open, re-arming if a
-proving cancel returns to review), and its Decline flips the stored row via `useDeclineRequest` (or,
+/ activity rows). Send invokes `usePaymentFlow` (arming the confirm gate on open, re-arming if a
+proving cancel returns to review), and Decline updates the stored row via `useDeclineRequest` (or,
 for a link with no local row, resolves the requester and signals directly) before showing the
 declined step. When a fulfilling send confirms, the payer signals `request-fulfilled` back; on the
 requester's side that signal is **binding- and verification-gated, never trusted alone**. Sender
-binding (`RequestTagBindingResolver`, wired on web via `verifyTag` and on mobile via
+binding (`RequestTagBindingResolver`, configured on web via `verifyTag` and on mobile via
 `resolveTagViaRegistry`): the DM peer must own the Registry's published XMTP binding for the tag it
-claims — the wire `requesterTag` on an announce, the stored row's `contactTag` on a flip — with a
+claims — the wire `requesterTag` on an announcement and the stored row's `contactTag` on an update — with a
 mismatch skipped and a resolver transport failure deferred. Fulfilment verification
 (a `TransactionStorage.findByTxHash` lookup + the store's `findById`/`recordFulfillmentClaim`): the
 receiver looks the cited tx hash up among verified `action:"receive"` rows (written only after the
-transfer verifier proved the on-chain `TransferEvent`) and flips the row `pending → fulfilled` (chat bubble →
+transfer verifier proved the on-chain `TransferEvent`) and updates the row from `pending` to `fulfilled` (chat bubble →
 Received) only when the verified transfer's token + amount satisfy the request; if the transfer
-hasn't verified yet, the signal merely records the claimed hash on the still-pending row and
+hasn't verified yet, the signal only records the claimed hash on the still-pending row and
 `requestFulfillmentReconciler` (`packages/front-core/src/xmtp/requestFulfillmentReconciler.ts`,
 subscribed to `globalEventEmitter.incomingTransfer`, which fires from both the driver and the
 pending-hint-poller ingest paths) completes the join when it lands. A claimed SIPA deposit is the L1 twin: `sipaRequestFulfillment` (`packages/front-core/src/core/paymentRequest/sipaRequestFulfillment.ts`) matches `SIPADepositStore` records to outgoing rows by mint-time `sipaAddress` (net ≥ requested; any-amount on first claim) and completes the same `applyStatus(fulfilled)` join — web arms it from `useSipaDeposits`, independent of XMTP. Mint already published that SIPA, so note discovery (`broadcast`) is not payment. Packets without `sipaAddress` (mobile mint / CCIP consume-time resolve) still have no L1 join. Verification also lets an
 unbindable link row (`contactTag: ""`) accept fulfilment from any peer — the on-chain check
 replaces the binding there — and only ever applies to `direction:"outgoing"` rows (the payer flips
 their own incoming row locally). A decline signals `request-declined` (→ Declined); declines have
-no on-chain backstop, so they stay strictly binding-gated. The confirming send also **auto-adds the requester as a contact**
-(`PaymentLandingScreen` stages `packet.requesterTag` when the link is armed, and on send
+no on-chain verification, so they remain strictly binding-gated. The confirming send also **adds the requester as a contact automatically**
+(`PaymentLandingScreen` stores `packet.requesterTag` when the link is active, and on send
 confirmation resolves it via `resolveTagViaRegistry` + writes it to `ContactStorage`, mirroring the
-QR-scan handoff add) — the requester tag always rides in the request packet, so a request link's
-sender is always known. The escrow `/claim#` link carries no creator tag, so a claim has no sender
+QR-scan contact add) — the request packet always includes the requester tag, so a request link's
+sender is always known. The escrow `/claim#` link does not include a creator tag, so a claim has no sender
 to auto-add. **Single-fulfilment:** the first _verified_ fulfilment for a link's `requestId` closes
 the one row under a monotonic status guard; later payers still transfer on-chain but aren't linked
 to the closed request. "Any amount" links store amount 0 and fulfil on the first payment. No backend
 and no new contract — the `paylinkStorage` API host stays untouched. (Out of scope for now: a no-app web landing page, and multi/donation links.)
 
-**Funnel analytics — the privacy transform.** L2 hides paylink activity by design, so drop-off and unclaimed aging are only measurable if the app reports them; the transform below is what keeps that reporting from becoming the leak the protocol avoids. The web wallet emits two consent-gated events — `created` from the creator's device, `claimed` from the claimant's — to zkmoney-api's `/paylink-events`, carrying only a stage, a flavor, an amount **range**, an app version, and a join key. Exact amounts, precise timestamps, addresses, tags, and every bearer value (`secret`, the link URL/fragment) stay on the device; failures reuse the closed `FailureCode` enum, never error text. Emission sits outside the create/claim transaction's `try/catch` and swallows its own failures, so a funnel event can never fail a settled payment.
+**Paylink conversion analytics.** L2 hides paylink activity, so the app reports events to measure where users stop and how long links remain unclaimed. The reporting model limits the data exposed. The web wallet emits two consent-gated events — `created` from the creator's device and `claimed` from the claimant's — to zkmoney-api's `/paylink-events`. Each event includes only a stage, the `flavor` field, an amount **range**, an app version, and a join key. Exact amounts, precise timestamps, addresses, tags, and every bearer value (`secret`, the link URL/fragment) stay on the device. Failures use the closed `FailureCode` enum and never include error text. Emission occurs outside the create or claim transaction's `try/catch` and handles its own failures without rethrowing, so an analytics failure cannot fail a settled payment.
 
-The join key is derived in two stages because no safe public paylink identifier exists: the link fragment is a bearer secret, and the only value both parties share is the on-chain-public `initHash`. The device sends `paylink_ph = SHA-256("zkm/paylink-analytics/v1" || initHash)` and the service stores `paylink_pid = truncate(HMAC-SHA256(ANALYTICS_PEPPER, paylink_ph), 64 bits)`. Be honest about what each stage buys: the client hash only keeps the raw field off the wire — it is recomputable by any chain observer, since the domain prefix ships in the bundle. **Only the server-held pepper breaks the join back to the paylink**, which is why the route logs zod issue paths and pg error codes but never request bodies, and why access logging stays off for the distribution: a logged `paylink_ph` beside an IP and a precise arrival time would reconstruct exactly what the stored coarsening hides. Rotating the pepper is destructive rather than merely deferred — a link created under one pepper and claimed under the next yields two pids that never join, surfacing as a false expiry spike — so rotation needs a dual-pepper window at least as long as the 30-day claim window; the `pepper_version` column exists so that history partitions instead of corrupting.
+The join key is derived in two stages because there is no safe public paylink identifier. The link fragment is a bearer secret, and the only value both parties share is the public on-chain `initHash`. The device sends `paylink_ph = SHA-256("zkm/paylink-analytics/v1" || initHash)` and the service stores `paylink_pid = truncate(HMAC-SHA256(ANALYTICS_PEPPER, paylink_ph), 64 bits)`. The client hash keeps the raw field out of the request, but any chain observer can recompute it because the domain prefix is included in the bundle. **Only the server-held pepper prevents mapping the stored key back to the paylink.** The route therefore logs zod issue paths and PostgreSQL error codes but never request bodies, and access logging is disabled for the distribution. A logged `paylink_ph` combined with an IP address and a precise arrival time would expose the correlation that the stored data removes. Rotating the pepper without a transition window is destructive: a link created under one pepper and claimed under the next produces two pids that do not join and appears as a false expiry increase. Rotation therefore requires a dual-pepper window at least as long as the 30-day claim window. The `pepper_version` column keeps data for different versions separate.
 
-**Tx timing analytics.** Alongside the funnel, the web wallet reports how long each transaction's lifecycle phases take. The sdk's benchmark registry correlates the two instrumentation legs of a tx by operation id — the TEE leg (the `enclave` phase, i.e. the oxide TEE signing span inside the staged-execution finalizer, captured by both the account-entrypoint and ClaimFPC-sponsored builders) and the prove leg (`sync`, `simulation`, `userWitgen`, `kernelWitgen`, `proving`, from `sendTx` post-submit) — and emits one sample per completed tx. The web wallet binds the sdk's capture flag to the live analytics consent gate (a runtime predicate override — the browser has no build-time env for the mobile benchmark flag): a user with analytics off runs no timing spans at all, and flipping consent in Settings takes effect on the next tx in either direction. Each sample is sunk as a `tx_timing` event on `/events` (emission re-checks the same consent gate): flow kind (`send` / `withdraw` / `paylink-create` / `paylink-claim`), status, rounded per-phase millisecond durations, and the count of notes the tx nullifies (`notes_used` — count only, never values or owners, captured from the TEE leg's collected effects so time-vs-note-count correlation falls out of the samples). No payment data, so it rides the ordinary session-scoped events table, deliberately not `/paylink-events`. Web flows mint the operation id at the call site (paylink create/claim, contact send); a flow that doesn't thread one contributes nothing.
+**Tx timing analytics.** The web wallet also reports the duration of each transaction lifecycle phase. The sdk's benchmark registry correlates the two measurement sources for a transaction by operation id: the TEE measurement (the `enclave` phase, which is the oxide TEE signing period inside the staged-execution finalizer and is captured by both the account-entrypoint and ClaimFPC-sponsored builders) and the proving measurement (`sync`, `simulation`, `userWitgen`, `kernelWitgen`, and `proving`, from `sendTx` after submission). It emits one sample per completed transaction. The web wallet binds the sdk capture flag to the current analytics consent setting through a runtime predicate override because the browser has no build-time environment variable for the mobile benchmark flag. When analytics is disabled, no timing measurements run. A change to the consent setting takes effect on the next transaction. Each sample is sent as a `tx_timing` event to `/events`, and emission checks consent again. The event includes the flow kind (`send`, `withdraw`, `paylink-create`, or `paylink-claim`), status, rounded phase durations in milliseconds, and the number of notes the transaction nullifies (`notes_used`). It includes the count only, never values or owners. The count comes from the TEE measurement's collected effects and supports analysis of the relationship between duration and note count. The event contains no payment data, so it uses the ordinary session-scoped events table instead of `/paylink-events`. Web flows create the operation id at the call site for paylink creation, paylink claims, and contact sends. A flow that does not pass an operation id produces no sample.
 
-**SIPA deposit funnel.** The web wallet also reports the Add-funds funnel as consent-gated events on `/events`: screen opened, address resolve started/succeeded/failed (with duration and whether the address came from the unpublished-derivation cache — the pre-warm hit signal), per-stage laps (the "proving" lap is the ZK resolution proof, the headline number), publish succeeded/failed (proof + sponsored broadcast duration), the sender-side funding send (duration + amount range), and each sweep reaching balance-visible (discovery→claim duration). No event ever carries the deposit address, the tag, or an exact amount; failures reuse the closed `FailureCode` enum.
+**SIPA deposit analytics.** The web wallet also reports consent-gated Add Funds events on `/events`: the screen opening; address resolution starting, succeeding, or failing, including the duration and whether the unpublished-derivation cache supplied the address; each stage duration, including the ZK resolution proof duration; publication succeeding or failing, including the proof and sponsored broadcast duration; the sender-side funding send, including its duration and amount range; and each sweep becoming visible in the balance, including the discovery-to-claim duration. Events never include the deposit address, tag, or exact amount. Failures use the closed `FailureCode` enum.
 
-**Withdraw funnel.** The web wallet reports the withdraw flow as consent-gated events on `/events`: screen opened, confirmed, submitted (confirm→L2-mine duration + amount range — the sponsored send resolves only after the L2 receipt, so submit and mine coincide), then the L1 leg off the persisted withdrawal record's own timestamps: finalization-ready (confirm→ready duration) and finalized (the L1 wait, ready→release — the number users feel — plus total). The L1-leg reporter diffs record phases against a localStorage reported-map keyed by the withdrawal's random local id, so an L1 wait that outlives the tab still reports once on the next mount and never twice. No event carries the recipient, an exact amount, or any tx hash.
+**Withdrawal analytics.** The web wallet reports consent-gated withdrawal events on `/events`: the screen opening, confirmation, and submission, including the confirmation-to-L2-mine duration and amount range. The sponsored send resolves only after the L2 receipt, so submission and mining coincide. It then reports the L1 stages from the persisted withdrawal record's timestamps: finalization readiness, including the confirmation-to-ready duration, and finalization, including the ready-to-release and total durations. The L1 reporter compares record phases with a `localStorage` map keyed by the withdrawal's random local id. If the L1 wait continues after the tab closes, it is reported once after the next mount. Events do not include the recipient, exact amount, or any transaction hash.
 
-**Contact-send event.** The web wallet reports each settled contact transfer as a consent-gated `send_submitted` event on `/events`: confirm→mine duration and the amount range. Failures emit the closed-enum `action_failed`. Never the tag, recipient, or exact amount; the per-phase proving breakdown rides the tx timing pipeline.
+**Contact-send event.** The web wallet reports each settled contact transfer as a consent-gated `send_submitted` event on `/events`. The event includes the confirmation-to-mine duration and amount range. Failures emit the closed-enum `action_failed`. Events do not include the tag, recipient, or exact amount. Per-phase proving durations use the transaction timing pipeline.
 
-Ingest is append-only with no unique constraint, because `paylink_ph` is chain-derivable and an idempotency key would hand an observer a way to pre-insert a fabricated row that permanently displaces the genuine one. Duplicates collapse at read time instead (`DISTINCT ON` the earliest row per pid+stage, so the reported bucket and hour always come from the same row). CHECK constraints pin the closed enums at the schema level, not just in the route's validator. The `zkmoney_reporting` group role is created master-side by `rds-bootstrap.sh` rather than by the migration, because the per-service login role that runs migrations has no `CREATEROLE` (a local postgres simply lacks the role and the migration warns instead of failing); analysts read the funnel by being granted into that group. `ts_hour` is `date_trunc('hour', now())` at insert and the only time column, so no precise timestamp ever exists to correlate against an L2 tx. Everything derived — time-to-claim buckets, expiry (created + 30 days with no claim or refund sibling), and k-anonymity — lives in the views: all aggregate by ISO week, all suppress groups under five distinct pids, and reporting reads through a role granted those views alone. Three residuals are measured rather than hidden: the fastest time-to-claim bucket is named `same_hour` because hour truncation gives ±1h resolution; an orphan-claims view counts claims whose creator never consented, since a two-device funnel multiplies two independent opt-in rates; and a conflicts view counts pid+stage pairs carrying contradictory amount buckets — the unauthenticated route means a chain observer can pre-insert a fabricated row the earliest-row dedup then prefers, an accepted risk for an internal funnel that this view makes visible instead of silent. In v1 only the web wallet emits (so every row is `flavor: "direct"`), and `refunded` is schema-reserved — web has no refund UI, and the analytics wrapper is web-only.
+Ingest is append-only with no unique constraint because `paylink_ph` can be derived from chain data. An idempotency key would allow an observer to insert a fabricated row before the genuine row and permanently displace it. Duplicates are removed at read time instead. `DISTINCT ON` selects the earliest row per pid and stage, so the reported bucket and hour come from the same row. `CHECK` constraints enforce the closed enums at the schema level as well as in the route validator. `rds-bootstrap.sh` creates the `zkmoney_reporting` group role in the master database rather than in the migration because the per-service login role that runs migrations has no `CREATEROLE`. A local PostgreSQL instance does not have this role, so the migration warns instead of failing. Membership in that group gives analysts access to the paylink reporting views. `ts_hour` is set to `date_trunc('hour', now())` at insertion and is the only time column, so there is no precise timestamp to correlate with an L2 transaction. The views compute all derived values, including time-to-claim buckets, expiry after 30 days without a claim or refund sibling, and k-anonymity. All views aggregate by ISO week and suppress groups with fewer than five distinct pids. The reporting role has access only to those views. Three remaining cases are reported: the fastest time-to-claim bucket is named `same_hour` because hour truncation gives ±1 hour resolution; an orphan-claims view counts claims whose creator did not consent, because the two-device workflow has two independent opt-in decisions; and a conflicts view counts pid and stage pairs with contradictory amount buckets. The unauthenticated route allows a chain observer to insert a fabricated row that earliest-row deduplication then selects. This is an accepted risk for internal analytics, and the conflicts view reports it. In v1 only the web wallet emits events, so every row has `flavor: "direct"`. `refunded` is reserved in the schema because the web wallet has no refund UI and the analytics wrapper is web-only.
 
 ### 2.4 L1↔L2 token bridge
 
 CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The
-live flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
+current flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
 
 > **Transitional (lazy-deposit migration):** the relayer-side L2 claim is retired — upstream removed
 > the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy spending**: the SDK records
-> an L1 deposit as a `Deposit` (via `store_deposit`) and absorbs it on the
+> an L1 deposit as a `Deposit` (via `store_deposit`) and spends it on the
 > recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed
 > pending its Track 2 (SIPA) replacement.
 
 > **Removed from this branch.** The Obsidion-side CREATE2 stealth deposit infrastructure — the
-> ens-gateway and bridge-relayer packages, and the client stealth stack — is deleted; SIPA (§3.4.4)
+> ens-gateway and bridge-relayer packages, and the client stealth components — is deleted; SIPA (§3.4.4)
 > is the only deposit flow. (The withdrawal feature, also removed with that decommission, has since
 > been **revived on oxide's own relayer** — see §2.4.2.) The sections below describe the retired
 > deposit architecture for reference; the DEPLOYED gateway/relayer instances keep serving
@@ -838,7 +837,7 @@ Gateway:
    signature against `spendingPublicKey`.
 4. Persists in `PgUserStore`.
 
-**Gateway is honest-but-curious.** It holds the viewing key node, the spending public key, and the
+**Gateway is honest-but-curious.** It has the viewing key node, the spending public key, and the
 L2 address. It can correlate every stealth address back to the user — but it cannot move funds. If
 gateway integrity matters more than liveness for a given user, the user can rotate to a different
 gateway or increment the derivation index manually.
@@ -849,21 +848,21 @@ gateway or increment the derivation index manually.
 balance; oxide's own relayer — the same process that sweeps SIPA deposits — finalizes the exit on L1
 through the Atlatl **Pool**. The wallet operates no production relayer for this: finalization is
 oxide-hosted infrastructure the wallet only observes. Withdrawals are **zero-tip today** — the
-recipient receives the full amount, tips plumbed as `u128` zeros — but oxide is introducing a
+recipient receives the full amount and tips are set to `u128` zeros — but oxide is introducing a
 withdrawal-fee arrangement (an indicated fixed base of ~\$0.25), so a wallet-side fee adjustment
-(surfacing/deducting the fee at withdraw time) is a tracked follow-up, not yet built. The sandbox
+(showing and deducting the fee at withdraw time) is a tracked follow-up, not yet built. The sandbox
 keeps a local runner for parity (§5.6); its `--allow-unprofitable` / unfunded-**SubsidyManager**
-posture is a sandbox-economics convenience, not the production trust model.
+configuration is for sandbox economics, not the production trust model.
 
 **The burn.** `TokenService.exitToL1Private` burns the balance on L2 and emits a public
-per-withdrawal log carrying
+per-withdrawal log containing
 `{l1Recipient, amount, processorTip=0, proverTip=0, randomness, signature}`. The token's `withdraw`
 is `#[authorize_once("from", "authwit_nonce")]` (oxide's delegated-operations model): a self-call
 (account entrypoint, `msg_sender == from`) passes `authwit_nonce = 0`, and any other caller consumes
 `from`'s authwit over the fresh-nonce'd call.
 
-**The sponsored burn (web).** The web wallet has no fee service, so its exit rides the ClaimFPC
-rail: `TokenService.exitToL1PrivateSponsored` wraps the SAME withdraw operation in a `NO_FROM` FPC
+**The sponsored burn (web).** The web wallet has no fee service, so its exit uses ClaimFPC:
+`TokenService.exitToL1PrivateSponsored` wraps the same withdrawal operation in a `NO_FROM` FPC
 batch — `[authorize_intents, withdraw, publish_da]`, inside the FPC's 4-call budget — with the user
 authorizing `{caller: FPC, action: withdraw}` as an intent (one passkey signature; the fresh
 `authwit_nonce` keeps repeat identical withdrawals from colliding on the authwit nullifier).
@@ -877,39 +876,39 @@ to the self-paid path.
 recipient. Reward is `processorTip + subsidy`; oxide's hosted relayer covers finalization under its
 own economics (the withdrawal-fee arrangement above). `Pool.processWithdrawals*` is
 **permissionless**: any third party — including the sandbox's local runner, which finalizes zero-tip
-exits under `--allow-unprofitable` with its EOA eating the gas — may finalize a published
-withdrawal, and the recipient is made whole regardless of who processes.
+exits under `--allow-unprofitable` with its EOA paying the gas — may finalize a published
+withdrawal, and the recipient receives the full amount regardless of who processes it.
 
 **Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status
-endpoint). `WithdrawalTrackingService` (front-core) drives each record by reading chain, through
+endpoint). `WithdrawalTrackingService` (front-core) updates each record from chain data through
 phases `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. `submitting` is pre-mine
 and owned by the submitting front end (mobile's `useWithdrawFlow` hook, web's `withdrawGateway`);
-once the burn is mined the submitter arms the tracker. Each tick lazily derives the record's
+once the burn is mined the submitter starts the tracker. On its first update, the tracker derives the record's
 **`withdrawalId = sha256(burnTxHash ‖ computeWithdrawMessageHash(portalContext, withdrawal))`** — a
-byte concat binding `l1Portal`/`l2Portal`/`rollupVersion`/`l1ChainId`; the burn's tx effect can lag
-mining, so a not-yet-indexed effect is retryable, never a failure — advances on a
+byte concat binding `l1Portal`/`l2Portal`/`rollupVersion`/`l1ChainId`; the burn's transaction effect can be indexed after
+mining, so a missing effect is retried and is not a failure. The tracker advances on a
 proven-or-finalized L2 receipt, then polls the authoritative
 **`OxidePortal.$isWithdrawalSpent(withdrawalId)`** until true, at which point it stamps `done` and
 best-effort resolves the L1 release tx (matched via the `WithdrawFromAztec` log + Pool calldata) for
-an explorer link. The L1 contract read lives in an sdk `WithdrawalFinalizationReader` constructed at
-boot (mobile `WithdrawalTrackingBoot`, web `ensureWithdrawalTracker`) and injected into the
-front-core tracker, so front-core originates no contract call (node RPC only). The tuple →
-portal-context mapping both boots share is `resolveWithdrawalWiring` (front-core, unit-pinned —
-`l2Portal = tuple.l2Token`, NOT `tuple.portal`). The withdrawal record rides the same
+an explorer link. The sdk provides the L1 contract read through a `WithdrawalFinalizationReader` constructed at
+startup (mobile `WithdrawalTrackingBoot`, web `ensureWithdrawalTracker`) and injected into the
+front-core tracker, so front-core originates no contract call and uses only node RPC. Both clients use
+`resolveWithdrawalWiring` (front-core, covered by unit tests) for the tuple-to-portal-context mapping:
+`l2Portal = tuple.l2Token`, not `tuple.portal`. The withdrawal record uses the same
 `RecordStorage`-backed store + `BridgeActivityFeed` projection as SIPA deposits (§3.3).
 
 **Failure vs delay.** A mined burn is irreversibly finalizable, so a stall (relayer down, dry
-reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable ONLY
-from a pre-mine local error (validation / signing / burn throw); every post-mine stall surfaces as a
-derived, non-terminal **`delayed`** presentation ("taking longer than usual", offering a "Check
-again" re-poll — never a false-failure notification). This makes the path **trustless in liveness**:
-because finalization is driven by the public burn log against a permissionless Pool, the withdrawal
-completes whenever ANY processor runs — ours or a third party's — and the client only observes it.
+reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable only
+from a pre-mine local error (validation / signing / burn throw); every post-mine stall appears as a
+derived, non-terminal **`delayed`** state ("taking longer than usual", offering a "Check
+again" retry and no false failure notification). No single operator controls finalization.
+The public burn log and permissionless Pool allow any processor to complete the withdrawal,
+whether Obsidion or a third party operates it. The client only observes the result.
 
 **Phase ladder in the UI.** The phases are user-visible on both clients, off one front-core table (`WITHDRAWAL_STEPS` + `withdrawalStepIndex`, `core/services/bridge/withdrawalSteps.ts`) so the rung labels and the phase that advances them can't drift apart. Mobile renders it as the tx-detail step list (`platform/bridge/txDetail.ts`); web renders it in `WithdrawalDetailModal` — opened from the activity row, held by `localId` so the ladder keeps advancing while the sheet is open — over the shared `StageProgress` list, with the derived `delayed` line and its "Check again" re-poll beneath. The ladder shows only while the record is in flight; terminal rows drop it for the burn / release transaction rows. `failed` has no rung of its own and parks inside the ladder — the record keeps no marker of how far it got.
 
 _Retired bespoke path (pre-revival, for reference): the withdrawal was symmetric to deposits but in
-reverse, gated by a `_teeSignature` seam on the L1 portal (passed as `"0x"`, so a future TEE
+reverse, gated by a `_teeSignature` interface on the L1 portal (passed as `"0x"`, so a future TEE
 attestation could co-sign); the L2 bridge burned and emitted an L2→L1 message, and the L1 portal
 accepted the message + empty signature and released. The oxide-hosted relayer + Atlatl Pool path
 above replaces it._
@@ -919,15 +918,15 @@ above replaces it._
 The legacy ens-gateway also ran a flat "tag → L2 address" API. **This branch's wallet no longer
 calls any of it, the package is deleted from this tree, and the staging deployment has now been
 decommissioned**: in-app send resolution reads the oxide Registry (§3.3), the onboarding
-availability probe reads `userByNameHash` the same way, onboarding registration is the blocking a1
+availability check reads `userByNameHash` the same way, onboarding registration is the required a1
 `userSignup` (§3.4.3), tag rename is disabled in the app (the Registry has `updateUserNameHash` but
 the account-service sponsors only `userSignup` and `updateUserL2Address`, not `updateUserNameHash` —
-no gasless rename exists), and own-tag recovery is local-only: profile store + the synced Keychain
-identity map, plus a profile re-enter/verify affordance for the tag-less state (type the remembered
-tag → Registry-resolve → confirm it maps to the own address → restore persistence). The Registry
+no gasless rename exists), and own-tag recovery is local-only: the profile store, the synced Keychain
+identity map, and a profile form for restoring a missing tag (enter the remembered
+tag, resolve it through the Registry, confirm that it maps to the user's address, and restore it in storage). The Registry
 stores only the one-way nameHash, so reverse address→tag resolution is impossible and a _forgotten_
 tag string is unrecoverable by design (the on-chain record and funds are unaffected). The table
-documents the legacy surface for reference:
+documents the legacy API for reference:
 
 | Route                                           | Purpose                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------ |
@@ -952,40 +951,38 @@ address.
 | Apple (App Attest root)          | Device attestations                              | Forge device identity (catastrophic)                                                    | Forge Schnorr backend sigs.                                                                 |
 
 **Cryptographic invariant.** Every flow has at least one on-chain binding (nullifier, recipient
-hash, contentHash, or note ownership) that prevents the relevant operator from redirecting funds —
-even if it is fully adversarial within its API surface.
+hash, contentHash, or note ownership) that prevents the relevant operator from redirecting funds,
+even if the operator controls its API.
 
 **XMTP binding is public and permanent.** An account's published XMTP binding (§3.3) emits an
-on-chain `DataChanged` log filterable by the pinned key, so the `{xmtpAddress ↔ account}` edge is
-enumerable and its history immutable — the current value is overwritable by an unsponsored
-self-call, but the historical link is not erasable. This is marginal over the Registry, which
-already publishes `{tag ↔ account ↔ L2}` publicly; it links the XMTP messaging pseudonym to that
-already-public graph, trading the retired gateway's operator-gated directory for a public permanent
-one. Publication is an owned tradeoff — the tag is discoverable by design and the wallet's privacy
-guarantee is transaction-level, not handle-unlinkability — and the wallet auto-publishes each
-account's binding in its onboarding batch (§3.4.3), accepting the public edge as the cost of
-gateway-free discovery. The binding's signature (§3.3) means a reader can never be pointed at an
-XMTP inbox the account does not control.
+on-chain `DataChanged` log filterable by the pinned key, so `{xmtpAddress ↔ account}` and its history
+are public. An unsponsored self-call can overwrite the current value but cannot erase the history.
+The Registry already publishes `{tag ↔ account ↔ L2}`. The XMTP binding adds the messaging
+pseudonym to that public data and replaces the retired gateway's operator-controlled directory with
+a permanent public directory. This is an accepted tradeoff. The tag is public by design, and the
+wallet protects transaction privacy rather than handle unlinkability. The wallet publishes each
+account's binding during onboarding (§3.4.3). The binding's signature (§3.3) ensures that the
+account controls the published XMTP inbox.
 
-**Deployment-identity discipline.** The oxide manifest overlay (§3.2.1) rolls oxide-owned addresses
-at runtime, while the vendored Noir/Solidity artifacts are pinned to one deployed cut for class-ID /
-VK parity (§5.5). A deployment whose contract sources diverge from the pin would silently desync the
-two; a deployment that merely sits on a different but **interface-identical** cut (same contract
-sources → same class-IDs/VKs) does not — one pin serves every such deployment at once, so the pin
-may legitimately lead a live deployment's `expectedGitSha`. The wallet surfaces true drift with a
-**boot-time `gitSha` drift WARN**: when the active env profile pins an `expectedGitSha` (both the
-`dev` and `staging` profiles pin the deploy sha), `OxideEnvRegistryClient` logs a loud, NON-BLOCKING
-warning if the applied tuple's non-empty `gitSha` differs, telling the operator to re-pin before
-trusting a smoke. The `expectedGitSha` tracks its own deployment's cut, not the `vendor/oxide` pin:
-the two move independently — a contract-side reconcile bumps `vendor/oxide` (possibly onto a newer
-interface-identical cut that other deployments share), while each profile sha advances only when ITS
-deployment redeploys (§5.5) — so the WARN fires exactly when a deployment's live tuple leaves the
-sha its profile still expects. The one case that inverts the signal is a sha pre-synced to an
-imminent roll: the WARN then reports the live tuple trailing the expectation until the roll lands. It is observability only — the tuple still applies, and a profile
-that leaves `expectedGitSha` unset is silent. The fund-protecting counterpart — snapshotting the
-deposit-derivation inputs at generation and failing closed if the live tuple changes mid-flow —
-travels with the deposit-path rewire (the deposit path currently fails closed pending its Track 2
-replacement; §2.4), so there is no deposit-time identity gate today.
+**Deployment identity.** The oxide manifest overlay (§3.2.1) updates oxide-owned addresses at
+runtime, while the vendored Noir and Solidity artifacts are pinned to one deployed version for
+class-ID and VK parity (§5.5). A deployment whose contract sources differ from the pin would cause
+the two to become inconsistent. A deployment on a different but **interface-identical** version,
+with the same contract sources and class IDs or VKs, does not. One pin can therefore support several
+such deployments, and it can differ from a live deployment's `expectedGitSha`. The wallet reports
+actual drift with a non-blocking **startup `gitSha` warning**. When the active environment profile
+sets `expectedGitSha` (both `dev` and `staging` do), `OxideEnvRegistryClient` logs a warning if the
+applied tuple has a different non-empty `gitSha`. The operator must update the pin before relying on
+a smoke test. `expectedGitSha` tracks the deployment version, not the `vendor/oxide` pin. A contract
+update can advance `vendor/oxide` to a newer interface-identical version shared by other
+deployments, while a profile SHA changes only when its deployment is redeployed (§5.5). The warning
+therefore appears when a deployment no longer matches the SHA in its profile. If a profile SHA is
+updated before an upcoming deployment, the warning remains until that deployment completes. The
+warning does not prevent the tuple from being applied, and no warning is emitted when
+`expectedGitSha` is unset. The deposit flow must also save its derivation inputs at generation and
+fail closed if the live tuple changes before completion. This check is part of the deposit-path
+replacement. The deposit path currently fails closed pending its Track 2 replacement (§2.4), so
+there is no deposit-time identity check today.
 
 ### 2.7 QR / link contact handshake (serverless, Mode 1)
 
@@ -994,14 +991,14 @@ handshake is **fully serverless and unencrypted by design**: there is no upload,
 no party that can revoke a code. Alice's app builds a self-contained packet, encodes it inline into
 the link fragment, and renders the QR offline; Bob's app reads it with no network call.
 
-**Link.** `{name}.zk.money/connect#<base64url-cbor>`. The whole packet rides in the **hash
+**Link.** `{name}.zk.money/connect#<base64url-cbor>`. The whole packet is included in the **hash
 fragment**, so it is never sent to any web server; the route (`/connect`) distinguishes a handshake
 link from a bare `{tag}.zk.money` user link. The `{name}` host is the sharer's tag and is
-**load-bearing for a registered (discoverable) user**: the scanner uses it for the registry
+**required for a registered, discoverable user**: the scanner uses it for the registry
 cross-check (`verifyTag`), and the no-app web fallback resolves `{name}.zk.money/connect` to a
 stealth deposit address (web page + AASA/universal links are a deferred unit, but the name is
-carried now so they land without a format change). Only a non-discoverable / forward-compat sharer
-with no tag omits it (`zk.money/connect#…`); that link carries its receivable target in the packet's
+included now so they can be added without a format change). Only a non-discoverable or forward-compatible sharer
+with no tag omits it (`zk.money/connect#…`); that link includes its receivable target in the packet's
 `stealthAddress`/`l2Address` instead, and skips the registry guard.
 
 **Packet (codec in `@obsidion/front-core` — `handshakeInlineCodec.ts`).** CBOR with **integer map
@@ -1016,32 +1013,32 @@ point, so the mobile scan hook and the `xmtp-bot` mirror share the same guarante
 golden vector (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`) is read by
 both the front-core codec test and the bot's mirror test to lock the wire format.
 
-**Shared cores.** The link builder/parser and the scan/share orchestration are front-core modules
+**Shared cores.** The link builder/parser and the scan and share coordination are front-core modules
 beside the codec (`core/handshake/` — `connectLink.ts`, `scanCore.ts`, `shareCore.ts`, platform-free
 with injected deps); the platform hooks (`useQRHandshakeScan`/`useQRHandshakeShare`) wrap them with
-React state, storage, XMTP, and navigation wiring. `scanCore` is split into `previewQRHandshake`
+React state, storage, XMTP, and navigation integration. `scanCore` is split into `previewQRHandshake`
 (decode → version gate → self-scan → registry cross-check; the self-scan predicate is injected per
-platform) and `commitQRHandshake` (contact add + connect-back — fire-and-forget send when an XMTP
-sender is wired, straight to the retry queue otherwise): mobile's `runQRHandshakeScan` composes both
-in one shot, while the web's `previewConnect`/`confirmConnect` call the halves around the explicit
+platform) and `commitQRHandshake` (contact add and connect-back). It sends without waiting when an XMTP
+sender is configured and otherwise adds the message to the retry queue. Mobile's `runQRHandshakeScan` runs both
+steps in one operation, while the web's `previewConnect` and `confirmConnect` run the two steps around the explicit
 user confirmation. `buildHandshakeLink(host, name, packet)` takes the base host explicitly
-(`HANDSHAKE_LINK_HOST = "zk.money"` for a scannable link); `parseConnectLink` accepts only
-`zk.money` — the host anchor is the handshake's anti-spoof input and is never loosened.
+(`HANDSHAKE_LINK_HOST = "zk.money"` for a scannable link). `parseConnectLink` accepts only
+`zk.money`; host validation prevents spoofing.
 
-**Flow.** (1) Alice mints: build packet → `encodeInline` → render QR, and record the `uuid` locally
+**Flow.** (1) Alice creates the packet, calls `encodeInline`, renders the QR code, and records the `uuid` locally
 in `IssuedConnectStorage` (the per-uuid ledger, `{ createdAt }`, pruned after 7 days). (2) Bob scans
-→ `decodeInline` (offline) → if the link carries a `name`, cross-check it against the registry
+→ `decodeInline` (offline) → if the link includes a `name`, cross-check it against the registry
 (`verifyTag`) — a discoverable tag whose claimed address contradicts the registry is rejected as a
 spoof; a name-less link has no such guard (lower-trust, accepted) → add Alice as a `qr-scan` contact
 when an L2 address is known, or as a non-routable `pending-handshake` row keyed by her XMTP handle
-when only XMTP is known → fire a connect-back over XMTP carrying the `uuid`. (3) Alice's
+when only XMTP is known, then send a connect-back over XMTP containing the `uuid`. (3) Alice's
 `ConnectBackReceiver` matches the `uuid` against her ledger, attempts to reverse-resolve Bob for
-display — **inert since the ens-gateway cutover**: the client always resolves null (the tag↔XMTP
-mapping lived in the gateway and has no on-chain source; the seam waits for the future
-Aztec-address→inbox mapping) — so Bob lands as a `pending-handshake` row, and removes the `uuid`
+display — **inactive since the ens-gateway cutover**: the client always resolves null (the tag↔XMTP
+mapping was stored in the gateway and has no on-chain source; the interface is reserved for a future
+Aztec-address-to-inbox mapping). Bob is therefore stored as a `pending-handshake` row, and the receiver removes the `uuid`
 (single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
-blob to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the web
-wallet's leader-tab XMTP mount (§3.8) wire the same `ConnectBackReceiver` and flush the same
+stored server object to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the web
+wallet's leader-tab XMTP mount (§3.8) use the same `ConnectBackReceiver` and process the same
 `PendingConnectBackStorage` outbox.
 
 **Offline robustness.** A recipient being offline is handled by XMTP store-and-forward to their
@@ -1051,12 +1048,11 @@ add → remove no-ops a duplicate).
 
 **Trade-off (accepted).** Because the packet is inline, unencrypted, and unrevocable, a Mode-1 link
 that includes `l2Address` **leaks Alice's L2 address permanently** to anyone who ever sees the QR —
-the same posture as a public receive address. A link or connect-back that only yields an XMTP handle
+as a public receive address does. A link or connect-back that only yields an XMTP handle
 is stored as `pending-handshake` and must not be used for payment routing until a real L2 address
-arrives. The connect-back also carries no authenticated Bob identity, so a Mode-1 auto-added contact
-is unverified and must not carry payment-trust semantics. Privacy-sensitive users are served by a
-deferred **Mode 2** (interactive one-time claim, financial details revealed only after Alice's
-consent) — not built yet.
+arrives. The connect-back also includes no authenticated Bob identity, so a Mode-1 auto-added contact
+is unverified and must not be trusted for payment routing. A planned **Mode 2** will use an interactive
+one-time claim and reveal financial details only after Alice consents. It is not implemented.
 
 **Transfer receive auto-add (temporary).** Verified XMTP payment receives still keep a development
 auto-add path: after `TransferReceiver` forward-resolves the sender tag, verifies the transfer
@@ -1064,8 +1060,8 @@ event, and confirms `event.from === claims.sender`, the mobile `ContactsByL2.reg
 best-effort writes
 `{ name: tag, tag, address: event.from, addressKind: "aztec-l2", verified: true }` into
 `ContactStorage` so first-time bot/test payments render with a tag instead of a raw L2 address.
-Duplicate/name conflicts are swallowed by the receiver and the transaction falls back to raw-address
-attribution. This is not the consented product flow; the QR/link handshake remains the deliberate
+The receiver ignores duplicate or name conflicts, and the transaction uses raw-address
+attribution. This is not the consented product flow; the QR/link handshake remains the intended
 contact-add path.
 
 ---
