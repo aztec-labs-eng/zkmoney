@@ -7,6 +7,7 @@ import {
   TransactionStorage,
   buildPaidLinkRows,
   buildRequestRows,
+  paidLinkRequests,
   depositAmounts,
   formatDateLabel,
   formatTimeLabel,
@@ -279,10 +280,16 @@ export function useActivityEntries(
     const times = new Map<string, number>()
     for (const item of items) {
       if (item.kind !== "bridge.sipaDeposit") continue
-      times.set(item.record.sipaAddress.toLowerCase(), item.record.endTime ?? item.record.startTime)
+      times.set(item.record.sipaAddress.toLowerCase(), bridgeItemTime(item))
     }
     return times
   }, [items])
+  // One list drives both the paid-link rows and the hiding of the deposits they replace, so a
+  // deposit can never be hidden without its stand-in appearing.
+  const paidLinks = useMemo(
+    () => paidLinkRequests(requests, sipaTimeByAddress),
+    [requests, sipaTimeByAddress],
+  )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaTimeByAddress),
     [requests, sipaTimeByAddress],
@@ -389,7 +396,10 @@ export function useActivityEntries(
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
-        if (isUnfundedSipaDeposit(item.record) || isRequestLinkedSipaDeposit(item.record, requests)) {
+        if (
+          isUnfundedSipaDeposit(item.record) ||
+          isRequestLinkedSipaDeposit(item.record, paidLinks)
+        ) {
           return []
         }
         return [

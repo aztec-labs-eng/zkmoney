@@ -315,36 +315,31 @@ function asAmountBytes(value: unknown): Uint8Array {
   return value
 }
 
-/** Encode side: 0x-hex → 32 BE bytes. Must be a nonzero field element. */
-function hexToFieldBytes(hex: string): Buffer {
-  if (!/^0x[0-9a-fA-F]{64}$/.test(hex)) throw new RequestEncodeError("Invalid field hex")
+/**
+ * Encode side: 0x-hex → `len` BE bytes, rejecting zero. `max` additionally bounds the value —
+ * the BN254 modulus for a field, nothing for an L1 address.
+ */
+function hexToBytes(hex: string, len: number, max?: bigint): Buffer {
+  if (!new RegExp(`^0x[0-9a-fA-F]{${len * 2}}$`).test(hex)) {
+    throw new RequestEncodeError("Invalid hex")
+  }
   const v = BigInt(hex)
-  if (v === 0n || v >= BN254_FR_MODULUS) throw new RequestEncodeError("Field out of range")
+  if (v === 0n || (max !== undefined && v >= max)) throw new RequestEncodeError("Out of range")
   return Buffer.from(hex.slice(2), "hex")
 }
 
-/** Decode side: 32 BE bytes → lowercase 0x-hex. Fail-closed on length/range. */
-function fieldBytesToHex(value: unknown): string {
-  if (!(value instanceof Uint8Array) || value.length !== FIELD_BYTES) throw new RequestDecodeError()
+/** Decode side: `len` BE bytes → lowercase 0x-hex. Fail-closed on length, zero, and `max`. */
+function bytesToHex(value: unknown, len: number, max?: bigint): string {
+  if (!(value instanceof Uint8Array) || value.length !== len) throw new RequestDecodeError()
   const v = bytesToAmount(value)
-  if (v === 0n || v >= BN254_FR_MODULUS) throw new RequestDecodeError()
+  if (v === 0n || (max !== undefined && v >= max)) throw new RequestDecodeError()
   return `0x${Buffer.from(value).toString("hex")}`
 }
 
-/** Encode side: 0x-hex → 20 bytes. Must be a nonzero L1 address. */
-function hexToAddressBytes(hex: string): Buffer {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(hex)) throw new RequestEncodeError("Invalid address hex")
-  if (/^0x0+$/i.test(hex)) throw new RequestEncodeError("Address out of range")
-  return Buffer.from(hex.slice(2), "hex")
-}
-
-/** Decode side: 20 bytes → lowercase 0x-hex. Fail-closed on length/zero. */
-function addressBytesToHex(value: unknown): string {
-  if (!(value instanceof Uint8Array) || value.length !== ETH_ADDRESS_BYTES)
-    throw new RequestDecodeError()
-  if (value.every((b) => b === 0)) throw new RequestDecodeError()
-  return `0x${Buffer.from(value).toString("hex")}`
-}
+const hexToFieldBytes = (hex: string) => hexToBytes(hex, FIELD_BYTES, BN254_FR_MODULUS)
+const fieldBytesToHex = (value: unknown) => bytesToHex(value, FIELD_BYTES, BN254_FR_MODULUS)
+const hexToAddressBytes = (hex: string) => hexToBytes(hex, ETH_ADDRESS_BYTES)
+const addressBytesToHex = (value: unknown) => bytesToHex(value, ETH_ADDRESS_BYTES)
 
 function asString(value: unknown): string {
   if (typeof value !== "string" || value.length === 0) throw new RequestDecodeError()

@@ -24,24 +24,15 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import { useBack, useCopy } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
-import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
-import { useL1Wallet } from "./l1Wallet"
 import {
-  amountExceedsBalance,
-  InsufficientL1BalanceError,
-} from "./l1DepositTokenBalance"
+  DEPOSIT_STAGE_LABEL,
+  getSipaDepositGateway,
+  type DepositAddress,
+  type DepositStage,
+} from "./sipaGateway"
+import { useL1Wallet } from "./l1Wallet"
+import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTokenBalance"
 import { useL1TokenBalance } from "./useL1TokenBalance"
-
-const STAGE_LABEL: Record<DepositStage, string> = {
-  resolving: "Deriving your deposit address",
-  proving: "Proving it's yours",
-  broadcasting: "Publishing it to the network",
-  connecting: "Connecting your wallet",
-  minting: "Minting test tokens",
-  sending: "Sending from your wallet",
-  confirming: "Waiting for L1 confirmation",
-  done: "Done",
-}
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
@@ -96,8 +87,7 @@ export function ReceiveScreen() {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-  const overspent =
-    !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
+  const overspent = !mint && validAmount && !!l1Balance && amountExceedsBalance(amount, l1Balance)
   const fundsError = overspent
     ? `Not enough funds — your wallet holds ${l1Balance.display}`
     : undefined
@@ -264,7 +254,7 @@ export function ReceiveScreen() {
       {phase === "depositing" && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "40px 0" }}>
           <Spinner size={20} />
-          <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Working…"}</span>
+          <span style={{ fontSize: 15 }}>{stage ? DEPOSIT_STAGE_LABEL[stage] : "Working…"}</span>
         </div>
       )}
 
@@ -446,7 +436,7 @@ export function ReceiveScreen() {
                   fontSize: 13,
                 }}
               >
-                {stage ? STAGE_LABEL[stage] : "Working…"}
+                {stage ? DEPOSIT_STAGE_LABEL[stage] : "Working…"}
               </div>
             )}
           </div>

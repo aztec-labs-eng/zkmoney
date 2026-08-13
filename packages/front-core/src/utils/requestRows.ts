@@ -1,7 +1,7 @@
 /**
  * Payment-request → activity-feed row projection shared by mobile (Home pending tab + Activity)
- * and web (Activity + Home preview). Pending, non-expired requests only; platforms decorate the
- * rows with their own action sets and avatar rendering.
+ * and web (Activity + Home preview). Pending, non-expired requests, plus link requests a SIPA
+ * deposit paid; platforms decorate the rows with their own action sets and avatar rendering.
  */
 import type { PaymentRequest } from "../core/storages/RequestStorage"
 
@@ -36,22 +36,36 @@ export interface PaidLinkRowView {
   timestampMs: number
 }
 
-/** Fulfilled outgoing link requests — the Activity stand-in for the collapsed SIPA deposit. */
+/**
+ * Link requests a SIPA deposit paid. The deposit's own row is hidden in favour of these, so the
+ * two must agree: a row appears only when the paying deposit is in `sipaTimeByAddress`. A link
+ * settled some other way (an L2 send) keeps its transaction row instead.
+ */
 export function buildPaidLinkRows(
   requests: PaymentRequest[],
   sipaTimeByAddress: ReadonlyMap<string, number>,
 ): PaidLinkRowView[] {
-  return requests
-    .filter((r) => r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled")
-    .map((r) => {
-      const sipaTime = r.sipaAddress ? sipaTimeByAddress.get(r.sipaAddress.toLowerCase()) : undefined
-      return {
-        id: r.id,
-        counterparty: "Requested via link",
-        amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
-        timestampMs: sipaTime ?? r.createdAt,
-      }
-    })
+  return paidLinkRequests(requests, sipaTimeByAddress).map((r) => ({
+    id: r.id,
+    counterparty: "Requested via link",
+    amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
+    timestampMs: sipaTimeByAddress.get(r.sipaAddress!.toLowerCase())!,
+  }))
+}
+
+/** The rows `buildPaidLinkRows` renders — pass to the feed to hide the deposits they stand in for. */
+export function paidLinkRequests(
+  requests: PaymentRequest[],
+  sipaTimeByAddress: ReadonlyMap<string, number>,
+): PaymentRequest[] {
+  return requests.filter(
+    (r) =>
+      r.direction === "outgoing" &&
+      r.kind === "link" &&
+      r.status === "fulfilled" &&
+      !!r.sipaAddress &&
+      sipaTimeByAddress.has(r.sipaAddress.toLowerCase()),
+  )
 }
 
 export function buildRequestRows(requests: PaymentRequest[], now: number): RequestRowView[] {

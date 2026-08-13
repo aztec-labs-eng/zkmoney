@@ -13,9 +13,7 @@ const MS_PER_MIN = 60 * 1000
 
 /** Landing-page origin for shareable `/claim` and `/request` links (DESIGN §2.3). */
 export function paylinkLandingBaseUrl(network: Network): string {
-  return network === Network.MAINNET
-    ? "https://paylink.zk.money"
-    : "https://paylink.test.zk.money"
+  return network === Network.MAINNET ? "https://paylink.zk.money" : "https://paylink.test.zk.money"
 }
 
 function requestLinkUrl(baseUrl: string, fragment: string): string {

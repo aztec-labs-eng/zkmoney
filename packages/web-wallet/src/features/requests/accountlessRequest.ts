@@ -1,9 +1,11 @@
 /**
- * Accountless request payment: build the EIP-681 URI a visitor pays from any
- * L1 wallet. A packet with `sipaAddress` already carries the self-broadcast SIPA, so the QR
- * can paint from the fragment; packets without one still CCIP-resolve (slow — the resolver
- * proves per resolution). Pure async with injected deps; the screen owns
- * single-flight and retry. No wallet, no PXE.
+ * Accountless request payment: build the EIP-681 URI a visitor pays from any L1 wallet. An
+ * embedded `sipaAddress` is the payee directly; otherwise the requester's tag CCIP-resolves to
+ * one (slow — the resolver proves per resolution). Pure async with injected deps; the screen
+ * owns single-flight and retry. No wallet, no PXE.
+ *
+ * An embedded SIPA rides in an unsigned fragment, so a failed tag pin is reported as
+ * `tagWarning` rather than thrown — the payee is the address, and the screen must say so.
  *
  * Fee model: a SIPA deposit credits gross − depositFee on L2, so fulfilling a
  * request of X means sending X + fee. Amounts at or below the fee are lost to
@@ -22,7 +24,6 @@ export interface AccountlessResolveResult {
   /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
   paymentUri: string
-  requesterL2Address?: string
   /** Tag pin failed or the @tag no longer matches — the SIPA is still the payee. */
   tagWarning?: string
 }
@@ -47,18 +48,22 @@ export async function resolveAccountlessRequest(
   )
 
   const pin = await pinRequester(packet, deps)
-  const sipaAddress = packet.sipaAddress
-    ? (packet.sipaAddress as Address)
-    : await (async () => {
-        // CCIP resolutions still fail closed — those addresses are derived from the live tag.
-        if (pin.error) throw new Error(pin.error)
-        return resolveSipaViaCcip(packet, deps)
-      })()
+  let sipaAddress = packet.sipaAddress as Address | undefined
+  if (!sipaAddress) {
+    // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
+    if (pin.error) throw new Error(pin.error)
+    sipaAddress = await resolveSipaViaCcip(packet, deps)
+  }
 
   const fixed = packet.amountAtomic > 0n
   const grossAtomic = fixed ? packet.amountAtomic + feeAtomic : 0n
   const paymentUri = fixed
-    ? buildErc20TransferUri({ token, chainId: deps.chainId, to: sipaAddress, rawAmount: grossAtomic })
+    ? buildErc20TransferUri({
+        token,
+        chainId: deps.chainId,
+        to: sipaAddress,
+        rawAmount: grossAtomic,
+      })
     : buildErc20TransferUriWithoutAmount({ token, chainId: deps.chainId, to: sipaAddress })
 
   return {
@@ -66,8 +71,7 @@ export async function resolveAccountlessRequest(
     feeAtomic,
     grossAtomic,
     paymentUri,
-    requesterL2Address: pin.l2Address,
-    ...(pin.error && packet.sipaAddress ? { tagWarning: pin.error } : {}),
+    ...(pin.error ? { tagWarning: pin.error } : {}),
   }
 }
 
@@ -84,7 +88,10 @@ async function resolveSipaViaCcip(
   const timeoutMs = deps.timeoutMs ?? 60_000
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Address resolution timed out — try again")), timeoutMs)
+    timer = setTimeout(
+      () => reject(new Error("Address resolution timed out — try again")),
+      timeoutMs,
+    )
   })
   try {
     return await Promise.race([
@@ -99,7 +106,7 @@ async function resolveSipaViaCcip(
 async function pinRequester(
   packet: RequestInlinePacket,
   deps: { resolveRequester(tag: string): Promise<RegistryTagResolution> },
-): Promise<{ l2Address?: string; error?: string }> {
+): Promise<{ error?: string }> {
   try {
     const resolution = await deps.resolveRequester(packet.requesterTag)
     if (resolution.status !== "resolved") {
@@ -109,12 +116,9 @@ async function pinRequester(
       packet.requesterAddress &&
       resolution.l2Address.toLowerCase() !== packet.requesterAddress.toLowerCase()
     ) {
-      return {
-        l2Address: resolution.l2Address,
-        error: `@${packet.requesterTag} no longer matches this payment request`,
-      }
+      return { error: `@${packet.requesterTag} no longer matches this payment request` }
     }
-    return { l2Address: resolution.l2Address }
+    return {}
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
   }

@@ -80,10 +80,7 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
-import {
-  InsufficientL1BalanceError,
-  readL1DepositTokenBalance,
-} from "./l1DepositTokenBalance"
+import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
@@ -99,6 +96,18 @@ export type DepositStage =
   | "sending"
   | "confirming"
   | "done"
+
+/** Progress copy for each stage. Screens with their own wording override the keys they differ on. */
+export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
+  resolving: "Deriving your deposit address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
+  connecting: "Connecting your wallet",
+  minting: "Minting test tokens",
+  sending: "Sending from your wallet",
+  confirming: "Waiting for L1 confirmation",
+  done: "Done",
+}
 
 export interface DepositAddress {
   /** The L1 SIPA address a sender funds. */

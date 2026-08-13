@@ -8,12 +8,12 @@ import { depositAmounts } from "../services/deposits/depositAmounts.js"
 import type { SIPADepositRecord } from "../services/deposits/SIPADepositStore.js"
 import type { PaymentRequest, RequestStorage } from "../storages/RequestStorage.js"
 
-export type SipaFulfillmentRecord = Pick<
+type SipaFulfillmentRecord = Pick<
   SIPADepositRecord,
   "phase" | "sipaAddress" | "amount" | "netAmount" | "fee" | "claimTxHash" | "sweepTxHash"
 >
 
-export type SipaFulfillmentRequest = Pick<
+type SipaFulfillmentRequest = Pick<
   PaymentRequest,
   "direction" | "status" | "sipaAddress" | "amountAtomic"
 >
@@ -32,17 +32,6 @@ export function sipaDepositFulfillsRequest(
   return depositAmounts(record).netAtomic >= requested
 }
 
-/** Lowercased SIPA addresses stamped on stored requests — Activity hides matching deposits. */
-export function requestLinkedSipaAddresses(
-  requests: ReadonlyArray<Pick<PaymentRequest, "sipaAddress">>,
-): Set<string> {
-  const out = new Set<string>()
-  for (const request of requests) {
-    if (request.sipaAddress) out.add(request.sipaAddress.toLowerCase())
-  }
-  return out
-}
-
 export async function reconcileSipaRequestFulfillments(
   store: Pick<RequestStorage, "list" | "applyStatus">,
   records: readonly SipaFulfillmentRecord[],
@@ -55,23 +44,4 @@ export async function reconcileSipaRequestFulfillments(
     if (!match) continue
     await store.applyStatus(row.id, "fulfilled", match.claimTxHash ?? match.sweepTxHash)
   }
-}
-
-export type SipaDepositListSource = {
-  list(): SIPADepositRecord[]
-  onListChanged(listener: (records: SIPADepositRecord[]) => void): () => void
-}
-
-/** Catch-up on start (and after store hydration via onListChanged), then every deposit write. */
-export function startSipaRequestFulfillmentReconciler(
-  store: Pick<RequestStorage, "list" | "applyStatus">,
-  sipa: SipaDepositListSource,
-): () => void {
-  const run = (records: SIPADepositRecord[]): void => {
-    void reconcileSipaRequestFulfillments(store, records).catch((err) =>
-      console.warn("[sipaRequestFulfillment] reconcile failed:", err),
-    )
-  }
-  run(sipa.list())
-  return sipa.onListChanged(run)
 }

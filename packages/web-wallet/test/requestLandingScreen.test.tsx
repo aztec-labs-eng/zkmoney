@@ -2,54 +2,55 @@ import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { encodeRequestInline } from "../../front-core/src/core/paymentRequest/requestInlineCodec"
+import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 
 const SIPA = `0x${"aa".repeat(20)}`
+const L1_TOKEN = `0x${"22".repeat(20)}`
 const L2_TOKEN = `0x${"1b".repeat(32)}`
 const ROLLUP = "0xrollup"
+const CHAIN_ID = 31337
 
-const fragment = encodeRequestInline({
-  requestId: `0x${"0a".repeat(32)}`,
-  requesterTag: "alice",
-  requesterAddress: `0x${"2c".repeat(32)}`,
-  amountAtomic: 1_000_000n,
-  tokenAddress: L2_TOKEN,
-  tokenDecimals: 6,
-  tokenSymbol: "BOLD",
-  networkId: ROLLUP,
-  sipaAddress: SIPA,
-})
-
-vi.mock("@obsidion/front-core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/front-core")>()
-  const codec = await import("../../front-core/src/core/paymentRequest/requestInlineCodec")
-  return {
-    ...actual,
-    encodeRequestInline: codec.encodeRequestInline,
-    decodeRequestInline: codec.decodeRequestInline,
-  }
-})
+function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
+  return encodeRequestInline({
+    requestId: `0x${"0a".repeat(32)}`,
+    requesterTag: "alice",
+    requesterAddress: `0x${"2c".repeat(32)}`,
+    amountAtomic: 1_000_000n,
+    tokenAddress: L2_TOKEN,
+    tokenDecimals: 6,
+    tokenSymbol: "BOLD",
+    networkId: ROLLUP,
+    sipaAddress: SIPA,
+    ...over,
+  })
+}
 
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => null,
 }))
-vi.mock("../src/config/env", () => ({
-  getConfig: () => ({
-    network: "sandbox",
-    nodeUrl: "http://127.0.0.1:8080",
-    l1ChainId: 31337,
-    l1Chain: { name: "anvil" },
-  }),
-  l1Transport: () => ({}),
-}))
+vi.mock("../src/config/env", async () => {
+  const { http } = await import("viem")
+  const { foundry } = await import("viem/chains")
+  return {
+    getConfig: () => ({
+      network: "sandbox",
+      nodeUrl: "http://127.0.0.1:8080",
+      l1ChainId: CHAIN_ID,
+      l1Chain: foundry,
+    }),
+    l1Transport: () => http("http://127.0.0.1:8545"),
+  }
+})
 vi.mock("../src/config/oxideTuple", () => ({
-  getOxideTuple: () => new Promise(() => {}),
+  getOxideTuple: async () => ({ token: L1_TOKEN, l2Token: L2_TOKEN }),
+  requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
 }))
 vi.mock("@aztec/aztec.js/node", () => ({
   createAztecNodeClient: () => ({
-    getL1ContractAddresses: () => new Promise(() => {}),
+    getL1ContractAddresses: async () => ({ rollupAddress: ROLLUP }),
   }),
 }))
+// The slow leg (deposit-fee read + tag pin) — never settles, so the pre-resolve UI is what renders.
 vi.mock("../src/features/requests/accountlessRequest", () => ({
   resolveAccountlessRequest: () => new Promise(() => {}),
 }))
@@ -89,7 +90,7 @@ describe("RequestLandingScreen accountless embedded SIPA", () => {
     container.remove()
   })
 
-  it("paints the embedded SIPA before CCIP or fee resolution returns", async () => {
+  async function render(fragment: string) {
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[`/request#${fragment}`]}>
@@ -101,11 +102,29 @@ describe("RequestLandingScreen accountless embedded SIPA", () => {
         </MemoryRouter>,
       )
     })
+  }
 
+  function qrUri(): string | undefined {
+    return container
+      .querySelector('[aria-label="Payment QR code"] svg')
+      ?.getAttribute("data-uri") as string | undefined
+  }
+
+  it("paints an any-amount link from the fragment, without waiting on the fee read", async () => {
+    await render(fragmentFor({ amountAtomic: 0n }))
+
+    // A scannable EIP-681 URI — token and chain included, never a bare address.
+    expect(qrUri()).toBe(`ethereum:${L1_TOKEN}@${CHAIN_ID}/transfer?address=${SIPA}`)
     expect(container.textContent).toContain(SIPA)
-    expect(container.querySelector('[aria-label="Payment QR code"]')?.innerHTML).toContain(SIPA)
     expect(container.textContent).not.toContain("up to a minute")
-    expect(container.textContent).not.toContain("spinner")
-    expect(container.textContent).not.toContain("marked as paid automatically")
+  })
+
+  it("holds the QR for a fixed-amount link until the fee is known", async () => {
+    await render(fragmentFor())
+
+    // The URI must carry amount + deposit fee; painting early would tell the payer to underpay.
+    expect(qrUri()).toBeUndefined()
+    expect(container.textContent).toContain("spinner")
+    expect(container.textContent).not.toContain("up to a minute")
   })
 })

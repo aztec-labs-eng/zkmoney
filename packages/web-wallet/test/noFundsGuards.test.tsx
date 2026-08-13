@@ -49,12 +49,12 @@ describe("isUnfundedSipaDeposit", () => {
 
 describe("isRequestLinkedSipaDeposit", () => {
   it("hides a deposit whose address is on a stored request", () => {
-    expect(isRequestLinkedSipaDeposit(record({ sipaAddress: "0xAbC" }), [{ sipaAddress: "0xabc" }])).toBe(
-      true,
-    )
-    expect(isRequestLinkedSipaDeposit(record({ sipaAddress: "0xdead" }), [{ sipaAddress: "0xabc" }])).toBe(
-      false,
-    )
+    expect(
+      isRequestLinkedSipaDeposit(record({ sipaAddress: "0xAbC" }), [{ sipaAddress: "0xabc" }]),
+    ).toBe(true)
+    expect(
+      isRequestLinkedSipaDeposit(record({ sipaAddress: "0xdead" }), [{ sipaAddress: "0xabc" }]),
+    ).toBe(false)
     expect(isRequestLinkedSipaDeposit(record({}), [])).toBe(false)
   })
 })

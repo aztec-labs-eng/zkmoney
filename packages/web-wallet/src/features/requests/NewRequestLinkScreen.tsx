@@ -25,7 +25,11 @@ import { showReportableError } from "../../errors/errorModal"
 import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getRequestStorage } from "../../platform/xmtp/adapters"
 import { useBack } from "../../ui/hooks"
-import { getSipaDepositGateway, type DepositStage } from "../deposit/sipaGateway"
+import {
+  DEPOSIT_STAGE_LABEL,
+  getSipaDepositGateway,
+  type DepositStage,
+} from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
 import { createAndStoreRequestLink } from "./requestLinkCreation"
@@ -33,10 +37,10 @@ import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
 
-const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
+// Only the derivation stages are reachable here; "payment" reads better than "deposit" on a link.
+const STAGE_LABEL: Record<DepositStage, string> = {
+  ...DEPOSIT_STAGE_LABEL,
   resolving: "Deriving your payment address",
-  proving: "Proving it's yours",
-  broadcasting: "Publishing it to the network",
 }
 
 /** Create a serverless request link, persist its status row, then offer QR/copy/share. */
@@ -61,47 +65,43 @@ export function NewRequestLinkScreen() {
   const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
   const parsedDays = Number(expirationDays)
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365
-  const ready =
-    !!identity?.handle &&
+  // One list for both the CTA state and the runtime guard, so a new dependency can't be added to
+  // only half of them; the bundle is also what narrows the optionals for `create`.
+  const deps =
+    identity?.handle &&
     !claiming &&
-    !!rollupAddress &&
-    !!tokenService &&
-    !!obsidionWallet &&
-    !!contractService
+    rollupAddress &&
+    tokenService &&
+    obsidionWallet &&
+    contractService
+      ? { handle: identity.handle, rollupAddress, tokenService, obsidionWallet, contractService }
+      : null
+  const ready = !!deps
 
   const create = async () => {
-    if (
-      !identity?.handle ||
-      claiming ||
-      !rollupAddress ||
-      !tokenService ||
-      !obsidionWallet ||
-      !contractService ||
-      !validDays
-    ) {
-      return
-    }
+    // Enter in the amount field can fire this while a mint is already deriving a SIPA.
+    if (!deps || !validDays || busy) return
     setBusy(true)
     setStage(undefined)
     setError(undefined)
     try {
-      const token = await tokenService.fetchTokenInformation()
+      const token = await deps.tokenService.fetchTokenInformation()
       const { address, published } = await getSipaDepositGateway().depositAddress(
-        obsidionWallet,
-        contractService,
-        identity.handle,
+        deps.obsidionWallet,
+        deps.contractService,
+        deps.handle,
         { fresh: true, onStage: setStage },
       )
       if (published) await published
       const minted = await createAndStoreRequestLink(
         {
           requestId: Fr.random().toString(),
-          requesterTag: identity.handle,
-          requesterAddress: identity.address,
+          requesterTag: deps.handle,
+          requesterAddress: identity?.address,
           tokenAddress: token.address,
           tokenDecimals: token.decimals,
           tokenSymbol: token.symbol,
-          networkId: rollupAddress,
+          networkId: deps.rollupAddress,
           baseUrl: paylinkLandingBaseUrl(getConfig().network),
           amountInput: amount,
           noteInput: note,
@@ -129,11 +129,11 @@ export function NewRequestLinkScreen() {
 
   const createTitle = claiming
     ? "Tag still registering…"
-      : busy
-        ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
-      : ready
-        ? "Create request link"
-        : "Connecting…"
+    : busy
+    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link"
+    : ready
+    ? "Create request link"
+    : "Connecting…"
 
   return (
     <div className="ww-flow">

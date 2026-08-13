@@ -1,12 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
 
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import {
   reconcileSipaRequestFulfillments,
-  requestLinkedSipaAddresses,
   sipaDepositFulfillsRequest,
-  startSipaRequestFulfillmentReconciler,
 } from "../../src/core/paymentRequest/sipaRequestFulfillment"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
@@ -69,9 +67,9 @@ describe("sipaDepositFulfillsRequest", () => {
   })
 
   it("matches sipaAddress case-insensitively", () => {
-    expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: SIPA.toLowerCase() }))).toBe(
-      true,
-    )
+    expect(
+      sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: SIPA.toLowerCase() })),
+    ).toBe(true)
   })
 
   it("rejects broadcast and sweeping — mint already published this SIPA", () => {
@@ -90,27 +88,22 @@ describe("sipaDepositFulfillsRequest", () => {
       sipaDepositFulfillsRequest(deposit({ netAmount: "1" }), pendingLink({ amountAtomic: "0" })),
     ).toBe(true)
     expect(
-      sipaDepositFulfillsRequest(deposit({ netAmount: "1" }), pendingLink({ amountAtomic: undefined })),
+      sipaDepositFulfillsRequest(
+        deposit({ netAmount: "1" }),
+        pendingLink({ amountAtomic: undefined }),
+      ),
     ).toBe(true)
   })
 
   it("ignores unknown SIPAs, incoming rows, and already-fulfilled rows", () => {
     expect(sipaDepositFulfillsRequest(deposit({ sipaAddress: OTHER }), pendingLink())).toBe(false)
-    expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ direction: "incoming" }))).toBe(false)
+    expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ direction: "incoming" }))).toBe(
+      false,
+    )
     expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ status: "fulfilled" }))).toBe(false)
-    expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: undefined }))).toBe(false)
-  })
-})
-
-describe("requestLinkedSipaAddresses", () => {
-  it("collects lowercased addresses, skipping rows without one", () => {
-    expect(
-      requestLinkedSipaAddresses([
-        pendingLink(),
-        pendingLink({ sipaAddress: undefined }),
-        pendingLink({ sipaAddress: OTHER.toUpperCase() as Address }),
-      ]),
-    ).toEqual(new Set([SIPA.toLowerCase(), OTHER.toLowerCase()]))
+    expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: undefined }))).toBe(
+      false,
+    )
   })
 })
 
@@ -153,38 +146,5 @@ describe("reconcileSipaRequestFulfillments", () => {
     await store.add(pendingLink({ status: "cancelled" }))
     await reconcileSipaRequestFulfillments(store, [deposit()])
     expect((await store.findById("req-1"))?.status).toBe("fulfilled")
-  })
-})
-
-describe("startSipaRequestFulfillmentReconciler", () => {
-  afterEach(() => vi.restoreAllMocks())
-
-  it("catch-up reconciles already-claimed history, then live list changes", async () => {
-    const store = new RequestStorage(memoryAdapter())
-    await store.add(pendingLink({ id: "history" }))
-    await store.add(pendingLink({ id: "live", sipaAddress: OTHER }))
-
-    const listeners = new Set<(records: SIPADepositRecord[]) => void>()
-    let records: SIPADepositRecord[] = [deposit()]
-    const stop = startSipaRequestFulfillmentReconciler(store, {
-      list: () => records,
-      onListChanged: (listener) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-    })
-
-    await vi.waitFor(async () => {
-      expect((await store.findById("history"))?.status).toBe("fulfilled")
-    })
-
-    records = [deposit(), deposit({ sipaAddress: OTHER })]
-    for (const listener of listeners) listener(records)
-    await vi.waitFor(async () => {
-      expect((await store.findById("live"))?.status).toBe("fulfilled")
-    })
-
-    stop()
-    expect(listeners.size).toBe(0)
   })
 })

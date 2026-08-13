@@ -10,8 +10,8 @@ const L2 = `0x${"cc".repeat(32)}`
 const TOKEN = `0x${"22".repeat(20)}`
 const FEE = 250_000n
 
-const resolveSipaAddressMock = vi.fn(async () => CCIP_SIPA)
-const readDepositFeeMock = vi.fn(async () => FEE)
+const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
+const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -68,9 +68,20 @@ describe("resolveAccountlessRequest", () => {
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     expect(result.sipaAddress).toBe(SIPA)
     expect(result.grossAtomic).toBe(1_000_000n + FEE)
-    expect(result.paymentUri).toContain(SIPA)
-    expect(result.paymentUri).toContain(String(1_000_000n + FEE))
+    // Exact shape: a wallet needs the token, the chain and the amount, not just the address.
+    expect(result.paymentUri).toBe(
+      `ethereum:${TOKEN}@11155111/transfer?address=${SIPA}&uint256=${1_000_000n + FEE}`,
+    )
     expect(result.tagWarning).toBeUndefined()
+  })
+
+  it("omits uint256 for an any-amount request", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, amountAtomic: 0n }),
+      deps(),
+    )
+    expect(result.grossAtomic).toBe(0n)
+    expect(result.paymentUri).toBe(`ethereum:${TOKEN}@11155111/transfer?address=${SIPA}`)
   })
 
   it("keeps the QR when the @tag no longer matches — the SIPA is the payee", async () => {
@@ -82,6 +93,22 @@ describe("resolveAccountlessRequest", () => {
     expect(result.tagWarning).toMatch(/no longer registered/)
   })
 
+  it("warns when the @tag resolves to a different account than the link pinned", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA }),
+      deps(async () => ({ ...resolved, l2Address: `0x${"dd".repeat(32)}` })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toMatch(/no longer matches/)
+  })
+
+  it("times out a CCIP resolve that never settles", async () => {
+    resolveSipaAddressMock.mockImplementationOnce(() => new Promise(() => {}))
+    await expect(resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 })).rejects.toThrow(
+      /timed out/,
+    )
+  })
+
   it("CCIP-resolves a legacy packet without a SIPA", async () => {
     const result = await resolveAccountlessRequest(packet(), deps())
     expect(resolveSipaAddressMock).toHaveBeenCalledOnce()
@@ -91,7 +118,10 @@ describe("resolveAccountlessRequest", () => {
 
   it("fails closed on a legacy packet whose @tag is gone", async () => {
     await expect(
-      resolveAccountlessRequest(packet(), deps(async () => ({ status: "notFound" }))),
+      resolveAccountlessRequest(
+        packet(),
+        deps(async () => ({ status: "notFound" })),
+      ),
     ).rejects.toThrow(/no longer registered/)
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
   })

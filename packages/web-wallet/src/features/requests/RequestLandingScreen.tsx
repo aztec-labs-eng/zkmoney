@@ -7,17 +7,22 @@
  * flow hands off to the existing contact send screen with the request in
  * router state. Without one it renders the accountless surface: a SIPA
  * deposit-QR payment panel (left) beside the existing claim wizard (right).
- * A packet with `sipaAddress` already carries the self-broadcast SIPA, so the QR paints from
- * the fragment; packets without one still CCIP-resolve at consume time.
- * No XMTP signal is sent (no account). The requester's wallet still joins a claimed
- * embedded SIPA to the minted row by address.
+ * An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves to one.
+ * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to
+ * the minted row by address instead.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { createPublicClient, formatUnits, type PublicClient } from "viem"
+import { createPublicClient, formatUnits, type Address, type PublicClient } from "viem"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { AuroraBackground, Card, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
+import {
+  AuroraBackground,
+  Card,
+  PrimaryGradientButton,
+  ScreenNavBar,
+  Spinner,
+} from "@obsidion/web-ds"
 import { renderSVG } from "uqr"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
@@ -26,6 +31,7 @@ import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
+import { buildErc20TransferUriWithoutAmount } from "./eip681"
 import { sandboxCcipRequest } from "./sandboxCcip"
 
 const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
@@ -37,7 +43,9 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
 }
 
 async function fetchRollupAddress(): Promise<string> {
-  const { rollupAddress } = await createAztecNodeClient(getConfig().nodeUrl).getL1ContractAddresses()
+  const { rollupAddress } = await createAztecNodeClient(
+    getConfig().nodeUrl,
+  ).getL1ContractAddresses()
   return rollupAddress.toString()
 }
 
@@ -66,11 +74,7 @@ export function RequestLandingScreen() {
       </div>
     )
   }
-  return hasIdentity ? (
-    <SignedInRequest packet={packet} />
-  ) : (
-    <AccountlessRequest packet={packet} />
-  )
+  return hasIdentity ? <SignedInRequest packet={packet} /> : <AccountlessRequest packet={packet} />
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state. */
@@ -83,7 +87,10 @@ function SignedInRequest({ packet }: { packet: RequestInlinePacket }) {
     let cancelled = false
     ;(async () => {
       try {
-        const [rollupAddress, tuple] = await Promise.all([fetchRollupAddress(), getOxideTuple(getConfig())])
+        const [rollupAddress, tuple] = await Promise.all([
+          fetchRollupAddress(),
+          getOxideTuple(getConfig()),
+        ])
         if (cancelled) return
         const found = validateRequestPacket(packet, {
           rollupAddress,
@@ -146,6 +153,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const { copied, copy } = useCopy()
   const embeddedSipa = packet.sipaAddress
   const [state, setState] = useState<PanelState>({ kind: "loading" })
+  const [l1, setL1] = useState<{ token: Address; chainId: number }>()
   const [attempt, setAttempt] = useState(0)
   // Single-flight: racing two CCIP resolves would fork the flow across two addresses.
   const inFlight = useRef(false)
@@ -153,10 +161,20 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const decimals = packet.tokenDecimals ?? 6
   const symbol = packet.tokenSymbol ?? "zkUSD"
   const amountDisplay = requestAmountDisplay(packet)
-  const sipaAddress =
-    state.kind === "resolved" ? state.result.sipaAddress : (embeddedSipa ?? undefined)
-  const paymentUri = state.kind === "resolved" ? state.result.paymentUri : sipaAddress
+  const sipaAddress = state.kind === "resolved" ? state.result.sipaAddress : embeddedSipa
   const tagWarning = state.kind === "resolved" ? state.result.tagWarning : undefined
+  // An any-amount link is fully payable from the fragment once the token is known. A fixed-amount
+  // one is not: its URI must carry amount + deposit fee, so it waits for the fee read. Either way
+  // the QR only ever encodes a token/chain-scoped EIP-681 URI, never a bare address.
+  const earlyUri =
+    embeddedSipa && l1 && packet.amountAtomic === 0n
+      ? buildErc20TransferUriWithoutAmount({
+          token: l1.token,
+          chainId: l1.chainId,
+          to: embeddedSipa as Address,
+        })
+      : undefined
+  const paymentUri = state.kind === "resolved" ? state.result.paymentUri : earlyUri
 
   useEffect(() => {
     if (inFlight.current) return
@@ -165,7 +183,10 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
     ;(async () => {
       try {
         const config = getConfig()
-        const [rollupAddress, tuple] = await Promise.all([fetchRollupAddress(), getOxideTuple(config)])
+        const [rollupAddress, tuple] = await Promise.all([
+          fetchRollupAddress(),
+          getOxideTuple(config),
+        ])
         if (cancelled) return
         const problem = validateRequestPacket(packet, {
           rollupAddress,
@@ -176,12 +197,11 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
           setState({ kind: "problem", problem })
           return
         }
+        setL1({ token: tuple.token as Address, chainId: config.l1ChainId })
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
-          ...(config.network === "sandbox" && !packet.sipaAddress
-            ? { ccipRead: { request: sandboxCcipRequest } }
-            : {}),
+          ...(config.network === "sandbox" ? { ccipRead: { request: sandboxCcipRequest } } : {}),
         }) as PublicClient
         const result = await resolveAccountlessRequest(packet, {
           tuple,
@@ -206,7 +226,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
 
   const feeDisplay = (fee: bigint) => `${formatUnits(fee, decimals)} ${symbol}`
   const showQr = !!paymentUri && state.kind !== "problem"
-  const waitingOnCcip = !embeddedSipa && state.kind === "loading"
+  const preparing = state.kind === "loading" && !showQr
 
   return (
     <div className="ww-onboard ww-onboard--request">
@@ -233,11 +253,13 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             )}
           </div>
 
-          {waitingOnCcip && (
+          {preparing && (
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Spinner />
               <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-                Preparing a one-time payment address — this can take up to a minute
+                {embeddedSipa
+                  ? "Preparing a one-time payment address"
+                  : "Preparing a one-time payment address — this can take up to a minute"}
               </div>
             </div>
           )}
@@ -248,12 +270,30 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
             </div>
           )}
 
-          {state.kind === "error" && !embeddedSipa && (
+          {state.kind === "error" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
               <div style={{ color: "var(--accent-pink)", fontSize: 14 }}>{state.message}</div>
               {state.retryable && (
                 <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
               )}
+            </div>
+          )}
+
+          {/* The @tag is the identity on screen but the link supplies the address — a mismatch has
+              to outrank the QR, not sit under it. */}
+          {tagWarning && (
+            <div
+              role="alert"
+              style={{
+                border: "1px solid var(--accent-pink)",
+                borderRadius: 10,
+                color: "var(--accent-pink)",
+                fontSize: 14,
+                maxWidth: 400,
+                padding: "10px 12px",
+              }}
+            >
+              {tagWarning} — check with them before sending.
             </div>
           )}
 
@@ -288,31 +328,20 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
               >
                 {copied ? "Copied" : sipaAddress}
               </button>
-              {state.kind === "resolved" ? (
+              {state.kind === "resolved" && (
                 <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
                   {amountDisplay
-                    ? `Send ${formatUnits(state.result.grossAtomic, decimals)} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(state.result.feeAtomic)} network deposit fee.`
-                    : `Send any amount above ${feeDisplay(state.result.feeAtomic)} — that much is kept as the deposit fee, and anything at or below it is lost.`}
+                    ? `Send ${formatUnits(
+                        state.result.grossAtomic,
+                        decimals,
+                      )} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(
+                        state.result.feeAtomic,
+                      )} network deposit fee.`
+                    : `Send any amount above ${feeDisplay(
+                        state.result.feeAtomic,
+                      )} — that much is kept as the deposit fee, and anything at or below it is lost.`}
                   {amountDisplay && state.result.feeAtomic >= packet.amountAtomic && (
                     <> Note: the deposit fee exceeds the requested amount.</>
-                  )}
-                </div>
-              ) : (
-                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                  One-time address — send from any Ethereum wallet.
-                </div>
-              )}
-              {tagWarning && (
-                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>{tagWarning}</div>
-              )}
-              {state.kind === "error" && embeddedSipa && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div style={{ color: "var(--accent-pink)", fontSize: 13 }}>{state.message}</div>
-                  {state.retryable && (
-                    <PrimaryGradientButton
-                      title="Try again"
-                      onClick={() => setAttempt((n) => n + 1)}
-                    />
                   )}
                 </div>
               )}
@@ -320,7 +349,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
                 One-time address — send once, from any Ethereum wallet. This leg is public on
                 Ethereum
                 {embeddedSipa
-                  ? "."
+                  ? ", and the requester sees the request marked paid once their wallet picks up the deposit."
                   : ", and the requester won't see this request marked as paid automatically."}
               </div>
             </div>
