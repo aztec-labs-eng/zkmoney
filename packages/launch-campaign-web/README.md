@@ -6,12 +6,16 @@ also ships the campaign backend under `/api` (Sign in with X via Better Auth, se
 below).
 
 ```shell
-pnpm dev         # vercel dev: the whole stack on localhost:3000 (Vite HMR + middleware + /api function)
-pnpm build       # Production front-end build to dist/
-pnpm typecheck   # tsc --noEmit
-pnpm test        # Vitest integration tests (X OAuth mocked, in-memory SQLite)
-pnpm db:migrate  # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
+DEBUG=zkmoney pnpm dev   # vercel dev: the whole stack on localhost:3000 (Vite HMR + middleware + /api function)
+pnpm build               # Production front-end build to dist/
+pnpm typecheck           # tsc --noEmit
+pnpm test                # Vitest integration tests (X OAuth mocked, in-memory SQLite)
+pnpm db:migrate          # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
 ```
+
+Run dev with `DEBUG=zkmoney` so the backend's diagnostics (server/log.ts; currently the OG card
+pipeline: scheduling, the xAI round trip with timing, store writes) show in the terminal. Plain
+`pnpm dev` works too, just silently.
 
 Local development is `vercel dev`, nothing else: one port serving the Vite dev server (HMR
 included), the basic-auth middleware, the `/api/:apiPath*` rewrite, and the `api/index.ts`
