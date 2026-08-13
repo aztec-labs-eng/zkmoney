@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 const OG_ENV: OgImageEnv = {
   xaiApiKey: "xai-test-key",
-  xaiModel: "grok-imagine-image-quality",
+  xaiModel: "grok-imagine-image-2.0",
   bucket: undefined,
   region: undefined,
   accessKeyId: undefined,
@@ -79,7 +79,7 @@ describe("generateCardImage", () => {
         image: { type: string; url: string }
         response_format: string
       }
-      expect(body.model).toBe("grok-imagine-image-quality")
+      expect(body.model).toBe("grok-imagine-image-2.0")
       expect(body.prompt).toContain("honktheg00se.zk.money")
       expect(body.prompt).not.toContain("{handle}")
       expect(body.image.type).toBe("image_url")

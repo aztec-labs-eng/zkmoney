@@ -55,5 +55,6 @@ export const OG_IMAGE_PROMPT =
 
 export const XAI_IMAGE_EDIT_URL = "https://api.x.ai/v1/images/edits"
 
-/** Edit-capable Imagine model; override per environment with XAI_IMAGE_MODEL. */
-export const XAI_IMAGE_MODEL_DEFAULT = "grok-imagine-image-quality"
+/** Imagine Image 2.0 (the August 2026 release); override per environment with XAI_IMAGE_MODEL
+ * (grok-imagine-image-quality is the fallback if 2.0 rejects an edits call). */
+export const XAI_IMAGE_MODEL_DEFAULT = "grok-imagine-image-2.0"

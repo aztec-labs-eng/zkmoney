@@ -43,7 +43,7 @@ describe("loadServerEnv", () => {
       bucket: "bucket",
       region: "eu-west-2",
       xaiApiKey: "xai-key",
-      xaiModel: "grok-imagine-image-quality",
+      xaiModel: "grok-imagine-image-2.0",
     })
   })
 
