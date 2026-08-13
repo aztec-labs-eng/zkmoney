@@ -36,7 +36,7 @@ import {
   setUserCategoryFlag,
 } from "./eligibility"
 import { createInlineBackgroundTasks, ensureInviteLinks, findInviteByCode, recordInviteVisit } from "./invites"
-import { isValidSubscription, savePushSubscription } from "./push"
+import { isPushReceiptEvent, isValidSubscription, recordPushReceipt, savePushSubscription } from "./push"
 import { awardReward, CATEGORY_REWARD_TYPE, listRewardActions, totalPoints } from "./rewards"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
@@ -271,6 +271,22 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     await savePushSubscription(db, userId, body, c.req.header("user-agent") ?? null)
     const awarded = await awardReward(db, { userId, typeId: "enable-push-notifications" })
     return c.json({ ok: true, awarded })
+  })
+
+  /** Self-reported receipts from the service worker (public/push-sw.js): delivered on show,
+   * clicked, dismissed. No session: the receipt can outlive the sign-in (push keeps working
+   * after sign-out), so possession of the unguessable notification id is the authorization.
+   * The response never distinguishes recorded / repeat / unknown id, so the endpoint is not an
+   * existence oracle and the worker never retries. */
+  app.post("/api/push/receipts", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { id?: unknown; event?: unknown } | null
+    const id = typeof body?.id === "string" ? body.id : ""
+    const event = body?.event
+    if (!id || id.length > 64 || !isPushReceiptEvent(event)) {
+      throw apiError(400, "Expected id and event (delivered | clicked | dismissed)")
+    }
+    await recordPushReceipt(db, id, event)
+    return c.json({ ok: true })
   })
 
   /**

@@ -2,9 +2,10 @@
 // recorded one row per (user, subscription) then delivered either directly (dev: block until
 // done) or through SQS (staging/production: the broadcast enqueues, the worker delivers).
 // Delivery is idempotent per notification row, so SQS's at-least-once redelivery is safe.
-// Pure domain module: no h3/auth imports, and no web-push/SQS imports either (senders are
-// injected; the concrete ones live in push-dispatch.ts so the deployed function bundle only
-// carries them if it uses them).
+// The service worker self-reports receipts (shown / clicked / dismissed) per notification row;
+// see recordPushReceipt for how their unreliability is modeled. Pure domain module: no HTTP/auth
+// imports, and no web-push/SQS imports either (senders are injected; the concrete ones live in
+// push-dispatch.ts so the deployed function bundle only carries them if it uses them).
 
 import { randomUUID } from "node:crypto"
 import { dbAll, dbGet, dbRun, type Db } from "./db"
@@ -58,7 +59,8 @@ export interface PushSubscriptionRow {
 const SELECT_SUBSCRIPTION = `select "id", "user_id" as "userId", "endpoint", "p256dh", "auth", "expiration_time" as "expirationTime" from "push_subscription"`
 
 /** Upsert by endpoint: re-subscribing (or a browser profile switching accounts) updates the
- * existing row in place, keys and owner included. */
+ * existing row in place, keys and owner included, and revives a row the push service had
+ * reported gone (the browser re-registered the same endpoint). */
 export async function savePushSubscription(
   db: Db,
   userId: string,
@@ -76,7 +78,8 @@ export async function savePushSubscription(
        "auth" = excluded."auth",
        "expiration_time" = excluded."expiration_time",
        "user_agent" = excluded."user_agent",
-       "updated_at" = excluded."updated_at"`,
+       "updated_at" = excluded."updated_at",
+       "gone_at" = null`,
     [
       randomUUID(),
       userId,
@@ -91,8 +94,14 @@ export async function savePushSubscription(
   )
 }
 
-export async function deletePushSubscription(db: Db, id: string): Promise<void> {
-  await dbRun(db, `delete from "push_subscription" where "id" = ?`, [id])
+/** The push service answered 404/410 for this endpoint: the row is kept for notification
+ * history but stops being a broadcast target until a re-subscribe revives it. */
+export async function markPushSubscriptionGone(db: Db, id: string): Promise<void> {
+  await dbRun(
+    db,
+    `update "push_subscription" set "gone_at" = ? where "id" = ? and "gone_at" is null`,
+    [new Date().toISOString(), id],
+  )
 }
 
 export async function listSubscriptionsForUsers(
@@ -103,7 +112,7 @@ export async function listSubscriptionsForUsers(
   const placeholders = userIds.map(() => "?").join(", ")
   return dbAll<PushSubscriptionRow>(
     db,
-    `${SELECT_SUBSCRIPTION} where "user_id" in (${placeholders}) order by "created_at"`,
+    `${SELECT_SUBSCRIPTION} where "user_id" in (${placeholders}) and "gone_at" is null order by "created_at"`,
     userIds,
   )
 }
@@ -209,13 +218,15 @@ export async function deliverNotification(
   sender: PushSender,
   notificationId: string,
 ): Promise<DeliveryOutcome> {
+  // A gone subscription joins as null on purpose: its notification settles as "subscription
+  // gone" instead of burning a send on an endpoint the push service already rejected.
   const row = await dbGet<DeliverableRow>(
     db,
     `select n."id", n."status", n."title", n."body", n."url",
             n."subscription_id" as "subscriptionId", s."endpoint", s."p256dh", s."auth",
             s."expiration_time" as "expirationTime"
      from "push_notification" n
-     left join "push_subscription" s on s."id" = n."subscription_id"
+     left join "push_subscription" s on s."id" = n."subscription_id" and s."gone_at" is null
      where n."id" = ?`,
     [notificationId],
   )
@@ -241,6 +252,9 @@ export async function deliverNotification(
   }
 
   const payload = JSON.stringify({
+    // The row id doubles as the receipt token: the service worker echoes it back to
+    // POST /api/push/receipts, and knowing the unguessable id is what authorizes the report.
+    id: row.id,
     title: row.title,
     body: row.body ?? "",
     url: row.url ?? "/",
@@ -259,9 +273,13 @@ export async function deliverNotification(
   } catch (error) {
     const statusCode = (error as { statusCode?: number }).statusCode
     if (statusCode === 404 || statusCode === 410) {
-      if (row.subscriptionId) await deletePushSubscription(db, row.subscriptionId)
+      if (row.subscriptionId) await markPushSubscriptionGone(db, row.subscriptionId)
       await fail(`subscription expired (HTTP ${statusCode})`)
-      debugLog("push notification %s: subscription expired (HTTP %d), pruned", row.id, statusCode)
+      debugLog(
+        "push notification %s: subscription expired (HTTP %d), marked gone",
+        row.id,
+        statusCode,
+      )
       return "failed"
     }
     if (statusCode !== undefined && statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
@@ -296,4 +314,41 @@ export async function setNotificationMessageId(
     messageId,
     notificationId,
   ])
+}
+
+export const PUSH_RECEIPT_EVENTS = ["delivered", "clicked", "dismissed"] as const
+
+export type PushReceiptEvent = (typeof PUSH_RECEIPT_EVENTS)[number]
+
+export function isPushReceiptEvent(value: unknown): value is PushReceiptEvent {
+  return (PUSH_RECEIPT_EVENTS as readonly unknown[]).includes(value)
+}
+
+const RECEIPT_COLUMN: Record<PushReceiptEvent, string> = {
+  delivered: "delivered_at",
+  clicked: "clicked_at",
+  dismissed: "dismissed_at",
+}
+
+/**
+ * Records a self-reported receipt from the service worker onto the notification row. Receipts
+ * are best-effort and can repeat, arrive late, or arrive out of order, so each event keeps its
+ * own first-seen timestamp independently (a click landing before its delivered report still
+ * records both) and repeats never move it. Interpreting them: clicked_at is the strongest "read"
+ * signal, dismissed_at is unreliable (platforms differ on what fires notificationclose), and a
+ * null delivered_at on a sent row means unknown, not failed. Returns false for unknown ids and
+ * repeats alike; callers treat both as a no-op.
+ */
+export async function recordPushReceipt(
+  db: Db,
+  notificationId: string,
+  event: PushReceiptEvent,
+): Promise<boolean> {
+  const column = RECEIPT_COLUMN[event]
+  const changes = await dbRun(
+    db,
+    `update "push_notification" set "${column}" = ? where "id" = ? and "${column}" is null`,
+    [new Date().toISOString(), notificationId],
+  )
+  return changes > 0
 }

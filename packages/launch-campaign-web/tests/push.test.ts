@@ -163,7 +163,21 @@ async function broadcastSetup() {
   const subscriptionCount = () =>
     (backend.db.database.prepare('SELECT count(*) n FROM "push_subscription"').get() as { n: number })
       .n
-  return { backend, db, notificationId, notification, subscriptionCount }
+  const activeSubscriptionCount = () =>
+    (
+      backend.db.database
+        .prepare('SELECT count(*) n FROM "push_subscription" WHERE gone_at IS NULL')
+        .get() as { n: number }
+    ).n
+  return {
+    backend,
+    cookie,
+    db,
+    notificationId,
+    notification,
+    subscriptionCount,
+    activeSubscriptionCount,
+  }
 }
 
 describe("direct dispatch (dev)", () => {
@@ -186,7 +200,12 @@ describe("direct dispatch (dev)", () => {
 
     const [sub, payload] = sender.send.mock.calls[0]
     expect(sub).toMatchObject({ endpoint: SUBSCRIPTION.endpoint, p256dh: "p256dh-key" })
-    expect(JSON.parse(payload)).toMatchObject({ title: "You're in!", url: "/welcome" })
+    // The id is the receipt token the service worker echoes back.
+    expect(JSON.parse(payload)).toMatchObject({
+      id: notificationId,
+      title: "You're in!",
+      url: "/welcome",
+    })
 
     // Same ids again (an operator re-run): already-sent rows are skipped, not re-sent.
     const rerun = await dispatchNotifications(db, pushEnv, [notificationId], { sender })
@@ -194,19 +213,53 @@ describe("direct dispatch (dev)", () => {
     expect(sender.send).toHaveBeenCalledTimes(1)
   })
 
-  it("prunes gone subscriptions (410), fails permanent errors, leaves transient queued", async () => {
+  it("marks gone subscriptions (410), fails permanent errors, leaves transient queued", async () => {
     for (const [statusCode, expected] of [
-      [410, { status: "failed", subscriptions: 0 }],
-      [400, { status: "failed", subscriptions: 1 }],
-      [503, { status: "queued", subscriptions: 1 }],
+      [410, { status: "failed", active: 0 }],
+      [400, { status: "failed", active: 1 }],
+      [503, { status: "queued", active: 1 }],
     ] as const) {
-      const { db, notificationId, notification, subscriptionCount } = await broadcastSetup()
+      const { db, backend, notificationId, notification, subscriptionCount, activeSubscriptionCount } =
+        await broadcastSetup()
       await dispatchNotifications(db, pushEnv, [notificationId], {
         sender: failingSender(statusCode),
       })
       expect(notification().status).toBe(expected.status)
-      expect(subscriptionCount()).toBe(expected.subscriptions)
+      // Gone rows are kept for notification history but stop being broadcast targets.
+      expect(subscriptionCount()).toBe(1)
+      expect(activeSubscriptionCount()).toBe(expected.active)
+      expect(await listSubscriptionsForUsers(db, [userId(backend)])).toHaveLength(expected.active)
     }
+  })
+
+  it("settles a notification aimed at a gone subscription without burning a send", async () => {
+    const { db, backend, notificationId, notification } = await broadcastSetup()
+    // A second notification recorded while the subscription was live...
+    const [later] = await createNotifications(
+      db,
+      await listSubscriptionsForUsers(db, [userId(backend)]),
+      { title: "Still there?" },
+    )
+    // ...whose subscription the push service then reports gone.
+    await dispatchNotifications(db, pushEnv, [notificationId], { sender: failingSender(410) })
+    expect(notification().status).toBe("failed")
+
+    const sender = okSender()
+    const totals = await dispatchNotifications(db, pushEnv, [later], { sender })
+    expect(totals).toMatchObject({ sent: 0, failed: 1 })
+    expect(sender.send).not.toHaveBeenCalled()
+    const row = backend.db.database
+      .prepare('SELECT status, error FROM "push_notification" WHERE id = ?')
+      .get(later) as { status: string; error: string }
+    expect(row).toEqual({ status: "failed", error: "subscription gone" })
+  })
+
+  it("a re-subscribe revives a gone endpoint", async () => {
+    const { db, backend, cookie, notificationId, activeSubscriptionCount } = await broadcastSetup()
+    await dispatchNotifications(db, pushEnv, [notificationId], { sender: failingSender(410) })
+    expect(activeSubscriptionCount()).toBe(0)
+    await subscribe(backend, cookie)
+    expect(activeSubscriptionCount()).toBe(1)
   })
 
   it("enqueues to SQS instead when a queue is configured, stamping message ids", async () => {
@@ -288,5 +341,79 @@ describe("worker queue processing", () => {
     }
     expect(notification().status).toBe("sent")
     expect(sender.send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("POST /api/push/receipts", () => {
+  const report = (backend: TestBackend, body: unknown) =>
+    backend.handler(
+      new Request(`${backend.baseURL}/api/push/receipts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+    )
+
+  it("records each event's first-seen timestamp independently, out of order and repeat-proof", async () => {
+    const { backend, notificationId } = await broadcastSetup()
+    const row = () =>
+      backend.db.database
+        .prepare(
+          'SELECT delivered_at, clicked_at, dismissed_at FROM "push_notification" WHERE id = ?',
+        )
+        .get(notificationId) as {
+        delivered_at: string | null
+        clicked_at: string | null
+        dismissed_at: string | null
+      }
+
+    // No session cookie anywhere here: the notification id is the authorization.
+    // Out of order: the click lands before its delivered report and both stick.
+    const clicked = await report(backend, { id: notificationId, event: "clicked" })
+    expect(clicked.status).toBe(200)
+    expect(await clicked.json()).toEqual({ ok: true })
+    expect(row().clicked_at).toBeTruthy()
+    expect(row().delivered_at).toBeNull()
+
+    await report(backend, { id: notificationId, event: "delivered" })
+    await report(backend, { id: notificationId, event: "dismissed" })
+    expect(row().delivered_at).toBeTruthy()
+    expect(row().dismissed_at).toBeTruthy()
+
+    // A repeat (duplicate push event, SQS-style at-least-once) never moves the first timestamp.
+    backend.db.database
+      .prepare('UPDATE "push_notification" SET clicked_at = ? WHERE id = ?')
+      .run("first-seen-sentinel", notificationId)
+    await report(backend, { id: notificationId, event: "clicked" })
+    expect(row().clicked_at).toBe("first-seen-sentinel")
+  })
+
+  it("answers ok for unknown ids without recording anything", async () => {
+    const { backend } = await broadcastSetup()
+    const res = await report(backend, {
+      id: "00000000-0000-0000-0000-000000000000",
+      event: "delivered",
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true })
+    const recorded = backend.db.database
+      .prepare('SELECT count(*) n FROM "push_notification" WHERE delivered_at IS NOT NULL')
+      .get() as { n: number }
+    expect(recorded.n).toBe(0)
+  })
+
+  it("rejects malformed reports", async () => {
+    const { backend, notificationId } = await broadcastSetup()
+    for (const bad of [
+      {},
+      { id: notificationId },
+      { event: "clicked" },
+      { id: notificationId, event: "seen" },
+      { id: 5, event: "clicked" },
+      { id: "x".repeat(65), event: "clicked" },
+      "not-json",
+    ]) {
+      expect((await report(backend, bad)).status).toBe(400)
+    }
   })
 })
