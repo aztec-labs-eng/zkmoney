@@ -36,10 +36,30 @@ terraform apply -input=false -lock-timeout=120s tfplan
 echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 
 # Account roots create permissions but publish no client facts. A successful joint app-root apply
-# snapshots its client-safe SSM facts into this checkout's release; plan-only runs return above.
+# records the service URLs it just published into this checkout's release; plan-only runs return
+# above. The whole services/ subtree is read in one call — the CLI paginates and a tier that does
+# not run a service simply has no parameter for it.
 if [ "${ROOT}" = "iac/deployment" ] && [ -n "${ENV}" ]; then
   source_commit="$(git -C "${REPO_ROOT}" rev-parse HEAD)"
   table="$("${HERE}/read-ssm-facts.sh" "${ENV}" deployments/table-name)"
+  env_file="${REPO_ROOT}/iac/deployment/envs/${ENV}.json"
+  services_path="$(jq -r .ssmPrefix "${env_file}")/facts/services/"
+
+  facts=()
+  while read -r name value; do
+    [ -n "${name}" ] || continue
+    facts+=(--fact "services/${name#"${services_path}"}=${value}")
+  done < <(
+    aws ssm get-parameters-by-path \
+      --region "$(jq -r .awsRegion "${env_file}")" \
+      --path "${services_path}" --recursive \
+      --query "Parameters[].[Name,Value]" --output text
+  )
+
+  # bash 3.2 treats "${facts[@]}" on an empty array as unbound under set -u, and a tier with no
+  # published service URLs is a broken apply rather than a no-op.
+  [ ${#facts[@]} -gt 0 ] || { echo "no service facts published under ${services_path}" >&2; exit 1; }
+
   pnpm --dir "${REPO_ROOT}/packages/backend/config-service" release -- \
-    record-infra --env "${ENV}" --table "${table}" --source-commit "${source_commit}"
+    record-infra --env "${ENV}" --table "${table}" --source-commit "${source_commit}" "${facts[@]}"
 fi

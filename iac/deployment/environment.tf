@@ -23,9 +23,11 @@ data "aws_caller_identity" "current" {
 # environment ternaries. Operator knobs stay variables (variables.tf).
 
 locals {
-  # A local (not inline) because the published facts below gate on the same value. Flipping a
-  # tier on happens here, in lockstep with that tier's accounts/<tier> publish policy.
+  # Locals (not inline) because the published facts below gate on the same values — a fact and the
+  # service it describes cannot drift. Flipping config-service on happens here, in lockstep with
+  # that tier's accounts/<tier> publish policy.
   enable_config_service = false
+  enable_zkmoney_api    = var.environment == "prod" ? false : true
 }
 
 module "backend_tier" {
@@ -78,7 +80,7 @@ module "backend_tier" {
   # zkmoney-api / paylink not mirrored to prod yet; config-service off on both (staging flipped
   # to false on next).
   enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
-  enable_zkmoney_api    = var.environment == "prod" ? false : true
+  enable_zkmoney_api    = local.enable_zkmoney_api
   enable_paylink        = var.environment == "prod" ? false : true
   enable_config_service = local.enable_config_service
 
@@ -133,21 +135,29 @@ module "deployments" {
 # workstation, a runner — resolves them instead of being fed env vars by a workflow. The subtree is
 # disjoint from the service SecureStrings at /obsidion/<env>/<service>/: a grant on facts must never
 # reach a secret.
+#
+# `services/` is the only client-safe subtree — those URLs are what a wallet is told. Everything
+# else is deploy plumbing, read by name by the one tool that needs it (contracts deploy wants the
+# registry bucket, deployctl wants the table), and must never reach a published profile.
 resource "aws_ssm_parameter" "fact" {
-  for_each = merge({
-    "address-registry/bucket"          = module.backend_tier.address_registry_bucket
-    "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
-    "address-registry/url"             = module.backend_tier.address_registry_url
-    "deployments/table-name"           = module.deployments.name
-    # Stable service DNS, not the CloudFront domain. Suffix == zone in both tiers.
-    "services/account-service/url" = "https://account.${var.environment == "prod" ? "zk.money" : "staging.zk.money"}"
+  for_each = merge(
+    {
+      "address-registry/bucket"          = module.backend_tier.address_registry_bucket
+      "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
+      "deployments/table-name"           = module.deployments.name
+      "services/account-service/url"     = module.backend_tier.account_service_url
     },
+    # A URL for a service the tier does not run would be a fact that resolves to nothing.
+    local.enable_zkmoney_api ? {
+      "services/zkmoney-api/url" = module.backend_tier.zkmoney_api_url
+    } : {},
     # Published in the same apply that creates the config-service, never before it.
     local.enable_config_service ? {
       "config-service/bucket"            = module.backend_tier.config_service_bucket
       "config-service/distribution-id"   = module.backend_tier.config_service_distribution_id
       "config-service/profiles-base-url" = module.backend_tier.config_service_profiles_base_url
-  } : {})
+    } : {},
+  )
 
   name  = "/obsidion/${var.environment}/facts/${each.key}"
   type  = "String"

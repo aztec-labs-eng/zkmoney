@@ -246,9 +246,6 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.658.0
         version: 3.1063.0
-      '@aws-sdk/client-ssm':
-        specifier: ^3.658.0
-        version: 3.1063.0
       '@aws-sdk/util-dynamodb':
         specifier: ^3.658.0
         version: 3.996.7(@aws-sdk/client-dynamodb@3.1106.0)

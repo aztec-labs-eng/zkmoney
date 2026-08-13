@@ -123,3 +123,13 @@ output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
   value       = one(module.config_service[*].profiles_base_url)
 }
+
+output "account_service_url" {
+  description = "Stable account-service DNS, not the CloudFront domain."
+  value       = "https://${local.account_service_host}"
+}
+
+output "zkmoney_api_url" {
+  description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
+  value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
+}

@@ -1,11 +1,29 @@
 import { execFileSync } from "child_process"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
-import { loadEnv, resolveClientSafeInfraFacts } from "./facts.ts"
+import { loadEnv } from "./envs.ts"
 import { type ReleaseIdentity, type ReleasePlan, ReleaseStore } from "./releaseRecords.ts"
 
 function csv(value?: string): string[] {
   return value?.split(",").map((part) => part.trim()).filter(Boolean) ?? []
+}
+
+/**
+ * `--fact <key>=<value>`, repeated. The caller resolved these from the facts bus and decides which
+ * are client-safe; this only refuses a pair it cannot store. Values may contain `=` (URLs do not,
+ * but nothing here should care), so only the first separator splits.
+ */
+export function parseFacts(pairs: string[]): Record<string, string> {
+  const facts: Record<string, string> = {}
+  for (const pair of pairs) {
+    const at = pair.indexOf("=")
+    if (at <= 0) throw new Error(`--fact expects <key>=<value>, got: ${pair}`)
+    const key = pair.slice(0, at).trim()
+    const value = pair.slice(at + 1).trim()
+    if (!key || !value) throw new Error(`--fact expects a non-empty key and value, got: ${pair}`)
+    facts[key] = value
+  }
+  return facts
 }
 
 function parseArgs(argv: string[]) {
@@ -18,6 +36,7 @@ function parseArgs(argv: string[]) {
   let services: string | undefined
   let contracts: string | undefined
   let correctPlan = false
+  const facts: string[] = []
   const start = argv.indexOf(command) + 1
   for (let i = start; i < argv.length; i++) {
     const arg = argv[i]
@@ -28,6 +47,7 @@ function parseArgs(argv: string[]) {
     else if (arg === "--components") components = argv[++i]
     else if (arg === "--services") services = argv[++i]
     else if (arg === "--contracts") contracts = argv[++i]
+    else if (arg === "--fact") facts.push(argv[++i])
     else if (arg === "--correct-plan") correctPlan = true
     else throw new Error(`unknown argument: ${arg}`)
   }
@@ -35,7 +55,7 @@ function parseArgs(argv: string[]) {
   // Resolved by the caller from the facts bus (.github/scripts/read-ssm-facts.sh): a parameter read is
   // shell's job, not a reason for this process to hold SSM credentials.
   if (!table) throw new Error("--table <name> is required")
-  return { command, env, table, sourceCommit, components, services, contracts, correctPlan }
+  return { command, env, table, sourceCommit, components, services, contracts, correctPlan, facts }
 }
 
 function headSha(explicit?: string): string {
@@ -84,7 +104,8 @@ async function main() {
   }
 
   if (args.command === "record-infra") {
-    const facts = await resolveClientSafeInfraFacts(env)
+    const facts = parseFacts(args.facts)
+    if (Object.keys(facts).length === 0) throw new Error("record-infra needs at least one --fact")
     await store.recordInfra(identity, facts)
     console.log(`release ${identity.sourceCommit}: recorded ${Object.keys(facts).length} client-safe infra facts`)
     return
