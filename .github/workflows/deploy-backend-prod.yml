@@ -35,41 +35,43 @@ env:
   NAME_PREFIX: obsidion-prod
 
 jobs:
-  # ── Stage 1: resolve the build set and the image tag ────────────────────────
-  # Split out of the image build because a matrix job cannot own job outputs
-  # (last writer wins). Holds no AWS credentials, so it adds no `environment`
-  # approval gate — the reviewer prompts stay on build-images and roll-services.
-  # DEFERRED (2026-07-14): oidc-jwk-cron is not yet wired into the prod
-  # pipeline — only account-service ships. Its entries are commented out
-  # below; see the runbook's "Re-enabling deferred services" section.
+  # ── Stage 1: resolve the release and the service set ────────────────────────
+  # Split out of the image build because a matrix job cannot own job outputs (last writer wins) and
+  # every later stage needs one authoritative commit. Holds the deploy role because the service set
+  # comes from the tier's own facts, so this job joins the production environment gate: approval now
+  # precedes matrix resolution. What prod runs is decided by the enable_ flags in iac/deployment —
+  # a service deferred there (oidc-jwk-cron, 2026-07-14) is absent from the facts and so from the
+  # matrix, with nothing commented out here to drift.
   preflight:
     name: Preflight
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.short.outputs.sha }}
-      images: ${{ steps.images.outputs.matrix }}
+      commit: ${{ steps.short.outputs.commit }}
+      services: ${{ steps.services.outputs.matrix }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - id: short
-        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "sha=$(git rev-parse --short=8 HEAD)"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
-      # inputs.services → the images to build (empty/tag-push = all), as the
-      # matrix build-images fans out over. jq ignores the #-commented lines.
-      - id: images
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # One matrix for both fan-outs: a service and its image are the same name.
+      - id: services
         env:
+          ENV: prod
           REQUESTED: ${{ inputs.services }}
-          # DEFERRED (2026-07-14): uncomment both lines to re-enable oidc-jwk-cron — see runbook.
-          IMAGES: |
-            [
-              # {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
-              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"}
-            ]
-          SERVICE_MAP: |
-            # oidc-jwk-cron=oidc-jwk-cron
-            account-service=account-service
-        run: .github/scripts/resolve-image-matrix.sh
+        run: .github/scripts/resolve-backend-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # packages/contracts/src/services/utils.ts statically imports the compiled
@@ -175,7 +177,7 @@ jobs:
   # on one root filesystem. No build cache is read or written: prod images are
   # from-scratch and deterministic.
   build-images:
-    name: Build ${{ matrix.image.image }}
+    name: Build ${{ matrix.service.name }}
     needs: [preflight, contracts]
     runs-on: ubuntu-latest
     environment: production
@@ -183,7 +185,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJson(needs.preflight.outputs.images) }}
+        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -199,12 +201,12 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
-      # The root filesystem is the binding constraint, and the failure mode is
-      # violent: the runner agent dies mid-write and uploads no log at all, so
-      # only ::notice:: annotations survive to explain a run. Reclaim the
-      # preinstalled toolchains nothing here uses.
+      # The root filesystem is the binding constraint, and the failure mode is violent: the runner
+      # agent dies mid-write and uploads no log at all, so only ::notice:: annotations survive to
+      # explain a run. Reclaim the preinstalled toolchains nothing here uses.
       - name: Reclaim root filesystem
         run: .github/scripts/reclaim-disk.sh
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -214,62 +216,26 @@ jobs:
       - name: Validate prod secrets
         run: TIER=prod iac/scripts/validate-secrets.sh
 
-      - name: ECR login
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
-
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
+      # The same script staging and a workstation run. Prod publishes no buildcache fact, so this
+      # builds from scratch — the tier decides, not a flag here.
       - name: Build + push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: packages/backend/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=${{ matrix.image.dir }}
-            ENTRY=${{ matrix.image.entry }}
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
-          push: true
+        run: .github/scripts/backend-build.sh prod "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
 
-      # Absence of this annotation on a failed run means the runner died during
-      # the build itself.
+      # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
         if: always()
         run: |
           echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
 
-      - name: Summary
-        run: |
-          echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
-
-  plan-roll:
-    name: Plan rollout
-    needs: build-images
-    # Skipped by a build_only dispatch; a v-tag push has no input, so it runs.
-    if: ${{ !inputs.build_only }}
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          sparse-checkout: .github/scripts
-      - id: plan
-        env:
-          REQUESTED: ${{ inputs.services }}
-          SERVICES: |
-            [
-              # {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
-              {"name":"account-service", "image":"account-service", "kind":"service"}
-            ]
-          VALID_HINT: oidc-jwk-cron deferred — see runbook
-        run: .github/scripts/resolve-roll-matrix.sh
-
-  # Per service: describe current task def → patch image → register revision →
-  # update-service → wait stable. deployment_circuit_breaker auto-rolls-back.
+  # ── Stage 4: roll each ECS service and record what landed ───────────────────
+  # Per service: verify the tag is in ECR, patch + register a task-def revision, update the service,
+  # wait for stability, then record the live tag and digest against this commit's release. The
+  # deployment_circuit_breaker on each ECS service auto-rolls back on failure (set in the modules).
   roll-services:
     name: Roll ${{ matrix.service.name }}
-    needs: [preflight, build-images, plan-roll]
+    needs: [preflight, build-images]
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     environment: production
@@ -277,38 +243,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
+        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          sparse-checkout: .github/scripts
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: ECR login
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/config-service...
 
-      - name: Register task definition + (optionally) update service
-        env:
-          CLUSTER: ${{ env.NAME_PREFIX }}-cluster
-          SERVICE: ${{ env.NAME_PREFIX }}-${{ matrix.service.name }}
-          KIND: ${{ matrix.service.kind }}
-          NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
-        run: |
-          .github/scripts/ecs-roll.sh \
-            "${CLUSTER}" \
-            "${SERVICE}" \
-            "${NEW_IMAGE}" \
-            "${KIND}"
+      - name: Roll + record
+        run: .github/scripts/backend-roll.sh prod "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
 
       - name: Summary
         if: always()
         run: |
           {
             echo "## ${{ matrix.service.name }}"
-            echo "- image: \`${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}\`"
+            echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.sha }}\`"
             echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

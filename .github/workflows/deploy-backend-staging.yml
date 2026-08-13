@@ -43,40 +43,41 @@ env:
   NAME_PREFIX: obsidion-staging
 
 jobs:
-  # ── Stage 1: resolve the build set and the image tag ────────────────────────
-  # Split out of the image build because a matrix job cannot own job outputs
-  # (last writer wins) and every later stage needs one authoritative sha. Holds
-  # no AWS credentials, so it adds no `environment` approval gate.
+  # ── Stage 1: resolve the release and the service set ────────────────────────
+  # Split out of the image build because a matrix job cannot own job outputs (last writer wins) and
+  # every later stage needs one authoritative commit. Holds the deploy role because the service set
+  # comes from the tier's own facts rather than a list kept here — which puts this job inside the
+  # staging environment, like everything downstream of it.
   preflight:
     name: Preflight
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.short.outputs.sha }}
-      images: ${{ steps.images.outputs.matrix }}
+      commit: ${{ steps.short.outputs.commit }}
+      services: ${{ steps.services.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
       - id: short
-        run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "sha=$(git rev-parse --short=8 HEAD)"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
-      # Map inputs.services → the images to build (empty = all), as the matrix
-      # build-images fans out over. Mirrors the service→image sharing in
-      # plan-roll; fails fast on unknown names.
-      - id: images
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # One matrix for both fan-outs: a service and its image are the same name.
+      - id: services
         env:
+          ENV: staging
           REQUESTED: ${{ inputs.services }}
-          IMAGES: |
-            [
-              {"image":"oidc-jwk-cron",   "dir":"packages/backend/oidc-jwk-cron",   "entry":"jwk-cron.ts"},
-              {"image":"account-service", "dir":"packages/backend/account-service", "entry":"app.ts"},
-              {"image":"zkmoney-api",     "dir":"packages/backend/zkmoney-api",     "entry":"app.ts"}
-            ]
-          SERVICE_MAP: |
-            oidc-jwk-cron=oidc-jwk-cron
-            account-service=account-service
-            zkmoney-api=zkmoney-api
-        run: .github/scripts/resolve-image-matrix.sh
+        run: .github/scripts/resolve-backend-matrix.sh
 
   # ── Stage 2: compile the Noir contracts once for the whole run ──────────────
   # Every image needs src/artifacts/target because the contracts package statically imports
@@ -166,7 +167,7 @@ jobs:
   # identical across images, and without a cross-run cache each parallel job
   # would rebuild both from scratch.
   build-images:
-    name: Build ${{ matrix.image.image }}
+    name: Build ${{ matrix.service.name }}
     needs: [preflight, contracts]
     runs-on: gantry-x64-8cpu
     environment: staging
@@ -174,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJson(needs.preflight.outputs.images) }}
+        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -196,121 +197,61 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Fail fast if any SSM parameter under /obsidion/staging/* still holds
-      # the `REPLACE` sentinel — without this, deploys against an unseeded
-      # tier crash later at task boot with confusing Fr.fromString errors.
+      # Fail fast if any SSM parameter under /obsidion/staging/* still holds the `REPLACE` sentinel —
+      # without this, deploys against an unseeded tier crash later at task boot with confusing
+      # Fr.fromString errors.
       - name: Validate staging secrets
         run: iac/scripts/validate-staging-secrets.sh
 
-      - name: ECR login
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
       - uses: docker/setup-buildx-action@v3
 
-      # ECR rejects buildkit's default cache manifest, hence image-manifest +
-      # oci-mediatypes. One tag per image, so parallel jobs never race on it;
-      # the buildcache repo is MUTABLE with keep_image_count = 10 (iac/deployment, staging).
-      # zstd on the cache export: buildkit is the only consumer of the cache
-      # ref, and gzip of the cache blobs dominated the old build time.
+      # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
+      # facts bus, logs in, and builds one image per service.
       - name: Build + push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: packages/backend/Dockerfile.service
-          build-args: |
-            SERVICE_DIR=${{ matrix.image.dir }}
-            ENTRY=${{ matrix.image.entry }}
-          tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}
-          push: true
-          provenance: false
-          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }}
-          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}-buildcache:${{ matrix.image.image }},mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true
+        run: .github/scripts/backend-build.sh staging "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
 
-      # Absence of this annotation on a failed run means the runner died during
-      # the build itself.
+      # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
         if: always()
         run: |
           echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
 
-      - name: Summary
-        run: |
-          echo "- \`${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.image.image }}-${{ needs.preflight.outputs.sha }}\`" >> "$GITHUB_STEP_SUMMARY"
-
-  # ── Stage 4: compute the per-run matrix of services to roll ─────────────────
-  # `inputs.services` empty → roll everything. Filter happens here so
-  # roll-services sees only what it needs to do (cleaner summary, fewer
-  # noisy skipped jobs).
-  plan-roll:
-    name: Plan rollout
-    needs: build-images
-    # Skipped by a build_only dispatch (roll-services follows via needs); an
-    # rc-tag push has no input, so it runs.
-    if: ${{ !inputs.build_only }}
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: .github/scripts
-      - id: plan
-        env:
-          REQUESTED: ${{ inputs.services }}
-          SERVICES: |
-            [
-              {"name":"oidc-jwk-cron", "image":"oidc-jwk-cron", "kind":"scheduled"},
-              {"name":"account-service", "image":"account-service", "kind":"service"},
-              {"name":"zkmoney-api", "image":"zkmoney-api", "kind":"service"}
-            ]
-        run: .github/scripts/resolve-roll-matrix.sh
-
-  # ── Stage 5: roll each ECS service ──────────────────────────────────────────
-  # Per service: describe current task def → patch image → register new
-  # revision → update-service → wait stable. The deployment_circuit_breaker
-  # on each ECS service auto-rolls back on failure (set in the modules).
+  # ── Stage 4: roll each ECS service and record what landed ───────────────────
+  # Per service: verify the tag is in ECR, patch + register a task-def revision, update the service,
+  # wait for stability, then record the live tag and digest against this commit's release. The
+  # deployment_circuit_breaker on each ECS service auto-rolls back on failure (set in the modules).
   roll-services:
     name: Roll ${{ matrix.service.name }}
-    needs: [preflight, build-images, plan-roll]
+    needs: [preflight, build-images]
+    # Skipped by a build_only dispatch; an rc-tag push has no input, so it runs.
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        service: ${{ fromJson(needs.plan-roll.outputs.matrix) }}
+        service: ${{ fromJson(needs.preflight.outputs.services) }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: .github/scripts
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: ECR login
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter @obsidion/config-service...
 
-      - name: Register task definition + (optionally) update service
-        env:
-          CLUSTER: ${{ env.NAME_PREFIX }}-cluster
-          SERVICE: ${{ env.NAME_PREFIX }}-${{ matrix.service.name }}
-          KIND: ${{ matrix.service.kind }}
-          NEW_IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}
-        run: |
-          .github/scripts/ecs-roll.sh \
-            "${CLUSTER}" \
-            "${SERVICE}" \
-            "${NEW_IMAGE}" \
-            "${KIND}"
+      - name: Roll + record
+        run: .github/scripts/backend-roll.sh staging "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
 
       - name: Summary
         if: always()
         run: |
           {
             echo "## ${{ matrix.service.name }}"
-            echo "- image: \`${{ matrix.service.image }}-${{ needs.preflight.outputs.sha }}\`"
+            echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.sha }}\`"
             echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
