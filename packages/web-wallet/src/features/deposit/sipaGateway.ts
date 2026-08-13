@@ -36,7 +36,6 @@ import {
   type Address,
   type Hex,
 } from "viem"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildAccountBatchCall,

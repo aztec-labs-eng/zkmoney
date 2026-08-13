@@ -177,11 +177,6 @@ const { loadWalletIdentity, saveWalletIdentity } = await import(
   "../src/features/identity/walletIdentity"
 )
 
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
-
 const fakeAccount = {
   getAddress: () => ({ toString: () => L2_ADDRESS }),
   getCompleteAddress: () => ({ toString: () => L2_ADDRESS }),
@@ -254,7 +249,6 @@ async function walkToPendingWithKeys(
 }
 
 beforeEach(async () => {
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
   ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
   localStorage.clear()
