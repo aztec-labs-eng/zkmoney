@@ -80,7 +80,7 @@ export interface RequestInlinePacket {
 // The layout the encoder emits. v2 added the optional decimals key; v3 made
 // requestId a 32-byte field, added the token/requester L2 address keys, and
 // carries an optional 20-byte L1 SIPA. Decode still accepts v1/v2.
-const FORMAT_V3 = 3
+const FORMAT = 3
 const SUPPORTED_FORMATS = new Set<number>([1, 2, 3])
 
 const KEY_FORMAT = 1
@@ -152,7 +152,7 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
   if (!packet.tokenAddress) throw new RequestEncodeError("Missing tokenAddress")
 
   const map = new Map<number, unknown>()
-  map.set(KEY_FORMAT, FORMAT_V3)
+  map.set(KEY_FORMAT, FORMAT)
   map.set(KEY_REQUEST_ID, hexToFieldBytes(packet.requestId))
   map.set(KEY_REQUESTER_TAG, packet.requesterTag)
   map.set(KEY_AMOUNT, amountToBytes(packet.amountAtomic))

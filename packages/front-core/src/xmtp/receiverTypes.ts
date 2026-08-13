@@ -212,6 +212,12 @@ export type RejectReason =
   | "no-sender-tag"
   /** The forward resolver returned null — the registry has no record for the tag. */
   | "sender-tag-unknown"
+  /**
+   * Wire `senderTag` resolves to the current account — this is our own outbound
+   * transfer broadcast echoed back through DM history. Terminal skip so the
+   * inbox cursor advances (verify would look for a self-transfer forever).
+   */
+  | "own-outbound"
   /** Step-8 authoritative post-verifier `event.to` check. The receiver-
    *  side pre-filter (step 4, formerly against `offchainEvent.recipient`)
    *  no longer exists under 2.0; this reason is emitted only when the

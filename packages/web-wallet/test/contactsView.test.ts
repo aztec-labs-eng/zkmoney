@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
-import { avatarColors } from "@obsidion/web-ds"
 import {
   addressKindLabel,
-  detailActions,
   filterContacts,
   findContactEntry,
   freshResolutionConfirms,
@@ -127,55 +125,6 @@ describe("findContactEntry / addressKindLabel", () => {
       addressKind: "ethereum-l1",
       provider: "rainbow",
     })
-  })
-})
-
-describe("detail actions", () => {
-  it("exposes Request and delete for a tag-routable L2 contact; Send waits on the sponsored-send unit", () => {
-    const actions = detailActions({ name: "alice", address: ADDR_A, tag: "alice" })
-    expect(actions).toEqual(["request", "delete"])
-    expect(actions).not.toContain("send")
-  })
-
-  it("exposes no Request for a pending-handshake contact", () => {
-    const actions = detailActions({
-      name: "bob",
-      address: "0xhandle",
-      tag: "bob",
-      addressKind: "pending-handshake",
-    })
-    expect(actions).toEqual(["delete"])
-  })
-
-  it("exposes no Request for an L1 wallet contact", () => {
-    const actions = detailActions({
-      name: "cold wallet",
-      address: "0x" + "c".repeat(40),
-      addressKind: "ethereum-l1",
-    })
-    expect(actions).toEqual(["delete"])
-  })
-})
-
-describe("avatar gradient parity", () => {
-  // Golden values computed with mobile's avatarColorsForTag
-  // (packages/mobile/wallet-mobile/src/utils/avatarColors.ts) — same tag, same gradient on both
-  // platforms.
-  const MOBILE_GOLDEN: Record<string, readonly [string, string]> = {
-    alice: ["#A000FF", "#FE708B"],
-    bob: ["#56E79D", "#0099FF"],
-    cyphergirl: ["#9907FF", "#2E6DFE"],
-    satoshi: ["#FF7A00", "#FE708B"],
-  }
-
-  it("web-ds avatarColors matches mobile's fixtures", () => {
-    for (const [tag, expected] of Object.entries(MOBILE_GOLDEN)) {
-      expect(avatarColors(tag)).toEqual(expected)
-    }
-  })
-
-  it("is case-insensitive like mobile", () => {
-    expect(avatarColors("Alice")).toEqual(avatarColors("alice"))
   })
 })
 

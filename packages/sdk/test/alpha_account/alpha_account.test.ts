@@ -474,7 +474,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
       node,
       provingWallet.pxe,
       Network.SANDBOX,
-      { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+      { useHardcodedArtifact: true },
       // Disable address-registry HTTP fetch (sandbox has no registry).
       "",
     )

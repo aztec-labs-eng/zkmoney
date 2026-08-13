@@ -104,6 +104,8 @@ export {
   Spinner,
   GlassRowCard,
   TitledGlassRowCard,
+  CopyableLinkRow,
+  type CopyableLinkRowProps,
 } from "./components/Effects"
 export { Toast, type ToastProps, type ToastKind } from "./components/Toast"
 export { PromoBanner, type PromoBannerProps } from "./components/PromoBanner"

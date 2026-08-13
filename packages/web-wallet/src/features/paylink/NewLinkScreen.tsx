@@ -1,20 +1,13 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  useAccountContext,
-  useAssetContext,
-  useAztecContext,
-  useBalance,
-  useContractServiceContext,
-} from "@obsidion/front-core"
+import { useBalance } from "@obsidion/front-core"
 import {
   AmountChipRow,
   Card,
   ConfirmationSheetDetailRow,
+  CopyableLinkRow,
   DoubleCheckIcon,
-  GlassRowCard,
   GradientToggle,
-  Icon,
   PrimaryGradientButton,
   ScreenNavBar,
   TextField,
@@ -22,19 +15,16 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import type { CreateStage, PaymentLink } from "./types"
-import {
-  createSponsoredLink,
-  hasPendingDeposits,
-  type SponsoredPaylinkDeps,
-} from "./sponsoredPaylink"
+import { createSponsoredLink, hasPendingDeposits } from "./sponsoredPaylink"
+import { usePaylinkDeps } from "./usePaylinkDeps"
 import { useBack, useCopy } from "../../ui/hooks"
+import { usd } from "../../ui/format"
 import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "amount" | "confirm" | "proving" | "success"
 
 const STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Building your payment link" },
-  { key: "signing", label: "Authorizing with your passkey" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
@@ -43,10 +33,7 @@ const STAGES: { key: CreateStage; label: string }[] = [
 export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/")
-  const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
-  const { tokenService, teeSigner } = useAssetContext()
-  const { contractService } = useContractServiceContext()
+  const deps = usePaylinkDeps()
   const { boldAsset, boldBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("amount")
@@ -71,32 +58,16 @@ export function NewLinkScreen() {
   // after the passkey prompt, and the link never exists.
   const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (boldAsset?.balance ?? 0)
   const canContinue = validAmount && !overspent && (!protectEnabled || validEmail)
-  // The asset layer (tokenService, teeSigner) connects async after mount; the CTA waits for it.
-  const ready = !!(
-    obsidionWallet &&
-    obsidionAccount &&
-    tokenService &&
-    teeSigner &&
-    contractService
-  )
+  // The asset layer connects async after mount; the CTA waits for the full deps set.
+  const ready = !!deps
 
   const create = async () => {
     setPhase("proving")
     try {
-      if (!obsidionWallet || !obsidionAccount || !tokenService || !teeSigner || !contractService) {
-        throw new Error("Wallet not ready — try again in a moment")
-      }
-      const deps: SponsoredPaylinkDeps = {
-        wallet: obsidionWallet,
-        account: obsidionAccount,
-        tokenService,
-        contractService,
-        teeSigner,
-      }
       // The raw string goes through — parseEscrowAmount keeps full precision
-      // at the token's decimals.
+      // at the token's decimals. The CTA gates on `ready`, so deps is present here.
       setLink(
-        await createSponsoredLink(deps, amount, setStage, emailLocked ? trimmedEmail : undefined),
+        await createSponsoredLink(deps!, amount, setStage, emailLocked ? trimmedEmail : undefined),
       )
       setPhase("success")
     } catch (e) {
@@ -183,7 +154,7 @@ export function NewLinkScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
               {emailLocked ? `Only ${trimmedEmail} can claim` : "Anyone with the link can claim"}
             </div>
-            <div style={{ fontSize: 40, fontWeight: 700 }}>${parsed.toFixed(2)}</div>
+            <div style={{ fontSize: 40, fontWeight: 700 }}>{usd(parsed)}</div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
             <ConfirmationSheetDetailRow
@@ -227,24 +198,7 @@ export function NewLinkScreen() {
                 : `$${link.amount} — share it with anyone, they claim it privately.`}
             </div>
           </div>
-          <GlassRowCard>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <Icon name="link" size={18} color="var(--text-secondary)" />
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  fontSize: 13,
-                }}
-              >
-                {link.url}
-              </span>
-              <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-            </div>
-          </GlassRowCard>
+          <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
           <div
             style={{
               marginTop: "auto",

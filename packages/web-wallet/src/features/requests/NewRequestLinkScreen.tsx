@@ -1,7 +1,9 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
+  formatExpiryDuration,
   paylinkLandingBaseUrl,
   RequestLinkMintError,
+  RequestStorage,
   useAssetContext,
   useAztecContext,
   useContractServiceContext,
@@ -11,8 +13,8 @@ import {
   AmountChipRow,
   Card,
   ConfirmationSheetDetailRow,
+  CopyableLinkRow,
   DoubleCheckIcon,
-  GlassRowCard,
   Icon,
   PrimaryGradientButton,
   ScreenNavBar,
@@ -22,8 +24,7 @@ import { useState } from "react"
 import { renderSVG } from "uqr"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { getRequestStorage } from "../../platform/xmtp/adapters"
+import { requestAmountLabel } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import {
   DEPOSIT_STAGE_LABEL,
@@ -109,7 +110,7 @@ export function NewRequestLinkScreen() {
           now: Date.now(),
           sipaAddress: address,
         },
-        getRequestStorage(new WebStorageAdapter()),
+        RequestStorage.get(),
       )
       setResult(minted)
     } catch (cause) {
@@ -130,10 +131,10 @@ export function NewRequestLinkScreen() {
   const createTitle = claiming
     ? "Tag still registering…"
     : busy
-    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link"
-    : ready
-    ? "Create request link"
-    : "Connecting…"
+      ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
+      : ready
+        ? "Create request link"
+        : "Connecting…"
 
   return (
     <div className="ww-flow">
@@ -243,28 +244,23 @@ export function NewRequestLinkScreen() {
             />
           </Card>
 
-          <GlassRowCard style={{ marginTop: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <Icon name="link" size={18} color="var(--text-secondary)" />
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  fontSize: 13,
-                }}
-              >
-                {result.url}
-              </span>
-            </div>
-          </GlassRowCard>
+          <CopyableLinkRow
+            url={result.url}
+            copied={copied}
+            style={{ marginTop: 16 }}
+            onCopy={() => void copy()}
+          />
 
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="Amount" value={result.amountLabel} />
+            <ConfirmationSheetDetailRow
+              label="Amount"
+              value={requestAmountLabel(result.row.amount)}
+            />
             {result.note && <ConfirmationSheetDetailRow label="Note" value={result.note} />}
-            <ConfirmationSheetDetailRow label="Expires in" value={result.expiryLabel} />
+            <ConfirmationSheetDetailRow
+              label="Expires in"
+              value={formatExpiryDuration(parsedDays * MS_PER_DAY)}
+            />
           </Card>
 
           <div

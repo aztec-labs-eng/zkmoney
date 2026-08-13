@@ -177,7 +177,6 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     Network.TESTNET,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
     },
     addressRegistryURL,
   )

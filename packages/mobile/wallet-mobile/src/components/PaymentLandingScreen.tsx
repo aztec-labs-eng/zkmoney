@@ -10,7 +10,6 @@ import {
   View,
 } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { ContractService } from "@obsidion/sdk"
 import {
   useAccountContext,
   useAztecContext,
@@ -68,6 +67,7 @@ import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import { RequestStorage, type PaymentRequest } from "../utils/requestStorage"
 import { asyncStorageAdapter } from "../platform"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
+import { loadOxideManifestTuple } from "../platform/oxide/loadOxideManifestTuple"
 import { deriveRecentWithdrawWallets } from "../wallet/recentWithdrawWallets"
 import { useRefundFlow } from "../refund/useRefundFlow"
 import { RefundProgressOverlay } from "../refund/RefundProgressOverlay"
@@ -1044,7 +1044,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       return
     }
 
-    // Async tail: the v3 token check needs a contract read. Re-entry is safe —
+    // Async tail: the v3 token check reads the oxide tuple. Re-entry is safe —
     // handledOpenRequestRef latched above.
     void (async () => {
       // v3 links pin the requested token; legacy links (no tokenAddress) skip,
@@ -1052,9 +1052,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       if (packet.tokenAddress) {
         let tokenAddr: string | undefined
         try {
-          tokenAddr = (await ContractService.getInstance().getContractAddress("assertedToken"))
-            ?.toString()
-            .toLowerCase()
+          tokenAddr = (await loadOxideManifestTuple()).l2Token?.toLowerCase()
         } catch {}
         if (tokenAddr && packet.tokenAddress.toLowerCase() !== tokenAddr) {
           Alert.alert("Wrong token", "This payment request is for a token this wallet doesn't hold.")

@@ -32,7 +32,6 @@ import { resolveTagForCommit } from "../contacts/registryResolution"
 import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { buildErc20TransferUriWithoutAmount } from "./eip681"
-import { sandboxCcipRequest } from "./sandboxCcip"
 
 const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
   expired: "This payment request has expired.",
@@ -201,7 +200,6 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
-          ...(config.network === "sandbox" ? { ccipRead: { request: sandboxCcipRequest } } : {}),
         }) as PublicClient
         const result = await resolveAccountlessRequest(packet, {
           tuple,

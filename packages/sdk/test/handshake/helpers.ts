@@ -60,7 +60,7 @@ export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    { useHardcodedArtifact: true },
     "",
   )
 

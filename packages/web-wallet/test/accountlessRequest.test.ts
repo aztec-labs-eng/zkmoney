@@ -3,6 +3,10 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
 import type { PublicClient } from "viem"
 import { resolveAccountlessRequest } from "../src/features/requests/accountlessRequest"
+import {
+  buildErc20TransferUri,
+  buildErc20TransferUriWithoutAmount,
+} from "../src/features/requests/eip681"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -124,5 +128,21 @@ describe("resolveAccountlessRequest", () => {
       ),
     ).rejects.toThrow(/no longer registered/)
     expect(resolveSipaAddressMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("eip681", () => {
+  it("formats transfer URIs", () => {
+    expect(
+      buildErc20TransferUri({
+        token: TOKEN as never,
+        chainId: 1,
+        to: SIPA as never,
+        rawAmount: 42n,
+      }),
+    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}&uint256=42`)
+    expect(
+      buildErc20TransferUriWithoutAmount({ token: TOKEN as never, chainId: 1, to: SIPA as never }),
+    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}`)
   })
 })

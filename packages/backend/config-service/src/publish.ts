@@ -10,7 +10,7 @@ import { type ConfigProfile, parseConfigProfile } from "./schema.ts"
  * Bucket/distribution arrive as flags or env — deliberately no environment-name switch anywhere,
  * so the same invocation shape serves every tier once prod and staging converge on one root.
  *
- *   pnpm publish:profile -- --profile profiles/testnet.json --bucket <b> --distribution <id> [--dry-run]
+ *   pnpm publish:profile -- --profile profiles/staging.json --bucket <b> --distribution <id> [--dry-run]
  */
 
 export interface PublishOptions {
@@ -47,14 +47,11 @@ export function planPublish(options: PublishOptions): PublishPlan {
   const { profile } = loadProfileFile(options.profilePath)
   const stamp = options.stamp ?? true
   const stamped: ConfigProfile = stamp
-    ? parseConfigProfile(
-        {
-          ...profile,
-          publishedAt: (options.now?.() ?? new Date()).toISOString(),
-          gitSha: resolveGitSha(options.gitSha),
-        },
-        "strict",
-      )
+    ? parseConfigProfile({
+        ...profile,
+        publishedAt: (options.now?.() ?? new Date()).toISOString(),
+        gitSha: resolveGitSha(options.gitSha),
+      })
     : profile
   const key = `profiles/${stamped.profileId}.json`
   return {

@@ -9,6 +9,8 @@
       "DOM.Iterable"
     ],
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
@@ -23,9 +25,6 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "src/*"
-      ],
       "@obsidion/web-ds": [
         "../design-system/src/index.ts"
       ]

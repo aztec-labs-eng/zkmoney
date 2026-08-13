@@ -242,7 +242,7 @@ under the PXE's dynamic imports.
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
    secret + public L1.
-3. **Aztec version:** v5.0.1 across the repo (the plan to develop on v4.3.0 and flip at release
+3. **Aztec version:** v5.1.0 across the repo (the plan to develop on v4.3.0 and flip at release
    completed).
 4. **Web origin:** `wallet.zk.money` (related-origins/AASA asks filed; PRF device-parity testing
    deferred — software parity runs in CI).

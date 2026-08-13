@@ -99,7 +99,6 @@ Config is in `packages/mobile/wallet-mobile/.env`:
 | `EXPO_PUBLIC_ENS_GATEWAY_URL` | `http://localhost:5030` | Tag resolution server |
 | `EXPO_PUBLIC_NETWORK` | `testnet` | Network: testnet, sandbox, mainnet |
 | `EXPO_PUBLIC_USE_HARDCODED_ARTIFACT` | `true` | Bundle contract artifacts |
-| `EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN` | `true` | Use local token artifact |
 
 Simulator vs device is auto-detected via `expo-device` (`Device.isDevice`).
 

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react"
 import { Shimmer } from "@obsidion/web-ds"
 
 /** Neutral placeholder block sized like the content it stands in for. */
-export function SkeletonBlock({
+function SkeletonBlock({
   width,
   height,
   radius = 8,
@@ -23,7 +23,7 @@ export function SkeletonBlock({
 }
 
 /** Placeholder mirroring an ActivityListRow while the feed hydrates. */
-export function ActivityRowSkeleton() {
+function ActivityRowSkeleton() {
   return (
     <Shimmer>
       <div className="zkm-activity-row">

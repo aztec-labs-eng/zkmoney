@@ -163,7 +163,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     aztecNode,
     backend.pxe,
     networkType,
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    { useHardcodedArtifact: true },
     addressRegistryUrl,
   )
   await contractService.fetchAddressesForRegistry()
