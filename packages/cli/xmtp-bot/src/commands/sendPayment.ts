@@ -48,9 +48,9 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    contractSource: opts.config.contractSource,
+    oxidePointer: opts.config.oxidePointer,
     l1RpcUrl: opts.config.l1RpcUrl,
-    oxideManifestUrl: opts.config.oxideManifestUrl,
-    oxideManifestVersion: opts.config.oxideManifestVersion,
   })
 
   // NOTE: the previous `ensureFunded({ wallet, amount })` call has been

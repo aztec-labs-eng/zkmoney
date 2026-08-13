@@ -34,9 +34,9 @@ export async function runClaimDeposit(opts: ClaimDepositOptions): Promise<void> 
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    contractSource: opts.config.contractSource,
+    oxidePointer: opts.config.oxidePointer,
     l1RpcUrl: opts.config.l1RpcUrl,
-    oxideManifestUrl: opts.config.oxideManifestUrl,
-    oxideManifestVersion: opts.config.oxideManifestVersion,
   })
   await wallet.tokenService.claimSweptDeposit({
     inboxIndex: BigInt(opts.leafIndex),

@@ -35,9 +35,9 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    contractSource: opts.config.contractSource,
+    oxidePointer: opts.config.oxidePointer,
     l1RpcUrl: opts.config.l1RpcUrl,
-    oxideManifestUrl: opts.config.oxideManifestUrl,
-    oxideManifestVersion: opts.config.oxideManifestVersion,
   })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

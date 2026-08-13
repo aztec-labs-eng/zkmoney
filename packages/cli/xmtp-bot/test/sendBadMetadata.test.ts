@@ -18,8 +18,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function makeConfig() {
-  return resolveConfig({
+async function makeConfig() {
+  return await resolveConfig({
     home,
     ensGatewayUrl: "http://test.local:8082",
     aztecNodeUrl: "http://test.local:8080",
@@ -42,7 +42,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "0",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
 
@@ -55,7 +55,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "-100",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
   })
@@ -66,7 +66,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "bob",
         amountAtomic: "abc",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow(/positive integer/)
   })
@@ -82,7 +82,7 @@ describe("runSendBadMetadata", () => {
         tag: "alice",
         recipient: "ghost",
         amountAtomic: "100",
-        config: makeConfig(),
+        config: await makeConfig(),
       }),
     ).rejects.toThrow()
   })

@@ -63,11 +63,36 @@ pnpm start send-request <tag> 5 --note "lunch"
 | ------------------------------------------------- | ------------------------------------ |
 | `--tag <name>` / `XMTP_BOT_TAG`                   | `sandbox-bot`                        |
 | `--ens-gateway-url` / `ENS_GATEWAY_URL`           | *(empty — deployed legacy gateway only)* |
-| `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082`              |
+| `--config-profile-url` / `XMTP_BOT_CONFIG_PROFILE_URL` | *(unset — registry mode)*       |
+| `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082` *(registry mode only)* |
 | `--aztec-node-url` / `AZTEC_NODE_URL`             | `http://localhost:8080`              |
+| `--l1-rpc-url` / `L1_RPC_URL`                     | per-network default                  |
+| `OXIDE_MANIFEST_URL` *(registry mode only)*       | derived from the registry URL        |
+| `OXIDE_MANIFEST_VERSION` *(registry mode only)*   | `v4`                                 |
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
+
+### Two modes
+
+Setting a profile URL switches the bot from the address registry to a config document. It then takes
+the node URL, L1 RPC, chain id, oxide pointer and XMTP env from that document, and `--address-registry-url`
+becomes an error rather than a silently-ignored flag.
+
+Overrides apply to **endpoints**, not to **identity**. An RPC URL or node URL is local
+infrastructure — your own key, a local anvil — so `--l1-rpc-url` and `--aztec-node-url` still win over
+the document. The oxide manifest pointer and the L1 chain id say *which deployment this is*, so in
+profile mode they come from the document and nothing overrides them: an env var that could move the
+pointer would recreate the split the single-pointer rule prevents, and would strand the
+`expectedGitSha` that only describes the manifest it shipped with. To point at a different manifest on
+sandbox, edit the sandbox profile — the document stays the single knob.
+
+Unset, everything resolves exactly as before, including deriving the oxide manifest URL from the
+address-registry URL when `OXIDE_MANIFEST_URL` is not given.
+
+`XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID` is an optional assertion — when set, a document whose
+`profileId` differs is refused; when unset there is no check, since pointing the CLI at a document by
+URL is itself the intent. `XMTP_BOT_CONFIG_VERSION` selects a non-canonical version.
 
 The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
 

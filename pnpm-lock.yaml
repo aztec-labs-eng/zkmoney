@@ -399,6 +399,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
+      '@obsidion/config-service':
+        specifier: workspace:*
+        version: link:../../config-service
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
