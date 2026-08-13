@@ -26,6 +26,9 @@ on:
       run_front_core:
         type: boolean
         default: true
+      run_profile_consumers:
+        type: boolean
+        default: true
       run_web_wallet:
         type: boolean
         default: true
@@ -505,6 +508,99 @@ jobs:
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test:skip-build-sdk
+
+  profile-consumers:
+    name: Profile Consumers (xmtp-bot, web-bench)
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || inputs.run_profile_consumers
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Aztec toolchain
+        uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          # `always`, not the default `on-cache-miss`: that keys on the AZTEC cache, while the SDK
+          # build below is gated on a different one. Warm Aztec + cold SDK cache would run
+          # build-oxide-tee.mjs, which shells out to `forge`, with no Foundry installed. This stack
+          # touches pnpm-lock.yaml, so that combination is likely on the first run.
+          foundry: always
+
+      - name: Download contract artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts/target
+
+      - name: Setup pnpm + install workspace
+        uses: ./.github/actions/setup-pnpm
+
+      # These packages `rm -rf dist` before `tsc -b`, so a warm dist/ can't skip the rebuild —
+      # the whole build step is skipped on a hit instead. Every job building this chain shares
+      # the key, so whichever runs first warms the rest.
+      - name: Cache sdk chain build output
+        id: cache-sdk-build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/core/dist
+            packages/contracts/dist
+            packages/proving-progress/dist
+            packages/sdk/dist
+            vendor/oxide/l1-contracts/node_modules
+            vendor/oxide/l1-contracts/out
+            vendor/oxide/l1-contracts/lib/nitro-validator/out
+            vendor/oxide/yarn-project/l1-contracts/src/abis
+            vendor/oxide/yarn-project/oxide-lib/dest
+            vendor/oxide/yarn-project/resolver-lib/dest
+            vendor/oxide/yarn-project/tee-enclave/dest
+            vendor/oxide/yarn-project/l1-contracts/dest
+            vendor/oxide/yarn-project/refund-proof/dest
+            vendor/oxide/yarn-project/oxide-client/dest
+            vendor/oxide/noir-projects/frozen_notes_refund/target
+            vendor/oxide/noir-projects/frozen_deposit_refund/target
+            vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          key:
+            sdk-build-${{ env.OXIDE_SHA }}-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/core/src/**',
+            'packages/core/package.json', 'packages/contracts/src/**/*.ts',
+            'packages/contracts/contracts/**/src/**/*.nr', 'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+            'packages/contracts/package.json', 'packages/proving-progress/src/**',
+            'packages/proving-progress/package.json', 'packages/sdk/src/**',
+            'packages/sdk/package.json', 'scripts/build-oxide-tee.mjs', 'pnpm-lock.yaml') }}
+
+      - name: Build SDK (cache miss only)
+        if: steps.cache-sdk-build.outputs.cache-hit != 'true'
+        run: cd packages/front-core && pnpm build:sdk
+
+      # front-core is not in the sdk chain cache above, and xmtp-bot imports it from dist/.
+      - name: Build @obsidion/front-core
+        run: pnpm --filter @obsidion/front-core build
+
+      - name: Build @obsidion/config-service
+        run: pnpm --filter @obsidion/config-service build
+
+      # Here rather than ci-unit: both resolve @obsidion/sdk, whose dist/ needs the contract
+      # artifacts this workflow's build-contracts job produces. ci-unit has no such producer.
+      - name: Run xmtp-bot tests
+        run: cd packages/cli/xmtp-bot && pnpm test && pnpm typecheck
+
+      - name: Run web-bench tests
+        run: cd packages/web-bench && pnpm test && pnpm typecheck
 
   web-wallet:
     name: Web Wallet

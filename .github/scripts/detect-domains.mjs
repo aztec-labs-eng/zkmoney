@@ -221,6 +221,19 @@ function sandboxFlags(all, any, exact) {
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
     sbx_front_core: all || chain || any("packages/front-core/"),
+    // xmtp-bot and web-bench both resolve @obsidion/sdk, so they ride the chain that needs the
+    // contract artifacts — hence a sandbox job rather than a ci-unit row.
+    sbx_profile_consumers:
+      all ||
+      chain ||
+      any(
+        "packages/cli/xmtp-bot/",
+        "packages/web-bench/",
+        "packages/config-service/",
+        // xmtp-bot imports front-core's built dist, and this job builds it for that reason — a
+        // breaking export there must run the typecheck that catches it.
+        "packages/front-core/",
+      ),
 
     // @obsidion/web-ds is aliased to design-system source in vitest.config.ts and vite.config.ts.
     sbx_web_wallet: all || chain || web,

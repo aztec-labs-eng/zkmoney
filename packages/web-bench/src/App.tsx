@@ -8,7 +8,8 @@ import {
   wipe,
 } from "./bench"
 import { loadStoredAccount } from "./alphaAuth"
-import { NODE_URL, REGISTRY_URL, TRANSFER_RECIPIENT } from "./constants"
+import { TRANSFER_RECIPIENT } from "./constants"
+import { DEFAULT_PROFILE_URL, resolveBenchConfig } from "./bootConfig"
 
 type Status = "boot" | "no-account" | "ready" | "working" | "error"
 
@@ -18,26 +19,30 @@ export default function App() {
   const [addr, setAddr] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [ctx, setCtx] = useState<BenchContext | null>(null)
+  const [nodeUrl, setNodeUrl] = useState<string>("")
+  const profileUrl = import.meta.env?.VITE_CONFIG_PROFILE_URL ?? DEFAULT_PROFILE_URL
 
   // Boot: check sandbox, init wallet, rehydrate account if we have one.
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       try {
+        setBootMsg("resolving sandbox profile...")
+        // Probe the node the PROFILE names — probing a hardcoded one would report a healthy
+        // sandbox while the bench talked to a different node.
+        const boot = await resolveBenchConfig()
+        setNodeUrl(boot.nodeUrl)
+
         setBootMsg("checking sandbox is reachable...")
-        const res = await fetch(NODE_URL, {
+        const res = await fetch(boot.nodeUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", method: "node_getNodeInfo", params: [], id: 1 }),
         })
-        if (!res.ok) throw new Error(`sandbox not reachable at ${NODE_URL}`)
-
-        setBootMsg("checking address registry...")
-        const reg = await fetch(REGISTRY_URL)
-        if (!reg.ok) throw new Error(`registry not reachable at ${REGISTRY_URL}`)
+        if (!res.ok) throw new Error(`sandbox not reachable at ${boot.nodeUrl}`)
 
         setBootMsg("booting PXE (WASM prover)...")
-        const bench = await initBench()
+        const bench = await initBench(boot)
         if (cancelled) return
 
         const stored = loadStoredAccount()
@@ -123,10 +128,10 @@ export default function App() {
           {status === "boot" && <span className="ml-2 text-neutral-400">({bootMsg})</span>}
         </div>
         <div className="text-neutral-500">
-          node: <span className="font-mono text-neutral-300">{NODE_URL}</span>
+          node: <span className="font-mono text-neutral-300">{nodeUrl}</span>
         </div>
         <div className="text-neutral-500">
-          registry: <span className="font-mono text-neutral-300">{REGISTRY_URL}</span>
+          profile: <span className="font-mono text-neutral-300">{profileUrl}</span>
         </div>
         <div className="text-neutral-500">
           recipient:{" "}
