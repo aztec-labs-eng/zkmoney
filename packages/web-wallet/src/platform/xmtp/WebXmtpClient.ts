@@ -4,9 +4,9 @@
  * Identity mirrors mobile: signer derived from the in-memory MSK via the shared
  * `deriveXmtpSigner(msk.toBigInt())` + `signEip191`; the OPFS DB is encrypted under the shared
  * `deriveKeyFromSecret(msk, "xmtp-store")` key (never persisted). Warm start (`Client.build`) is
- * keyed by the cached inboxId under the same `"xmtp.v2.inboxId"` key mobile uses; cold start
- * (`Client.create`) registers a fresh installation; a warm start whose local DB holds no registered
- * installation falls back to the cold path. Adapter methods normalize browser-sdk shapes to
+ * keyed by a per-account cached inboxId (`xmtp.v2.inboxId.<xmtpAddress>`); cold start
+ * (`Client.create`) registers a fresh installation; a warm start that throws or whose local DB
+ * holds no registered installation falls back to the cold path. Adapter methods normalize browser-sdk shapes to
  * the port DTOs: bigint `sentAtNs` passes straight through, numeric consent enums map to the
  * driver's `"allowed" | "unknown" | "denied"` strings.
  */
@@ -16,6 +16,7 @@ import {
   ConsentState,
   IdentifierKind,
   LogLevel,
+  Opfs,
   SortDirection,
   type ClientOptions,
   type Conversation,
@@ -47,8 +48,13 @@ import {
   webXmtpCodecs,
 } from "./codecs"
 
-/** Same key mobile persists under AsyncStorage; the web adapter prefixes it `obsidion.`. */
+/** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
+
+/** Per-account warm-start flag — two wallets on one origin each keep their own installation. */
+export function xmtpInboxIdStorageKey(xmtpAddress: string): string {
+  return `${XMTP_INBOX_ID_STORAGE_KEY}.${xmtpAddress.toLowerCase()}`
+}
 
 export type WebXmtpEnv = "local" | "dev" | "production"
 
@@ -71,7 +77,7 @@ export interface WebXmtpClientOptions {
   storage: IStorageAdapter
 }
 
-function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
+export function createWebXmtpSigner(msk: { toBigInt(): bigint }): {
   signer: Signer
   material: XmtpSignerMaterial
   identifier: Identifier
@@ -99,7 +105,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   ) {}
 
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
-    // The 32-byte key invariant is validated (and tested) by the lifecycle before this runs.
+    if (options.dbEncryptionKey.length !== 32) {
+      throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
+    }
     const { signer, material, identifier } = createWebXmtpSigner(options.msk)
     const clientOptions = {
       env: options.env,
@@ -109,22 +117,38 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       // Raise to LogLevel.Debug to get either back.
       loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
-    const cachedInboxId = await options.storage.getItem(XMTP_INBOX_ID_STORAGE_KEY)
-    let client = cachedInboxId
-      ? await Client.build(identifier, clientOptions)
-      : await Client.create(signer, clientOptions)
-    let isFirstInstallation = !cachedInboxId
-    if (cachedInboxId && !(await client.isRegistered())) {
-      // The cached inboxId is a global flag — not keyed by account or env — so a warm start can
-      // build against a DB with no registered installation (wallet re-created, OPFS cleared, env
-      // switched). Every network op would then throw "Uninitialized identity"; re-register cold.
-      // Close first: the OPFS VFS supports a single connection.
-      client.close()
-      client = await Client.create(signer, clientOptions)
-      isFirstInstallation = true
+    const cacheKey = xmtpInboxIdStorageKey(material.address)
+    const cachedInboxId = await options.storage.getItem(cacheKey)
+    let client: NativeClient
+    let isFirstInstallation = true
+    if (cachedInboxId) {
+      let built: NativeClient | undefined
+      try {
+        built = (await Client.build(identifier, clientOptions)) as NativeClient
+        if (await built.isRegistered()) {
+          client = built
+          isFirstInstallation = false
+        } else {
+          // Close first: the OPFS VFS supports a single connection.
+          built.close()
+          client = (await Client.create(signer, clientOptions)) as NativeClient
+        }
+      } catch {
+        try {
+          built?.close()
+        } catch {
+          // Build threw before a handle existed, or close itself failed.
+        }
+        client = (await Client.create(signer, clientOptions)) as NativeClient
+      }
+    } else {
+      client = (await Client.create(signer, clientOptions)) as NativeClient
     }
-    if (client.inboxId) await options.storage.setItem(XMTP_INBOX_ID_STORAGE_KEY, client.inboxId)
-    return new WebXmtpClient(client as NativeClient, material.address, isFirstInstallation)
+    if (client.inboxId) {
+      await options.storage.setItem(cacheKey, client.inboxId)
+      await options.storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
+    }
+    return new WebXmtpClient(client, material.address, isFirstInstallation)
   }
 
   close(): void {
@@ -258,6 +282,12 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     })
   }
 
+  /** Revoke this installation on the network (wallet reset). */
+  async revokeInstallation(): Promise<void> {
+    const bytes = this.client.installationIdBytes
+    if (bytes) await this.client.revokeInstallations([bytes])
+  }
+
   /** Best-effort first-installation history sync (KTD-10). */
   async requestHistorySync(): Promise<void> {
     await this.client.sendSyncRequest()
@@ -278,8 +308,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
   }
 
   private nativeOf(conversation: InboxConversation): NativeConversation {
-    // Every handle the driver sees came out of wrapConversation, which always attaches native.
-    return (conversation as WrappedConversation).native!
+    const native = (conversation as Partial<WrappedConversation>).native
+    if (!native) throw new Error("conversation handle did not originate from WebXmtpClient")
+    return native
   }
 
   private async readMessages(
@@ -318,3 +349,30 @@ function wrapMessage(message: DecodedMessage<unknown>): InboxMessage {
   }
 }
 
+/**
+ * Wallet reset: revoke this installation (best-effort, needs a live client) and drop the encrypted
+ * OPFS DBs + cached inboxId so the next unlock cold-starts. No web reset flow calls this yet; it is
+ * the seam that flow wires up.
+ */
+export async function wipeXmtpLocalState(
+  storage: IStorageAdapter,
+  liveClient?: WebXmtpClient,
+): Promise<void> {
+  if (liveClient) {
+    try {
+      await liveClient.revokeInstallation()
+    } catch {
+      // Best-effort — a failed revoke never blocks the local wipe.
+    }
+  }
+  await storage.removeItem(XMTP_INBOX_ID_STORAGE_KEY)
+  if (liveClient) await storage.removeItem(xmtpInboxIdStorageKey(liveClient.xmtpAddress))
+  try {
+    const opfs = await Opfs.create()
+    for (const file of await opfs.listFiles()) {
+      if (file.includes("xmtp-")) await opfs.deleteFile(file).catch(() => false)
+    }
+  } catch {
+    // OPFS unavailable — nothing to wipe.
+  }
+}
