@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { isL2ContractEntry, parseConfigProfile } from "../src/schema.ts"
 import { DEFAULT_PROFILES_DIR, loadProfilesDir, ProfileLoadError } from "../src/profiles.ts"
-import { stagingDoc, writeProfilesDir } from "./helpers.ts"
+import { docWithVersions, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 describe("shipped profiles", () => {
   it("every committed profile document validates strictly", () => {
@@ -184,16 +184,24 @@ describe("contracts map", () => {
   })
 
   it("lets key sets differ per version", () => {
-    const doc = stagingDoc()
-    // v4 predates claimFpc; the v5 version carries it.
-    expect(doc.versions.v4.contracts.claimFpc).toBeUndefined()
-    expect(doc.versions.v5.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
+    // A version predating a contract simply omits it, which is why `contracts` is not a fixed shape.
+    const doc = docWithVersions(["v2"], "v1")
+    delete doc.versions.v1.contracts.claimFpc
+    expect(doc.versions.v2.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
   it("carries opaque per-contract meta through validation unchanged", () => {
     const doc = stagingDoc()
-    const shipped = doc.versions[doc.canonical].contracts.claimFpc.meta.policyManifest
+    // The shipped document is a stub and carries no metadata; the shape under test is the schema's
+    // tolerance for a nested consumer-owned payload, so supply one.
+    const shipped = {
+      version: 1,
+      depth: 6,
+      root: `0x${"a".repeat(64)}`,
+      entries: [{ kind: 1, target: `0x${"b".repeat(64)}`, maxFee: "1000" }],
+    }
+    doc.versions[doc.canonical].contracts.claimFpc.meta = { policyManifest: shipped }
     // Nested, non-string payload: the schema must not flatten or reject it.
     expect(Array.isArray(shipped.entries)).toBe(true)
 

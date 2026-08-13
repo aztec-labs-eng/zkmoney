@@ -158,6 +158,61 @@ export function saveDeploymentProgress(
   checkpointRegistryToS3(registryPath, options.version)
 }
 
+/**
+ * Persist a class-only contract: a class with no canonical instance, so there is no address to
+ * record and none may be invented. Paylinks are deployed per link and alphaAccount per user, so the
+ * class id is the only fact a wallet can verify against — and until this existed, the deploy computed
+ * it, printed it, and threw it away, leaving the ledger with no row at all for three contracts a
+ * valid profile needs.
+ *
+ * The class id is a pure function of the artifact, so unlike an instance deploy there is no on-chain
+ * step to confirm: the evidence is that the artifact this build compiled hashes to this id.
+ */
+export function saveClassOnlyProgress(
+  contractName: string,
+  classId: string,
+  options: DeployOptions,
+  artifactHash?: string,
+): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+
+  let registry: ContractInfoByVersion = {}
+  try {
+    if (existsSync(registryPath)) {
+      registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    }
+  } catch {
+    console.warn(`Could not read existing registry, creating new one`)
+  }
+
+  registry[options.version] ??= {}
+  const existingEntry = (registry[options.version][contractName] ?? {}) as Record<string, unknown>
+  const existingClassIds =
+    existingEntry.classIdByNetwork && typeof existingEntry.classIdByNetwork === "object"
+      ? (existingEntry.classIdByNetwork as Record<string, string>)
+      : {}
+  const existingArtifactHashes =
+    existingEntry.artifactHashByNetwork && typeof existingEntry.artifactHashByNetwork === "object"
+      ? (existingEntry.artifactHashByNetwork as Record<string, string>)
+      : {}
+
+  registry[options.version][contractName] = {
+    ...existingEntry,
+    classId,
+    classIdByNetwork: { ...existingClassIds, [options.network]: classId },
+    ...(artifactHash
+      ? {
+          artifactHash,
+          artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash },
+        }
+      : {}),
+  } as ContractInfoByVersion[string][string]
+
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved ${contractName} class id to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
+}
+
 /** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
 export function getSavedConfigHash(
   contractName: string,

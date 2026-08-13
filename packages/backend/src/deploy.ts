@@ -76,10 +76,13 @@ import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
   DEFAULT_REGISTRY_PATH,
   saveDeploymentProgress,
+  saveClassOnlyProgress,
   getSavedConfigHash,
   getSavedArtifactHash,
+  getSavedClassId,
   savedMetadataMatches,
 } from "./registryRecord.js"
+import { confirmClassBinding } from "./classBinding.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 import type { Address, PublicClient, WalletClient } from "viem"
@@ -636,6 +639,8 @@ async function createDeployOptions(
 interface PaylinkCompileResult {
   /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
   classIds: Record<string, string>
+  /** Same keys: the artifact hash the class id was computed from, as drift evidence. */
+  artifactHashes: Record<string, string>
 }
 
 interface ZkJwtVkeyHashRefreshResult {
@@ -847,6 +852,7 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
     paylink_direct: "paylinkDirect",
   }
   const classIds: Record<string, string> = {}
+  const artifactHashes: Record<string, string> = {}
 
   for (const contractDir of contractDirs) {
     console.log(`   Compiling ${contractDir}...`)
@@ -872,10 +878,11 @@ async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileRe
     const contractClass = await getContractClassFromArtifact(artifact)
     const classId = contractClass.id.toString()
     classIds[contractName] = classId
+    artifactHashes[contractName] = (await computeArtifactHash(artifact)).toString()
     console.log(`   ${contractDir} class ID: ${classId}`)
   }
 
-  return { classIds }
+  return { classIds, artifactHashes }
 }
 
 const PAYLINK_CLASS_IDS_BEGIN = "// ── BEGIN AUTO-GEN: contract class ids ──"
@@ -1055,8 +1062,14 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct"]
-  const { classIds } = await compilePaylinks(allPaylinks)
+  const { classIds, artifactHashes } = await compilePaylinks(allPaylinks)
   await refreshPaylinkClassIdSnapshot()
+
+  // Persist the class ids. Without this the ledger has no row at all for these contracts, and a
+  // profile composed from the release inherits whatever class id the previous version held.
+  for (const [contractName, classId] of Object.entries(classIds)) {
+    saveClassOnlyProgress(contractName, classId, options, artifactHashes[contractName])
+  }
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   console.log(`   Classes are assumed to already be registered on-chain.`)
@@ -1067,8 +1080,9 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
     adminAccount: "",
     results: Object.entries(classIds).map(([name, classId]) => ({
       contractName: name as DeployableContract,
+      // A class has no instance; the summary's `address` column carries the class id for display.
       address: classId,
-      artifactHash: "",
+      artifactHash: artifactHashes[name] ?? "",
       skipped: false,
     })),
     errors: [],
@@ -1258,6 +1272,32 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Load existing addresses from registry
   await loadRegistryIntoContractService(contractService, registryPath, version, network)
 
+  /**
+   * Record the class id for an instance that is being skipped, when the registry has none for this
+   * network. A record written before class ids were stamped holds an address the wallet cannot
+   * verify, and skipping would leave it that way until someone force-redeployed a contract that is
+   * perfectly healthy. The class id is adopted only when the node agrees it is what is bound at that
+   * address; a locally derived value would just be the same guess written down.
+   */
+  const healSkippedClassId = async (
+    contractName: string,
+    address: AztecAddress,
+    artifact: ContractArtifact,
+    step: string,
+  ): Promise<void> => {
+    if (getSavedClassId(contractName, options)) return
+    const confirmed = await confirmClassBinding(
+      contractName,
+      address,
+      await deployedCode(artifact),
+      contractService,
+    )
+    if (!confirmed.classId) return
+    saveDeploymentProgress(contractName, address.toString(), confirmed, options)
+    logStep(step, `${contractName}: recorded the class id the node confirms at ${address}`)
+  }
+
+
   // Create FPC deployer early
   const fpcDeployer = new FPCDeployer(wallet, contractService)
 
@@ -1343,7 +1383,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Save admin account to registry
   const adminCode = await deployedCode(SchnorrAccountContractArtifact)
-  saveDeploymentProgress("adminAccount", adminAddress.toString(), adminCode, options)
+  saveDeploymentProgress(
+    "adminAccount",
+    adminAddress.toString(),
+    await confirmClassBinding("adminAccount", adminAddress, adminCode, contractService),
+    options,
+  )
 
   // If our sponsorFPC was previously deployed (registry has it), hydrate it on
   // the wallet so downstream `getDefaultSendOptions` returns
@@ -1504,7 +1549,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.sponsorFPC,
           ourFPC.address.toString(),
-          sponsorCode,
+          await confirmClassBinding(DEFAULT_CONTRACTS.sponsorFPC, ourFPC.address, sponsorCode, contractService),
           options,
         )
 
@@ -1531,7 +1576,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             saveDeploymentProgress(
               DEFAULT_CONTRACTS.sponsorFPC,
               partialAddr.toString(),
-              await deployedCode(sponsorFPCArtifact),
+              await confirmClassBinding(
+                DEFAULT_CONTRACTS.sponsorFPC,
+                partialAddr,
+                await deployedCode(sponsorFPCArtifact),
+                contractService,
+              ),
               options,
             )
             wallet.setOwnSponsorFPCAddress(partialAddr)
@@ -1546,6 +1596,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     } else {
       // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
       logSkip("D1", `Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`)
+      await healSkippedClassId(
+        DEFAULT_CONTRACTS.sponsorFPC,
+        existingFPCInRegistry,
+        await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC),
+        "D1",
+      )
       results.push({
         contractName: "sponsorFPC",
         address: existingFPCInRegistry.toString(),
@@ -1698,6 +1754,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       obsidionFPCArtifactMatches
     ) {
       logSkip("D3", `ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`)
+      await healSkippedClassId(DEFAULT_CONTRACTS.obsidionFPC, existingObsidionFPC, obsidionFPCArtifact, "D3")
       results.push({
         contractName: DEFAULT_CONTRACTS.obsidionFPC,
         address: existingObsidionFPC.toString(),
@@ -1756,7 +1813,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.obsidionFPC,
           obsidionFPC.address.toString(),
-          obsidionFPCCode,
+          await confirmClassBinding(
+            DEFAULT_CONTRACTS.obsidionFPC,
+            obsidionFPC.address,
+            obsidionFPCCode,
+            contractService,
+          ),
           options,
         )
 
@@ -1851,6 +1913,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       passwordFPCArtifactMatches
     ) {
       logSkip("D4", `PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
+      await healSkippedClassId(DEFAULT_CONTRACTS.passwordFPC, existingPasswordFPC, passwordFPCArtifact, "D4")
       // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
       // an immutable constructor arg, not part of the artifact). If the secret was rotated,
       // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
@@ -1909,7 +1972,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         saveDeploymentProgress(
           DEFAULT_CONTRACTS.passwordFPC,
           passwordFPC.address.toString(),
-          passwordFPCCode,
+          await confirmClassBinding(
+            DEFAULT_CONTRACTS.passwordFPC,
+            passwordFPC.address,
+            passwordFPCCode,
+            contractService,
+          ),
           options,
         )
 
@@ -2014,6 +2082,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                   )
                 }
               }
+              /**
+               * Heal a legacy row before skipping. A record written before class ids were stamped
+               * holds an address the wallet cannot verify, and a skip would leave it that way until
+               * someone forced a redeploy of a perfectly good contract. The class id is adopted only
+               * when the node agrees it is what is bound at that address — a locally derived value
+               * would just be the same guess written down.
+               */
+              await healSkippedClassId(contractName, existing, await getArtifact(), opts.step)
               logSkip(opts.step, `${contractName} already deployed at ${existing}, skipping...`)
               results.push({
                 contractName,
@@ -2045,7 +2121,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       saveDeploymentProgress(
         contractName,
         address.toString(),
-        code,
+        await confirmClassBinding(contractName, address, code, contractService),
         options,
         configHash,
         opts.metadata ? await opts.metadata() : undefined,
@@ -2637,17 +2713,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         await refreshZkJwtVkeyHash()
       }
 
-      const { classIds } = await compilePaylinks(contractDirs)
+      const { classIds, artifactHashes } = await compilePaylinks(contractDirs)
 
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
         const classId = classIds[contractName]
         if (!classId) continue
 
+        saveClassOnlyProgress(contractName, classId, options, artifactHashes[contractName])
+
         results.push({
           contractName: contractName as DeployableContract,
           address: classId,
-          artifactHash: "",
+          artifactHash: artifactHashes[contractName] ?? "",
           skipped: false,
         })
       }
@@ -2661,6 +2739,45 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     } catch (error) {
       console.warn(
         `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,
+      )
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // H2. alphaAccount's class id. Like a paylink it has no canonical instance — an alpha account is
+  //     deployed per user — so the class id is the only fact a wallet can verify against, and it is
+  //     a pure function of the committed artifact rather than of anything on chain. Nothing recorded
+  //     it before, which left the profile inheriting whichever class id the previous version held.
+  // ─────────────────────────────────────────────────────────────
+  if (!shouldDeploy(DEFAULT_CONTRACTS.obsidionAccountAlpha, options)) {
+    logSkip("H2", "alphaAccount class id — skipping (not in scope)")
+  } else {
+    logStep("H2", "Recording alphaAccount class id...")
+    try {
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+      )
+      const code = await deployedCode(artifact)
+      saveClassOnlyProgress(
+        DEFAULT_CONTRACTS.obsidionAccountAlpha,
+        code.classId,
+        options,
+        code.artifactHash,
+      )
+      results.push({
+        contractName: DEFAULT_CONTRACTS.obsidionAccountAlpha as DeployableContract,
+        address: code.classId,
+        artifactHash: code.artifactHash,
+        skipped: false,
+      })
+      console.log(`   ✅ alphaAccount class id: ${code.classId}`)
+    } catch (error) {
+      // Loud but non-fatal, matching the paylink step: the release record simply stays without the
+      // row, and `assertReleaseComplete` refuses to compose a profile from it.
+      console.warn(
+        `   ⚠️  alphaAccount class id recording failed: ${
+          error instanceof Error ? error.message : error
+        }`,
       )
     }
   }

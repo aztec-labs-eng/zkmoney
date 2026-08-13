@@ -13,6 +13,19 @@ export function stagingDoc(): any {
   return JSON.parse(JSON.stringify(loadProfileFile(STAGING_PROFILE_PATH).profile))
 }
 
+/**
+ * The shipped document is a single stub version, so any test about version windows, retirement or
+ * key-set drift has to synthesise the versions it needs. `canonical` is created too, which is what
+ * lets a test point it deliberately outside the keep window.
+ */
+export function docWithVersions(ids: string[], canonical: string): any {
+  const doc = stagingDoc()
+  const template = doc.versions[doc.canonical]
+  for (const id of [...ids, canonical]) doc.versions[id] ??= JSON.parse(JSON.stringify(template))
+  doc.canonical = canonical
+  return doc
+}
+
 export function writeProfilesDir(docs: any[], names?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "config-service-test-"))
   docs.forEach((doc, i) => {

@@ -8,6 +8,7 @@ import {
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb"
 import { createHash } from "crypto"
 import { z } from "zod"
+import { profileContractSpec } from "@obsidion/core/constants"
 
 export const FULL_SOURCE_COMMIT = /^[0-9a-f]{40}$/
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/
@@ -35,15 +36,21 @@ const backendServiceSchema = z.strictObject({
 
 /**
  * One entry per deployed contract, both layers in one map — the shape the published profile uses.
- * `classId` present means L2; an L1 entry has only an address, and the widths tell them apart anyway.
- * A class deployed without a canonical instance (paylink, alphaAccount) carries no address, so an
- * entry must carry at least one of the two. `artifactHash` is deploy evidence, never client config.
+ * What each field means is fixed by the contract's kind in `PROFILE_CONTRACTS`, not guessed from
+ * which fields happen to be present; `assertContractShape` below is where a kind is enforced.
+ * `artifactHash` is deploy evidence, never client config.
+ *
+ * `meta` is consumer-owned config with no other home — ClaimFPC's `configHash` and
+ * `policyManifest`. It rides on the release rather than being inherited from the previous profile
+ * version, because a manifest that describes the previous deployment is worse than none: consumers
+ * recompute the policy root, so the mismatch surfaces at the wallet instead of at publish.
  */
 const contractReleaseSchema = z
   .strictObject({
     address: z.string().regex(L1_ADDRESS).or(z.string().regex(FIELD)).optional(),
     classId: z.string().regex(FIELD).optional(),
     artifactHash: z.string().regex(FIELD).optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
     recordedAt: isoInstant,
   })
   .refine((entry) => entry.address !== undefined || entry.classId !== undefined, {
@@ -144,12 +151,59 @@ export function releaseDigest(release: DeploymentRelease): string {
 }
 
 /**
+ * What a recorded contract must carry to be evidence of its own deployment, by kind. An earlier
+ * version of this demanded an `artifactHash` from every planned contract, which no `l1-address` or
+ * `l2-class` contract can ever have — the first has no artifact of ours behind it and the second is
+ * a compiled class id, not a deployment. Requiring it made a valid release permanently incomplete.
+ *
+ * The hash stays required where it is meaningful, on an `l2-instance`: an address whose code we
+ * cannot identify is not evidence, even though the hash itself never reaches the profile.
+ */
+export function assertContractShape(name: string, entry: ContractRelease): void {
+  const spec = profileContractSpec(name)
+  if (!spec) throw new Error(`${name} is not a profile contract (see PROFILE_CONTRACTS)`)
+  if (spec.standing) {
+    throw new Error(`${name} is a standing environment fact and may not be recorded against a release`)
+  }
+  const need = (field: "address" | "classId" | "artifactHash") => {
+    if (!entry[field]) throw new Error(`${name} (${spec.kind}) is missing ${field}`)
+  }
+  const forbid = (field: "address" | "classId") => {
+    if (entry[field]) throw new Error(`${name} (${spec.kind}) must not carry ${field}`)
+  }
+  switch (spec.kind) {
+    case "l1-address":
+      need("address")
+      forbid("classId")
+      break
+    case "l2-instance":
+      need("address")
+      need("classId")
+      need("artifactHash")
+      break
+    case "l2-class":
+      // A class has no canonical instance, so an address here would be invented.
+      need("classId")
+      forbid("address")
+      break
+  }
+  // Fail at publish, where an operator can act, rather than at the wallet where a recomputed policy
+  // root simply refuses to match.
+  if (spec.policyBearing) {
+    const meta = entry.meta
+    if (!meta?.policyManifest || !meta?.configHash) {
+      throw new Error(
+        `${name} is policy-bearing and must record both configHash and policyManifest; ` +
+          `inheriting the previous version's would describe the previous deployment`,
+      )
+    }
+  }
+}
+
+/**
  * A release is complete when every planned component has published its result. This is the whole
  * reason a plan is declared up front: without it a profile version could be composed from a release
  * whose contracts never deployed, and it would look entirely normal.
- *
- * A planned contract needs an artifact hash as well as an address — an address whose code we cannot
- * identify is not evidence of a deployment, even though the hash never reaches the profile.
  */
 export function assertReleaseComplete(release: DeploymentRelease): DeploymentRelease {
   const parsed = parseDeploymentRelease(release)
@@ -161,11 +215,12 @@ export function assertReleaseComplete(release: DeploymentRelease): DeploymentRel
   if (missingServices.length > 0) {
     throw new Error(`release is incomplete: backend services missing: ${missingServices.join(", ")}`)
   }
-  const missingContracts = parsed.plan.contracts.filter(
-    (contract) => !parsed.components.contracts[contract]?.artifactHash,
-  )
+  const missingContracts = parsed.plan.contracts.filter((contract) => !parsed.components.contracts[contract])
   if (missingContracts.length > 0) {
     throw new Error(`release is incomplete: contract facts missing: ${missingContracts.join(", ")}`)
+  }
+  for (const name of parsed.plan.contracts) {
+    assertContractShape(name, parsed.components.contracts[name])
   }
   return parsed
 }

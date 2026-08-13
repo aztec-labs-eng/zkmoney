@@ -1,3 +1,4 @@
+import { profileContractSpec } from "@obsidion/core/constants"
 import {
   type ConfigContractEntry,
   type ConfigProfile,
@@ -67,35 +68,52 @@ function overlayServiceUrls(version: ConfigVersion, release: DeploymentRelease):
 /**
  * A release entry carries deploy evidence the client has no use for: `artifactHash` proves what code
  * is at the address, `recordedAt` is bookkeeping. Neither is client config, so neither is projected.
- * `meta` runs the other way — it is consumer-owned config with no other home (the ClaimFPC policy
- * manifest), so a redeploy of the same contract must not silently drop it.
+ *
+ * The contract's kind decides the shape, so a missing class id fails as a missing class id rather
+ * than quietly projecting an L1-shaped entry. `meta` is taken from the release and never from the
+ * previous version: it describes the deployment that produced it, and consumers recompute the
+ * ClaimFPC policy root, so an inherited manifest fails at the wallet instead of here.
  */
 function projectContract(
   name: string,
   result: ContractRelease,
   previous?: ConfigContractEntry,
 ): ConfigContractEntry {
-  if (result.classId) {
-    const meta = previous && isL2ContractEntry(previous) ? previous.meta : undefined
-    return {
-      classId: result.classId,
-      ...(result.address ? { address: result.address } : {}),
-      ...(meta ? { meta } : {}),
-    }
+  const spec = profileContractSpec(name)
+  if (!spec) throw new Error(`contract release ${name} is not a profile contract (see PROFILE_CONTRACTS)`)
+
+  if (spec.kind === "l1-address") {
+    if (!result.address) throw new Error(`contract release ${name} (l1-address) has no address`)
+    return { address: result.address }
   }
-  if (!result.address) throw new Error(`contract release ${name} has neither an address nor a classId`)
+
   /**
-   * An L2 entry the wallet cannot verify is worse than no entry: it would carry a new address under
-   * the class id the previous deployment had. Refuse by name rather than inheriting a class that may
-   * no longer describe the code at that address — the deploy has to record the class id it deployed.
+   * `previous` is consulted only to refuse a silent loss, never to inherit. Carrying the old `meta`
+   * forward would describe the previous deployment; dropping it would lose consumer-owned config
+   * with no other home. Both are silent, so a release that omits metadata the profile already had
+   * fails here, where an operator can fix the deploy that should have recorded it.
    */
-  if (previous && isL2ContractEntry(previous)) {
+  if (previous && isL2ContractEntry(previous) && previous.meta && !result.meta) {
     throw new Error(
-      `${name} was deployed to a new address with no class id recorded; the previous version's class ` +
-        `id may not describe it. Record the class id at deploy time, or the profile cannot be verified.`,
+      `${name} previously carried meta but this release recorded none. Record it at deploy time: ` +
+        `inheriting it would describe the previous deployment, and dropping it would lose config.`,
     )
   }
-  return { address: result.address }
+
+  if (!result.classId) {
+    throw new Error(
+      `${name} was recorded with no class id; the previous version's class id may not describe the ` +
+        `code now at that address. Record the class id at deploy time, or the profile cannot be verified.`,
+    )
+  }
+  if (spec.kind === "l2-class" && result.address) {
+    throw new Error(`${name} is class-only and must not carry an address`)
+  }
+  return {
+    classId: result.classId,
+    ...(result.address ? { address: result.address } : {}),
+    ...(result.meta ? { meta: result.meta } : {}),
+  }
 }
 
 function composeVersion(profile: ConfigProfile, release: DeploymentRelease, digest: string): ConfigVersion {

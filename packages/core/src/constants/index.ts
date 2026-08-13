@@ -60,6 +60,90 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
 
+// ── Profile contract catalog ──────────────────────────────────────────
+
+/**
+ * What shape a contract's facts take, and therefore what counts as evidence it deployed.
+ *
+ * This is declared rather than inferred, because inference is what broke the deploy path: "an
+ * address with no class id" is indistinguishable between a valid L1 entry and a broken L2 one, so a
+ * completeness check built on the presence of fields silently accepted the second.
+ *
+ *  - `l1-address`  an address on L1. No class to verify, no artifact of ours behind it.
+ *  - `l2-instance` a canonical instance on L2: an address plus the class id its code hashes to.
+ *  - `l2-class`    a class with no canonical instance — paylinks are deployed per link and
+ *                  alphaAccount per user, so there is no address to record and none may be invented.
+ */
+export type ProfileContractKind = "l1-address" | "l2-instance" | "l2-class"
+
+export interface ProfileContractSpec {
+  /** Key in the published profile's `contracts` map, and the name a plan refers to. */
+  readonly profileKey: string
+  /** Key in the address ledger, when the deploy path records one. Absent for standing facts. */
+  readonly ledgerKey?: string
+  readonly kind: ProfileContractKind
+  /**
+   * Carries deploy-time config the client cannot derive (ClaimFPC's `configHash` +
+   * `policyManifest`). It must travel with the deployment that produced it: consumers recompute the
+   * policy root, so a manifest inherited against a new address fails at the wallet, not at publish.
+   */
+  readonly policyBearing?: boolean
+  /**
+   * Not produced by any deploy of ours, so it can never make a release "complete" and must stay out
+   * of every plan. `accountFactory` is the case: the OxideAccountFactory is deployed by the operator
+   * runbook (see `deploy.ts`) and its address is maintained by hand in the ledger's top-level
+   * `l1Addresses.<network>.factory`. Reconcile inherits it version to version.
+   */
+  readonly standing?: boolean
+}
+
+/**
+ * Every contract a published profile carries, keyed by its profile name.
+ *
+ * Three vocabularies meet here and none of them agree, which is why the mapping is explicit:
+ * the profile's key, the address ledger's key, and the wallet's `ContractName`. The read side of
+ * the same translation lives in `toContractServiceConfig` — keep the two in step.
+ *
+ * `assertedToken` is deliberately absent: it is oxide's consolidated token, reached through the
+ * oxide manifest pointer, and must never be copied into a profile even though the ledger holds a
+ * row for it.
+ */
+export const PROFILE_CONTRACTS: readonly ProfileContractSpec[] = [
+  { profileKey: "accountFactory", kind: "l1-address", standing: true },
+  { profileKey: "adminAccount", ledgerKey: "adminAccount", kind: "l2-instance" },
+  { profileKey: "sponsorFPC", ledgerKey: "sponsorFPC", kind: "l2-instance" },
+  { profileKey: "obsidionFPC", ledgerKey: "obsidionFPC", kind: "l2-instance" },
+  { profileKey: "oidcKeyRegistry", ledgerKey: "oidcKeyRegistry", kind: "l2-instance" },
+  { profileKey: "passwordFPC", ledgerKey: "passwordFPC", kind: "l2-instance" },
+  { profileKey: "claimFpc", ledgerKey: "claimFpc", kind: "l2-instance", policyBearing: true },
+  { profileKey: "paylinkDirect", ledgerKey: "paylinkDirect", kind: "l2-class" },
+  { profileKey: "paylinkEmail", ledgerKey: "paylinkEmail", kind: "l2-class" },
+  { profileKey: "alphaAccount", ledgerKey: "obsidionAccountAlpha", kind: "l2-class" },
+] as const
+
+const PROFILE_CONTRACTS_BY_KEY: ReadonlyMap<string, ProfileContractSpec> = new Map(
+  PROFILE_CONTRACTS.map((spec) => [spec.profileKey, spec]),
+)
+
+const PROFILE_CONTRACTS_BY_LEDGER_KEY: ReadonlyMap<string, ProfileContractSpec> = new Map(
+  PROFILE_CONTRACTS.filter((spec) => spec.ledgerKey).map((spec) => [spec.ledgerKey!, spec]),
+)
+
+/** The spec for a profile key, or undefined when the profile carries a name we do not deploy. */
+export function profileContractSpec(profileKey: string): ProfileContractSpec | undefined {
+  return PROFILE_CONTRACTS_BY_KEY.get(profileKey)
+}
+
+/** The spec for a ledger key, or undefined — which is how `assertedToken` gets skipped. */
+export function ledgerContractSpec(ledgerKey: string): ProfileContractSpec | undefined {
+  return PROFILE_CONTRACTS_BY_LEDGER_KEY.get(ledgerKey)
+}
+
+/** Contracts a deploy can actually produce, and therefore the only ones a plan may name. */
+export const DEPLOYABLE_PROFILE_CONTRACTS: readonly string[] = PROFILE_CONTRACTS.filter(
+  (spec) => !spec.standing,
+).map((spec) => spec.profileKey)
+
 // ── Fee payment ──────────────────────────────────────────────────────
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.ts"
-import { stagingDoc } from "./helpers.ts"
+import { docWithVersions, stagingDoc } from "./helpers.ts"
 
 const PROFILE_URL = "https://config.example/profiles/staging.json"
 
@@ -22,7 +22,9 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 
 describe("fetchConfigProfile", () => {
   it("fetches + validates a profile and resolves versions", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(stagingDoc()) })
+    // The shipped document is a single stub version; resolving an override needs a second one.
+    const doc = docWithVersions(["v2"], "v1")
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect(profile.profileId).toBe("staging")
     expect(profile.network).toBe("testnet")
 

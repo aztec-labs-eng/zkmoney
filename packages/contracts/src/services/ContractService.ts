@@ -642,6 +642,20 @@ export class ContractService {
     }
   }
 
+  /**
+   * The class id the NODE reports bound at an address, or undefined when the node does not know the
+   * instance yet.
+   *
+   * Deliberately does not fall back to PXE. PXE stores the address preimage it was handed at deploy
+   * time, so its class id is derived from the very artifact a caller is trying to check — asserting
+   * against it is circular and proves nothing about what is live. Only the node can say what a
+   * wallet will actually find there, which is what makes this usable as deploy-time evidence.
+   */
+  public async getNodeContractClassId(address: AztecAddress): Promise<string | undefined> {
+    const instance = await this.node.getContract(address)
+    return instance?.currentContractClassId?.toString()
+  }
+
   private async getContractInstanceFromPXE(
     address: AztecAddress,
   ): Promise<ContractInstancePreimageWithAddress | undefined> {

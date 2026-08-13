@@ -12,6 +12,7 @@ import {
   getSavedArtifactHash,
   getSavedConfigHash,
   getSavedClassId,
+  saveClassOnlyProgress,
   saveDeploymentProgress,
   savedMetadataMatches,
 } from "../src/registryRecord.js"
@@ -159,5 +160,50 @@ describe("registry record", () => {
     saveDeploymentProgress(NAME, ADDR(1), { artifactHash: "a", classId: "c1" }, opts(Network.SANDBOX))
     saveDeploymentProgress(NAME, ADDR(1), undefined, opts(Network.SANDBOX))
     expect(getSavedClassId(NAME, opts(Network.SANDBOX))).toBe("c1")
+  })
+})
+
+describe("saveClassOnlyProgress", () => {
+  const CLASS_A = ADDR(0xaa)
+  const CLASS_B = ADDR(0xbb)
+  const HASH = ADDR(0xcc)
+  const readName = (name: string) => JSON.parse(readFileSync(registryPath, "utf8"))[VERSION][name]
+
+  it("records a class id with no address, since a class has no instance", () => {
+    saveClassOnlyProgress("paylinkDirect", CLASS_A, opts(Network.TESTNET), HASH)
+    const entry = readName("paylinkDirect")
+    expect(entry.classIdByNetwork).toEqual({ testnet: CLASS_A })
+    expect(entry.artifactHashByNetwork).toEqual({ testnet: HASH })
+    // An invented address is what a wallet would try to verify as an instance.
+    expect(entry.address).toBeUndefined()
+  })
+
+  it("keeps other networks' class ids when one network is refreshed", () => {
+    saveClassOnlyProgress("paylinkEmail", CLASS_A, opts(Network.TESTNET))
+    saveClassOnlyProgress("paylinkEmail", CLASS_B, opts(Network.SANDBOX))
+    expect(readName("paylinkEmail").classIdByNetwork).toEqual({
+      testnet: CLASS_A,
+      sandbox: CLASS_B,
+    })
+  })
+
+  it("overwrites this network's class id when the source changes", () => {
+    saveClassOnlyProgress("paylinkDirect", CLASS_A, opts(Network.TESTNET))
+    saveClassOnlyProgress("paylinkDirect", CLASS_B, opts(Network.TESTNET))
+    expect(readName("paylinkDirect").classIdByNetwork.testnet).toBe(CLASS_B)
+  })
+
+  it("leaves an unrelated contract's row untouched", () => {
+    seed({ address: { testnet: ADDR(1) }, artifactHash: HASH })
+    saveClassOnlyProgress("obsidionAccountAlpha", CLASS_A, opts(Network.TESTNET))
+    expect(read().address).toEqual({ testnet: ADDR(1) })
+    expect(readName("obsidionAccountAlpha").classIdByNetwork.testnet).toBe(CLASS_A)
+  })
+
+  it("records without an artifact hash when none was computed", () => {
+    saveClassOnlyProgress("paylinkDirect", CLASS_A, opts(Network.TESTNET))
+    const entry = readName("paylinkDirect")
+    expect(entry.classIdByNetwork.testnet).toBe(CLASS_A)
+    expect(entry.artifactHash).toBeUndefined()
   })
 })
