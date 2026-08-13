@@ -281,10 +281,15 @@ async function main(): Promise<void> {
 
   if (oxideManifestMode) {
     // A rollup migration is a NEW document (staging-v6.json), not a new version inside this one,
-    // so the filename is a moving target: the scheduled job passes the current one and the
-    // default only serves a local run. The document must own the id its filename claims, or the
-    // guard could sit green against a retired deployment.
-    const profileId = process.env.STAGING_PROFILE_ID || "staging-v5"
+    // so the caller names the current one. No default: a stale default is exactly the failure
+    // this guards against — it would sit green against a retired deployment forever.
+    const profileId = process.env.STAGING_PROFILE_ID
+    if (!profileId) {
+      throw new DriftError(
+        "STAGING_PROFILE_ID is required — name the staging profile document to check " +
+          "(the same id the deployed wallets pin, e.g. staging-v5)",
+      )
+    }
     const profilePath = resolve(
       repoRoot,
       `packages/backend/config-service/profiles/${profileId}.json`,

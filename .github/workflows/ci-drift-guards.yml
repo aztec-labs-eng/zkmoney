@@ -184,9 +184,10 @@ jobs:
 
       - name: Check registry vs live oxide manifest (B)
         # The staging document is per-rollup: a migration publishes staging-v6.json and this
-        # follows it by id rather than silently guarding the retired one.
+        # follows the id the deployed wallets are built against, so the guard moves with them.
+        # Unset is a loud failure, not a fallback — see the script's own refusal.
         env:
-          STAGING_PROFILE_ID: ${{ vars.STAGING_CONFIG_PROFILE_ID || 'staging-v5' }}
+          STAGING_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
         run: |
           out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
           echo "$out"

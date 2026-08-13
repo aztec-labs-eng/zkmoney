@@ -1,5 +1,5 @@
 /**
- * Flip a user's oxide Registry record to the v5 generation on the local sandbox (plan U2).
+ * Flip a user's oxide Registry record to the v5 generation on the local sandbox.
  *
  * After a v4→v5 migration, the shared L1 Registry still names the user's v4 L2 address + rollup
  * version, so a v5-band SIPA deposit resolves to the stale generation and the sweep fails closed.

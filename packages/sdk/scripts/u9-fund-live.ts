@@ -1,5 +1,5 @@
 /**
- * U9 live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
+ * Live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
  *
  * Locks `shared.token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
  * waits for the L1->L2 message to land, then prints the params the phone's

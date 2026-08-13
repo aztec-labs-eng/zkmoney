@@ -35,8 +35,8 @@ function filterHeaders(headers) {
 }
 
 // `fallback(request, response)`, when provided, takes over on upstream failure
-// (network error, timeout, or a 5xx) — the registry proxy uses it to serve the
-// bundled snapshot. Only invoked while nothing has been written to the client.
+// (network error, timeout, or a 5xx). Only invoked while nothing has been
+// written to the client.
 function proxyRequest(request, response, { prefix, target, fallback }) {
   const targetUrl = new URL(target)
   const headers = filterHeaders(request.headers)

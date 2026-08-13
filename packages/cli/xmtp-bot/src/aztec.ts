@@ -196,8 +196,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  // TokenService now owns contract registration, artifact lookup, decimal
-  // handling, AND the L1<->L2 bridge surface (post-U3 merge). The mobile
+  // TokenService owns contract registration, artifact lookup, decimal
+  // handling, AND the L1<->L2 bridge surface. The mobile
   // wallet uses the same service, so the bot stays in lock-step with the
   // deployed token's actual ABI.
   const tokenService = await TokenService.create(backend, account)

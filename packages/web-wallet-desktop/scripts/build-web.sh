@@ -108,4 +108,3 @@ node -e "require('fs').writeFileSync('$PKG_DIR/build-meta.json', JSON.stringify(
   bakedL1RpcUrl: process.env.VITE_L1_RPC_URL,
   bakedNodeUrl: process.env.VITE_NODE_URL,
 }, null, 2) + '\n')"
-

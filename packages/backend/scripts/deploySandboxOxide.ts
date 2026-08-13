@@ -964,7 +964,7 @@ deployment and only writes config from those supplied addresses.`)
   })
   await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
-  // Single source of truth for the TEE PCR0: the mock enclave (env, U11) and the registration
+  // Single source of truth for the TEE PCR0: the mock enclave (env) and the registration
   // script (manifest, read at registration time) must agree on the exact same hex value.
   const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
 

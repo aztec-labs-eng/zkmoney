@@ -50,7 +50,7 @@ if [ "${SLOT}" = "production" ]; then PROD="--prod"; fi
 # shellcheck disable=SC2086  # PROD is one optional flag, deliberately unquoted
 vercel build ${PROD} --token="${VERCEL_TOKEN}" --cwd "${APP}" || exit 1
 
-# Without the network target the bundle still builds and boots against localhost defaults.
+# Without the profile pair the bundle still builds, then refuses to boot — hence the grep below.
 # Both endpoints are checked because a Vercel project env var of the same name outranks the
 # .env.production written above (vercel build puts the pulled env in process.env, which
 # Vite's loadEnv prefers) and would replace one while the other still looks right.
