@@ -51,6 +51,7 @@ import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
+import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 
 /**
@@ -296,6 +297,10 @@ export function App() {
                       <Route path="link" element={<LinkViewScreen />} />
                     </Route>
                   </Route>
+                </Route>
+                {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
+                <Route element={<OnboardingLayout />}>
+                  <Route path="*" element={<NotFoundScreen />} />
                 </Route>
               </Route>
             </Routes>
