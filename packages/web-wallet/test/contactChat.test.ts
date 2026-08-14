@@ -193,7 +193,7 @@ describe("buildContactChat", () => {
   it("omits a withdrawal whose recipient does not match the L1 contact", () => {
     const messages = buildContactChat(
       l1Entry,
-      { withdrawals: [withdrawal({ recipient: "0x" + "2".repeat(40) })] },
+      { withdrawals: [withdrawal({ recipient: `0x${"2".repeat(40)}` })] },
       txUrl,
     )
     expect(messages).toHaveLength(0)
