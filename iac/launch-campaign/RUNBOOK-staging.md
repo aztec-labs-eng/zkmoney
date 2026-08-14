@@ -6,9 +6,12 @@ Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://
 
 All commands run from the repo root unless noted.
 
-## 0. AWS SSO profiles (one-time machine setup)
+## 1. AWS SSO profiles (one-time machine setup)
 
 Everything below assumes the `zkmoney-<env>` SSO profiles and the shared `obsidion` sso-session. Either run `aws configure sso` interactively or put this in `~/.aws/config` (prod will follow the same pattern with account 478111025638):
+
+<details>
+<summary><code>~/.aws/config</code></summary>
 
 ```ini
 [profile zkmoney-dev]
@@ -29,6 +32,8 @@ sso_region = ap-southeast-2
 sso_registration_scopes = sso:account:access
 ```
 
+</details>
+
 Confirm access:
 
 ```sh
@@ -36,21 +41,21 @@ aws sts get-caller-identity --profile zkmoney-dev
 aws sts get-caller-identity --profile zkmoney-staging
 ```
 
-## 1. Fresh session + fresh bundles
+## 2. Fresh session + fresh bundles
 
 ```sh
 aws sso login --sso-session obsidion
 cd packages/launch-campaign-web && pnpm build:api-lambda && pnpm build:push-lambda && cd ../..
 ```
 
-## 2. Terraform inits (one-time; per-env data dirs sit side by side with dev's)
+## 3. Terraform inits (one-time; per-env data dirs sit side by side with dev's)
 
 ```sh
 ./iac/scripts/tf.sh staging dns init
 ./iac/scripts/tf.sh staging launch-campaign init
 ```
 
-## 3. DNS root (one-time import, then apply)
+## 4. DNS root (one-time import, then apply)
 
 Staging's zone pre-dates Terraform, so a fresh state adopts it by import first (the `TF_VAR` opt-outs dodge the unknown-cert `for_each`; already done for the current state, skip straight to apply on re-runs):
 
@@ -64,7 +69,7 @@ TF_VAR_launch_api_domain="" TF_VAR_launch_cdn_domain="" ./iac/scripts/tf.sh stag
 
 Certificates validate on their own within minutes (the CAA records the apply creates are what allow ACM under the Vercel CNAME).
 
-## 4. Campaign root
+## 5. Campaign root
 
 Everything in one apply with no flags (API + custom domain + CDN + queue + worker + VPC/RDS/bastion). A fresh bring-up takes 10-15 minutes, RDS and CloudFront dominate; re-applies (e.g. an API code redeploy after rebuilding the zip) are fast:
 
@@ -72,7 +77,7 @@ Everything in one apply with no flags (API + custom domain + CDN + queue + worke
 ./iac/scripts/tf.sh staging launch-campaign apply
 ```
 
-## 5. Database bring-up via the bastion (first time only)
+## 6. Database bring-up via the bastion (first time only)
 
 Open the tunnel and leave it running:
 
@@ -102,7 +107,7 @@ echo "DATABASE_URL=postgres://campaign_app:$APP_PW@launch-campaign-staging.cn8kq
 
 **Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; `BASIC_AUTH_USER`/`BASIC_AUTH_PASS` must match the Vercel staging env or the two gates drift).
 
-## 6. Push secrets to Secrets Manager
+## 7. Push secrets to Secrets Manager
 
 ```sh
 cd packages/launch-campaign-web
@@ -112,7 +117,7 @@ cd -
 
 Fills both the API and push-worker secrets and recycles both Lambdas. Re-run after any secret change.
 
-## 7. Run migrations (via the Lambda, which has DB access)
+## 8. Run migrations (via the Lambda, which has DB access)
 
 ```sh
 cd packages/launch-campaign-web && pnpm db:migrate:aws staging && cd -
@@ -120,7 +125,7 @@ cd packages/launch-campaign-web && pnpm db:migrate:aws staging && cd -
 
 Expect `{"applied":[...]}` with the migration filenames; a second run returning `{"applied":[]}` confirms the app role and connection are solid. Re-run after any deploy that ships new migration files.
 
-## 8. Build and deploy the web app to Vercel
+## 9. Build and deploy the web app to Vercel
 
 One-time: the Vercel staging custom environment needs `CAMPAIGN_API_ORIGIN=https://api.launch.staging.zk.money`, `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and `VITE_ENABLE_DEV_TOOLS=true` (`vercel env ls staging` to check). Then:
 
@@ -132,7 +137,7 @@ cd -
 
 Pulls the staging env, builds, deploys `--prebuilt --target=staging`, and aliases the deployment to `launch.staging.zk.money`.
 
-## 9. Smoke test
+## 10. Smoke test
 
 Open https://launch.staging.zk.money (expect the basic-auth gate), complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money. API logs, if anything misbehaves:
 
