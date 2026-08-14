@@ -9,8 +9,13 @@ output "bucket_region" {
 }
 
 output "public_base_url" {
-  description = "What the app derives when OG_IMAGE_PUBLIC_BASE_URL is unset; set that env only to front the bucket with something else (e.g. CloudFront)."
+  description = "What the app derives when OG_IMAGE_PUBLIC_BASE_URL is unset (direct S3); prefer cdn_url where the CDN is enabled."
   value       = "https://${aws_s3_bucket.og_images.bucket}.s3.${var.aws_region}.amazonaws.com"
+}
+
+output "cdn_url" {
+  description = "Set OG_IMAGE_PUBLIC_BASE_URL to this in the API secret so served card URLs go through CloudFront."
+  value       = local.cdn_domain != null ? "https://${local.cdn_domain}" : null
 }
 
 output "writer_user_name" {

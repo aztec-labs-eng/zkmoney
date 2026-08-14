@@ -38,6 +38,18 @@ variable "api_certificate_arn" {
   default     = null
 }
 
+variable "cdn_domain" {
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Null uses the per-env default (dev: cdn.launch.dev.zk.money; none for staging/prod, which skips the CDN). An empty string skips it even where a default exists."
+  type        = string
+  default     = null
+}
+
+variable "cdn_certificate_arn" {
+  description = "ACM certificate in us-east-1 covering cdn_domain (CloudFront accepts no other region). Null looks up the account's issued certificate (iac/dns provisions it for dev)."
+  type        = string
+  default     = null
+}
+
 variable "dns_zone_id" {
   description = "Route 53 zone holding api_domain's alias record. Null looks up the Terraform-managed zone where one exists (dev: dev.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
   type        = string

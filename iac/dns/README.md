@@ -1,6 +1,6 @@
 # iac/dns
 
-Route 53 zone for a campaign environment plus the ACM certificate the launch-campaign API custom domain needs (validation records live in the zone, so issuance is hands-off once the zone is delegated). Dev only for now: `dev.zk.money` in the zk.money Dev account. The `staging.zk.money` and apex `zk.money` zones pre-date Terraform and stay unmanaged in their accounts.
+Route 53 zone for a campaign environment plus the ACM certificates launch-campaign needs: the API custom domain's (regional, `aws_region`) and the OG CDN's (us-east-1, the only region CloudFront accepts). Validation records live in the zone, so issuance is hands-off once the zone is delegated. Dev only for now: `dev.zk.money` in the zk.money Dev account. The `staging.zk.money` and apex `zk.money` zones pre-date Terraform and stay unmanaged in their accounts.
 
 ## Apply
 

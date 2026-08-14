@@ -32,6 +32,7 @@ Switching environments means re-running `init` against the other backend (or usi
 
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
+- A CloudFront distribution in front of the bucket (`cdn.tf`; dev: `cdn.launch.dev.zk.money`) reading via Origin Access Control, with the same variable scheme as the API domain: dev defaults on, the us-east-1 certificate (`iac/dns`) and zone are looked up, `-var cdn_domain=""` opts out. Set `OG_IMAGE_PUBLIC_BASE_URL` to the `cdn_url` output so served card URLs go through it; direct S3 read keeps working either way.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
 - `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
 - `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its config (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) comes from the `launch-campaign-push-<env>` Secrets Manager secret, merged into its env on cold start exactly like the API's; Terraform sets only `CAMPAIGN_SECRETS_ARN`, so no secret enters TF state.
@@ -73,7 +74,7 @@ aws iam create-access-key --user-name launch-campaign-og-writer-<env>
 | `OG_IMAGE_S3_REGION`            | `bucket_region` output                          |
 | `OG_IMAGE_S3_ACCESS_KEY_ID`     | from `create-access-key`                        |
 | `OG_IMAGE_S3_SECRET_ACCESS_KEY` | from `create-access-key`                        |
-| `OG_IMAGE_PUBLIC_BASE_URL`      | optional; only to front the bucket (CloudFront) |
+| `OG_IMAGE_PUBLIC_BASE_URL`      | `cdn_url` output where the CDN is enabled       |
 | `PUSH_SQS_QUEUE_URL`            | `push_queue_url` output                         |
 | `PUSH_SQS_REGION`               | `bucket_region` output                          |
 

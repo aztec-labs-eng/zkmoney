@@ -26,6 +26,12 @@ variable "launch_api_domain" {
   default     = "api.launch.dev.zk.money"
 }
 
+variable "launch_cdn_domain" {
+  description = "Hostname of the OG-image CDN (CloudFront), inside this zone; its certificate is provisioned in us-east-1 as CloudFront requires. Null skips the certificate."
+  type        = string
+  default     = "cdn.launch.dev.zk.money"
+}
+
 variable "launch_web_domain" {
   description = "Hostname of the Vercel-hosted launch-campaign front end, inside this zone. Null skips the record."
   type        = string

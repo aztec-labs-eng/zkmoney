@@ -196,14 +196,14 @@ data "aws_acm_certificate" "api" {
   most_recent = true
 }
 
-data "aws_route53_zone" "api" {
-  count = local.api_domain != null && var.dns_zone_id == null && lookup(local.managed_zone_names, var.environment, null) != null ? 1 : 0
+data "aws_route53_zone" "env" {
+  count = (local.api_domain != null || local.cdn_domain != null) && var.dns_zone_id == null && lookup(local.managed_zone_names, var.environment, null) != null ? 1 : 0
   name  = local.managed_zone_names[var.environment]
 }
 
 locals {
   api_certificate_arn = var.api_certificate_arn != null ? var.api_certificate_arn : one(data.aws_acm_certificate.api[*].arn)
-  api_dns_zone_id     = var.dns_zone_id != null ? var.dns_zone_id : one(data.aws_route53_zone.api[*].zone_id)
+  route53_zone_id     = var.dns_zone_id != null ? var.dns_zone_id : one(data.aws_route53_zone.env[*].zone_id)
 }
 
 resource "aws_apigatewayv2_domain_name" "api" {
@@ -232,8 +232,8 @@ resource "aws_apigatewayv2_api_mapping" "api" {
 }
 
 resource "aws_route53_record" "api" {
-  count   = local.api_domain != null && local.api_dns_zone_id != null ? 1 : 0
-  zone_id = local.api_dns_zone_id
+  count   = local.api_domain != null && local.route53_zone_id != null ? 1 : 0
+  zone_id = local.route53_zone_id
   name    = local.api_domain
   type    = "A"
 

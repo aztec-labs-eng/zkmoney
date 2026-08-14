@@ -37,6 +37,22 @@ provider "aws" {
   }
 }
 
+# CloudFront viewer certificates live in us-east-1; only the CDN pieces (cdn.tf) use this alias.
+provider "aws" {
+  alias   = "us_east_1"
+  region  = "us-east-1"
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      env       = var.environment
+      project   = "obsidion-wallet"
+      component = "launch-campaign"
+      managedBy = "terraform"
+    }
+  }
+}
+
 # The interlock: `-var environment=<x>` against another environment's credentials must die before
 # anything is planned (same pattern as iac/deployment/environment.tf). A null expected id skips
 # the check.
@@ -75,18 +91,30 @@ resource "aws_s3_bucket_public_access_block" "og_images" {
 }
 
 # OG cards must be publicly fetchable: link previews (Slack, iMessage, X) request og:image with no
-# credentials. The cards carry nothing beyond the already-public X handle.
+# credentials. The cards carry nothing beyond the already-public X handle. With the CDN enabled
+# (cdn.tf) the distribution reads via Origin Access Control; direct public read stays so
+# already-shared S3 URLs keep working.
 resource "aws_s3_bucket_policy" "og_images_public_read" {
   bucket = aws_s3_bucket.og_images.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid       = "PublicReadOgCards"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = "s3:GetObject"
-      Resource  = "${aws_s3_bucket.og_images.arn}/og/*"
-    }]
+    Statement = concat(
+      [{
+        Sid       = "PublicReadOgCards"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.og_images.arn}/og/*"
+      }],
+      local.cdn_domain == null ? [] : [{
+        Sid       = "CloudFrontReadOgCards"
+        Effect    = "Allow"
+        Principal = { Service = "cloudfront.amazonaws.com" }
+        Action    = "s3:GetObject"
+        Resource  = "${aws_s3_bucket.og_images.arn}/og/*"
+        Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.og[0].arn } }
+      }]
+    )
   })
 
   depends_on = [aws_s3_bucket_public_access_block.og_images]

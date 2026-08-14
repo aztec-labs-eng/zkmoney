@@ -43,6 +43,22 @@ provider "aws" {
   }
 }
 
+# CloudFront viewer certificates must live in us-east-1 regardless of where everything else runs.
+provider "aws" {
+  alias   = "us_east_1"
+  region  = "us-east-1"
+  profile = var.aws_profile
+
+  default_tags {
+    tags = {
+      env       = var.environment
+      project   = "obsidion-wallet"
+      component = "dns"
+      managedBy = "terraform"
+    }
+  }
+}
+
 # Same interlock as iac/launch-campaign: wrong credentials for -var environment die before
 # anything is planned.
 data "aws_caller_identity" "current" {
@@ -95,6 +111,43 @@ resource "aws_acm_certificate_validation" "launch_api" {
   count                   = var.launch_api_domain != null ? 1 : 0
   certificate_arn         = aws_acm_certificate.launch_api[0].arn
   validation_record_fqdns = [for r in aws_route53_record.launch_api_validation : r.fqdn]
+}
+
+# Certificate for the OG-image CDN (CloudFront in iac/launch-campaign consumes the ARN); must be
+# us-east-1, CloudFront accepts no other region. Validation records live in the same zone.
+resource "aws_acm_certificate" "launch_cdn" {
+  count             = var.launch_cdn_domain != null ? 1 : 0
+  provider          = aws.us_east_1
+  domain_name       = var.launch_cdn_domain
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_route53_record" "launch_cdn_validation" {
+  for_each = var.launch_cdn_domain != null ? {
+    for dvo in aws_acm_certificate.launch_cdn[0].domain_validation_options : dvo.domain_name => {
+      name   = dvo.resource_record_name
+      type   = dvo.resource_record_type
+      record = dvo.resource_record_value
+    }
+  } : {}
+
+  zone_id         = aws_route53_zone.env.zone_id
+  name            = each.value.name
+  type            = each.value.type
+  ttl             = 60
+  records         = [each.value.record]
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "launch_cdn" {
+  count                   = var.launch_cdn_domain != null ? 1 : 0
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.launch_cdn[0].arn
+  validation_record_fqdns = [for r in aws_route53_record.launch_cdn_validation : r.fqdn]
 }
 
 # The Vercel-hosted front end. Vercel provisions TLS once the domain is added to the project and
