@@ -5,6 +5,7 @@
 // pieces are skipped and the local fallbacks apply.
 
 import { join } from "node:path"
+import createDebug from "debug"
 import { createServerContext, type ServerContext } from "../auth"
 import { createLocalCrypto } from "../crypto"
 import { createLambdaBackgroundTasks } from "./background"
@@ -25,6 +26,10 @@ export function getLambdaServerContext(): Promise<ServerContext> {
     const secretId = process.env.CAMPAIGN_SECRETS_ARN?.trim()
     if (secretId) await loadSecretsIntoEnv(secretId)
     else if (functionName) throw new Error("CAMPAIGN_SECRETS_ARN is not set on the function")
+
+    // debug computed its enabled set at module import, before the secret merge; re-apply so a
+    // DEBUG key in the secret takes effect.
+    if (process.env.DEBUG) createDebug.enable(process.env.DEBUG)
 
     const kmsKeyId = process.env.CAMPAIGN_KMS_KEY_ID?.trim()
     if (functionName && !kmsKeyId) throw new Error("CAMPAIGN_KMS_KEY_ID is not set on the function")

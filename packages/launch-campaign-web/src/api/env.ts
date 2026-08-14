@@ -42,6 +42,9 @@ export interface ServerEnv {
   /** True when running in AWS Lambda (any environment); the runtime sets the marker itself. */
   deployed: boolean
   baseURL: string
+  /** Extra origins Better Auth accepts state-changing requests from, beyond baseURL (wildcards
+   * ok, e.g. https://launch-campaign-*-team.vercel.app for Vercel previews). */
+  trustedOrigins: string[]
   authSecret: string
   xClientId: string
   xClientSecret: string
@@ -141,6 +144,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   return {
     deployed,
     baseURL,
+    trustedOrigins: env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [],
     authSecret,
     xClientId,
     xClientSecret,

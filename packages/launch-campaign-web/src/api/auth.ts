@@ -17,6 +17,8 @@ import { awardReward } from "./rewards"
 export interface AuthConfig {
   db: Db
   baseURL: string
+  /** Extra origins accepted beyond baseURL (wildcards ok; Vercel preview URLs). */
+  trustedOrigins?: string[]
   secret: string
   x: { clientId: string; clientSecret: string }
   /** Encrypts the X OAuth tokens before they hit the account table (KMS deployed, AES locally). */
@@ -175,6 +177,7 @@ export function createAuth(config: AuthConfig) {
   return betterAuth({
     baseURL: config.baseURL,
     basePath: "/api/auth",
+    trustedOrigins: config.trustedOrigins,
     secret: config.secret,
     database: config.db.kind === "postgres" ? config.db.pool : config.db.database,
     ...authSchemaOptions,
@@ -363,6 +366,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
   const auth = createAuth({
     db,
     baseURL: env.baseURL,
+    trustedOrigins: env.trustedOrigins,
     secret: env.authSecret,
     x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
     crypto: deps.crypto(env),
