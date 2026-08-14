@@ -176,6 +176,18 @@ export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
 
+/**
+ * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
+ * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
+ * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
+ * the event capacity and the tokens must be recompiled.
+ */
+export const TRANSFER_META_LEN = 7
+
+/** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
+export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
+
 /** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
  * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
 export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
@@ -389,8 +401,8 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
-  paylinkEmail: "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
+  paylinkDirect: "0x1121178b79f610ec2c357a491b022035b6d49182f98bdf1b4cd022fa74594be4",
+  paylinkEmail: "0x0d35eea070ca0eb73a8f6df3b3ac69896448ba06fa62717acf37cc9080f98f02",
 }
 // ── END AUTO-GEN: contract class ids ──
 
@@ -490,7 +502,7 @@ export const GENERATIONS = [
     portalAddress: "0x63106a40897B33Ae00F7b315B1c8D6469AF505f6",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+    expectedGitSha: "f5ddda36dbad5873309ed25e43e486c4999037c6",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

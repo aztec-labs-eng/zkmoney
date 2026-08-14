@@ -29,7 +29,13 @@ pub contract Deposit {
     #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
         OxideToken::at(asset)
-            .transfer(from, self.context.this_address(), amount, nonce)
+            .transfer(
+                from,
+                self.context.this_address(),
+                amount,
+                [0; OxideToken::TRANSFER_META_LEN],
+                nonce,
+            )
             .call(self.context);
     }
 

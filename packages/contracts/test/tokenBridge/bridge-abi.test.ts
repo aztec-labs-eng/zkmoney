@@ -27,6 +27,7 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
+import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ARTIFACT_PATH = resolve(
@@ -171,17 +172,19 @@ describe("OxideToken artifact — oxide surface", () => {
       expect(params[5].type.kind).toBe("field")
     })
 
-    it("transfer(from, to, amount, authwit_nonce)", () => {
+    it("transfer(from, to, amount, meta, authwit_nonce)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "transfer")
       expect(fn, "transfer missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount", "authwit_nonce"])
+      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount", "meta", "authwit_nonce"])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/AztecAddress$/)
       expect(params[2].type.kind).toBe("integer")
       expect(params[2].type.width).toBe(128)
-      expect(params[3].type.kind).toBe("field")
+      expect(params[3].type.kind).toBe("array")
+      expect(params[3].type.length).toBe(TRANSFER_META_LEN)
+      expect(params[4].type.kind).toBe("field")
     })
 
     it("balance_of(owner) is exposed as an unconstrained utility", () => {

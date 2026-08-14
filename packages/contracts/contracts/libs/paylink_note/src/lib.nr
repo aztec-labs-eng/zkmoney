@@ -114,7 +114,10 @@ pub fn transfer(
         [amount as Field, token_address.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    OxideToken::at(token_address).transfer(from, to, amount, 0).call(context);
+    // Empty meta: paylinks carry their context in the note, not the transfer passthrough.
+    OxideToken::at(token_address)
+        .transfer(from, to, amount, [0; OxideToken::TRANSFER_META_LEN], 0)
+        .call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 

@@ -59,6 +59,7 @@ import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const REPORT_NAME = "transfer-flow"
 const MAX_FEE = 10n ** 21n
@@ -193,6 +194,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       op.from,
       op.to,
       op.amount,
+      emptyTransferMeta(),
       op.authwitNonce ?? 0,
     ).with({ capsules })
   }
@@ -322,7 +324,13 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   it(
     "no-TEE comparator: sponsor[authorize_intents,test_token.transfer]",
     async () => {
-      const interaction = testToken.methods.transfer!(user.getAddress(), recipient, AMOUNT, 1)
+      const interaction = testToken.methods.transfer!(
+        user.getAddress(),
+        recipient,
+        AMOUNT,
+        emptyTransferMeta(),
+        1,
+      )
       const call = (await interaction.request()).calls[0]!
       const intentHash = await computeAuthWitMessageHash(
         { caller: fpc.fpcAddress, action: interaction },

@@ -3809,7 +3809,7 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`5e839cdb`) is the deploy sha of oxide's live staging/testnet v5 cut, and
+The current pin (`f5ddda36`) is the deploy sha of oxide's live staging/testnet v5 cut, and
 `GENERATIONS[v5].expectedGitSha` matches it, so the drift WARN is silent and the class-id sentinels'
 on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) passes for both the token and the broadcaster — the pin's
 artifacts and the deployed bytecode are confirmed identical, not merely assumed. The pin bump and the
@@ -3948,10 +3948,12 @@ reconciled in-tree:
   (`shared.accountRegistry`, `current.depositSubsidyManager`), so `deploySandboxOxide.ts` publishes
   v3; the wallet's `extractOxideEnvTuple` and the adopt/sync readers accept v2 or v3 (§3.2.1).
 
-Because the cut changes Noir sources, the `OxideToken` class id moved with it — again at `5e839cdb`,
-whose token changes (backward pruning, registry-gated deposits, the `BoundedVec` signed data, the k1
-constant renames) shifted the bytecode. `SIPABroadcaster`'s
-did NOT: its source is untouched and its `oxide_lib` dependency only renamed constants, so only its
+Because the cut changes Noir sources, the `OxideToken` class id moved with it — at `f5ddda36`,
+whose `transfer` carries a `meta` passthrough sized to the private-event capacity
+(`TRANSFER_META_LEN`, mirrored by `TestToken` so both tokens keep one selector) and whose `Transfer`
+event is delivered unconstrained. That is an ABI break: every `transfer` caller passes `meta`, and
+our own Noir callers (`paylink_note`, `deposit`) send zeros. `SIPABroadcaster`'s
+did NOT: its source and its `oxide_lib` dependency are untouched, so only its
 deployed instance moves. Sandbox redeploys from the pin, and the class-id sentinels
 (`assertedTokenClassId.test.ts`, `sipaBroadcasterClassId.test.ts`) pin the LOCAL build and cross-check
 it against whichever live instance runs that bytecode — both `LIVE_*` addresses track the staging
