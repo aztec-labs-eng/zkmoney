@@ -94,10 +94,7 @@ export interface SIPADepositRecord {
   lastScanAt?: number
   /**
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`
-   * logs by the sync loop. The token-level sender — the truth when it differs
-   * from the connected-session `walletAddress` (user paid from another wallet).
    */
-  // ponytail: first transfer only; per-top-up attribution would need an array.
   fundingTxHash?: Hash
   fundingFromAddress?: Address
   /**
