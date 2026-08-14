@@ -1,5 +1,5 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import { depositAmounts, isWithdrawalDelayed } from "@obsidion/front-core"
+import { depositAmounts, isWithdrawalDelayed, sipaDepositEntryId } from "@obsidion/front-core"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxUrl } from "../../utils/explorer"
 
@@ -200,7 +200,7 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
       : undefined
 
   return {
-    id: record.sipaAddress,
+    id: sipaDepositEntryId(record),
     kind: "deposit",
     counterparty: providerLabel(record.walletProvider, record.walletName),
     amountFormatted: formatCurrency(amounts.netDisplay, "+"),

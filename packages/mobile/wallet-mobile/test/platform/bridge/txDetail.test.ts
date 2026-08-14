@@ -17,9 +17,13 @@ vi.mock("@obsidion/front-core", async () => {
   const { depositAmounts } = await import(
     "../../../../../front-core/src/core/services/deposits/depositAmounts"
   )
+  const { sipaDepositEntryId } = await import(
+    "../../../../../front-core/src/core/services/deposits/SIPADepositStore"
+  )
   return {
     isWithdrawalDelayed: () => delayFlags.delayed,
     depositAmounts,
+    sipaDepositEntryId,
   }
 })
 

@@ -71,11 +71,12 @@ function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
       l2TxHash: item.record.l2TxHash,
     }
   }
-  // Reuses the deposit target shape; the SIPA row is keyed by its address.
+  // Reuses the deposit target shape; the row identity is the per-deposit
+  // entry id (the address for the base entry).
   return {
     type: "bridge.txDetail",
     bridgeKind: "deposit",
-    sourceId: item.record.sipaAddress.toLowerCase(),
+    sourceId: (item.record.entryId ?? item.record.sipaAddress).toLowerCase(),
   }
 }
 

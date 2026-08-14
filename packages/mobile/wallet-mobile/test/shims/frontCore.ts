@@ -156,7 +156,10 @@ export type {
 } from "../../../../front-core/src/core/migration/migrationFlow"
 export { ExitBundleCodecError } from "../../../../front-core/src/core/migration/exitBundleCodec"
 
-export { SIPADepositStore } from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
+export {
+  SIPADepositStore,
+  sipaDepositEntryId,
+} from "../../../../front-core/src/core/services/deposits/SIPADepositStore"
 export type {
   SIPADepositPhase,
   SIPADepositRecord,

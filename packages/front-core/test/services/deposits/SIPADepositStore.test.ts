@@ -173,3 +173,83 @@ describe("SIPADepositStore", () => {
     })
   })
 })
+
+describe("SIPADepositStore.upsertDeposit (per-deposit entries)", () => {
+  let store: SIPADepositStore
+
+  beforeEach(async () => {
+    store = freshStore()
+    await store.upsert(SIPA_ADDR, { phase: "broadcast" }, makeFallback())
+  })
+
+  it("binds the base entry while it is unbound, then owns re-writes of the same index", async () => {
+    await store.upsertDeposit(SIPA_ADDR, "7", { phase: "pendingClaim", amount: "0.99" })
+    expect(store.list()).toHaveLength(1)
+    expect(store.get(SIPA_ADDR)).toMatchObject({ phase: "pendingClaim", inboxIndex: "7" })
+
+    await store.upsertDeposit(SIPA_ADDR, "7", { phase: "claimed", amount: "0.99" })
+    expect(store.list()).toHaveLength(1)
+    expect(store.get(SIPA_ADDR)?.phase).toBe("claimed")
+  })
+
+  it("a different index creates a sibling entry seeded from the base, minus per-deposit/scan fields", async () => {
+    await store.upsert(SIPA_ADDR, {
+      phase: "claimed",
+      inboxIndex: "7",
+      netAmount: "990000",
+      sweepTxHash: ("0x" + "ab".repeat(32)) as SIPADepositRecord["sweepTxHash"],
+      claimedInboxIndexes: ["7"],
+      lastScannedBlock: "123",
+      walletName: "Rainbow",
+      fundingFromAddress: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address,
+    })
+    const sibling = await store.upsertDeposit(SIPA_ADDR, "9", {
+      phase: "claimed",
+      amount: "0.5",
+      netAmount: "500000",
+    })
+
+    expect(store.list()).toHaveLength(2)
+    expect(sibling).toMatchObject({
+      entryId: `${SIPA_ADDR.toLowerCase()}#9`,
+      inboxIndex: "9",
+      netAmount: "500000",
+      // Identity/attribution inherited; per-deposit + scan fields not.
+      walletName: "Rainbow",
+      fundingFromAddress: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
+    })
+    expect(sibling.sweepTxHash).toBeUndefined()
+    expect(sibling.lastScannedBlock).toBeUndefined()
+    expect(sibling.claimedInboxIndexes).toBeUndefined()
+    expect(sibling.endTime).toBeDefined() // terminal stamping applies to siblings
+    // Base untouched apart from what the caller writes there.
+    expect(store.get(SIPA_ADDR)).toMatchObject({ inboxIndex: "7", netAmount: "990000" })
+  })
+
+  it("demoting a sibling drops its index from the BASE dedup set", async () => {
+    await store.upsert(SIPA_ADDR, { phase: "claimed", inboxIndex: "7", claimedInboxIndexes: ["7"] })
+    await store.upsertDeposit(SIPA_ADDR, "9", {
+      phase: "claimed",
+      amount: "0.5",
+      claimTxHash: "0xclaim9",
+    })
+    await store.upsert(SIPA_ADDR, {
+      phase: "claimed",
+      claimedInboxIndexes: ["7", "9"],
+    })
+
+    const siblingKey = `${SIPA_ADDR.toLowerCase()}#9`
+    const demoted = await store.demote(siblingKey, "pendingClaim")
+
+    expect(demoted).toMatchObject({ phase: "pendingClaim", inboxIndex: "9" })
+    expect(demoted?.reorgEpoch).toBe(1)
+    expect(store.get(SIPA_ADDR)?.claimedInboxIndexes).toEqual(["7"])
+  })
+
+  it("throws when no base record exists", async () => {
+    const other = "0x1111111111111111111111111111111111111111" as Address
+    await expect(store.upsertDeposit(other, "1", { phase: "claimed", amount: "1" })).rejects.toThrow(
+      /no base record/,
+    )
+  })
+})

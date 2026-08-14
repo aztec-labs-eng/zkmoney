@@ -2,11 +2,15 @@
  * SIPADepositStore — storage for oxide SIPA deposit tracking, the only
  * deposit store since the legacy stealth stack was removed.
  *
- * Records are keyed by the counterfactual SIPA address. In the primary
- * third-party flow the record is created at `broadcast` — note discovery is
- * the recipient's first observable signal (`resolved`/`funded` are reachable
- * only in the self-initiated flow where this device is also the sender; the
- * receive screen is a passive share surface, not a phase renderer).
+ * Each deposit is its own entry. The base entry — keyed by the counterfactual
+ * SIPA address — carries the SIPA's first deposit plus all per-address state
+ * (derived crypto fields, scan cursor, claim dedup); every later sweep on a
+ * re-used SIPA gets a sibling entry keyed `<sipa>#<inboxIndex>` via
+ * `upsertDeposit`. In the primary third-party flow the base entry is created
+ * at `broadcast` — note discovery is the recipient's first observable signal
+ * (`resolved`/`funded` are reachable only in the self-initiated flow where
+ * this device is also the sender; the receive screen is a passive share
+ * surface, not a phase renderer).
  *
  * Singleton + IStorageAdapter pattern over the RecordStorage kernel.
  */
@@ -29,8 +33,14 @@ export type SIPADepositPhase =
   | "recovered" // recoverERC20 completed. Terminal.
 
 export interface SIPADepositRecord {
-  /** Counterfactual SIPA address (canonical key, lowercased on store). */
+  /** Counterfactual SIPA address (the base entry's key, lowercased on store). */
   sipaAddress: Address
+  /**
+   * Storage key of a per-deposit sibling entry (`<sipa>#<inboxIndex>`) — the
+   * unique row identity for UI surfaces. Absent on base entries, whose
+   * identity is `sipaAddress` alone.
+   */
+  entryId?: string
   /** The recipient's L2 account — the feed's group identity for SIPA deposits. */
   recipientL2Address: string
   /**
@@ -96,8 +106,9 @@ export interface SIPADepositRecord {
    * On-chain funding attribution, read from the token's `Transfer(to = sipa)`
    * logs by the sync loop. The token-level sender — the truth when it differs
    * from the connected-session `walletAddress` (user paid from another wallet).
+   * Per-address, not per-deposit (a `Transfer` carries no inbox index, so
+   * pairing transfers to sweeps is unreliable); sibling entries inherit it.
    */
-  // ponytail: first transfer only; per-top-up attribution would need an array.
   fundingTxHash?: Hash
   fundingFromAddress?: Address
   /**
@@ -127,6 +138,27 @@ export function isSettledSipaPhase(phase: SIPADepositPhase): boolean {
   return SETTLED_PHASES.has(phase)
 }
 
+/** The unique row identity of any deposit entry: the sibling key, or the SIPA address for base entries. */
+export function sipaDepositEntryId(record: Pick<SIPADepositRecord, "sipaAddress" | "entryId">): string {
+  return record.entryId ?? record.sipaAddress
+}
+
+/** Per-deposit fields that must NOT be inherited when a sibling entry is seeded from its base. */
+const PER_DEPOSIT_FIELDS = [
+  "inboxIndex",
+  "claimedInboxIndexes",
+  "netAmount",
+  "amount",
+  "sweepTxHash",
+  "claimTxHash",
+  "recoveryTxHash",
+  "error",
+  "endTime",
+  "reorgEpoch",
+  "lastScannedBlock",
+  "lastScanAt",
+] as const
+
 export class SIPADepositStore {
   private static instance: SIPADepositStore | null = null
   private store: RecordStorage<SIPADepositRecord>
@@ -135,7 +167,7 @@ export class SIPADepositStore {
     this.store = new RecordStorage<SIPADepositRecord>({
       storage,
       storageKey: KEY_SIPA_DEPOSITS,
-      keyOf: (r) => r.sipaAddress.toLowerCase(),
+      keyOf: (r) => r.entryId ?? r.sipaAddress.toLowerCase(),
       sortBy: (r) => r.startTime,
       label: "SIPADepositStore",
     })
@@ -203,16 +235,65 @@ export class SIPADepositStore {
   }
 
   /**
+   * Upsert the entry for one sweep — each deposit is its own entry. The base
+   * entry carries the SIPA's first deposit (delegated to `upsert` while it is
+   * unbound or owns `inboxIndex`); every later sweep gets a sibling entry
+   * keyed `<sipa>#<inboxIndex>`, seeded from the base minus its per-deposit
+   * and scan fields so identity/attribution ride along.
+   */
+  async upsertDeposit(
+    sipaAddress: Address,
+    inboxIndex: string,
+    patch: Partial<SIPADepositRecord> & Pick<SIPADepositRecord, "phase" | "amount">,
+  ): Promise<SIPADepositRecord> {
+    await this.store.load()
+    const baseKey = sipaAddress.toLowerCase()
+    const base = this.store.getByKey(baseKey)
+    if (!base) {
+      throw new Error(`SIPADepositStore.upsertDeposit: no base record for ${sipaAddress}`)
+    }
+    if (base.inboxIndex === undefined || base.inboxIndex === inboxIndex) {
+      // Thread the base's epoch so a re-claim after a reorg demote isn't fenced as stale.
+      return this.upsert(sipaAddress, { reorgEpoch: base.reorgEpoch, ...patch, inboxIndex })
+    }
+
+    const key = `${baseKey}#${inboxIndex}`
+    const existing = this.store.getByKey(key)
+    let next: SIPADepositRecord
+    if (existing) {
+      next = { ...existing, ...patch, sipaAddress, inboxIndex, entryId: key }
+    } else {
+      const seed: Partial<SIPADepositRecord> = { ...base }
+      for (const field of PER_DEPOSIT_FIELDS) delete seed[field]
+      next = {
+        ...seed,
+        ...patch,
+        sipaAddress,
+        inboxIndex,
+        entryId: key,
+        startTime: Date.now(),
+      } as SIPADepositRecord
+    }
+    if (SETTLED_PHASES.has(next.phase) && !next.endTime) {
+      next.endTime = Date.now()
+    }
+    return this.store.setRecord(key, next)
+  }
+
+  /**
    * Reorg demote. Only `claimed` is demotable — it is the sole phase advanced
    * by an L2 tx (the store_unclaimed_deposit claim); every other phase is
    * L1-derived (funding/funded/sweeping/pendingClaim/recoverable/recovered) or
    * has no upstream (broadcast) and refuses (returned unchanged). Clears
    * `endTime`, bumps `reorgEpoch`, keeps `claimTxHash` as the re-check anchor.
-   * Returns null when no record exists.
+   * Takes the entry's row identity (`sipaDepositEntryId`) so sibling entries
+   * demote too; a demoted sibling's index is also dropped from the BASE
+   * entry's dedup set, since that is what the rescan consults. Returns null
+   * when no record exists.
    */
-  async demote(sipaAddress: Address, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
+  async demote(entryKey: string, toPhase: SIPADepositPhase): Promise<SIPADepositRecord | null> {
     await this.store.load()
-    const key = sipaAddress.toLowerCase()
+    const key = entryKey.toLowerCase()
     const existing = this.store.getByKey(key)
     if (!existing) return null
     if (existing.phase !== "claimed" || SETTLED_PHASES.has(toPhase)) return existing
@@ -221,11 +302,20 @@ export class SIPADepositStore {
       phase: toPhase,
       endTime: undefined,
       reorgEpoch: (existing.reorgEpoch ?? 0) + 1,
-      // The reorged-out claim is the record's latest (`inboxIndex`); drop it
-      // from the dedup set so the next scan re-attempts the claim.
+      // The reorged-out claim must leave the dedup set so the next scan re-attempts it.
       claimedInboxIndexes: existing.claimedInboxIndexes?.filter((i) => i !== existing.inboxIndex),
     }
-    return this.store.setRecord(key, next)
+    const result = await this.store.setRecord(key, next)
+    if (existing.entryId && existing.inboxIndex) {
+      const base = this.store.getByKey(existing.sipaAddress.toLowerCase())
+      if (base?.claimedInboxIndexes?.includes(existing.inboxIndex)) {
+        await this.store.setRecord(existing.sipaAddress.toLowerCase(), {
+          ...base,
+          claimedInboxIndexes: base.claimedInboxIndexes.filter((i) => i !== existing.inboxIndex),
+        })
+      }
+    }
+    return result
   }
 
   async remove(sipaAddress: Address): Promise<void> {

@@ -21,6 +21,7 @@ import {
   type Contact,
   WithdrawalStorage,
   type WithdrawalRecord,
+  sipaDepositEntryId,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import {
@@ -547,7 +548,7 @@ function HomeWithAccount() {
       const id = event.nativeEvent.id
       if (paymentRequests.findById(id)) return // request rows act via their buttons only
       const sipaRecord = depositFlow.sipaRecords.find(
-        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
+        (r) => sipaDepositEntryId(r).toLowerCase() === id.toLowerCase(),
       )
       if (sipaRecord) {
         const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaRecord })
@@ -583,7 +584,7 @@ function HomeWithAccount() {
       // SIPA rows (bubble id = the SIPA address) open the tracking sheet.
       // `recoverable` additionally offers the recoverERC20 exit first.
       const sipaRecord = depositFlow.sipaRecords.find(
-        (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
+        (r) => sipaDepositEntryId(r).toLowerCase() === id.toLowerCase(),
       )
       if (sipaRecord) {
         const openDetail = () => {
@@ -706,7 +707,7 @@ function HomeWithAccount() {
     // arrow icon.
     if (sel.kind === "deposit") {
       const record = depositFlow.sipaRecords.find(
-        (r) => r.sipaAddress.toLowerCase() === sel.id.toLowerCase(),
+        (r) => sipaDepositEntryId(r).toLowerCase() === sel.id.toLowerCase(),
       )
       if (!record) return sel
       return enrichTxDetailWithContact(

@@ -57,6 +57,7 @@ import {
   ActivityFeed,
   type ActivityItem,
   SIPADepositStore,
+  sipaDepositEntryId,
   type SIPADepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
@@ -242,7 +243,7 @@ const SIPA_TERMINAL_PHASES = new Set<SIPADepositRecord["phase"]>([
 
 function terminalFlashKey(record: SIPADepositRecord): string | null {
   if (!SIPA_TERMINAL_PHASES.has(record.phase) || record.endTime == null) return null
-  return `sipaDeposit:${record.sipaAddress}:${record.phase}:${record.endTime}`
+  return `sipaDeposit:${sipaDepositEntryId(record)}:${record.phase}:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(sipaDeposits: SIPADepositRecord[]): number {
@@ -655,7 +656,7 @@ export function transformSipaDeposits(
     .map((r) => {
       const isPending = r.phase !== "claimed" && r.phase !== "failed" && r.phase !== "recovered"
       return {
-        id: r.sipaAddress,
+        id: sipaDepositEntryId(r),
         counterparty: "Stealth deposit",
         timestampMs: r.startTime,
         amountFormatted: formatFiat(Number(depositAmounts(r).netDisplay), 1, "+"),
@@ -1359,7 +1360,7 @@ export default function ActivityTab() {
     // SwiftUI hero falls back to the arrow icon.
     if (selectedTx.kind === "deposit") {
       const s = sipaDeposits.find(
-        (record) => record.sipaAddress.toLowerCase() === selectedTx.id.toLowerCase(),
+        (record) => sipaDepositEntryId(record).toLowerCase() === selectedTx.id.toLowerCase(),
       )
       if (!s) return selectedTx
       return enrichTxDetailWithContact(
@@ -1434,7 +1435,9 @@ export default function ActivityTab() {
       setAutoPresentCancel(false)
       if (paymentRequests.findById(id)) return // request rows act via their buttons only
 
-      const sipaDeposit = sipaDeposits.find((r) => r.sipaAddress.toLowerCase() === id.toLowerCase())
+      const sipaDeposit = sipaDeposits.find(
+        (r) => sipaDepositEntryId(r).toLowerCase() === id.toLowerCase(),
+      )
       if (sipaDeposit) {
         const dto = buildBridgeTxDetailDTO({ kind: "sipaDeposit", record: sipaDeposit })
         setSelectedTx(

@@ -122,7 +122,8 @@ export function buildChatMessages(
       if (deposit.phase === "resolved") continue
       const status = sipaDepositStatus(deposit)
       messages.push({
-        id: deposit.sipaAddress,
+        // Sibling entries share sipaAddress; entryId keeps re-used-SIPA rows distinct.
+        id: deposit.entryId ?? deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
         amount: `+$${formatAmount(depositAmounts(deposit).netDisplay)}`,

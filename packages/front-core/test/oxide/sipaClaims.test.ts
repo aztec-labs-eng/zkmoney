@@ -68,7 +68,7 @@ function fr(hex: string) {
 
 function makeStore() {
   const records = new Map<string, Record<string, unknown>>()
-  return {
+  const store = {
     records,
     get: vi.fn((address: string) => records.get(address.toLowerCase()) ?? null),
     upsert: vi.fn(
@@ -84,7 +84,27 @@ function makeStore() {
         return next
       },
     ),
+    // Mirrors the real semantics: base entry while unbound / owning the index,
+    // sibling entry `<sipa>#<index>` otherwise.
+    upsertDeposit: vi.fn(
+      async (address: string, inboxIndex: string, patch: Record<string, unknown>) => {
+        const baseKey = address.toLowerCase()
+        const base = records.get(baseKey)
+        if (!base) throw new Error(`no base record for ${address}`)
+        if (base.inboxIndex === undefined || base.inboxIndex === inboxIndex) {
+          return store.upsert(address, { ...patch, inboxIndex })
+        }
+        const key = `${baseKey}#${inboxIndex}`
+        const existing = records.get(key)
+        const next = existing
+          ? { ...existing, ...patch, inboxIndex, entryId: key }
+          : { ...base, ...patch, inboxIndex, entryId: key }
+        records.set(key, next)
+        return next
+      },
+    ),
   }
+  return store
 }
 
 function makeDeps(store = makeStore()) {
@@ -717,5 +737,74 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(result).toMatchObject({ claimed: 1, failed: 0 })
     expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
+  })
+})
+
+describe("syncSipaDeposits per-deposit entries", () => {
+  it("a later sweep on a bound SIPA lands in its own sibling entry; the base keeps its deposit and the dedup set", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      inboxIndex: "7",
+      netAmount: "990000",
+      amount: "0.99",
+      claimedInboxIndexes: ["7"],
+      messageSecret: SECRET_A.toString(),
+      walletName: "Rainbow",
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result.claimed).toBe(1)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledWith(
+      expect.objectContaining({ inboxIndex: 9n }),
+    )
+    // Sibling entry carries the new deposit, inheriting display identity.
+    expect(store.records.get(`${SIPA_A}#9`)).toMatchObject({
+      phase: "claimed",
+      inboxIndex: "9",
+      netAmount: "500000",
+      amount: "0.5",
+      entryId: `${SIPA_A}#9`,
+      walletName: "Rainbow",
+    })
+    // Base keeps its own deposit; only the scan dedup advances.
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      inboxIndex: "7",
+      netAmount: "990000",
+      claimedInboxIndexes: ["7", "9"],
+    })
+  })
+
+  it("an unsettled later sweep parks its sibling entry on pendingClaim", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      inboxIndex: "7",
+      claimedInboxIndexes: ["7"],
+      messageSecret: SECRET_A.toString(),
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.isL1ToL2MessageReady.mockResolvedValue(false)
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 9n, amount: 500_000n, blockNumber: 2n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result.pendingSettlement).toBe(1)
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+    expect(store.records.get(`${SIPA_A}#9`)).toMatchObject({
+      phase: "pendingClaim",
+      inboxIndex: "9",
+    })
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed", inboxIndex: "7" })
   })
 })

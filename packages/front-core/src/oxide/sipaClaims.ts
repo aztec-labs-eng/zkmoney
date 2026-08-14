@@ -20,7 +20,8 @@
  *
  * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
  * never re-broadcast, so later `Sweep` events are visible only here; claims
- * dedup by inbox index. A funded SIPA whose balance is at or below the protocol
+ * dedup by inbox index, and each sweep lands as its own store entry
+ * (`upsertDeposit` — base entry for the first, sibling per later sweep). A funded SIPA whose balance is at or below the protocol
  * fee floor can never be swept (`Pool.tippedDeposit` hard-reverts) — it flips
  * to `recoverable`, surfacing the `recoverERC20` exit.
  *
@@ -131,7 +132,7 @@ export interface SipaDepositSyncDeps {
   /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
   broadcaster: SIPABroadcasterContract
   tokenService: Pick<TokenService, "claimSweptDeposit">
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert" | "upsertDeposit">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers notes for. */
   recipient: AztecAddress
@@ -481,15 +482,19 @@ async function syncOneNote(
 
     const markClaimed = async () => {
       claimedIndexes.add(indexKey)
-      await deps.store.upsert(sipaAddress, {
+      // Each deposit is its own entry (base for the first, sibling per later
+      // sweep); the dedup set is scan state and stays on the base.
+      await deps.store.upsertDeposit(sipaAddress, indexKey, {
         phase: "claimed",
-        inboxIndex: indexKey,
-        claimedInboxIndexes: Array.from(claimedIndexes),
         netAmount: sweep.amount.toString(),
         amount: formatUnits(sweep.amount, deps.token.decimals),
         sweepTxHash: sweep.txHash,
-        // Thread the current epoch so a re-claim after a reorg demote isn't fenced as stale.
-        reorgEpoch: deps.store.get(sipaAddress)?.reorgEpoch,
+      })
+      const base = deps.store.get(sipaAddress)
+      await deps.store.upsert(sipaAddress, {
+        phase: base?.phase ?? "claimed",
+        claimedInboxIndexes: Array.from(claimedIndexes),
+        reorgEpoch: base?.reorgEpoch,
       })
     }
 
@@ -513,9 +518,8 @@ async function syncOneNote(
             10,
           )}… not yet settled on L2 — will retry`,
         )
-        await deps.store.upsert(sipaAddress, {
+        await deps.store.upsertDeposit(sipaAddress, indexKey, {
           phase: "pendingClaim",
-          inboxIndex: indexKey,
           netAmount: sweep.amount.toString(),
           amount: formatUnits(sweep.amount, deps.token.decimals),
           sweepTxHash: sweep.txHash,

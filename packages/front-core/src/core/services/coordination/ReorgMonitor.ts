@@ -284,7 +284,7 @@ export class ReorgMonitor {
         .filter((r) => r.phase === "claimed" && !!r.claimTxHash && isActiveNetwork(r.networkId))
       for (const row of rows) {
         checkRegression(row.claimTxHash as string, async () => {
-          await sipaStore.demote(row.sipaAddress, "pendingClaim")
+          await sipaStore.demote(row.entryId ?? row.sipaAddress, "pendingClaim")
           summary.demoted++
           this.emit({ type: "demoted", txHash: row.claimTxHash as string })
         })

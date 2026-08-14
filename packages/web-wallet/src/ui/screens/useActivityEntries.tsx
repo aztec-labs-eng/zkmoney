@@ -339,7 +339,7 @@ export function useActivityEntries(): ActivityEntriesState {
             ts: bridgeItemTime(item),
             direction: "in",
             pending: item.record.phase !== "claimed",
-            node: <DepositRow key={item.record.sipaAddress} record={item.record} />,
+            node: <DepositRow key={item.record.entryId ?? item.record.sipaAddress} record={item.record} />,
           },
         ]
       }
