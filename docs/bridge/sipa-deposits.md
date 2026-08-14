@@ -6,11 +6,7 @@ title: SIPA Deposits
 
 SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers the supported ERC-20 to it, and a permissionless processor deploys and sweeps that address through the Oxide Pool and Portal. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
 
-This document expands [DESIGN.md §2.4](../../DESIGN.md#24-l1l2-token-bridge) and [§3.4.4](../../DESIGN.md#344-sipa-deposit-note-discovery-setup). The behavior below was verified against the current wallet implementation, including [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts), [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
-
-## Oxide source revision
-
-The repository commits `vendor/oxide` as gitlink [`5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184). All Oxide contract behavior in this document was checked against that pin, including [`AccountRegistry.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/AccountRegistry.sol), [`SIPA.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/SIPA.sol), [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol), [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol), and [`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/Caps.sol). The pin also contains [`engineering-design-docs/sipa.md`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md). It does not contain `engineering-design-docs/tipped_withdrawal.md`, so [`tipped_withdrawal.md`](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md) was read from the separate working checkout at revision [`a1294664791d86a3b5b3e9a9da30e4140908cbfd`](https://github.com/aztec-labs-eng/oxide/tree/a1294664791d86a3b5b3e9a9da30e4140908cbfd). Neither revision is an ancestor of the other. Revision `a1294664791d86a3b5b3e9a9da30e4140908cbfd` is used only for `tipped_withdrawal.md` design context, not contract behavior. Where the wallet differs from those design documents—for example `SIPANote { shared_secret_salt, resweepable }` and the proof-gated self-broadcast path—this document follows the verified code in this repository.
+The implementation sources and exact Oxide revisions used to verify this document are listed in Sources.
 
 ## End-to-end flow
 
@@ -81,7 +77,7 @@ If the balance is equal to or below the fee, the Pool rejects the sweep and the 
 
 ## Permissionless processing and self-sweep
 
-Oxide's hosted processor normally handles production deposits, but it is not required. `SIPA.sweep` and Pool deposit processing are permissionless. If hosted processing is delayed, the recipient can use [`buildSipaSweepCall`](../../packages/sdk/src/services/sipaClaim.ts) and an external L1 wallet to process the same address:
+Oxide's hosted processor normally handles production deposits, but it is not required. `SIPA.sweep` and Pool deposit processing are permissionless. If hosted processing is delayed, the recipient can use `buildSipaSweepCall` and an external L1 wallet to process the same address:
 
 - If the SIPA is still counterfactual, the call uses Multicall3 to deploy it and sweep it atomically.
 - If code already exists at the SIPA, the call invokes `sweep` directly.
@@ -98,15 +94,15 @@ The SIPA address and note secret are required for recovery. If an address is pub
 
 ## Portal caps and launch configuration
 
-At the committed Oxide pin, `Caps.sol` implements a refillable token bucket in raw token units. `RATE` and `GLOBAL_LIMIT` are immutable. The bucket starts with `$cachedAvailable = GLOBAL_LIMIT`; `getCurrentAvailable()` returns `min(cachedAvailable + elapsedSeconds × RATE, GLOBAL_LIMIT)`. A deposit calls `_markUsage(amount)`, which first enforces the generated per-transaction `TX_AMOUNT_CAP`, then requires enough current bucket capacity, records the update time, and subtracts the amount. Normal withdrawals and the post-freeze refund functions enforce the per-transaction cap separately and do not reduce this deposit bucket at that revision.
+At the committed Oxide pin, the `Caps` contract implements a refillable token bucket in raw token units. `RATE` and `GLOBAL_LIMIT` are immutable. The bucket starts with `$cachedAvailable = GLOBAL_LIMIT`; `getCurrentAvailable()` returns `min(cachedAvailable + elapsedSeconds × RATE, GLOBAL_LIMIT)`. A deposit calls `_markUsage(amount)`, which first enforces the generated per-transaction `TX_AMOUNT_CAP`, then requires enough current bucket capacity, records the update time, and subtracts the amount. Normal withdrawals and the post-freeze refund functions enforce the per-transaction cap separately and do not reduce this deposit bucket at that revision.
 
-`DeployOxide.s.sol` reads `OXIDE_RATE` and `OXIDE_GLOBAL_LIMIT`; its code defaults are `0` and `10^27` raw units. Those defaults are deployment fallbacks, not a dollar-denominated launch policy. The live limits depend on the deployed token's decimals, chosen constructor inputs, generated `TX_AMOUNT_CAP`, and current bucket state. This document does not state a dollar cap.
+`DeployOxide` reads `OXIDE_RATE` and `OXIDE_GLOBAL_LIMIT`; its code defaults are `0` and `10^27` raw units. Those defaults are deployment fallbacks, not a dollar-denominated launch policy. The live limits depend on the deployed token's decimals, chosen constructor inputs, generated `TX_AMOUNT_CAP`, and current bucket state. This document does not state a dollar cap.
 
 For each launch or redeploy, operators must set and review the rate and global limit in deployment configuration, record the intended raw-unit values and token decimals, and verify the live deployment. Do not copy these values from documentation. At minimum:
 
 1. Confirm the manifest's token, Portal, Pool, fee store, subsidy manager, Registry, and broadcaster addresses all belong to the same deployment and rollup version.
 2. Read the deployed Portal's `RATE()`, `GLOBAL_LIMIT()`, `getCurrentAvailable()`, `$cachedAvailable()`, and `$lastUpdatedTime()` at a recorded block and compare them with the approved deployment inputs.
-3. Verify the deployed bytecode/source metadata contains the intended generated `TX_AMOUNT_CAP`; it is a compile-time constant and has no independent public getter in `Caps.sol`.
+3. Verify the deployed bytecode/source metadata contains the intended generated `TX_AMOUNT_CAP`; it is a compile-time constant and has no independent public getter in `Caps`.
 4. Test raw token amounts around the intended per-transaction and bucket limits in the launch environment, including refill behavior when `RATE` is non-zero.
 5. Verify the DepositFeeStore's live flat fee separately. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
 
@@ -120,4 +116,35 @@ For each launch or redeploy, operators must set and review the rate and global l
 | L1 Registry/SIPA/Pool/Portal | Address commitment, recovery authorization, fee/cap enforcement, escrow, and L1→L2 message creation. | Recipient-side note availability. |
 | Recipient wallet/PXE | Keeping the stealth key and note secret, discovering events, storing the settled deposit, and later spending it. | L1 processing exclusivity. |
 
-For the L2→L1 flow, see [Withdrawals](./withdrawals.md).
+The L2→L1 flow is documented separately.
+
+## Sources
+
+### zk.money
+
+- [Bridge design](../../DESIGN.md#24-l1l2-token-bridge)
+- [SIPA deposit-note discovery design](../../DESIGN.md#344-sipa-deposit-note-discovery-setup)
+- [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts)
+- [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts)
+- [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts)
+- [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts)
+- [`recoverERC20` wallet integration](../../packages/front-core/src/oxide/sipaRecovery.ts)
+- [`TokenService.claimSweptDeposit`](../../packages/sdk/src/services/TokenService.ts)
+- [L2→L1 withdrawals](./withdrawals.md)
+
+### Oxide
+
+- [Pinned Oxide revision `5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184)
+- [`AccountRegistry.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/AccountRegistry.sol)
+- [`SIPA.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/SIPA.sol)
+- [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol)
+- [`DepositFeeStore.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/DepositFeeStore.sol)
+- [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
+- [`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/Caps.sol)
+- [`DeployOxide.s.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/script/DeployOxide.s.sol)
+- [`SIPABroadcaster` contract](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/noir-projects/sipa_broadcaster_contract/src/main.nr)
+- [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md)
+- [Historical tipped-withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md)
+- [Historical tipped-withdrawal revision `a1294664791d86a3b5b3e9a9da30e4140908cbfd`](https://github.com/aztec-labs-eng/oxide/tree/a1294664791d86a3b5b3e9a9da30e4140908cbfd)
+
+The repository commits `vendor/oxide` at `5e839cdbfedb7cba359c20efa0324d52ab3af184`. All Oxide contract behavior in this document was checked against that pin. The pin does not contain `engineering-design-docs/tipped_withdrawal.md`, so that design document was read from the separate working checkout at revision `a1294664791d86a3b5b3e9a9da30e4140908cbfd`. Neither revision is an ancestor of the other. The historical revision is used only for tipped-withdrawal design context, not contract behavior. Where the wallet differs from those design documents—for example `SIPANote { shared_secret_salt, resweepable }` and the proof-gated self-broadcast path—this document follows the verified code in this repository.

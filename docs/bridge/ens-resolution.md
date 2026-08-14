@@ -5,8 +5,8 @@ title: "ENS Resolution on Sepolia: Architecture & Integration Guide"
 
 > **RETIRED (2026-07-03).** This document describes the decommissioned
 > CREATE2 stealth / ens-gateway architecture. The packages it covers are
-> deleted from this branch — see [DECOMMISSIONED.md](./DECOMMISSIONED.md) for the
-> pre-deletion record and commits containing the removed code. The deployed legacy
+> deleted from this branch. The pre-deletion record and commits containing the removed
+> code are listed in Sources. The deployed legacy
 > instances keep serving legacy-branch builds (owner scope). Kept for
 > historical reference only.
 
@@ -177,7 +177,7 @@ const result = await client.readContract({
 const [depositAddress] = decodeAbiParameters([{ type: "address" }], result)
 ```
 
-If you already know the resolver address (from `sepolia-ens-deployment.json`), you can
+If you already know the resolver address from the Sepolia deployment output, you can
 skip step 1 and call the resolver directly.
 
 ### Simpler: Use viem's built-in ENS resolution
@@ -280,3 +280,13 @@ The `{sender}` and `{data}` placeholders are filled in by the client library aut
 | What does the frontend call? | `resolver.resolve()` via viem (CCIP-Read is automatic) |
 | Pass name or address in deeplinks? | Pass the **name/tag** — resolve at payment/deposit time |
 | Does the gateway need to be public? | Yes — HTTPS, reachable by any ENS client |
+
+## Sources
+
+- [Decommission record](./DECOMMISSIONED.md)
+- [Historical Sepolia ENS deployment script](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/scripts/deploy-sepolia.ts)
+- [Historical CCIP-Read route](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/routes/resolve.ts)
+- [Historical stealth-address service](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/services/StealthAddressService.ts)
+- [Historical gateway signing service](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/services/SigningService.ts)
+- [Historical L1 stealth resolver](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/ObsidionStealthResolver.sol)
+- [Historical Sepolia bridge deployment output](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/sepolia-deployment.json)

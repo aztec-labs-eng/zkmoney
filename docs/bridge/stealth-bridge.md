@@ -5,8 +5,8 @@ title: Stealth Bridge Spec
 
 > **RETIRED (2026-07-03).** This document describes the decommissioned
 > CREATE2 stealth / ens-gateway architecture. The packages it covers are
-> deleted from this branch — see [DECOMMISSIONED.md](./DECOMMISSIONED.md) for the
-> pre-deletion record and commits containing the removed code. The deployed legacy
+> deleted from this branch. The pre-deletion record and commits containing the
+> removed code are listed in Sources. The deployed legacy
 > instances keep serving legacy-branch builds (owner scope). Kept for
 > historical reference only.
 
@@ -19,18 +19,9 @@ This document is a maintenance reference. It describes the implementation,
 identifies differences from the target design, and lists the invariants that
 maintenance changes must preserve.
 
-The relevant implementation was located at:
-
-| Area | Path |
-| --- | --- |
-| L1 contracts | `packages/l1-bridge/contracts/` |
-| L1 SDK (CREATE2, hashes, stealth, sweep) | `packages/l1-bridge/src/` |
-| ENS gateway (resolution path) | `packages/backend/ens-gateway/src/` |
-| Bridge relayer | `packages/backend/bridge-relayer/src/` |
-
 Out of scope: L2↔L2 transfer flows, the L2-only gateway endpoints
 (`resolveL2`, `lookupTag`, `resolveOwner`, `depositAddress`,
-`depositStatus`, `attestKey`), and `EnrollmentPortal.sol` (now removed).
+`depositStatus`, `attestKey`), and the removed `EnrollmentPortal` contract.
 
 The gateway's tag system is **partially** in scope: the
 `(taggingPublicKey, l2Address, rollupId)` triple is the record that
@@ -103,8 +94,6 @@ If any one diverges, the L2 claim silently fails to verify. See §6.
 
 ### 2.1 ObsidionStealthResolver
 
-`packages/l1-bridge/contracts/ObsidionStealthResolver.sol`
-
 ENSIP-10 wildcard resolver with EIP-3668 CCIP-Read. Holds no funds. Per
 deployment it is bound to a single off-chain gateway and a single signer.
 
@@ -168,8 +157,6 @@ the gateway, and calls `resolveWithProof(response, extraData)`.
 
 ### 2.2 StealthDepositFactory
 
-`packages/l1-bridge/contracts/StealthDepositFactory.sol`
-
 Permissionless CREATE2 factory. Holds no state and no funds.
 
 #### Address derivation
@@ -187,10 +174,9 @@ depositAddr   = address(uint160(uint256(keccak256(
 The same derivation is implemented:
 
 - On-chain in `computeAddress(...)` and `computeSalt(...)`.
-- Off-chain in `packages/l1-bridge/src/create2.ts` (`computeSalt`,
-  `computeDepositAddress`) — used by both gateway and relayer.
+- Off-chain in `computeSalt` and `computeDepositAddress`, used by both the gateway and relayer.
 - The on-chain bytecode is loaded by the gateway at startup via
-  `loadStealthDepositBytecode()` from `StealthDeposit.json`. **If the
+  `loadStealthDepositBytecode()` from the Forge artifact. **If the
   Solidity source changes, the bytecode hash changes, every previously
   computed deposit address becomes stale, and any in-flight pending records
   point at addresses that can never be deployed.**
@@ -210,8 +196,6 @@ revert is the trigger for the relayer's "already deployed" recovery path
 (§5.1.2).
 
 ### 2.3 StealthDeposit
-
-`packages/l1-bridge/contracts/StealthDeposit.sol`
 
 The constructor performs the contract's one successful operation.
 
@@ -263,8 +247,6 @@ keeps the protocol non-custodial: the relayer or operator cannot take funds
 from a deposit that cannot complete.
 
 ### 2.4 ObsidionTokenPortal (stealth-relevant interface)
-
-`packages/l1-bridge/contracts/ObsidionTokenPortal.sol`
 
 The portal is the L1 endpoint for both bridge directions. The stealth
 deposit flow specifically depends on three properties of this portal that
@@ -372,10 +354,6 @@ is unpaused. Watch the `Paused` event on this portal in monitoring.
 
 ### 2.5 ObsidionTokenBridge (L2 Noir)
 
-`packages/contracts/contracts/token_bridge/src/main.nr`
-`packages/contracts/contracts/token_bridge/src/content_hash.nr`
-`packages/contracts/contracts/token_bridge/src/config.nr`
-
 The L2 counterpart of the portal. Designated by the portal as the only
 authorised consumer of L1→L2 messages, and the sole emitter of L2→L1
 messages destined for the portal. Two L1↔L2 entry points: `claim_private`
@@ -469,15 +447,15 @@ in the outbox.
 
 #### Cross-chain hashes (where computed)
 
-Every layout in §6 is implemented in this contract too. The references:
+Every layout in §6 is implemented in this contract too. The functions are:
 
-| Hash | Function | File |
-| --- | --- | --- |
-| `recipient_hash` (stealth) | `compute_stealth_recipient_hash` | `content_hash.nr` |
-| `stealth_tag` | `compute_stealth_tag` | `content_hash.nr` |
-| `content_hash` (claim) | `get_claim_content_hash` | `content_hash.nr` |
-| `content_hash` (withdraw) | `get_withdraw_content_hash` | `content_hash.nr` |
-| `DOMAIN_MAGIC` | global | `content_hash.nr` |
+| Hash | Function |
+| --- | --- |
+| `recipient_hash` (stealth) | `compute_stealth_recipient_hash` |
+| `stealth_tag` | `compute_stealth_tag` |
+| `content_hash` (claim) | `get_claim_content_hash` |
+| `content_hash` (withdraw) | `get_withdraw_content_hash` |
+| `DOMAIN_MAGIC` | global |
 
 This is one of the four implementations the maintenance rule in §6.5
 applies to.
@@ -512,8 +490,6 @@ applies to.
 
 ## 3. ENS Gateway — Resolution Path
 
-`packages/backend/ens-gateway/`
-
 The gateway is a CCIP-Read server and also manages **L2 tags**
 (human-readable usernames on Aztec). The tag system is in scope where it
 determines what the CCIP-Read resolver returns, specifically the
@@ -534,15 +510,15 @@ implications for in-flight deposits (§3.9).
 
 ### 3.1 Components
 
-| Component | File | Role |
-| --- | --- | --- |
-| `registerTag` route | `routes/registerTag.ts` | Creates the user record that makes resolution possible. |
-| `resolve` route | `routes/resolve.ts` | EIP-3668 gateway handler (`GET /:sender/:data`). |
-| `StealthAddressService` | `services/StealthAddressService.ts` | Per-query stealth-address generation. |
-| `SigningService` | `services/SigningService.ts` | ECDSA-signs the gateway response for `resolveWithProof`. |
-| `SweepPoller` | `services/SweepPoller.ts` | Background workers that detect funded addresses and dispatch sweeps. |
-| `IUserStore` (Postgres impl) | `stores/PgUserStore.ts` | Persists the per-user keys used by resolution. |
-| `IStealthAddressStore` (Postgres impl) | `stores/PgStealthAddressStore.ts` | Tracks every generated address through its lifecycle. |
+| Component | Role |
+| --- | --- |
+| `registerTag` route | Creates the user record that makes resolution possible. |
+| `resolve` route | EIP-3668 gateway handler (`GET /:sender/:data`). |
+| `StealthAddressService` | Per-query stealth-address generation. |
+| `SigningService` | ECDSA-signs the gateway response for `resolveWithProof`. |
+| `SweepPoller` | Background workers that detect funded addresses and dispatch sweeps. |
+| `IUserStore` (Postgres impl) | Persists the per-user keys used by resolution. |
+| `IStealthAddressStore` (Postgres impl) | Tracks every generated address through its lifecycle. |
 
 ### 3.2 Registration
 
@@ -571,9 +547,9 @@ record. Registration creates the following data required by the stealth flow:
 3. **Required to enable stealth resolution**: a secp256k1 signature over
    `keccak256("OBSIDION_REGISTER:" || tag || spendingPublicKey ||
    l2Address || viewingKeyNodeXpriv || refundBasePublicKey)`,
-   recoverable to `spendingPublicKey`. Implemented in
-   `utils/register.ts::computeRegistrationMessageHash` +
-   `verifyRegistrationSignature`. Bypassed in `IS_TEST_MODE`.
+   recoverable to `spendingPublicKey`. Implemented by
+   `computeRegistrationMessageHash` and `verifyRegistrationSignature`.
+   Bypassed in `IS_TEST_MODE`.
 
 If all three pass, the gateway persists, against the tagging key:
 
@@ -614,9 +590,8 @@ partial set (all four of `spendingPublicKey`, `viewingKeyNodeXpriv`,
 
 ### 3.3 Cryptographic Derivation
 
-All implemented in `packages/l1-bridge/src/stealth.ts`. The user-side
-derivations run on the wallet at registration; the gateway-side derivations
-run per resolution.
+The off-chain stealth helpers implement these derivations. The user-side
+derivations run on the wallet at registration; the gateway-side derivations run per resolution.
 
 #### User-side (one-time, at registration)
 
@@ -702,12 +677,11 @@ keep the result inside the BN254 scalar field (matches Noir's
 
 ### 3.4 The CCIP-Read Handler
 
-`GET /:sender/:data` (`routes/resolve.ts`):
+The `GET /:sender/:data` handler:
 
 1. Hex-decode `data` and ABI-decode it as `(bytes name, bytes data)` — this
    is the resolver's `extraData`, replayed.
-2. Strip the DNS-encoded labels in `name` to extract the leftmost label
-   (the username) via `utils/dnsName.ts::extractUsername`.
+2. Strip the DNS-encoded labels in `name` with `extractUsername` to get the leftmost label.
 3. `userStore.resolveTag(username, rollupId)`. 404 if there is no record
    *or* the record has no stealth keys.
 4. `stealthService.generate(...)` — see §3.5.
@@ -719,7 +693,7 @@ keep the result inside the BN254 scalar field (matches Noir's
 
 ### 3.5 StealthAddressService.generate
 
-`services/StealthAddressService.ts::generate`:
+`StealthAddressService.generate`:
 
 1. `nonce = store.nextNonce(username)` — atomic-and-persisted
    counter per user. Postgres-backed; nonce uniqueness is the gateway's
@@ -738,7 +712,7 @@ should be narrowed once that's clear.
 
 ### 3.6 SigningService
 
-`services/SigningService.ts::sign`:
+`SigningService.sign`:
 
 ```
 messageHash  = keccak256(abi.encodePacked(
@@ -779,8 +753,8 @@ be recovered from a state read.
 
 ### 3.8 SweepPoller
 
-`services/SweepPoller.ts`. Two interleaved loops, both guarded by an
-in-process `isRunning`/`isReconciling` mutex.
+`SweepPoller` uses two interleaved loops, both guarded by an in-process
+`isRunning`/`isReconciling` mutex.
 
 #### `tick()` — funding detection
 
@@ -922,8 +896,6 @@ The wallet has the required context to handle name changes.
 
 ## 4. Bridge Relayer — Deposit Flow (L1→L2)
 
-`packages/backend/bridge-relayer/src/`
-
 The relayer is invoked by the gateway over HTTP, runs a bounded-concurrency
 job queue, and persists every job to Postgres so it can resume after a
 restart.
@@ -938,7 +910,7 @@ restart.
 | `GET /withdraw/:jobId` | Poll status. |
 | `GET /health` | Liveness. |
 
-`POST /sweep` body (validated by Zod, `validation/schemas.ts`):
+The Zod-validated `POST /sweep` body:
 
 ```
 {
@@ -960,7 +932,7 @@ portal are sufficient to deploy.)
 
 ### 4.2 Job model
 
-`JobQueue.ts`:
+The job queue uses this state:
 
 ```
 status: "pending" | "running" | "done" | "failed"
@@ -1166,9 +1138,8 @@ a second device.
 
 ## 6. Cross-Chain Hash Invariants
 
-Three hashes must match byte-for-byte across L1 (`ObsidionTokenPortal`,
-`packages/l1-bridge/src/hash.ts`), gateway (`StealthAddressService` via the
-same `hash.ts`), and L2 (`ObsidionTokenBridge` Noir contract). If the implementations differ, the
+Three hashes must match byte-for-byte across the L1 `ObsidionTokenPortal`, the TypeScript hash helpers
+used by the gateway and relayer, and the L2 `ObsidionTokenBridge` Noir contract. If the implementations differ, the
 L2 claim fails verification after funds have been deposited on L1, with no claimable counterpart
 on L2.
 
@@ -1188,7 +1159,7 @@ recipientHash = sha256ToField(
 )                               // 84 bytes
 ```
 
-`DOMAIN_MAGIC` is exposed in `packages/l1-bridge/src/constants.ts`.
+The L1 SDK constants define `DOMAIN_MAGIC`.
 
 ### 6.2 `stealthTag`
 
@@ -1207,8 +1178,7 @@ stealthTag = sha256ToField(
 ### 6.3 `contentHash` (claim)
 
 Bound on the L1 portal at `depositToAztec` time, recomputed by the relayer
-when waiting for the message, and recomputed on L2 when consuming the
-message (`get_claim_content_hash` in `content_hash.nr`).
+when waiting for the message, and recomputed on L2 by `get_claim_content_hash` when consuming the message.
 
 ```
 contentHash = sha256ToField(
@@ -1249,13 +1219,10 @@ side parameterises this.
 If you change any of these layouts (length, ordering, domain constant, hash
 function), you must change **all four implementations in the same change**:
 
-- `packages/l1-bridge/contracts/ObsidionTokenPortal.sol` (Solidity, both
-  claim and withdraw content hashes)
-- `packages/l1-bridge/src/hash.ts` (TypeScript, used by gateway and
-  relayer)
-- `packages/contracts/contracts/token_bridge/src/content_hash.nr` (Noir,
-  used by the L2 bridge — claim and withdraw content hashes, stealth tag,
-  stealth recipient hash, `DOMAIN_MAGIC`)
+- The Solidity portal implementation for both claim and withdraw content hashes.
+- The TypeScript hash helpers used by the gateway and relayer.
+- The Noir hash helpers used by the L2 bridge for claim and withdraw content hashes, the stealth tag,
+  the stealth recipient hash, and `DOMAIN_MAGIC`.
 - Any other Noir contract that recomputes the stealth tag / recipient
   hash for paylink-flavoured deposits
 
@@ -1304,8 +1271,7 @@ The wallet should retain enough state to self-sweep its own deposits
 without the gateway. Today: `viewingKeyNode` reconstructs every ephemeral
 key, which gives every nonce's `(sharedSecret, stealthTag, recipientHash,
 refundAddress, depositAddress)` deterministically. The pending
-self-recovery flow is `scanStealthDeposits` in
-`packages/l1-bridge/src/stealth.ts`.
+self-recovery flow is `scanStealthDeposits`.
 
 ### 7.4 Trust assumptions encoded in code
 
@@ -1392,7 +1358,7 @@ The TTL on responses bounds the user-visible failure window to
 ### 8.5 Bytecode rebuild rule
 
 The gateway loads `StealthDeposit` bytecode from the Forge artifact at
-startup. Any change to `StealthDeposit.sol` (or its dependencies, or
+startup. Any change to the `StealthDeposit` source, its dependencies, or the
 solc version) changes the init-code hash, which changes every CREATE2
 address. Procedure:
 
@@ -1455,14 +1421,10 @@ resolves them.
 
 - **`factory.computeAddress` and `factory.computeSalt` are unused in
   production.** Both gateway (`StealthAddressService`) and relayer
-  (`SweepManager`) compute the CREATE2 address purely off-chain via
-  `packages/l1-bridge/src/create2.ts` (with bytecode loaded from the
-  Forge artifact at startup). The on-chain view functions are only
-  exercised by tests — `packages/l1-bridge/test/StealthDeposit.t.sol`,
-  `packages/l1-bridge/test/integration.test.ts` ("should match
-  off-chain address with on-chain computeAddress"), and
-  `packages/backend/ens-gateway/test/e2e-anvil.test.ts` ("gateway
-  deposit address matches factory.computeAddress()") — where they
+  (`SweepManager`) compute the CREATE2 address purely off-chain, with bytecode loaded from the
+  Forge artifact at startup. The on-chain view functions are only
+  exercised by the `StealthDeposit` Solidity test, the L1 bridge integration test, and the gateway
+  Anvil end-to-end test. These tests
   serve as the on-chain reference that the off-chain
   prediction is asserted against. Decision required: either keep
   them as an on-chain specification and mismatch test for the
@@ -1659,7 +1621,7 @@ sequenceDiagram
 
 ---
 
-## 11. References
+## Sources
 
 - EIP-3668 (CCIP-Read): off-chain lookup with `OffchainLookup` revert.
 - ENSIP-10: wildcard resolution via `IExtendedResolver.resolve`.
@@ -1668,15 +1630,53 @@ sequenceDiagram
 - EIP-1014: CREATE2.
 - EIP-191: personal-sign prefix used by `resolveWithProof`.
 
-In-repo cross-references:
+Commit `be8b7d0b93cba9646a5e25a6031ea93fdd964d33` contains all components described in this retired document. The implementation links below use that revision.
 
-- `packages/l1-bridge/contracts/` — the four Solidity contracts (Resolver,
-  Factory, StealthDeposit, TokenPortal).
-- `packages/l1-bridge/src/{stealth,hash,create2,SweepManager}.ts` — the
-  off-chain crypto and sweep helpers used by both gateway and relayer.
-- `packages/contracts/contracts/token_bridge/src/{main,content_hash,config}.nr` —
-  the L2 bridge Noir contract.
-- `packages/backend/ens-gateway/src/` — gateway service.
-- `packages/backend/bridge-relayer/src/` — relayer service.
-- [`ens-resolution.md`](./ens-resolution.md) — Sepolia-specific ENS/CCIP-Read deployment notes.
-- [`tee-operations.md`](./tee-operations.md) — TEE signer operator runbook.
+### zk.money L1 and L2 bridge
+
+- [`ObsidionStealthResolver.sol`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/ObsidionStealthResolver.sol)
+- [`StealthDepositFactory.sol`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/StealthDepositFactory.sol)
+- [`StealthDeposit.sol`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/StealthDeposit.sol)
+- [`ObsidionTokenPortal.sol`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/ObsidionTokenPortal.sol)
+- [`EnrollmentPortal.sol`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/contracts/EnrollmentPortal.sol)
+- [CREATE2 helpers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/src/create2.ts)
+- [Stealth derivation and recovery helpers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/src/stealth.ts)
+- [Cross-chain hash helpers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/src/hash.ts)
+- [L1 SDK constants](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/src/constants.ts)
+- [`SweepManager`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/src/SweepManager.ts)
+- [L2 bridge entry points](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/contracts/contracts/token_bridge/src/main.nr)
+- [L2 cross-chain hash helpers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/contracts/contracts/token_bridge/src/content_hash.nr)
+- [L2 bridge configuration](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/contracts/contracts/token_bridge/src/config.nr)
+
+### zk.money ENS gateway
+
+- [`registerTag` route](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/routes/registerTag.ts)
+- [`resolve` route](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/routes/resolve.ts)
+- [`updateTag` route](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/routes/updateTag.ts)
+- [`StealthAddressService`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/services/StealthAddressService.ts)
+- [`SigningService`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/services/SigningService.ts)
+- [`SweepPoller`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/services/SweepPoller.ts)
+- [`IUserStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/stores/IUserStore.ts) and [`PgUserStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/stores/PgUserStore.ts)
+- [`IStealthAddressStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/stores/IStealthAddressStore.ts) and [`PgStealthAddressStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/stores/PgStealthAddressStore.ts)
+- [Registration verification helpers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/utils/register.ts)
+- [DNS name parsing](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/src/utils/dnsName.ts)
+
+### zk.money bridge relayer
+
+- [`BridgeService`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/BridgeService.ts)
+- [`JobQueue`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/JobQueue.ts)
+- [`L1Withdrawer`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/L1Withdrawer.ts)
+- [`L2Claimer`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/L2Claimer.ts)
+- [Relayer job workers](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/jobWorkers.ts)
+- [Incomplete-job recovery](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/recoverIncompleteJobs.ts)
+- [Relayer request schemas](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/validation/schemas.ts)
+- [`IRelayerStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/db/IRelayerStore.ts) and [`PgRelayerStore`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/bridge-relayer/src/db/PgRelayerStore.ts)
+
+### Tests and related documentation
+
+- [`StealthDeposit` Solidity tests](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/test/StealthDeposit.t.sol)
+- [L1 bridge integration tests](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/l1-bridge/test/integration.test.ts)
+- [ENS gateway Anvil end-to-end tests](https://github.com/aztec-labs-eng/obsidion-wallet/blob/be8b7d0b93cba9646a5e25a6031ea93fdd964d33/packages/backend/ens-gateway/test/e2e-anvil.test.ts)
+- [Decommission record](./DECOMMISSIONED.md)
+- [Sepolia ENS and CCIP-Read deployment notes](./ens-resolution.md)
+- [TEE signer operator runbook](./tee-operations.md)
