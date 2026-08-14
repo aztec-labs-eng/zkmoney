@@ -1,105 +1,133 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PublicClient } from "viem"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import type { PublicClient } from "viem"
 import { resolveAccountlessRequest } from "../src/features/requests/accountlessRequest"
 import {
   buildErc20TransferUri,
   buildErc20TransferUriWithoutAmount,
 } from "../src/features/requests/eip681"
 
-const L1_TOKEN = ("0x" + "aa".repeat(20)) as `0x${string}`
-const SIPA = ("0x" + "bb".repeat(20)) as `0x${string}`
-const REQUESTER_L2 = `0x${"2c".repeat(32)}`
+const SIPA = `0x${"aa".repeat(20)}`
+const CCIP_SIPA = `0x${"bb".repeat(20)}`
+const L2 = `0x${"cc".repeat(32)}`
+const TOKEN = `0x${"22".repeat(20)}`
 const FEE = 250_000n
 
-vi.mock(import("@obsidion/sdk"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  readDepositFee: vi.fn(async () => FEE),
-  resolveSipaAddress: vi.fn(async () => SIPA),
+const resolveSipaAddressMock = vi.fn(async (..._args: unknown[]) => CCIP_SIPA)
+const readDepositFeeMock = vi.fn(async (..._args: unknown[]) => FEE)
+
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  resolveSipaAddress: (...args: unknown[]) => resolveSipaAddressMock(...args),
+  readDepositFee: (...args: unknown[]) => readDepositFeeMock(...args),
 }))
 
-import { resolveSipaAddress } from "@obsidion/sdk"
-
-function tuple(): OxideEnvTuple {
-  return {
-    registry: "0x" + "cc".repeat(20),
-    ensDomain: "oxidestaging.eth",
-    token: L1_TOKEN,
-    l2Token: `0x${"1b".repeat(32)}`,
-    depositFeeStore: "0x" + "dd".repeat(20),
-  } as OxideEnvTuple
-}
-
-function packet(overrides: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
-  return {
-    requestId: `0x${"0a".repeat(32)}`,
-    requesterTag: "alice",
-    amountAtomic: 1_000_000n,
-    networkId: "0xrollup",
-    tokenAddress: `0x${"1b".repeat(32)}`,
-    tokenDecimals: 6,
-    requesterAddress: REQUESTER_L2,
-    ...overrides,
-  }
-}
+const tuple = {
+  token: TOKEN,
+  l2Token: `0x${"33".repeat(32)}`,
+  registry: `0x${"44".repeat(20)}`,
+  ensDomain: "sandbox.oxide",
+  depositFeeStore: `0x${"55".repeat(20)}`,
+} as OxideEnvTuple
 
 const resolved: RegistryTagResolution = {
   status: "resolved",
-  l2Address: REQUESTER_L2,
-  rollupId: "0xrollup",
+  l2Address: L2,
+  rollupId: "1",
   sipaStealthPublicKey: { x: 1n, y: 2n },
   xmtpAddress: null,
 }
 
-function deps(overrides: Partial<Parameters<typeof resolveAccountlessRequest>[1]> = {}) {
+function packet(over: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
   return {
-    tuple: tuple(),
+    requestId: `0x${"0a".repeat(32)}`,
+    requesterTag: "alice",
+    requesterAddress: L2,
+    amountAtomic: 1_000_000n,
+    networkId: "0xrollup",
+    tokenAddress: `0x${"1b".repeat(32)}`,
+    tokenDecimals: 6,
+    tokenSymbol: "BOLD",
+    ...over,
+  }
+}
+
+function deps(resolveRequester: () => Promise<RegistryTagResolution> = async () => resolved) {
+  return {
+    tuple,
     publicClient: {} as PublicClient,
-    resolveRequester: async () => resolved,
+    resolveRequester,
     chainId: 11155111,
-    ...overrides,
   }
 }
 
 describe("resolveAccountlessRequest", () => {
-  it("builds a fixed-amount URI carrying amount + fee", async () => {
-    const result = await resolveAccountlessRequest(packet(), deps())
+  beforeEach(() => {
+    resolveSipaAddressMock.mockClear()
+    readDepositFeeMock.mockClear()
+  })
+  it("uses the embedded SIPA and never CCIP-resolves", async () => {
+    const result = await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())
+    expect(resolveSipaAddressMock).not.toHaveBeenCalled()
     expect(result.sipaAddress).toBe(SIPA)
-    expect(result.feeAtomic).toBe(FEE)
     expect(result.grossAtomic).toBe(1_000_000n + FEE)
+    // Exact shape: a wallet needs the token, the chain and the amount, not just the address.
     expect(result.paymentUri).toBe(
-      `ethereum:${L1_TOKEN}@11155111/transfer?address=${SIPA}&uint256=${1_000_000n + FEE}`,
+      `ethereum:${TOKEN}@11155111/transfer?address=${SIPA}&uint256=${1_000_000n + FEE}`,
     )
-    expect(result.requesterL2Address).toBe(REQUESTER_L2)
-    expect(vi.mocked(resolveSipaAddress).mock.lastCall?.[2]).toBe("alice.oxidestaging.eth")
+    expect(result.tagWarning).toBeUndefined()
   })
 
-  it("builds an amountless URI for an any-amount link", async () => {
-    const result = await resolveAccountlessRequest(packet({ amountAtomic: 0n }), deps())
+  it("omits uint256 for an any-amount request", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA, amountAtomic: 0n }),
+      deps(),
+    )
     expect(result.grossAtomic).toBe(0n)
-    expect(result.paymentUri).toBe(`ethereum:${L1_TOKEN}@11155111/transfer?address=${SIPA}`)
+    expect(result.paymentUri).toBe(`ethereum:${TOKEN}@11155111/transfer?address=${SIPA}`)
   })
 
-  it("throws when the requester is unregistered or the address pin mismatches", async () => {
+  it("keeps the QR when the @tag no longer matches — the SIPA is the payee", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA }),
+      deps(async () => ({ status: "notFound" })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toMatch(/no longer registered/)
+  })
+
+  it("warns when the @tag resolves to a different account than the link pinned", async () => {
+    const result = await resolveAccountlessRequest(
+      packet({ sipaAddress: SIPA }),
+      deps(async () => ({ ...resolved, l2Address: `0x${"dd".repeat(32)}` })),
+    )
+    expect(result.sipaAddress).toBe(SIPA)
+    expect(result.tagWarning).toMatch(/no longer matches/)
+  })
+
+  it("times out a CCIP resolve that never settles", async () => {
+    resolveSipaAddressMock.mockImplementationOnce(() => new Promise(() => {}))
+    await expect(resolveAccountlessRequest(packet(), { ...deps(), timeoutMs: 10 })).rejects.toThrow(
+      /timed out/,
+    )
+  })
+
+  it("CCIP-resolves a legacy packet without a SIPA", async () => {
+    const result = await resolveAccountlessRequest(packet(), deps())
+    expect(resolveSipaAddressMock).toHaveBeenCalledOnce()
+    expect(result.sipaAddress).toBe(CCIP_SIPA)
+    expect(result.tagWarning).toBeUndefined()
+  })
+
+  it("fails closed on a legacy packet whose @tag is gone", async () => {
     await expect(
       resolveAccountlessRequest(
         packet(),
-        deps({ resolveRequester: async () => ({ status: "notFound" }) }),
+        deps(async () => ({ status: "notFound" })),
       ),
     ).rejects.toThrow(/no longer registered/)
-    await expect(
-      resolveAccountlessRequest(packet({ requesterAddress: `0x${"3d".repeat(32)}` }), deps()),
-    ).rejects.toThrow(/no longer matches/)
-  })
-
-  it("rejects when the SIPA resolve outlives the timeout", async () => {
-    vi.mocked(resolveSipaAddress).mockImplementationOnce(
-      () => new Promise(() => {}) as Promise<never>,
-    )
-    await expect(resolveAccountlessRequest(packet(), deps({ timeoutMs: 10 }))).rejects.toThrow(
-      /timed out/,
-    )
+    expect(resolveSipaAddressMock).not.toHaveBeenCalled()
   })
 })
 
@@ -107,14 +135,14 @@ describe("eip681", () => {
   it("formats transfer URIs", () => {
     expect(
       buildErc20TransferUri({
-        token: L1_TOKEN as never,
+        token: TOKEN as never,
         chainId: 1,
         to: SIPA as never,
         rawAmount: 42n,
       }),
-    ).toBe(`ethereum:${L1_TOKEN}@1/transfer?address=${SIPA}&uint256=42`)
+    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}&uint256=42`)
     expect(
-      buildErc20TransferUriWithoutAmount({ token: L1_TOKEN as never, chainId: 1, to: SIPA as never }),
-    ).toBe(`ethereum:${L1_TOKEN}@1/transfer?address=${SIPA}`)
+      buildErc20TransferUriWithoutAmount({ token: TOKEN as never, chainId: 1, to: SIPA as never }),
+    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}`)
   })
 })

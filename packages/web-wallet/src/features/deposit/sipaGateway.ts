@@ -95,6 +95,19 @@ export type DepositStage =
   | "confirming"
   | "done"
 
+/** Progress copy for each stage. Screens with their own wording override the keys they differ on. */
+export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
+  resolving: "Deriving your deposit address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
+  connecting: "Connecting your wallet",
+  minting: "Minting test tokens",
+  sending: "Sending from your wallet",
+  "awaiting-browser": "Approve the transfer in your browser",
+  confirming: "Waiting for L1 confirmation",
+  done: "Done",
+}
+
 export interface DepositAddress {
   /** The L1 SIPA address a sender funds. */
   address: Address

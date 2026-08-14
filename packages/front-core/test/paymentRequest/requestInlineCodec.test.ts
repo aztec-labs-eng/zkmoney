@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { encode as cborEncode } from "cbor-x"
+import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import {
   decodeRequestInline,
@@ -17,6 +17,7 @@ import {
 const REQUEST_ID_HEX = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS_HEX = `0x${"1b".repeat(32)}`
 const REQUESTER_ADDRESS_HEX = `0x${"2c".repeat(32)}`
+const SIPA_ADDRESS_HEX = `0x${"3d".repeat(20)}`
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
 function fullPacket(): RequestInlinePacket {
@@ -31,6 +32,7 @@ function fullPacket(): RequestInlinePacket {
     networkId: "aztec-sandbox",
     tokenAddress: TOKEN_ADDRESS_HEX,
     requesterAddress: REQUESTER_ADDRESS_HEX,
+    sipaAddress: SIPA_ADDRESS_HEX,
   }
 }
 
@@ -114,7 +116,22 @@ describe("requestInlineCodec", () => {
       expect(minEncoded.length).toBeLessThan(encodeRequestInline(fullPacket()).length)
     })
 
-    it("produces a URL-safe base64url fragment (no +/= chars)", () => {
+    it("round-trips a v3 packet with a 20-byte SIPA and lowercases mixed-case hex", () => {
+      const packet = {
+        ...minimalPacket(),
+        sipaAddress: SIPA_ADDRESS_HEX.toUpperCase().replace("0X", "0x"),
+      }
+      const encoded = encodeRequestInline(packet)
+      expect(decodeRequestInline(encoded).sipaAddress).toBe(SIPA_ADDRESS_HEX)
+      let b64 = encoded.replace(/-/g, "+").replace(/_/g, "/")
+      while (b64.length % 4) b64 += "="
+      const decoded = cborDecode(Buffer.from(b64, "base64"))
+      const format =
+        decoded instanceof Map ? decoded.get(1) : (decoded as Record<string, unknown>)["1"]
+      expect(format).toBe(3)
+    })
+
+    it("emits base64url (no +, /, =)", () => {
       expect(encodeRequestInline(fullPacket())).toMatch(/^[A-Za-z0-9_-]+$/)
     })
 
@@ -131,6 +148,7 @@ describe("requestInlineCodec", () => {
       expect(decoded.expiresAt).toBeUndefined()
       expect(decoded.tokenDecimals).toBeUndefined()
       expect(decoded.requesterAddress).toBeUndefined()
+      expect(decoded.sipaAddress).toBeUndefined()
     })
   })
 
@@ -178,7 +196,10 @@ describe("requestInlineCodec", () => {
     })
 
     it("accepts mixed-case hex on encode and decodes to lowercase", () => {
-      const packet = { ...minimalPacket(), requestId: REQUEST_ID_HEX.toUpperCase().replace("0X", "0x") }
+      const packet = {
+        ...minimalPacket(),
+        requestId: REQUEST_ID_HEX.toUpperCase().replace("0X", "0x"),
+      }
       expect(decodeRequestInline(encodeRequestInline(packet)).requestId).toBe(REQUEST_ID_HEX)
     })
 
@@ -204,6 +225,51 @@ describe("requestInlineCodec", () => {
     it("rejects a present-but-null requesterAddress (fail-closed)", () => {
       const entries = v3Entries()
       entries.set(11, null)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+    })
+  })
+
+  describe("v3 SIPA slot", () => {
+    function addressBytes(hex: string): Buffer {
+      return Buffer.from(hex.slice(2), "hex")
+    }
+
+    function v3WithSipa(): Map<number, unknown> {
+      const entries = v3Entries()
+      entries.set(12, addressBytes(SIPA_ADDRESS_HEX))
+      return entries
+    }
+
+    it("rejects a 32-byte field, short hex, or the zero address on encode", () => {
+      for (const bad of [TOKEN_ADDRESS_HEX, "0x12", `0x${"00".repeat(20)}`, "0xabcd"]) {
+        expect(() => encodeRequestInline({ ...minimalPacket(), sipaAddress: bad })).toThrow(
+          RequestEncodeError,
+        )
+      }
+    })
+
+    it("rejects a v3 fragment with a wrong-length or zero SIPA", () => {
+      for (const bad of [
+        Buffer.alloc(19, 1),
+        Buffer.alloc(21, 1),
+        Buffer.alloc(32, 1),
+        Buffer.alloc(20, 0),
+      ]) {
+        const entries = v3WithSipa()
+        entries.set(12, bad)
+        expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+      }
+    })
+
+    it("rejects a present-but-null SIPA (fail-closed)", () => {
+      const entries = v3WithSipa()
+      entries.set(12, null)
+      expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
+    })
+
+    it("rejects format 4 — SIPA rides on v3", () => {
+      const entries = v3WithSipa()
+      entries.set(1, 4)
       expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
     })
   })
@@ -318,7 +384,7 @@ describe("requestInlineCodec", () => {
 
     it("rejects an unknown key on a v3 fragment", () => {
       const entries = v3Entries()
-      entries.set(12, "surprise")
+      entries.set(13, "surprise")
       expect(() => decodeRequestInline(rawFragment([...entries]))).toThrow(RequestDecodeError)
     })
 

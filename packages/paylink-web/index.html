@@ -6,8 +6,17 @@
     <title>zk.money</title>
   </head>
   <body>
-    <!-- Placeholder landing page. Its real job for now is serving the
-         apple-app-site-association file so iOS opens paylinks (/claim, /request)
-         in the app. The paylink UI will replace this in a future paylink-web package. -->
+    <!-- Its real job is serving the apple-app-site-association file so iOS opens
+         paylinks (/claim, /request) in the app. Browsers land here instead: hop
+         to the web wallet, preserving the fragment (which never reaches any
+         server — only a client-side redirect can carry it). -->
+    <script>
+      // TODO: point at the wallet's real domain once DNS lands.
+      var WALLET = "https://wallet.zk.money"
+      if (location.hash) {
+        if (location.pathname === "/request") location.replace(WALLET + "/request" + location.hash)
+        else if (location.pathname === "/claim") location.replace(WALLET + "/link" + location.hash)
+      }
+    </script>
   </body>
 </html>
