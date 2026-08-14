@@ -121,7 +121,7 @@ describe("generateCardImage", () => {
         response_format: string
       }
       expect(body.model).toBe("grok-imagine-image-2.0")
-      expect(body.prompt).toContain('"honktheg00se"')
+      expect(body.prompt).toContain('"@honktheg00se"')
       expect(body.prompt).not.toContain("{handle}")
       expect(body.image.type).toBe("image_url")
       expect(body.image.url).toMatch(/^data:image\/png;base64,iVBOR/)
