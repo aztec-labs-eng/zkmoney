@@ -7,15 +7,23 @@ title: Google Sign-In on iOS
 
 The mobile app uses `react-native-app-auth` for Google OAuth on iOS. Sign-in runs through the OAuth authorization-code flow via `authorize()` (a browser-based redirect), not a native One Tap sheet.
 
-## Client ID
+## Client IDs
 
-A single Google OAuth iOS client ID is used:
+The mobile authorization request uses one Google OAuth iOS client ID:
 
 | Client ID | Type | Purpose |
 |-----------|------|---------|
 | `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` | iOS | Passed to `authorize()` as `clientId`. Becomes the JWT `aud` claim. |
 
-The code uses only the iOS client ID — there is no separate `webClientId`. Because the iOS client ID is the only `clientId` passed to `authorize()`, the returned `idToken` has `aud` = the iOS client ID. That aud hash must be registered in the email registry for verification to pass.
+The mobile code does not pass a separate `webClientId` to `authorize()`, so the returned `idToken` has `aud` = the iOS client ID. That audience must be allowed by `OidcKeyRegistry` for verification to pass.
+
+Deployment supports multiple Google audiences because other clients can receive tokens for the same paylink flow. Set the backend `GOOGLE_CLIENT_ID` (or its network-specific override) to a comma-separated list, normally the iOS and web OAuth client IDs:
+
+```dotenv
+GOOGLE_CLIENT_ID=<ios-client-id>,<web-client-id>
+```
+
+The deployer removes empty and duplicate entries, hashes each client ID, and registers each audience with `OidcKeyRegistry.add_aud`. To add an audience to an existing registry, run the OIDC JWK cron package's `script:update-aud` command.
 
 ## Google Cloud Console Setup
 
@@ -41,9 +49,10 @@ const result = await authorize({
     GOOGLE_IOS_CLIENT_ID.split(".")[0]
   }:/oauthredirect`,
   scopes: ["openid", "email"],
-  useNonce: false,
+  useNonce: true,
   additionalParameters: {
     nonce: nonceData.nonce,
+    ...(emailHint ? { login_hint: emailHint } : {}),
   },
 })
 ```
@@ -52,16 +61,15 @@ The returned `result.idToken` is the JWT consumed by the claim flow.
 
 ## Nonce Handling
 
-The custom `nonce` is passed through `additionalParameters` so it lands in the OAuth
-authorization request as-is (`useNonce: false` disables the library's own auto-generated
-nonce):
+The custom `nonce` is passed through `additionalParameters`, but `useNonce` must remain `true`. On iOS, RNAppAuth resolves the request nonce only when `useNonce` is true and always removes `nonce` from the remaining additional parameters. Setting `useNonce: false` therefore sends no nonce at all: Google omits the `nonce` claim and the zkJWT circuit fails while reading that claim.
 
 ```typescript
 const result = await authorize({
   // ...
-  useNonce: false,
+  useNonce: true,
   additionalParameters: {
     nonce: nonceData.nonce,
+    ...(emailHint ? { login_hint: emailHint } : {}),
   },
 })
 ```
@@ -74,13 +82,16 @@ jwt.nonce == poseidon2Hash([nonce_preimage, sender_address])
 
 The nonce is computed via `PaylinkService.computeNonce(preimage, address)` using `@zkpassport/poseidon2` (matches Noir stdlib's Poseidon2::hash).
 
-## Email Registry Interaction
+`login_hint` preselects the paylink's locked email address in Google's account chooser. It is a UX hint only: the returned token's email commitment is still checked before the claim can proceed.
 
-The email registry contract is provider-agnostic:
+## OIDC Key Registry Interaction
+
+`OidcKeyRegistry` is provider-agnostic:
+
 - **JWK allowlist**: Google's RSA signing keys (fetched from `googleapis.com/oauth2/v3/certs`). These are Google's keys, not ours. `JWKSyncService` handles this automatically.
-- **AUD allowlist**: Hashes of allowed client IDs. Only the `aud` value in the JWT needs to be registered.
+- **AUD allowlist**: Hashes of allowed client IDs. Every supported OAuth client ID must be registered with `add_aud`.
 
-Because the iOS client ID is the only `clientId` passed to `authorize()`, the JWT `aud` is the iOS client ID, so its aud hash must be registered in the email registry.
+Because the iOS client ID is the only `clientId` passed to the mobile `authorize()` call, the mobile JWT's `aud` is the iOS client ID. The comma-separated setting allows both the iOS and web audiences in the same registry.
 
 ## Dependencies
 

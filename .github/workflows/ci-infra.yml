@@ -63,7 +63,9 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
+        run: >-
+          scripts/deployctl infra plan --target staging --root account
+          --pr "${{ github.event.pull_request.number }}"
 
   plan-staging-app:
     name: Plan — Staging App
@@ -83,7 +85,9 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
+        run: >-
+          scripts/deployctl infra plan --target staging
+          --pr "${{ github.event.pull_request.number }}"
 
   plan-staging-desktop:
     name: Plan — Staging Desktop CDN
@@ -103,4 +107,6 @@ jobs:
           terraform_wrapper: false
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/tf-plan.sh ${{ github.job }} ${{ github.event.pull_request.number }}
+        run: >-
+          scripts/deployctl infra plan --target staging --root desktop
+          --pr "${{ github.event.pull_request.number }}"

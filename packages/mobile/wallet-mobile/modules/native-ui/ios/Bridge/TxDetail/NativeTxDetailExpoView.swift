@@ -243,6 +243,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             case "transferSent": return .transferSent
             case "transferReceived": return .transferReceived
             case "paylink": return .paylink
+            case "paidRequestLink": return .paidRequestLink
             default: return .transferSent
             }
         }()

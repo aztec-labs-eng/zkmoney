@@ -16,27 +16,28 @@ import {
   IssuedConnectStorage,
   PendingConnectBackStorage,
   RequestReceiver,
+  RequestStorage,
   TransactionStorage,
   TransferReceiver,
   XmtpInboxReceiverDriver,
+  createTagForwardResolver,
   flushPendingConnectBacks,
+  getActiveNetworkId,
   startRequestFulfillmentReconciler,
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
-import { WebStorageAdapter } from "../storage/WebStorageAdapter"
+import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createContactsByL2,
   createNodeAdapter,
   createRequestBindingResolver,
   createRequestStoreWrites,
-  createTagForwardResolver,
-  createTransactionStoreWrites,
   createTransferVerifier,
-  getRequestStorage,
   type TransferVerifierServices,
 } from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
@@ -46,6 +47,7 @@ import {
   setXmtpInboxState,
   setXmtpSender,
   setXmtpUiState,
+  withTimeout,
   type XmtpClientHandle,
 } from "./xmtpLifecycle"
 
@@ -60,7 +62,7 @@ async function createLeaderClient(
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
-  const storage = new WebStorageAdapter()
+  const storage = webStorage
   const client = await WebXmtpClient.create({
     msk,
     dbEncryptionKey,
@@ -72,7 +74,7 @@ async function createLeaderClient(
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage, services, config)
+    return await mountReceivePipeline(client, storage, services)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -85,7 +87,6 @@ async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
   services: () => TransferVerifierServices,
-  config: ReturnType<typeof getConfig>,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
@@ -102,12 +103,14 @@ async function mountReceivePipeline(
       else console.warn(message)
     },
   }
+  // The `{ log }` port shape some front-core helpers take, over the same console.warn sink.
+  const warnLog = { log: (message: string, ...args: unknown[]) => console.warn(message, ...args) }
 
   const contactStorage = ContactStorage.get()
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
-    // Reverse resolution is retired network-wide (mobile's gateway client is inert too):
-    // connect-back senders are added handle-only as pending-handshake rows.
+    // resolveByXmtp answers null: connect-back senders are added handle-only as
+    // pending-handshake rows.
     { resolveByXmtp: async () => null },
     { addOrMergeContact: (entry) => contactStorage.addOrMergeContact(entry) },
     receiverLogger,
@@ -118,23 +121,25 @@ async function mountReceivePipeline(
   // the driver only processes allowed/unknown conversations.
   const receiver = new TransferReceiver(
     createTransferVerifier(services),
-    createTagForwardResolver(),
+    // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
+    createTagForwardResolver(resolveTagForCommit),
     createContactsByL2(contactStorage),
-    createTransactionStoreWrites(TransactionStorage.get(storage)),
+    // TransactionStorage satisfies the receiver's write port directly.
+    TransactionStorage.get(storage),
     createNodeAdapter(() => services().wallet),
     receiverLogger,
   )
 
   // Binding- and verification-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(getRequestStorage(storage)),
+    createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
     createRequestBindingResolver(),
     TransactionStorage.get(storage),
   )
 
   // Flip pending request rows whose claimed fulfilment tx verifies later.
-  const stopReconciler = startRequestFulfillmentReconciler(getRequestStorage(storage))
+  const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get())
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
@@ -145,12 +150,12 @@ async function mountReceivePipeline(
     currentAccount: async () => {
       const identity = loadWalletIdentity()
       if (!identity) return null
-      return { tag: identity.handle, l2Address: identity.address, rollupId: config.network }
+      // rollupId is the rollup address published at boot; the driver stamps received rows with it.
+      return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
     },
     asyncStorage: storage,
-    // ponytail: no hintStore/poller on web — a block-not-yet-available transfer holds its
-    // conversation cursor and re-verifies each cycle until the receipt carries a block; wire the
-    // PendingReceiveHintPoller when receive-under-load matters.
+    // A block-not-yet-available transfer holds its conversation cursor and re-verifies each
+    // cycle until the receipt carries a block.
   })
 
   // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
@@ -164,21 +169,17 @@ async function mountReceivePipeline(
   const drain = driver
     .pollNow()
     .catch((err) => console.warn("[XmtpMount] catch-up drain failed", err))
-  void (async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      drain,
-      new Promise((resolve) => (timer = setTimeout(resolve, XMTP_CATCH_UP_TIMEOUT_MS))),
-    ])
-    clearTimeout(timer)
-    if (!disposed) setXmtpInboxState("ready")
-  })()
+  void withTimeout(drain, XMTP_CATCH_UP_TIMEOUT_MS, "xmtp catch-up drain")
+    .catch(() => {}) // a wedged drain flips "ready" anyway; it keeps running in the background
+    .then(() => {
+      if (!disposed) setXmtpInboxState("ready")
+    })
 
   // Drain the U8-queued connect-backs now that a client exists. Idempotent on the sharer's side.
   void flushPendingConnectBacks(
     PendingConnectBackStorage.get(storage),
     { sendConnectBack: (peer, content) => client.sendConnectBack(peer, content) },
-    { log: (message, ...args) => console.warn(message, ...args) },
+    warnLog,
   ).catch((err) => console.warn("[XmtpMount] connect-back flush failed", err))
 
   return {

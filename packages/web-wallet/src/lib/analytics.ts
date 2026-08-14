@@ -1,19 +1,11 @@
+/** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
-  | PXE_BOOT_EVENT
-  | ONBOARDING_EVENT
-  | ACTION_EVENT
-  | SEND_EVENT
-  | DEPOSIT_EVENT
-  | WITHDRAW_EVENT
-  | TX_TIMING_EVENT
-  | SCREENING_EVENT
-
-export type PXE_BOOT_EVENT = "pxe_boot_completed" | "pxe_boot_failed"
-
-/** Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry. */
-export type TX_TIMING_EVENT = "tx_timing"
-
-export type ONBOARDING_EVENT =
+  // ── PXE boot ──
+  | "pxe_boot_completed"
+  | "pxe_boot_failed"
+  // Per-tx phase timings (sync/sim/enclave/witgen/proving), from the sdk benchmark registry.
+  | "tx_timing"
+  // ── Onboarding funnel ──
   | "onboarding_started"
   | "onboarding_signin_completed"
   | "onboarding_account_created"
@@ -25,38 +17,24 @@ export type ONBOARDING_EVENT =
   | "onboarding_oxide_stage"
   | "onboarding_email_step"
   | "onboarding_completed"
-
-/** Screen-action failures, reported by useAsyncAction for any named action. */
-export type ACTION_EVENT = "action_failed"
-
-/** A Predicate verdict blocked a flow (`flow` prop only — never the address). */
-export type SCREENING_EVENT = "screening_blocked"
-
-/**
- * Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus the
- * amount range. The per-phase breakdown (sim/enclave/witgen/proving) rides tx_timing, flow "send".
- */
-export type SEND_EVENT = "send_submitted"
-
-/**
- * Withdraw funnel (ULT-503). The screen emits the first three; the last two ride the persisted
- * record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1 wait that
- * outlives the tab still reports on the next mount. `l1_wait_ms` (finalization-ready → finalized)
- * is the headline number.
- */
-export type WITHDRAW_EVENT =
+  // Screen-action failures, reported by useAsyncAction for any named action.
+  | "action_failed"
+  // A Predicate verdict blocked a flow (`flow` prop only — never the address).
+  | "screening_blocked"
+  // Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus
+  // the amount range. The per-phase breakdown (sim/enclave/witgen/proving) rides tx_timing.
+  | "send_submitted"
+  // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
+  // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1
+  // wait that outlives the tab still reports on the next mount. `l1_wait_ms` is the headline.
   | "withdraw_opened"
   | "withdraw_confirmed"
   | "withdraw_submitted"
   | "withdraw_finalization_ready"
   | "withdraw_finalized"
-
-/**
- * SIPA deposit funnel (ULT-502). The resolve pair times the address derivation; the publish pair
- * times the ZK resolution proof + sponsored broadcast behind it (the headline number). Stage laps
- * ride deposit_resolve_stage like onboarding_oxide_stage. No event ever carries the address.
- */
-export type DEPOSIT_EVENT =
+  // ── SIPA deposit funnel (ULT-502) ── The resolve pair times the address derivation; the
+  // publish pair times the ZK resolution proof + sponsored broadcast behind it (the headline
+  // number). Stage laps ride deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
   | "address_resolve_started"
   | "deposit_resolve_stage"
@@ -111,28 +89,33 @@ export function sessionId(): string {
   return id
 }
 
+/** Fire-and-forget POST; keepalive survives page unload. Analytics must never break the app. */
+function postJson(path: string, body: Record<string, unknown>): void {
+  try {
+    void fetch(`${analyticsUrl}${path}`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+  } catch {
+    // Never let analytics break the app.
+  }
+}
+
 /**
- * Fire-and-forget POST to the self-hosted zkmoney-api events table; keepalive survives page unload.
+ * Fire-and-forget POST to the self-hosted zkmoney-api events table.
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
   if (!analyticsEnabled()) return
-  try {
-    void fetch(`${analyticsUrl}/events`, {
-      method: "POST",
-      keepalive: true,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        event,
-        session_id: sessionId(),
-        platform: "web",
-        app_version: appVersion,
-        props,
-      }),
-    }).catch(() => {})
-  } catch {
-    // Analytics must never break the app.
-  }
+  postJson("/events", {
+    event,
+    session_id: sessionId(),
+    platform: "web",
+    app_version: appVersion,
+    props,
+  })
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
@@ -184,16 +167,7 @@ export interface PaylinkEvent {
  */
 export function firePaylinkEvent(event: PaylinkEvent) {
   if (!analyticsEnabled()) return
-  try {
-    void fetch(`${analyticsUrl}/paylink-events`, {
-      method: "POST",
-      keepalive: true,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...event, app_version: appVersion }),
-    }).catch(() => {})
-  } catch {
-    // Analytics must never break the app.
-  }
+  postJson("/paylink-events", { ...event, app_version: appVersion })
 }
 
 /** ms since the last call, or since creation: one call reads elapsed time, repeated calls lap a pipeline. */

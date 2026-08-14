@@ -17,31 +17,30 @@ import { createPublicClient } from "viem"
 import {
   ContractService,
   L1WithdrawalFinalizationReader,
-  loadClaimFpcPolicy,
   nextOperationId,
-  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  newWithdrawalLocalId,
   resolveWithdrawalWiring,
   WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
-import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 export function getWithdrawalStore(): WithdrawalStorage {
-  return WithdrawalStorage.get(new WebStorageAdapter())
+  return WithdrawalStorage.get(webStorage)
 }
 
 let trackerBoot: Promise<WithdrawalTrackingService | null> | undefined
@@ -92,33 +91,6 @@ export interface WithdrawDeps {
   screener: AddressScreener
 }
 
-/** ClaimFPC coordinates + the subscribe leg when the live FPC lacks one (see accountSetup.ts). */
-async function sponsorContext(deps: WithdrawDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
-  if (!fpcAddress)
-    throw new Error("No ClaimFPC on this network — sponsored withdrawals unavailable")
-  return {
-    fpcAddress,
-    fpcArtifact,
-    policy,
-    subscribe: await subscribeContext({
-      wallet: deps.wallet,
-      account: deps.account,
-      config: getConfig(),
-      fpcAddress,
-      fpcArtifact,
-    }),
-  }
-}
-
-function generateLocalId(): string {
-  const rand = Math.random().toString(36).slice(2, 10)
-  return `wdraw_${Date.now().toString(36)}_${rand}`
-}
-
 /**
  * Run a sponsored withdrawal end to end: seed the record pre-sign (a refresh
  * mid-prove finds it as in-flight), burn via the ClaimFPC batch, then
@@ -149,9 +121,9 @@ export async function submitSponsoredWithdrawal(
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await sponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps)
   const operationId = nextOperationId("withdraw")
-  const localId = generateLocalId()
+  const localId = newWithdrawalLocalId()
 
   await store.create({
     localId,
@@ -173,6 +145,7 @@ export async function submitSponsoredWithdrawal(
       { operationId, userAccount: deps.account },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage("submitting")
     const mined = await store.markMined(
       localId,

@@ -15,7 +15,7 @@ execution model, data integrity guarantees, and threat models.
 > stored `enabled_authenticators`. The current **alpha** account
 > ([`ObsidionAccountAlpha`](../../packages/contracts/contracts/alpha/alpha_account/src/main.nr))
 > is **non-modular**: it verifies the passkey signature **inline** and stores
-> `enabled_keys: Map<key_id, SinglePrivateImmutable<BoolNote>>` (`main.nr:50-54`). This doc has been
+> `enabled_keys: Map<key_id, SinglePrivateImmutable<BoolNote>>` (`main.nr:40-44`). This doc has been
 > updated to the `enabled_keys` model. The private-state conclusions (non-membership is
 > unprovable → no disable → keys are append-only → migrate on compromise) carry over **unchanged**,
 > because `enabled_keys` uses the exact same `SinglePrivateImmutable<BoolNote>` pattern. Where the
@@ -287,7 +287,7 @@ let is_enabled = storage.enabled_keys.at(key_id).get_note().boolean;  // Fails i
 ```
 
 > In the alpha account, `validate_normal` performs exactly the "check" step —
-> `storage.enabled_keys.at(key_id).get_note().boolean` (`main.nr:157`) — and the "disable" step is
+> `storage.enabled_keys.at(key_id).get_note().boolean` (`main.nr:208`) — and the "disable" step is
 > **deliberately absent** (there is `enable_key`, no `disable_key`). The analysis below is the
 > reason that design is sound.
 
@@ -358,7 +358,7 @@ fn validate(outer_hash: Field) -> bool {
 **The alpha account closes this attack class.** Signature verification is **inline** in the account
 contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup` —
 [`webauthn.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr),
-`main.nr:152-192`). There is no external, separately-upgradeable module whose `validate()` an
+`main.nr:201-243`). There is no external, separately-upgradeable module whose `validate()` an
 attacker could subvert: authorizing a normal/setup app-payload transaction requires a valid P-256
 signature over the payload. (Recovery and cancel are authenticated separately by **master-key
 knowledge**, not by a passkey or any upgradeable module — see [`README.md`](./README.md#recovery) —
@@ -411,7 +411,7 @@ When the PXE queries the node for nullifiers:
 For account contracts:
 
 - Every transaction runs `validate_normal`
-- Which reads `enabled_keys.at(key_id).get_note()` (`main.nr:157`)
+- Which reads `enabled_keys.at(key_id).get_note()` (`main.nr:208`)
 - PXE syncs and queries for this note's nullifier
 - Node sees repeated queries for the same nullifier
 - **Transactions from the same account can be linked** (though account address isn't revealed)
@@ -668,6 +668,9 @@ Users MUST understand:
    - This is similar to seed phrase compromise in traditional wallets
 
 ### Required Testing
+
+> **Status: not yet built.** None of the five tests below currently exists in
+> `packages/contracts` or `packages/sdk/test`. These tests are requirements, not current coverage.
 
 We MUST have comprehensive tests verifying that `ivsk` and `nsk` actually serve as defense layers:
 

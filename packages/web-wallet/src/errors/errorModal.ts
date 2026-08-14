@@ -18,7 +18,7 @@ export type ErrorModalPayload = {
   context?: string
 }
 
-let listener: ((payload: ErrorModalPayload | null) => void) | null = null
+let listener: ((payload: ErrorModalPayload) => void) | null = null
 // Buffers errors raised before `ErrorModalHost` mounts (early boot); flushed
 // on subscribe so they are not silently dropped.
 let pending: ErrorModalPayload[] = []
@@ -45,11 +45,7 @@ export function showReportableError(
   })
 }
 
-export function dismissErrorModal(): void {
-  listener?.(null)
-}
-
-export function subscribeErrorModal(l: (payload: ErrorModalPayload | null) => void): () => void {
+export function subscribeErrorModal(l: (payload: ErrorModalPayload) => void): () => void {
   listener = l
   for (const p of pending.splice(0)) l(p)
   return () => {

@@ -93,10 +93,14 @@ export interface SIPADepositRecord {
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
   /**
-   * Sender-wallet display identity, present only on self-initiated deposits
-   * (the device is also the sender, via a connected wallet). Third-party
-   * deposits have no sender identity — their first observable signal is the
-   * broadcast note.
+   * On-chain funding attribution, read from the token's `Transfer(to = sipa)`
+   */
+  fundingTxHash?: Hash
+  fundingFromAddress?: Address
+  /**
+   * Sender-wallet display identity: the connected wallet on self-initiated
+   * deposits, backfilled from `fundingFromAddress` on third-party ones once
+   * the funding transfer is observed.
    */
   walletName?: string
   walletAddress?: string

@@ -316,6 +316,22 @@
   .ww-onboard__brand {
     display: none;
   }
+  /* Request-link variant: the left panel is the payment surface, not decoration —
+     stack it above the card instead of hiding it. */
+  .ww-onboard--request {
+    flex-direction: column;
+  }
+  .ww-onboard--request .ww-onboard__brand {
+    display: block;
+    border-right: none;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .ww-onboard--request .ww-onboard__brand-inner {
+    padding: 24px;
+  }
+  .ww-onboard--request .ww-onboard-card {
+    min-height: 0;
+  }
   .ww-onboard__pane {
     padding: 16px 12px;
   }

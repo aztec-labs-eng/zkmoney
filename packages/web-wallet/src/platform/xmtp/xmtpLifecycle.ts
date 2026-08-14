@@ -8,34 +8,33 @@
  * the capability probe (browser genuinely can't run the client).
  */
 
-import type { IXmtpSender } from "@obsidion/front-core"
+import { RequestBroadcaster, type IXmtpSender } from "@obsidion/front-core"
+import { createExternalState } from "../../lib/externalState"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
 
-export const XMTP_LOCK_NAME = "xmtp-client"
+/** User-facing prose per unusable messaging state. The banner renders these; send paths throw them. */
+export const XMTP_STATE_COPY: Partial<Record<XmtpUiState, string>> = {
+  "another-tab": "Wallet open in another tab — messaging paused here",
+  unsupported: "Messaging isn't supported in this browser — contacts still work",
+  error: "Messaging couldn't start — it will retry when you return to this tab",
+}
+
+export function xmtpUnavailableMessage(state: XmtpUiState): string {
+  return XMTP_STATE_COPY[state] ?? "Messaging is still starting up — try again in a moment"
+}
+
+const XMTP_LOCK_NAME = "xmtp-client"
 
 /** Bound on leader client construction; on expiry the tab lands on "error" and frees the lock. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
 
 // ── Shared UI state (banner + screens read this; the lifecycle writes it) ────
 
-let uiState: XmtpUiState = "off"
-const uiListeners = new Set<() => void>()
-
-export function getXmtpUiState(): XmtpUiState {
-  return uiState
-}
-
-export function setXmtpUiState(next: XmtpUiState): void {
-  if (uiState === next) return
-  uiState = next
-  for (const listener of [...uiListeners]) listener()
-}
-
-export function subscribeXmtpUiState(listener: () => void): () => void {
-  uiListeners.add(listener)
-  return () => uiListeners.delete(listener)
-}
+const uiState = createExternalState<XmtpUiState>("off")
+export const getXmtpUiState = uiState.get
+export const setXmtpUiState = uiState.set
+export const subscribeXmtpUiState = uiState.subscribe
 
 // ── Inbox catch-up state (KTD-10) ────────────────────────────────────────────
 //
@@ -44,23 +43,10 @@ export function subscribeXmtpUiState(listener: () => void): () => void {
 
 export type XmtpInboxState = "idle" | "catching-up" | "ready"
 
-let inboxState: XmtpInboxState = "idle"
-const inboxListeners = new Set<() => void>()
-
-export function getXmtpInboxState(): XmtpInboxState {
-  return inboxState
-}
-
-export function setXmtpInboxState(next: XmtpInboxState): void {
-  if (inboxState === next) return
-  inboxState = next
-  for (const listener of [...inboxListeners]) listener()
-}
-
-export function subscribeXmtpInboxState(listener: () => void): () => void {
-  inboxListeners.add(listener)
-  return () => inboxListeners.delete(listener)
-}
+const inboxState = createExternalState<XmtpInboxState>("idle")
+export const getXmtpInboxState = inboxState.get
+export const setXmtpInboxState = inboxState.set
+export const subscribeXmtpInboxState = inboxState.subscribe
 
 // ── Live leader sender ───────────────────────────────────────────────────────
 //
@@ -76,6 +62,12 @@ export function setXmtpSender(next: IXmtpSender | null): void {
 
 export function getXmtpSender(): IXmtpSender | null {
   return xmtpSender
+}
+
+/** A RequestBroadcaster over the live leader sender, or null while this tab is not the leader. */
+export function getRequestBroadcaster(): RequestBroadcaster | null {
+  const sender = getXmtpSender()
+  return sender ? new RequestBroadcaster(sender) : null
 }
 
 // ── Capability probe ─────────────────────────────────────────────────────────
@@ -118,7 +110,7 @@ export interface XmtpLifecycleDeps {
   log?(message: string, ...args: unknown[]): void
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)

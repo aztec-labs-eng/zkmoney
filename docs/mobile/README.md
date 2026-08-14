@@ -8,8 +8,9 @@ in `packages/mobile/`), which enable the zk.money wallet to run natively on iOS 
 to bring full Aztec privacy features to mobile by replacing WASM-based components with native
 implementations via JSI.
 
-For build instructions, see [QUICK_START.md](./QUICK_START.md). For running the app against a
-local Oxide-backed sandbox, see [sandbox.md](./sandbox.md).
+For build instructions, see [QUICKSTART.md](./QUICKSTART.md). For the frozen v4 and current v5
+packages, see [generations.md](generations.md). For running the app against a local
+Oxide-backed sandbox, see [sandbox.md](./sandbox.md).
 
 ---
 
@@ -111,7 +112,7 @@ Not all packages require forking. We use these criteria to decide:
 
 | Package          | Fork? | Reason                                         | Documentation                             |
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
-| `foundation`     | Yes   | JSI async crypto, mobile logging               | [foundation.md](foundation.md)     |
+| `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [bb-rn-js.md](bb-rn-js.md)                 |
 | `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./PXE.md) |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [circuit-simulator.md](circuit-simulator.md)       |
@@ -144,7 +145,7 @@ These implement upstream interfaces without forking—injected into PXE at runti
 
 | Package                            | Upstream            | Documentation                         |
 | ---------------------------------- | ------------------- | ------------------------------------- |
-| [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [foundation.md](foundation.md) |
+| [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](FOUNDATION.md) |
 
 `@aztec/pxe` is consumed straight from upstream npm; proving-progress emits live in
 `@obsidion/aztec-react-native-prover`, `ObsidionWallet.sendTx`, and `ProvenTx.send`. See
@@ -158,6 +159,9 @@ These bridge the main workspace and mobile workspace:
 | ----------------------------------------------------------- | -------------------------------------------------- |
 | [`front-core-mobile`](../../packages/mobile/obsidion/front-core-mobile)         | Re-exports `@obsidion/front-core` with mobile deps |
 | [`sdk-mobile`](../../packages/mobile/obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
+| [`l1-contracts-mobile`](../../packages/mobile/obsidion/l1-contracts-mobile)     | Re-exports `@oxide/l1-contracts` with mobile deps  |
+
+The frozen v4 stack uses `foundation-v4`, `prover-mobile-v4`, and `sdk-mobile-v4`; see [generations.md](generations.md). `l1-contracts-mobile` is the current mobile L1 ABI wrapper.
 
 `@obsidion/proving-progress` (the root-workspace package) is consumed via `link:`
 directly from `wallet-mobile` and `aztec-react-native-prover`. It has no
@@ -167,30 +171,32 @@ environment-specific transitive deps, so a mobile wrapper isn't needed.
 
 ## How It Works
 
-The mobile PXE initialization wires in native prover, simulator, and store implementations:
+The current v5 PXE initialization selects the configured generation toolchain and uses a generation-prefixed store directory:
 
 ```typescript
 // wallet-mobile/app/_layout.tsx
 import { createLogger } from "@aztec/foundation/log"
-import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { generationStorePrefix, manifestCanonicalVersion } from "@obsidion/front-core"
 import { createStore } from "@obsidion/aztec-sqlite-store"
+import { getGenerationToolchain } from "../src/platform/generationToolchain"
 
-const simulator = new ACVMRNSimulator()
-const prover = new BBRNPrivateKernelProver(simulator)
+const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
 const storeLogger = createLogger("pxe:store:sqlite")
+const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
 const store = await createStore(
   "pxe_data",
-  { dataDirectory: currentNetwork.name },
+  { dataDirectory: genPrefix },
   storeLogger,
 )
+const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+const masterKeyProvider = new MobileMasterKeyProvider(authService)
 
-await initializePXE(prover, store, simulator)
+await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
 
-The app constructs the native prover, simulator, and store, then injects them into the shared PXE
-initialization flow. PXE itself comes straight from upstream npm — only the components we inject
-need mobile-specific implementations.
+The v4 path creates a v4 wallet and passes it to `initializePXE`. See [generations.md](generations.md)
+for both startup paths. PXE itself comes from upstream npm. The injected components provide the
+mobile implementations.
 
 ---
 
@@ -206,7 +212,8 @@ packages/mobile/
 │
 ├── aztec/                                # Aztec package forks
 │   ├── bb-rn.js/                         # @aztec/bb.js fork (JSI native)
-│   └── foundation/                       # @aztec/foundation fork
+│   ├── foundation/                       # @aztec/foundation fork
+│   └── foundation-v4/                    # Frozen v4 wrapper: native crypto with v4 types
 │
 ├── noir/                                 # Noir native modules
 │   ├── acvm_rn_js/                       # @aztec/noir-acvm_js replacement
@@ -218,7 +225,16 @@ packages/mobile/
 │   ├── aztec-sqlite-store/               # AztecAsyncKVStore impl
 │   ├── react-native-keys/                # Secure master key storage via JSI
 │   ├── front-core-mobile/                # Wrapper for @obsidion/front-core
-│   └── sdk-mobile/                       # Wrapper for @obsidion/sdk
+│   ├── l1-contracts-mobile/              # Wrapper for @oxide/l1-contracts
+│   ├── prover-mobile-v4/                 # Frozen v4 prover wrapper
+│   ├── sdk-mobile/                       # Wrapper for @obsidion/sdk
+│   └── sdk-mobile-v4/                    # Frozen v4 SDK wrapper
+│
+├── generations/
+│   └── v4/                               # Frozen Aztec 4.3.0 dependency snapshot
+│
+├── patches/
+│   └── react-native-passkey@3.4.0.patch  # Mobile passkey compatibility patch
 │
 ├── wallet-mobile/                        # Expo / React Native app
 │   ├── app/                              # Expo Router entrypoints
@@ -248,7 +264,13 @@ while shared Obsidion packages resolve to mobile wrappers:
       "@aztec/noir-noirc_abi": "workspace:*",
       "@aztec/bb.js": "workspace:*",
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
-      "@obsidion/sdk": "workspace:../obsidion/sdk-mobile"
+      "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
+      "@oxide/l1-contracts": "workspace:../obsidion/l1-contracts-mobile",
+      "zod": "^4.4.3",
+      "valtio": "2.1.8"
+    },
+    "patchedDependencies": {
+      "react-native-passkey@3.4.0": "patches/react-native-passkey@3.4.0.patch"
     }
   }
 }
@@ -280,10 +302,11 @@ See [metro-polyfills.md](metro-polyfills.md) for detailed documentation.
 
 | Document                                                | Description                                |
 | ------------------------------------------------------- | ------------------------------------------ |
-| [QUICK_START.md](./QUICK_START.md)                 | Build instructions and setup guide         |
+| [QUICKSTART.md](./QUICKSTART.md)                   | Build instructions and setup guide         |
+| [generations.md](generations.md)                   | Frozen v4 and current v5 packages           |
 | [metro-polyfills.md](metro-polyfills.md) | Metro config, resolvers, and Node.js mocks |
 | [bb-rn-js.md](bb-rn-js.md)                               | bb-rn.js JSI module and upstream diff      |
-| [foundation.md](foundation.md)                   | Foundation fork details                    |
+| [FOUNDATION.md](FOUNDATION.md)                   | Foundation fork details                    |
 | [sign-in-with-google.md](sign-in-with-google.md)     | Native Google Sign-In setup for iOS        |
 | [circuit-simulator.md](circuit-simulator.md)                     | Simulator fork and ACVMRNSimulator         |
 | [PXE.md](./PXE.md)                                 | Upstream PXE consumption + externalized proving-progress |

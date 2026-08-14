@@ -26,6 +26,25 @@ output "ecr_url" {
   value       = module.ecr.url
 }
 
+output "ecs_cluster_name" {
+  description = "The tier's ECS cluster — roll tooling resolves it from the facts bus."
+  value       = module.core.ecs_cluster_name
+}
+
+output "buildcache_url" {
+  description = "Registry buildcache repo, null on tiers that build from scratch. Its presence is what enables caching."
+  value       = one(module.ecr_buildcache[*].url)
+}
+
+output "backend_services" {
+  description = "The ECS services this tier runs, so deploy tooling asks Terraform rather than keeping its own list."
+  value = sort(compact([
+    "account-service",
+    var.enable_zkmoney_api ? "zkmoney-api" : "",
+    var.enable_oidc_jwk_cron ? "oidc-jwk-cron" : "",
+  ]))
+}
+
 output "bastion_instance_id" {
   description = "Connect via `aws ssm start-session --target <id>` to run rds-bootstrap.sh or ad-hoc psql."
   value       = module.bastion.instance_id
@@ -122,4 +141,14 @@ output "config_service_distribution_id" {
 output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
   value       = one(module.config_service[*].profiles_base_url)
+}
+
+output "account_service_url" {
+  description = "Stable account-service DNS, not the CloudFront domain."
+  value       = "https://${local.account_service_host}"
+}
+
+output "zkmoney_api_url" {
+  description = "Stable zkmoney-api DNS, not the CloudFront domain. Null unless the tier runs it."
+  value       = var.enable_zkmoney_api ? "https://${local.zkmoney_api_host}" : null
 }

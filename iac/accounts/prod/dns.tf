@@ -181,6 +181,16 @@ locals {
         "ns-1565.awsdns-03.co.uk.",
       ]
     }
+    # Zone lives in the oxide production account (oxide repo, aws/accounts/prod).
+    "oxide" = {
+      ttl = 300
+      records = [
+        "ns-476.awsdns-59.com.",
+        "ns-1054.awsdns-03.org.",
+        "ns-798.awsdns-35.net.",
+        "ns-1773.awsdns-29.co.uk.",
+      ]
+    }
   }
 }
 

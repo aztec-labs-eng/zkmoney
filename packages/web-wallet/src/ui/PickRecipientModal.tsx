@@ -4,6 +4,7 @@ import { useContactsDirectory } from "@obsidion/front-core"
 import {
   ContactRow,
   Icon,
+  PrimaryGradientButton,
   SearchResultRow,
   Toast,
   TopNavIconButton,
@@ -12,8 +13,8 @@ import {
 import { filterContacts } from "../features/contacts/contactsView"
 import { useInlineContactSearch } from "../features/contacts/useInlineContactSearch"
 
-/** Recipient picker for the Send / Request quick actions; routes into the contact pay flow, adding
- *  an unsaved @tag from the registry first. */
+/** Recipient picker for the Send / Request quick actions; L2 rows route into the contact pay
+ *  flow (adding an unsaved @tag from the registry first), L1 rows open contact detail. */
 export function PickRecipientModal({
   mode,
   onClose,
@@ -28,9 +29,10 @@ export function PickRecipientModal({
   const inline = useInlineContactSearch(contacts, query, refresh)
   const panel = inline.panel
 
-  const openContact = (id: string) => {
+  const openContact = (id: string, addressKind?: "aztec-l2" | "ethereum-l1") => {
     onClose()
-    navigate(`/contacts/${encodeURIComponent(id)}/${mode}`)
+    const base = `/contacts/${encodeURIComponent(id)}`
+    navigate(addressKind === "ethereum-l1" ? base : `${base}/${mode}`)
   }
 
   const addAndOpen = async (tag: string) => {
@@ -59,6 +61,37 @@ export function PickRecipientModal({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-16)" }}>
+          {mode === "request" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                padding: 16,
+                borderRadius: "var(--radius-16)",
+                background: "var(--surface-card)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Icon name="link" size={18} color="var(--accent-cyan)" />
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>Share a request link</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+                    Anyone with the link can pay you.
+                  </div>
+                </div>
+              </div>
+              <PrimaryGradientButton
+                title="Create request link"
+                buttonStyle="dark"
+                onClick={() => {
+                  onClose()
+                  navigate("/requests/new")
+                }}
+              />
+            </div>
+          )}
+
           <div
             style={{
               display: "flex",
@@ -129,7 +162,7 @@ export function PickRecipientModal({
                 name={c.name}
                 isL1={c.addressKind === "ethereum-l1"}
                 colors={avatarColors(c.tag)}
-                onClick={() => openContact(c.id)}
+                onClick={() => openContact(c.id, c.addressKind)}
               />
             ))}
             {filtered.length === 0 && panel.kind === "none" && (

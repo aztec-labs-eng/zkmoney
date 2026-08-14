@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   isRegistrationEscalated,
   useAccountContext,
   useAztecContext,
   useConfigValue,
-  type NameClaimResponse,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
   type XSessionCredential,
@@ -32,6 +31,7 @@ import {
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
   getPendingStore,
+  hasCustody,
   runDetectionTick,
 } from "./webRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
@@ -60,7 +60,7 @@ const subscribePendingStore = (onChange: () => void) => getPendingStore().onList
 
 /** A fresh op could help: no custody bookmark, escalation, a failed receipt, or expiry-scale age. */
 const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boolean =>
-  (record.userOpHash === undefined && record.attempt === undefined) ||
+  !hasCustody(record) ||
   isRegistrationEscalated(record, nowMs) ||
   record.receiptFailedHash !== undefined ||
   nowMs - record.startTime > PENDING_URGENCY_MS
@@ -83,11 +83,14 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
  */
 export function OnboardingScreen() {
   const { handle: routeHandle } = useParams()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
   const { createAccount, setObsidionAccount } = useAccountContext()
   const next = useNextRoute()
+  // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
+  const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
@@ -107,10 +110,8 @@ export function OnboardingScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
-  // The claim/FPC steps run after the account exists — thread the derived key
-  // material + the account-service claim between them.
+  // The claim/FPC steps run after the account exists — thread the derived key material between them.
   const keysRef = useRef<OnboardingKeys | undefined>(undefined)
-  const claimRef = useRef<NameClaimResponse | undefined>(undefined)
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
@@ -155,10 +156,9 @@ export function OnboardingScreen() {
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setHandle(session.handle)
-      const status = await getClaimStatus(session.handle, config)
+      const status = await getClaimStatus(session.handle)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed")
-        navigate(`/enter?handle=${encodeURIComponent(session.handle)}`, { replace: true })
+      if (status === "claimed") go(`/enter?handle=${encodeURIComponent(session.handle)}`)
       else setStep("passkey")
     }, "signin")
 
@@ -189,7 +189,6 @@ export function OnboardingScreen() {
 
   /** Route a claim outcome: custody unlocks the L2 step; pending is resumable, never failure copy. */
   const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
-    claimRef.current = outcome.claim
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
       setPendingReason(undefined)
@@ -234,15 +233,15 @@ export function OnboardingScreen() {
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    navigate("/", { replace: true })
+    go(next ?? "/")
   }
 
-  /** Terminal steering: clear the route pin so the landing tag input is editable. */
+  /** Drop a `/claim/:handle` pin so the landing tag input is editable. */
   const steerToLanding = () => {
     setPendingReason(undefined)
     setRetryStage("signin")
     setStep("landing")
-    navigate("/claim", { replace: true })
+    if (pathname.startsWith("/claim")) go("/claim")
   }
 
   /**
@@ -257,7 +256,7 @@ export function OnboardingScreen() {
     pinned: PendingRegistrationRecord,
   ): boolean => {
     if (outcome === "needs_recovery") {
-      navigate("/enter", { replace: true })
+      go("/enter")
       return true
     }
     if (outcome === "taken" || outcome === "failed") {
@@ -278,7 +277,7 @@ export function OnboardingScreen() {
     if (latest?.phase === "confirmed") {
       setPendingReason(undefined)
       const identity = loadWalletIdentity()
-      navigate(identity && identity.handle === latest.tag ? "/" : "/enter", { replace: true })
+      go(identity && identity.handle === latest.tag ? (next ?? "/") : "/enter")
       return true
     }
     return false
@@ -441,11 +440,11 @@ export function OnboardingScreen() {
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) navigate("/", { replace: true })
-      else navigate("/enter", { replace: true })
+      if (identity && identity.handle === record.tag) go(next ?? "/")
+      else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate])
+  }, [step, record, navigate, next])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -476,7 +475,7 @@ export function OnboardingScreen() {
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    navigate(next ?? "/", { replace: true })
+    go(next ?? "/")
   }
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
@@ -484,8 +483,7 @@ export function OnboardingScreen() {
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const openPending =
     record !== null && (record.phase === "submitted" || record.phase === "claiming")
-  const custodyHeld =
-    openPending && (record.userOpHash !== undefined || record.attempt !== undefined)
+  const custodyHeld = openPending && hasCustody(record)
   const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
   // gets the status check, not a retry that would visibly do nothing.
@@ -546,7 +544,7 @@ export function OnboardingScreen() {
           handle={routeHandle}
           busy={busy}
           onSignIn={signIn}
-          onEnter={() => navigate("/enter", { state: { next }, replace: true })}
+          onEnter={() => go("/enter")}
           onCancel={() => signInAbort.current?.abort()}
         />
       )}
@@ -562,8 +560,6 @@ export function OnboardingScreen() {
         <EmailStep
           handle={handle}
           busy={busy}
-          // Email capture has no backend yet — both CTAs advance identically.
-          // Wire it to a waitlist endpoint or drop the step before launch.
           onSubmit={() => {
             fireEvent("onboarding_email_step", { action: "submitted" })
             run(finishOnboarding, "finish")

@@ -6,8 +6,10 @@ import { useReceiveMoneyLink } from "../hooks/useReceiveMoneyLink"
 
 interface ReceiveMoneyLinkNativeProps {
   visible: boolean
-  /** Current wallet tag — becomes the "<tag>.zk.money" pay-to address. */
+  /** Raw registered tag ("" when unregistered — the mint is blocked). */
   userTag: string
+  /** Requester's L2 address, embedded in the link. */
+  requesterAddress?: string
   /** Dismiss the whole flow (back to the Receive page). */
   onClose: () => void
 }
@@ -20,8 +22,13 @@ interface ReceiveMoneyLinkNativeProps {
  * exposes a simple `visible` / `onClose` surface to the Receive page (mirrors
  * `ReceiveFromEthNative` / `SendFundsLinkNative`).
  */
-export function ReceiveMoneyLinkNative({ visible, userTag, onClose }: ReceiveMoneyLinkNativeProps) {
-  const flow = useReceiveMoneyLink({ userTag, visible, onClose })
+export function ReceiveMoneyLinkNative({
+  visible,
+  userTag,
+  requesterAddress,
+  onClose,
+}: ReceiveMoneyLinkNativeProps) {
+  const flow = useReceiveMoneyLink({ userTag, requesterAddress, visible, onClose })
 
   // absoluteFill overlay on the Receive page: when closed it MUST be
   // `pointerEvents="none"` so a stray "auto" doesn't swallow touches and freeze

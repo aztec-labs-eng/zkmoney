@@ -15,7 +15,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 16.3+** (with iOS 18.4+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
+- **Xcode 26.2+** ([required by Expo SDK 55](https://docs.expo.dev/versions/v55.0.0/#support-for-android-and-ios-versions); the app targets iOS 18.4)
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -36,13 +36,13 @@ sudo gem install cocoapods
 
 # Verify installations
 rustc --version  # Should be 1.89.0 or higher
-xcodebuild -version  # Should be 26.0 or higher
+xcodebuild -version  # Should be 26.2 or higher
 node --version  # Should be 20.10.0+
 pnpm --version  # Should be 9.14.4
 ```
 
-**Xcode 26+ note:** After `pod install`, patch `Pods/fmt/include/fmt/base.h` and set
-`FMT_USE_CONSTEVAL=0` to fix a compilation error with the `fmt` pod.
+**Newer Xcode note:** The Podfile applies the required `fmt` compatibility setting automatically
+during `pod install`; do not edit files under `Pods/` manually.
 
 ---
 
@@ -52,9 +52,9 @@ pnpm --version  # Should be 9.14.4
 
 ```bash
 cd ~/codes  # or your preferred directory
-git clone https://github.com/obsidionlabs/obsidion-wallet.git
+git clone https://github.com/aztec-labs-eng/obsidion-wallet.git
 cd obsidion-wallet
-git checkout main
+git checkout next
 ```
 
 ---
@@ -237,8 +237,8 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 3. Go to the **"Signing & Capabilities"** tab
 4. Configure signing:
    - **Team:** Select your Apple Developer Team
-   - **Bundle Identifier:** Change from `com.anonymous.walletmobile` to your unique ID (e.g.,
-     `com.yourcompany.walletmobile`)
+   - **Bundle Identifier:** Verify it is `xyz.obsidion.mobile` (the Google OAuth client and app
+     associations are configured for this identifier)
    - **Automatically manage signing:** ✅ Enabled
 
 #### 7.5 Verify Deployment Target
@@ -340,7 +340,7 @@ Once the app launches on your device:
 **Error: "Code signing failed"**
 
 - **Fix:** In Xcode, select your Apple Developer Team under "Signing & Capabilities"
-- **Fix:** Change Bundle ID to unique identifier (not `com.anonymous.*`)
+- **Fix:** Verify the Bundle Identifier is `xyz.obsidion.mobile`
 
 **Error: "CRS file not found"**
 
@@ -409,7 +409,7 @@ After initial setup, your daily workflow is:
 
 ```bash
 # 1. Pull latest changes
-git pull origin main
+git pull origin next
 
 # 2. Rebuild TypeScript if dependencies changed
 cd packages/mobile/wallet-mobile

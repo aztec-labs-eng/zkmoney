@@ -17,6 +17,7 @@ import {
   type ITokenTransferVerifier,
   type InboxConversation,
   type InboxMessage,
+  createTagForwardResolver,
   type PendingHintNodeLike,
   type ReceiveInput,
   type XmtpClientManagerLike,
@@ -24,8 +25,6 @@ import {
 import {
   createContactsByL2,
   createRequestStoreWrites,
-  createTagForwardResolver,
-  createTransactionStoreWrites,
   createTransferVerifier,
 } from "../src/platform/xmtp/adapters"
 
@@ -161,7 +160,7 @@ describe("web inbox — AE7 cursor catch-up", () => {
       okVerifier,
       tags,
       createContactsByL2(contacts),
-      createTransactionStoreWrites(txStorage),
+      txStorage,
       node,
     )
     const driver = XmtpInboxReceiverDriver.getOrCreate({
@@ -190,7 +189,7 @@ describe("web inbox — AE7 cursor catch-up", () => {
       okVerifier,
       tags,
       createContactsByL2(contactStoreFake([])),
-      createTransactionStoreWrites(txStorage),
+      txStorage,
       node,
     )
     expect((await receiver.processMessage(receiveInput())).status).toBe("accepted")
@@ -230,7 +229,7 @@ describe("createContactsByL2", () => {
       okVerifier,
       tags,
       createContactsByL2(contactStoreFake(entries)),
-      createTransactionStoreWrites(txStorage),
+      txStorage,
       node,
     )
     expect((await receiver.processMessage(receiveInput())).status).toBe("accepted")

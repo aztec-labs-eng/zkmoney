@@ -1,5 +1,9 @@
 import { Network } from "@obsidion/sdk"
-import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import {
+  DEFAULT_FPC_REFUEL_THRESHOLD,
+  l1ChainIdForNetwork,
+  OXIDE_ENV_PROFILES,
+} from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
@@ -8,8 +12,6 @@ import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
-  /** address-registry base URL — `/addresses/*` and, on sandbox, `/oxide/sandbox.json`. */
-  registryUrl: string
   /** The pointer URL ContractService resolves to the versioned address document. */
   addressRegistryUrl: string
   /**
@@ -25,6 +27,8 @@ export type WebWalletConfig = {
   rpId: string
   rpName: string
   l1RpcUrl: string
+  /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
+  fpcRefuelThreshold: bigint
   accountServiceUrl: string
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -220,7 +224,6 @@ export function loadConfig(
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
-    registryUrl,
     addressRegistryUrl:
       runtime.addressRegistryUrl ??
       env.VITE_ADDRESS_REGISTRY_URL ??
@@ -232,6 +235,10 @@ export function loadConfig(
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    // Whole fee-juice units (1 FJ = 1e18 wei).
+    fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
+      ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
+      : DEFAULT_FPC_REFUEL_THRESHOLD,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",

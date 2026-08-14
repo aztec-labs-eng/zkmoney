@@ -1,16 +1,28 @@
 import { describe, expect, it, vi } from "vitest"
 
-// The codec is the sdk's (fail-closed, own tests); here it just accepts a marker fragment.
-vi.mock("@obsidion/sdk", () => ({
+// The paylink codec is the sdk's (fail-closed, own tests); here it just accepts a marker
+// fragment. Partial mock — front-core (the request codec) imports the sdk for real.
+vi.mock(import("@obsidion/sdk"), async (importOriginal) => ({
+  ...(await importOriginal()),
   decodePaylinkInline: (fragment: string) => {
     if (fragment !== VALID) throw new Error("Invalid paylink link")
-    return {}
+    return {} as never
   },
 }))
 
 const VALID = "AaBb123-_"
 
+import { encodeRequestInline } from "@obsidion/front-core"
 import { pastedLinkRoute } from "../src/features/paylink/pastedLink"
+
+// A real v3 request fragment — the request codec is not mocked.
+const REQUEST_FRAGMENT = encodeRequestInline({
+  requestId: `0x${"0a".repeat(32)}`,
+  requesterTag: "alice",
+  amountAtomic: 1_000_000n,
+  networkId: "0xrollup",
+  tokenAddress: `0x${"1b".repeat(32)}`,
+})
 
 describe("pastedLinkRoute", () => {
   it("routes a mobile claim URL, a web link URL, and a bare fragment", () => {
@@ -23,7 +35,16 @@ describe("pastedLinkRoute", () => {
     }
   })
 
-  it("rejects text that does not decode as a paylink", () => {
+  it("routes a request URL and a bare request fragment to /request", () => {
+    for (const text of [
+      `https://paylink.zk.money/request#${REQUEST_FRAGMENT}`,
+      REQUEST_FRAGMENT,
+    ]) {
+      expect(pastedLinkRoute(text)).toBe(`/request#${REQUEST_FRAGMENT}`)
+    }
+  })
+
+  it("rejects text that decodes as neither", () => {
     for (const text of ["", "   ", "hello", "https://paylink.zk.money/claim#garbage", "#"]) {
       expect(pastedLinkRoute(text)).toBeNull()
     }

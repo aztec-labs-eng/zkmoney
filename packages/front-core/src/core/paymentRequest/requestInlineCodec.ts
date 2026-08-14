@@ -31,7 +31,11 @@ import { Buffer } from "buffer"
 /* -------------------------------------------------------------------------- */
 
 export interface RequestInlinePacket {
-  /** Join key minted by the requester; echoed on the fulfilled signal. */
+  /**
+   * Join key minted by the requester; echoed on the fulfilled signal. v3: the
+   * lowercase 0x-hex of a 254-bit BN254 field (32 raw bytes on the wire),
+   * aligning it with the transfer-log `reference` field. v1/v2: opaque text.
+   */
   requestId: string
   /** Requester's normalized Aztec tag — the payee. */
   requesterTag: string
@@ -51,16 +55,33 @@ export interface RequestInlinePacket {
    * is read as 6 by consumers.
    */
   tokenDecimals?: number
+  /**
+   * Requested token's L2 address (0x-hex). Required on encode (v3); absent only
+   * when decoding legacy v1/v2 links.
+   */
+  tokenAddress?: string
+  /**
+   * Requester's L2 address (0x-hex) — lets the payer pin the recipient against
+   * tag re-registration. Optional.
+   */
+  requesterAddress?: string
+  /**
+   * Self-broadcast L1 SIPA (0x-hex, 20 bytes). Optional on v3 so an accountless
+   * payer can paint the deposit QR from the fragment; absent packets resolve
+   * via CCIP at consume time.
+   */
+  sipaAddress?: string
 }
 
 /* -------------------------------------------------------------------------- */
 /*  Format / keys / sizes                                                     */
 /* -------------------------------------------------------------------------- */
 
-// The layout the encoder emits. v2 added the optional decimals key; decode still
-// accepts v1 (no decimals), whose amounts were always 6-dp.
-const FORMAT = 2
-const SUPPORTED_FORMATS = new Set<number>([1, 2])
+// The layout the encoder emits. v2 added the optional decimals key; v3 made
+// requestId a 32-byte field, added the token/requester L2 address keys, and
+// carries an optional 20-byte L1 SIPA. Decode still accepts v1/v2.
+const FORMAT = 3
+const SUPPORTED_FORMATS = new Set<number>([1, 2, 3])
 
 const KEY_FORMAT = 1
 const KEY_REQUEST_ID = 2
@@ -71,9 +92,12 @@ const KEY_NOTE = 6
 const KEY_EXPIRES_AT = 7
 const KEY_NETWORK_ID = 8
 const KEY_DECIMALS = 9
+const KEY_TOKEN_ADDRESS = 10
+const KEY_REQUESTER_ADDRESS = 11
+const KEY_SIPA_ADDRESS = 12
 
-/** Every key the current wire format knows. An unknown key fails closed. */
-const KNOWN_KEYS = new Set<number>([
+/** Every key a given wire format knows. An unknown key fails closed. */
+const KNOWN_KEYS_LEGACY = new Set<number>([
   KEY_FORMAT,
   KEY_REQUEST_ID,
   KEY_REQUESTER_TAG,
@@ -84,9 +108,18 @@ const KNOWN_KEYS = new Set<number>([
   KEY_NETWORK_ID,
   KEY_DECIMALS,
 ])
+const KNOWN_KEYS_V3 = new Set<number>([
+  ...KNOWN_KEYS_LEGACY,
+  KEY_TOKEN_ADDRESS,
+  KEY_REQUESTER_ADDRESS,
+  KEY_SIPA_ADDRESS,
+])
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
 const AMOUNT_BYTES = 16 // u128
+const FIELD_BYTES = 32 // BN254 field / L2 address
+const ETH_ADDRESS_BYTES = 20 // L1 SIPA
+const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
 /* -------------------------------------------------------------------------- */
 /*  Errors                                                                    */
@@ -116,13 +149,21 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
   if (!packet.requestId) throw new RequestEncodeError("Missing requestId")
   if (!packet.requesterTag) throw new RequestEncodeError("Missing requesterTag")
   if (!packet.networkId) throw new RequestEncodeError("Missing networkId")
+  if (!packet.tokenAddress) throw new RequestEncodeError("Missing tokenAddress")
 
   const map = new Map<number, unknown>()
   map.set(KEY_FORMAT, FORMAT)
-  map.set(KEY_REQUEST_ID, packet.requestId)
+  map.set(KEY_REQUEST_ID, hexToFieldBytes(packet.requestId))
   map.set(KEY_REQUESTER_TAG, packet.requesterTag)
   map.set(KEY_AMOUNT, amountToBytes(packet.amountAtomic))
   map.set(KEY_NETWORK_ID, packet.networkId)
+  map.set(KEY_TOKEN_ADDRESS, hexToFieldBytes(packet.tokenAddress))
+  if (packet.requesterAddress !== undefined) {
+    map.set(KEY_REQUESTER_ADDRESS, hexToFieldBytes(packet.requesterAddress))
+  }
+  if (packet.sipaAddress !== undefined) {
+    map.set(KEY_SIPA_ADDRESS, hexToAddressBytes(packet.sipaAddress))
+  }
   if (packet.tokenSymbol !== undefined) map.set(KEY_TOKEN_SYMBOL, packet.tokenSymbol)
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
@@ -161,17 +202,31 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     throw new RequestDecodeError()
   }
 
+  const format = asUint(readRequired(decoded, KEY_FORMAT))
+  if (!SUPPORTED_FORMATS.has(format)) throw new RequestDecodeError()
+
+  const knownKeys = format >= 3 ? KNOWN_KEYS_V3 : KNOWN_KEYS_LEGACY
   for (const k of allKeys(decoded)) {
-    if (!KNOWN_KEYS.has(k)) throw new RequestDecodeError()
+    if (!knownKeys.has(k)) throw new RequestDecodeError()
   }
 
-  if (!SUPPORTED_FORMATS.has(asUint(readRequired(decoded, KEY_FORMAT)))) throw new RequestDecodeError()
-
   const packet: RequestInlinePacket = {
-    requestId: asString(readRequired(decoded, KEY_REQUEST_ID)),
+    requestId:
+      format >= 3
+        ? fieldBytesToHex(readRequired(decoded, KEY_REQUEST_ID))
+        : asString(readRequired(decoded, KEY_REQUEST_ID)),
     requesterTag: asString(readRequired(decoded, KEY_REQUESTER_TAG)),
     amountAtomic: bytesToAmount(asAmountBytes(readRequired(decoded, KEY_AMOUNT))),
     networkId: asString(readRequired(decoded, KEY_NETWORK_ID)),
+  }
+
+  if (format >= 3) {
+    packet.tokenAddress = fieldBytesToHex(readRequired(decoded, KEY_TOKEN_ADDRESS))
+    // Like decimals: a present-but-null address is malformed, not "absent".
+    const requesterAddress = readField(decoded, KEY_REQUESTER_ADDRESS)
+    if (requesterAddress !== undefined) packet.requesterAddress = fieldBytesToHex(requesterAddress)
+    const sipaAddress = readField(decoded, KEY_SIPA_ADDRESS)
+    if (sipaAddress !== undefined) packet.sipaAddress = addressBytesToHex(sipaAddress)
   }
 
   const tokenSymbol = readOptional(decoded, KEY_TOKEN_SYMBOL)
@@ -255,9 +310,36 @@ function bytesToAmount(b: Uint8Array): bigint {
 
 function asAmountBytes(value: unknown): Uint8Array {
   // Buffer is a Uint8Array subclass, so this also accepts cbor-x's Node output.
-  if (!(value instanceof Uint8Array) || value.length !== AMOUNT_BYTES) throw new RequestDecodeError()
+  if (!(value instanceof Uint8Array) || value.length !== AMOUNT_BYTES)
+    throw new RequestDecodeError()
   return value
 }
+
+/**
+ * Encode side: 0x-hex → `len` BE bytes, rejecting zero. `max` additionally bounds the value —
+ * the BN254 modulus for a field, nothing for an L1 address.
+ */
+function hexToBytes(hex: string, len: number, max?: bigint): Buffer {
+  if (!new RegExp(`^0x[0-9a-fA-F]{${len * 2}}$`).test(hex)) {
+    throw new RequestEncodeError("Invalid hex")
+  }
+  const v = BigInt(hex)
+  if (v === 0n || (max !== undefined && v >= max)) throw new RequestEncodeError("Out of range")
+  return Buffer.from(hex.slice(2), "hex")
+}
+
+/** Decode side: `len` BE bytes → lowercase 0x-hex. Fail-closed on length, zero, and `max`. */
+function bytesToHex(value: unknown, len: number, max?: bigint): string {
+  if (!(value instanceof Uint8Array) || value.length !== len) throw new RequestDecodeError()
+  const v = bytesToAmount(value)
+  if (v === 0n || (max !== undefined && v >= max)) throw new RequestDecodeError()
+  return `0x${Buffer.from(value).toString("hex")}`
+}
+
+const hexToFieldBytes = (hex: string) => hexToBytes(hex, FIELD_BYTES, BN254_FR_MODULUS)
+const fieldBytesToHex = (value: unknown) => bytesToHex(value, FIELD_BYTES, BN254_FR_MODULUS)
+const hexToAddressBytes = (hex: string) => hexToBytes(hex, ETH_ADDRESS_BYTES)
+const addressBytesToHex = (value: unknown) => bytesToHex(value, ETH_ADDRESS_BYTES)
 
 function asString(value: unknown): string {
   if (typeof value !== "string" || value.length === 0) throw new RequestDecodeError()

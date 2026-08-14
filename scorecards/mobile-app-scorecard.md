@@ -155,8 +155,9 @@ expected peak.
 1. Safety factor (headroom) measured
    1. **Value:** benchmarks exist, no gate
    2. **Status:** YELLOW
-   3. **Justification:** `benchmark/` and `docs/account/benchmark.txt` record proving times and gate
-      counts. But no per-release regression threshold turns a slowdown into a failing build.
+   3. **Justification:** `packages/mobile/wallet-mobile/benchmark/` and `packages/sdk/benchmark/`
+      record proving times and gate counts. No per-release regression threshold turns a slowdown
+      into a failing build.
 2. Presumed bottleneck is named and monitored
    1. **Value:** named, not monitored
    2. **Status:** RED

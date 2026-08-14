@@ -12,7 +12,7 @@ import {
   readResult,
   startAliveBeacon,
   X_RELAY_KEYS,
-} from "@/features/onboarding/xAuthRelay"
+} from "../src/features/onboarding/xAuthRelay"
 
 describe("xAuthRelay", () => {
   beforeEach(() => localStorage.clear())

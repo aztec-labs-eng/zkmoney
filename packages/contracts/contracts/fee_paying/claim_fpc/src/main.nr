@@ -19,9 +19,21 @@ use aztec::macros::aztec;
 /// rather than through new entrypoints, and each batched call is its own circuit, so a batch pays
 /// only for what it carries.
 ///
-/// ALL configuration is fixed at deployment (one PublicImmutable read per entrypoint). No admin,
-/// no setters: the FPC self-limits by its fee-juice funding, and constants change by deploying a
-/// new FPC.
+/// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No
+/// admin, no setters: the FPC self-limits by its fee-juice funding, and constants change by
+/// deploying a new FPC.
+///
+/// Config lives OUTSIDE the constructor so the address is deterministic (fixed salt + universal
+/// deploy + password hash as the only initializer arg) and computable before the oxide L1 side
+/// exists -- oxide's skim pool needs this address, and our config needs oxide's addresses, so one
+/// of the two had to become post-deploy. `configure` is a one-shot enable gated by a password:
+/// the constructor commits its hash, a private proof of the preimage authorizes the single
+/// `PublicImmutable` config write, and until it lands every entrypoint fails its config read.
+///
+/// Funding: oxide's portal skims deposits/withdrawals into an L1 pool; racers consume it for a
+/// bounty and deposit the skim through the canonical FeeJuicePortal to this address, with a
+/// public claim secret (oxide's manifest). `refuel` is the permissionless L2 leg: anyone may
+/// consume such a message, and the claimed juice pays for its own claim.
 #[aztec]
 pub contract ClaimFPC {
     use crate::config::{assert_call_whitelisted, ClassWitness, Config, PolicyMerkleProof};
@@ -42,11 +54,14 @@ pub contract ClaimFPC {
         note::note_getter_options::NoteGetterOptions,
         protocol::{
             address::{AztecAddress, EthAddress},
-            hash::poseidon2_hash_with_separator,
-            traits::ToField,
+            constants::FEE_JUICE_ADDRESS,
+            hash::{poseidon2_hash, poseidon2_hash_with_separator},
+            traits::{Serialize, ToField},
         },
         state_vars::{Owned, PrivateSet, PublicImmutable},
     };
+    use compressed_string::FieldCompressedString;
+    use fee_juice_interface::FeeJuice;
     use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
     use oxide_lib::recipient_commitment::compute_recipient_commitment;
     use sipa_broadcaster_contract::SIPABroadcaster;
@@ -79,15 +94,44 @@ pub contract ClaimFPC {
     #[abi(fpc_gas)]
     global CLAIM_FPC_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 800, l2_gas: 483700 };
 
+    /// What one `refuel` tx costs: its own circuit, the FeeJuice claim circuit (message-consumption
+    /// nullifier + enqueued `_increase_public_balance`), and the public balance write. A fixed
+    /// shape, so the literals are the measured whole-tx gas, pinned exactly by the sdk's
+    /// `claimFpcRefuel.test.ts` (simulated gas == this global == the measured gas table entry).
+    /// The cap this prices is also the most a griefer can burn per funding message into sequencer
+    /// fees, so it must stay well under the pool's minimum skim deposit.
+    #[abi(fpc_refuel_gas)]
+    global REFUEL_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 224, l2_gas: 659123 };
+
     #[storage]
     struct Storage<Context> {
+        password_hash: PublicImmutable<Field, Context>,
         config: PublicImmutable<Config, Context>,
         subscriptions: Owned<PrivateSet<SubscriptionNote, Context>, Context>,
     }
 
+    /// The only initializer arg, so the address commits to (class, salt, password hash) and nothing
+    /// else. The hash is public; the preimage is the operator secret that authorizes `configure`.
     #[external("public")]
     #[initializer]
-    fn constructor(config: Config) {
+    fn constructor(password_hash: Field) {
+        self.storage.password_hash.initialize(password_hash);
+    }
+
+    /// One-shot enable. Private so the password preimage never appears in calldata: a public check
+    /// would let a mempool observer front-run the reveal with a hostile config and brick this
+    /// (deterministic, one-config-ever) address. The enqueued self-call is the only writer of
+    /// `config`, and `PublicImmutable`'s initialization nullifier makes a second configure revert.
+    #[external("private")]
+    fn configure(password: str<31>, config: Config) {
+        let committed = self.storage.password_hash.read();
+        assert(password_hash_of(password) == committed, "invalid configure password");
+        self.enqueue(ClaimFPC::at(self.address)._configure(config));
+    }
+
+    #[external("public")]
+    #[only_self]
+    fn _configure(config: Config) {
         self.storage.config.initialize(config);
     }
 
@@ -228,6 +272,49 @@ pub contract ClaimFPC {
         self.context.end_setup();
 
         self.internal._dispatch_calls(calls);
+    }
+
+    /// Permissionless top-up: consume one skim-funding L1->L2 message (public secret, oxide's
+    /// manifest) and credit this FPC. No eligibility, no subscription -- the message content hash
+    /// binds (to = this FPC, amount), so the only possible effect is funding us, and the claimed
+    /// juice pays for its own claim (`claim_and_end_setup` credits non-revertibly during setup),
+    /// so this works exactly when it matters: with the FPC near empty.
+    ///
+    /// Top-of-stack like the sponsor entrypoints: wrapped in an account tx, the fee cap would
+    /// subsidize the wrapper's other calls. The cap is min(refuel overhead at config prices,
+    /// amount) -- never net-negative, and a griefer can burn at most the overhead cap of a
+    /// message into sequencer fees. Losing a claim race costs nothing: the duplicate message
+    /// nullifier drops the tx before any fee is charged.
+    #[external("private")]
+    #[allow_phase_change]
+    fn refuel(amount: u128, message_leaf_index: Field) {
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for refuel",
+        );
+        let config = self.storage.config.read();
+
+        let overhead_cap = overhead_max_fee(
+            REFUEL_OVERHEAD_GAS,
+            config.max_fee_per_da_gas,
+            config.max_fee_per_l2_gas,
+        );
+        let cap = if overhead_cap <= amount { overhead_cap } else { amount };
+        self.internal._assert_fee_within_max(cap);
+
+        // Races make stale proven refuels the common case; keep them out of the mempool.
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
+
+        self.context.set_as_fee_payer();
+        FeeJuice::at(FEE_JUICE_ADDRESS)
+            .claim_and_end_setup(
+                self.context.this_address(),
+                amount,
+                config.claim_secret,
+                message_leaf_index,
+            )
+            .call(self.context);
     }
 
     /// Proof-gated SIPA self-broadcast, dispatched as a BATCHED CALL rather than an entrypoint of
@@ -412,6 +499,11 @@ pub contract ClaimFPC {
         assert(max_possible_fee <= max_fee, "Gas settings exceed whitelist max_fee");
     }
 
+    #[contract_library_method]
+    fn password_hash_of(password: str<31>) -> Field {
+        poseidon2_hash(FieldCompressedString::from_string(password).serialize())
+    }
+
     /// Whether `user` holds a subscription note in THIS instance. Distinct from
     /// `get_subscription_uses`, whose 0 means either "no note" or "note exhausted until the next
     /// refill" -- a caller deciding between `subscribe_with_name_claim` and `sponsor` must not
@@ -439,5 +531,12 @@ pub contract ClaimFPC {
     #[external("utility")]
     unconstrained fn get_config() -> pub Config {
         self.storage.config.read()
+    }
+
+    /// Deploy-tooling idempotency: deployed-but-unconfigured instances answer false and every
+    /// entrypoint fails its config read until `configure` lands.
+    #[external("utility")]
+    unconstrained fn is_configured() -> pub bool {
+        self.storage.config.is_initialized()
     }
 }

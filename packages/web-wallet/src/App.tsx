@@ -7,6 +7,7 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   NameClaimStore,
+  RequestStorage,
   ObsidionCoreProvider,
   PendingConnectBackStorage,
   PredicateScreeningService,
@@ -31,6 +32,8 @@ import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/g
 import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
+import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
+import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
@@ -42,12 +45,13 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
-import { contactsWriteLock } from "./platform/storage/contactsLock"
-import { WebStorageAdapter } from "./platform/storage/WebStorageAdapter"
+import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
+import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
+import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 
 /**
@@ -58,7 +62,7 @@ import { SettingsScreen } from "./ui/screens/SettingsScreen"
  */
 function createAppServices() {
   const config = getConfig()
-  const storageAdapter = new WebStorageAdapter()
+  const storageAdapter = webStorage
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
@@ -70,6 +74,8 @@ function createAppServices() {
   // Cache of the L1 NameClaim artifacts that gate ClaimFPC eligibility; recoverable from the
   // Registry's log, so it is seeded here purely so later get() calls need no adapter.
   NameClaimStore.get(storageAdapter)
+  // P2P payment requests — the receiver writes and the request UI observe the same instance.
+  RequestStorage.get(storageAdapter, requestsWriteLock)
   return {
     config,
     storageAdapter,
@@ -114,8 +120,7 @@ function RegistrationDetectionMount() {
  * PXE boot gate + AccountProvider for every surface. Waits for the PXE and the
  * contract service, then mounts AccountProvider so onboarding, paylink and
  * wallet screens all drive the SAME front-core hooks as mobile (useAccount,
- * usePaylink, PaylinkService). The asset layer is deliberately NOT here — see
- * AssetGate.
+ * usePaylink, PaylinkService).
  */
 function AccountGate() {
   const { bootStatus, retryBoot } = usePxeBoot()
@@ -238,6 +243,14 @@ export function App() {
               {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
               <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
               <Route element={<AppShell />}>
+                {/* Payment-request link entry. The page itself sits outside AccountGate so
+                    the SIPA pay-QR paints before PXE is up; the accountless right pane
+                    nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
+                <Route path="request" element={<RequestLandingScreen />}>
+                  <Route element={<AccountGate />}>
+                    <Route index element={<OnboardingScreen />} />
+                  </Route>
+                </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
                   {/* Onboarding needs only useAccount — kept out of the asset layer. */}
@@ -262,6 +275,7 @@ export function App() {
                         <Route path="activity" element={<ActivityScreen />} />
                         <Route path="settings" element={<SettingsScreen />} />
                         <Route path="links/new" element={<NewLinkScreen />} />
+                        <Route path="requests/new" element={<NewRequestLinkScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
@@ -283,6 +297,10 @@ export function App() {
                       <Route path="link" element={<LinkViewScreen />} />
                     </Route>
                   </Route>
+                </Route>
+                {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}
+                <Route element={<OnboardingLayout />}>
+                  <Route path="*" element={<NotFoundScreen />} />
                 </Route>
               </Route>
             </Routes>

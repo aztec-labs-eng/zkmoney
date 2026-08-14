@@ -132,6 +132,8 @@ jobs:
             # ClaimFPC bakes the domain-owner pubkey immutably and the deployed
             # account-services don't expose it via /domain/info, so SSM is the only source.
             /obsidion/staging/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
+            # ClaimFPC's configure gate: deploy.ts fails closed via assertFpcPassword off-sandbox.
+            /obsidion/staging/deploy/ CLAIM_FPC_PASSWORD | a deploy scope that includes claimFpc will fail
         run: .github/scripts/fetch-deploy-params.sh
 
       # Restore the prior attempt's S3 checkpoint for this version (if any) so
