@@ -1,10 +1,10 @@
 import devServer from "@hono/vite-dev-server"
 import react from "@vitejs/plugin-react-swc"
-import { defineConfig, type PluginOption } from "vite"
+import { defineConfig, loadEnv, type PluginOption } from "vite"
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
 // served in-process by @hono/vite-dev-server on the same origin.
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     devServer({
@@ -19,6 +19,18 @@ export default defineConfig({
       // The monorepo holds several vite instances (sdk pins its own); the plugin's Plugin type
       // can resolve against a sibling instance, so pin it to this package's.
     }) as PluginOption,
+    {
+      // Crawlers require absolute URLs in index.html's OG tags, so its __SITE_ORIGIN__
+      // placeholder is filled at build time from VITE_SITE_ORIGIN (set per deployed
+      // environment, e.g. https://launch.staging.zk.money).
+      name: "og-site-origin",
+      transformIndexHtml: (html: string) =>
+        html.replaceAll(
+          "__SITE_ORIGIN__",
+          (loadEnv(mode, process.cwd(), "VITE_").VITE_SITE_ORIGIN || "http://localhost:3000")
+            .replace(/\/$/, ""),
+        ),
+    },
   ],
   // Prefer 3000 (the X OAuth app registers http://localhost:3000/api/auth/callback/twitter, and
   // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
@@ -43,4 +55,4 @@ export default defineConfig({
       "@aztec/bb.js > tslib",
     ],
   },
-})
+}))

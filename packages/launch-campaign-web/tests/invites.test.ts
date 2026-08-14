@@ -108,7 +108,8 @@ describe("GET /invite/:code", () => {
     const html = await res.text()
     expect(html).toContain("og:title")
     expect(html).toContain(`?invite=${link.code}`)
-    expect(html).not.toContain("og:image") // no OG service configured
+    // No OG service configured: the static site card stands in for the per-link card.
+    expect(html).toContain('property="og:image" content="http://localhost:3000/og.png"')
 
     const visits = backend.db.database
       .prepare('SELECT ip, user_agent, referer, accept_language, country, city FROM "invite_link_visit"')
