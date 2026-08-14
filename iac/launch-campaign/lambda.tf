@@ -7,7 +7,8 @@
 #   cd packages/launch-campaign-web && pnpm build:push-lambda
 
 locals {
-  push_lambda_zip = "${path.module}/../../packages/launch-campaign-web/dist-lambda/push-lambda.zip"
+  push_lambda_zip  = "${path.module}/../../packages/launch-campaign-web/dist-lambda/push-lambda.zip"
+  push_worker_name = "launch-campaign-push-worker-${var.environment}"
 }
 
 # The worker's static config as one JSON document, same cold-start merge as the API's secret
@@ -43,8 +44,8 @@ resource "aws_iam_role_policy" "push_lambda" {
       },
       {
         Effect   = "Allow"
-        Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "arn:aws:logs:*:*:*"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.push_lambda.arn}:*"
       },
       {
         Effect   = "Allow"
@@ -55,8 +56,14 @@ resource "aws_iam_role_policy" "push_lambda" {
   })
 }
 
+# Pre-created with retention so the role needs no logs:CreateLogGroup.
+resource "aws_cloudwatch_log_group" "push_lambda" {
+  name              = "/aws/lambda/${local.push_worker_name}"
+  retention_in_days = 30
+}
+
 resource "aws_lambda_function" "push_worker" {
-  function_name    = "launch-campaign-push-worker-${var.environment}"
+  function_name    = local.push_worker_name
   role             = aws_iam_role.push_lambda.arn
   runtime          = "nodejs22.x"
   handler          = "index.handler"
@@ -72,6 +79,8 @@ resource "aws_lambda_function" "push_worker" {
       CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.push_worker.arn
     }
   }
+
+  depends_on = [aws_cloudwatch_log_group.push_lambda]
 }
 
 resource "aws_lambda_event_source_mapping" "push" {
