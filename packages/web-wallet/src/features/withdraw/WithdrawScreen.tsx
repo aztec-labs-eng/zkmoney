@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
+  upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -28,6 +29,7 @@ import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack } from "../../ui/hooks"
+import { withdrawPrefillFromState } from "./withdrawNav"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
@@ -52,6 +54,7 @@ const STAGES: { key: WithdrawStage; label: string }[] = [
  */
 export function WithdrawScreen() {
   const navigate = useNavigate()
+  const location = useLocation()
   const back = useBack("/")
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -67,9 +70,11 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
-  const [recipient, setRecipient] = useState("")
+  const prefill = withdrawPrefillFromState(location.state)
+  const [recipient, setRecipient] = useState(prefill?.recipient ?? "")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
+  const recipientAlias = prefill?.alias
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -117,6 +122,13 @@ export function WithdrawScreen() {
       fireEvent("withdraw_submitted", {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
+      void upsertSavedL1WalletContact({
+        address: getAddress(recipient),
+        name:
+          prefill?.recipient && recipient.toLowerCase() === prefill.recipient.toLowerCase()
+            ? recipientAlias
+            : undefined,
       })
       setPhase("success")
     } catch (e) {
@@ -263,8 +275,8 @@ export function WithdrawScreen() {
               Withdrawal submitted
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once
-              the network finalizes — track it in Activity.
+              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once the
+              network finalizes — track it in Activity.
             </div>
           </div>
           <div

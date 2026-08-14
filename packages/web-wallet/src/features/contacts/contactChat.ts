@@ -14,6 +14,7 @@ import {
   type SIPADepositRecord,
   type SelectedContact,
   type Transaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 
 /** Chat identity for a stored contact. Pending-handshake rows have no payable address — they
@@ -39,6 +40,7 @@ export interface ContactChatSources {
   transactions?: Transaction[]
   requests?: PaymentRequest[]
   sipaDeposits?: SIPADepositRecord[]
+  withdrawals?: WithdrawalRecord[]
 }
 
 export function buildContactChat(
@@ -51,7 +53,7 @@ export function buildContactChat(
     {
       transactions: sources.transactions,
       requests: sources.requests,
-      bridge: { sipaDeposits: sources.sipaDeposits },
+      bridge: { sipaDeposits: sources.sipaDeposits, withdrawals: sources.withdrawals },
     },
     txUrl,
   )

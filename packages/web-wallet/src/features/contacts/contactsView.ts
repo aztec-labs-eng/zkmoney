@@ -6,6 +6,7 @@ import {
   contactRowFromEntry,
   isPaymentContactEntry,
   normalizeTag,
+  shortenAddressSm,
   type Contact,
   type ContactRow,
   type InlineResolveResult,
@@ -98,4 +99,25 @@ export function removeIdentityOf(entry: Contact): {
     addressKind: entry.addressKind,
     provider: entry.l1Wallet?.provider,
   }
+}
+
+const L1_PLACEHOLDER_NAME = "External Wallet"
+
+/** Detail-header copy for an L1 wallet, matching DS `ContactRow` (`isL1`). */
+export function l1ContactHeader(entry: Contact): { title: string; subtitle: string } {
+  const labelled = !!entry.name?.trim() && entry.name.trim() !== L1_PLACEHOLDER_NAME
+  const truncated = shortenAddressSm(entry.address)
+  if (labelled) return { title: entry.name.trim(), subtitle: truncated }
+  return { title: truncated, subtitle: "Ethereum wallet" }
+}
+
+/** Send/Request picker: L1 rows open detail (bridge CTAs), L2 rows open the pay rail. */
+export function recipientPickerPath(
+  id: string,
+  addressKind: ContactRow["addressKind"] | undefined,
+  mode: "send" | "request",
+): string {
+  const encoded = encodeURIComponent(id)
+  if (addressKind === "ethereum-l1") return `/contacts/${encoded}`
+  return `/contacts/${encoded}/${mode}`
 }
