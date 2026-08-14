@@ -1,5 +1,11 @@
-import { ContactStorage, isZeroAddress } from "@obsidion/front-core"
-import { isAddress, type Address } from "viem"
+import {
+  ContactStorage,
+  isZeroAddress,
+  upsertDepositL1WalletContact as persistDepositL1WalletContact,
+  upsertSavedL1WalletContact,
+  type UpsertDepositL1WalletContactParams,
+} from "@obsidion/front-core"
+import { isAddress } from "viem"
 
 import { asyncStorageAdapter } from "../adapters"
 import {
@@ -9,17 +15,10 @@ import {
   walletProviderSlug,
   walletProviderSlugByName,
 } from "../../wallet/wallets"
-import { logger } from "@/utils/logger"
 
-export interface UpsertDepositL1WalletContactParams {
-  address: string
-  walletId?: string | null
-  walletName?: string | null
-  walletImageUrl?: string | null
-  walletProvider?: string | null
-  lastUsedAt?: number
-}
+export { upsertSavedL1WalletContact }
 
+/** Resolve WalletConnect catalog metadata, then persist the deposit-attested row. */
 export async function upsertDepositL1WalletContact({
   address,
   walletId,
@@ -28,11 +27,6 @@ export async function upsertDepositL1WalletContact({
   walletProvider,
   lastUsedAt,
 }: UpsertDepositL1WalletContactParams): Promise<void> {
-  // A deposit funded by a token mint reports the zero address as its on-chain
-  // funder. The zero address passes viem's `isAddress`, so without this guard
-  // it would be persisted as a bogus "External Wallet" L1 contact (and then
-  // surface as "External Wallet" / "0x000…" on the deposit row, tx detail, and
-  // the contacts list). A mint has no wallet to save — skip it.
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider =
@@ -46,70 +40,14 @@ export async function upsertDepositL1WalletContact({
     wallet?.name ??
     (provider === UNKNOWN_PROVIDER_SLUG ? "External Wallet" : provider)
 
-  try {
-    const contactStorage = ContactStorage.get(asyncStorageAdapter)
-    await contactStorage.initialize()
-    await contactStorage.upsertL1WalletContact({
-      name: displayName,
-      address: address as Address,
-      provider,
-      walletId: walletId ?? undefined,
-      walletName: displayName,
-      imageUrl: imageUrl ?? undefined,
-      provenance: "deposit-attested",
-      avatar: imageUrl
-        ? {
-            type: "image",
-            url: imageUrl,
-          }
-        : undefined,
-      lastUsedAt,
-    })
-  } catch (err) {
-    logger.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
-  }
-}
-
-export interface UpsertSavedL1WalletContactParams {
-  address: string
-  /** User-typed "Wallet name" from the withdraw address form */
-  name?: string | null
-  lastUsedAt?: number
-}
-
-/**
- * Persist a manually-entered withdrawal recipient (provenance "saved-recipient")
- * so it reappears under "Recent" on the next withdrawal. The withdraw
- * recipient-picker derives its recents from these `l1WalletContacts` + past
- * deposits (see `recentWithdrawWallets` in app/(tabs)/index.tsx), so a named
- * wallet saved here surfaces next time. Sibling to
- * `upsertDepositL1WalletContact` (which writes deposit-attested entries).
- */
-export async function upsertSavedL1WalletContact({
-  address,
-  name,
-  lastUsedAt,
-}: UpsertSavedL1WalletContactParams): Promise<void> {
-  if (!isAddress(address) || isZeroAddress(address)) return
-
-  const displayName = name && name.trim() ? name.trim() : "External Wallet"
-
-  try {
-    const contactStorage = ContactStorage.get(asyncStorageAdapter)
-    await contactStorage.initialize()
-    await contactStorage.upsertL1WalletContact({
-      name: displayName,
-      address: address as Address,
-      provider: "manual",
-      walletName: displayName,
-      provenance: "saved-recipient",
-      // Marks the label user-chosen so future deposit-attested merges keep it.
-      userLabeled: displayName !== "External Wallet" ? true : undefined,
-      lastUsedAt: lastUsedAt ?? Date.now(),
-    })
-  } catch (err) {
-    logger.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
-  }
+  await persistDepositL1WalletContact({
+    address,
+    walletId,
+    walletName: displayName,
+    walletImageUrl: imageUrl,
+    walletProvider: provider,
+    lastUsedAt,
+  })
 }
 
 export interface UpdateSavedL1WalletContactParams {

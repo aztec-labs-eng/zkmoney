@@ -1,25 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
-const mockUpsertL1WalletContact = vi.fn()
-const mockInitialize = vi.fn()
-
-vi.mock("@obsidion/front-core", () => ({
-  ContactStorage: {
-    get: vi.fn(() => ({
-      initialize: mockInitialize,
-      upsertL1WalletContact: mockUpsertL1WalletContact,
-    })),
-  },
-  isZeroAddress: (value: string | undefined | null) => {
-    if (!value) return false
-    const hex = value.startsWith("0x") || value.startsWith("0X") ? value.slice(2) : value
-    return (hex.length === 40 || hex.length === 64) && /^0+$/.test(hex)
-  },
-}))
-
-vi.mock("viem", () => ({
-  isAddress: (address: string) => /^0x[a-fA-F0-9]{40}$/.test(address),
-}))
+import { beforeEach, describe, expect, it } from "vitest"
+import { ContactStorage, type IStorageAdapter } from "@obsidion/front-core"
 
 vi.mock("../../../src/platform/adapters", () => ({
   asyncStorageAdapter: {},
@@ -27,49 +7,70 @@ vi.mock("../../../src/platform/adapters", () => ({
 
 import { upsertDepositL1WalletContact } from "../../../src/platform/bridge/l1WalletContacts"
 
+class InMemoryStorage implements IStorageAdapter {
+  private store = new Map<string, string>()
+
+  async getItem(key: string): Promise<string | null> {
+    return this.store.get(key) ?? null
+  }
+
+  async setItem(key: string, value: string): Promise<void> {
+    this.store.set(key, value)
+  }
+
+  async removeItem(key: string): Promise<void> {
+    this.store.delete(key)
+  }
+
+  async clear(): Promise<void> {
+    this.store.clear()
+  }
+}
+
+const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
+
 describe("upsertDepositL1WalletContact", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    mockInitialize.mockResolvedValue(undefined)
-    mockUpsertL1WalletContact.mockResolvedValue(undefined)
+    ContactStorage.resetForTests()
+    ContactStorage.get(new InMemoryStorage())
   })
 
-  it("saves a deposit-attested L1 wallet contact with wallet metadata and avatar", async () => {
+  it("resolves WalletConnect catalog metadata before persisting", async () => {
     await upsertDepositL1WalletContact({
-      address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+      address: ADDR,
       walletId: "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369",
       walletName: "Rainbow",
       walletImageUrl: "https://example/rainbow.png",
       lastUsedAt: 1234,
     })
 
-    expect(mockInitialize).toHaveBeenCalled()
-    expect(mockUpsertL1WalletContact).toHaveBeenCalledWith({
+    const [entry] = await ContactStorage.get().getEntries()
+    expect(entry).toMatchObject({
       name: "Rainbow",
-      address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
-      provider: "rainbow",
-      walletId: "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369",
-      walletName: "Rainbow",
-      imageUrl: "https://example/rainbow.png",
-      provenance: "deposit-attested",
-      avatar: {
-        type: "image",
-        url: "https://example/rainbow.png",
+      address: ADDR,
+      l1Wallet: {
+        provider: "rainbow",
+        walletId: "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369",
+        walletName: "Rainbow",
+        imageUrl: "https://example/rainbow.png",
+        provenance: "deposit-attested",
+        lastUsedAt: 1234,
       },
-      lastUsedAt: 1234,
     })
   })
 
   it("strips the emoji from Rainbow's WalletConnect peer name", async () => {
     await upsertDepositL1WalletContact({
-      address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+      address: ADDR,
       walletName: "🌈 Rainbow",
       lastUsedAt: 1234,
     })
 
-    expect(mockUpsertL1WalletContact).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Rainbow", walletName: "Rainbow", provider: "rainbow" }),
-    )
+    const [entry] = await ContactStorage.get().getEntries()
+    expect(entry).toMatchObject({
+      name: "Rainbow",
+      l1Wallet: { walletName: "Rainbow", provider: "rainbow" },
+    })
   })
 
   it("ignores unknown or placeholder addresses", async () => {
@@ -78,7 +79,7 @@ describe("upsertDepositL1WalletContact", () => {
       walletName: "Rainbow",
     })
 
-    expect(mockUpsertL1WalletContact).not.toHaveBeenCalled()
+    expect(await ContactStorage.get().getEntries()).toEqual([])
   })
 
   it("does not persist a contact for a mint (zero-address funder)", async () => {
@@ -86,6 +87,6 @@ describe("upsertDepositL1WalletContact", () => {
       address: "0x0000000000000000000000000000000000000000",
     })
 
-    expect(mockUpsertL1WalletContact).not.toHaveBeenCalled()
+    expect(await ContactStorage.get().getEntries()).toEqual([])
   })
 })
