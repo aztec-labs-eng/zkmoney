@@ -9,6 +9,8 @@ How a user gets out of a stuck Aztec tx, and what alpha actually ships.
 
 - **Cancel** is a paid, on-chain race: the wallet submits a competing tx that
   shares the original's `tx_nonce`, so only one of the pair can mine.
+- Sends, withdrawals, and paylink-creation transactions are all cancellable. The wallet stores the
+  data needed to rebuild each same-nonce replacement.
 - **Speed Up** is the same primitive applied to a tx that does real work (a
   bumped-fee re-submit of the original payload) instead of a no-op cancel.
 - For alpha, only **Cancel** is exposed in the iOS app. The SDK speed-up
@@ -48,7 +50,7 @@ pub fn push_tx_nullifier_if_cancellable(
             [tx_nonce],
             DOM_SEP__TX_NULLIFIER,
         );
-        context.push_nullifier(tx_nullifier);
+        context.push_nullifier_unsafe(tx_nullifier);
     }
 }
 ```
@@ -90,10 +92,10 @@ in fence-precedence order before classifying.
 protected override cancellableTransactions = true
 ```
 
-Every wallet-originated runtime tx pushes the nullifier. `entrypoint_setup`
-is force-set `cancellable=false` defensively (the cancel nullifier path is
-unreachable on a setup tx anyway). Account-deployment and admin-path
-`node.sendTx` callers are out of scope.
+Normal sends, withdrawals, and paylink creation use `cancellable=true` and
+push the nullifier. `entrypoint_setup` uses `cancellable=false` because the
+cancel nullifier path is unreachable on a setup tx. Account-deployment and
+administrative `node.sendTx` callers are out of scope.
 
 ### Dedicated `entrypoint_cancel`
 
@@ -131,24 +133,38 @@ Three properties make this cheap:
 Speed Up does NOT use this entrypoint — it executes real work, so it goes
 through the regular `entrypoint` with the same payload + bumped fee.
 
-### `PendingTxStore` — the persistence backbone
+### `PendingTxStore` — pending transaction storage
 
 To rebuild a cancel tx after a cold launch, the wallet needs the original's
 `tx_nonce`, fee setup call, fee options, and execution payload. These are
-persisted by `PendingTxStore` keyed by `txHash`:
+defined by the SDK's canonical record type and persisted by front-core's
+`PendingTxStore`, which implements the SDK persistence interface and keys records by `txHash`:
 
 ```typescript
-// packages/front-core/src/core/services/pending-tx/PendingTxStore.ts
+// packages/proving-progress/src/race.ts
+export type TxKind =
+  | "send"
+  | "withdraw"
+  | "paylink-create"
+  | "paylink-claim"
+  | "paylink-refund"
+  | "cancel"
+  | "speedup"
+
+// packages/sdk/src/obsidion/pending/types.ts
+import type { TxKind } from "@obsidion/proving-progress"
+
 interface PendingTxRecord {
   txHash: string
-  txNonce: Fr               // load-bearing — produces the colliding nullifier
+  txNonce: Fr               // required to produce the colliding nullifier
   from: AztecAddress
   executionPayload: ExecutionPayload
   feeOptions: FeeOptions
   feeSetupCall?: FunctionCall  // FPC fee setup snapshot for cancel rebuild
   expiresAtMs: number       // per-tx TTL, capped at MAX_TX_LIFETIME (24h)
   submittedAt: number
-  kind: "send" | "cancel" | "speedup"
+  kind: TxKind
+  paylinkCiphertext?: string
 }
 ```
 
@@ -285,11 +301,13 @@ brainstorm on 2026-05-06:
 - The "Speed Up" affordance leaks crypto-native mental models that conflict
   with the wallet's neo-bank UX target. Cancel survives because cancel maps
   to a real trad-finance intent ("I changed my mind"). Speed-up does not.
-- A future **auto-retry** feature is planned: the app will silently
-  generate a speed-up tx in the background right after the original, and
-  a backend service will resubmit it on the user's behalf if the original
-  isn't mined within ~2 minutes. The user never sees a fee multiplier or a
-  retry button.
+- A future **auto-retry** feature is planned: after the original finishes
+  proving, the app will silently prove a second tx with the same nonce and
+  payload but a higher fee, then send it to a backend for storage. The backend monitors
+  the mempool and broadcasts it only if the original remains unmined beyond
+  the configured delay (the original product sketch used 10 minutes). The
+  user never sees a fee multiplier or a retry button and is not asked for
+  Face ID again.
 
 The full UI surface — SwiftUI button + sheet, RN hook action, bridge
 fields, visibility flags, threshold constant — was removed in the
@@ -318,12 +336,14 @@ they don't get gardened away as orphan dead code.
 Out of scope for alpha, but the SDK keeps enough that the future feature
 should be a thin wrapper:
 
-1. After the user submits a tx, the app silently queues a speed-up
-   build/prove in the background using the same `proveSpeedUp` primitive
-   with a default multiplier (e.g. 2×).
-2. The proven speed-up tx is encrypted and shipped to a backend retry
-   service alongside the original tx hash and a "resubmit if unmined after
-   N seconds" policy.
+1. After the initial transaction finishes proving, the app silently calls
+   `proveSpeedUp` in the background with the same nonce and payload and a
+   default fee multiplier (e.g. 2×). It must not require another Face ID
+   prompt.
+2. The proven speed-up tx is encrypted and sent to a backend retry service
+   with the original tx hash and a "resubmit if unmined after N seconds"
+   policy. The earlier proposal used 10 minutes; the final delay has not been
+   set.
 3. If the original mines first, the backend drops the speed-up. If not,
    the backend submits the speed-up; the on-chain nullifier collision
    (the same primitive Cancel uses) ensures only one mines.
@@ -341,7 +361,7 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
 | Cancel nullifier emission        | `packages/contracts/contracts/alpha/lib/src/utils.nr` (`push_tx_nullifier_if_cancellable`) |
 | Cancel entrypoint                | `packages/contracts/contracts/alpha/alpha_account/src/main.nr` (`entrypoint_cancel`)       |
-| `cancellable=true` plumbing      | `packages/sdk/src/obsidion/alpha/account/ObsidionAccountEntrypoint.ts`                     |
+| `cancellable=true` handling      | `packages/sdk/src/obsidion/alpha/account/ObsidionAccountEntrypoint.ts`                     |
 | Cancel TS request builder        | `packages/sdk/src/obsidion/cancel/buildCancelTxRequest.ts`                                 |
 | `proveCancel` / `proveSpeedUp`   | `packages/sdk/src/obsidion/ObsidionWallet.ts`                                              |
 | Pending-tx persistence interface | `packages/sdk/src/obsidion/pending/types.ts`                                               |
