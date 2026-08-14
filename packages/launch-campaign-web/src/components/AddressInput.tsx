@@ -129,7 +129,7 @@ export function AddressInput({
           </button>
         )}
       </div>
-      {state.kind === "not-found" && <p className="lcw-field__error">Role not found</p>}
+      {state.kind === "not-found" && <p className="lcw-field__error">Address not eligible</p>}
       {state.kind === "error" && (
         <p className="lcw-field__error">
           Something went wrong checking this address. Edit it or paste again to retry.
