@@ -3,8 +3,7 @@ import react from "@vitejs/plugin-react-swc"
 import { defineConfig, type PluginOption } from "vite"
 
 // Local dev is plain `pnpm dev` (vite): the SPA with HMR, plus the whole backend (src/api/dev.ts)
-// served in-process by @hono/vite-dev-server on the same origin. Port 3000 is load-bearing: the
-// X OAuth app registers http://localhost:3000/api/auth/callback/twitter.
+// served in-process by @hono/vite-dev-server on the same origin.
 export default defineConfig({
   plugins: [
     react(),
@@ -21,7 +20,10 @@ export default defineConfig({
       // can resolve against a sibling instance, so pin it to this package's.
     }) as PluginOption,
   ],
-  server: { port: 3000, strictPort: true },
+  // Prefer 3000 (the X OAuth app registers http://localhost:3000/api/auth/callback/twitter, and
+  // BETTER_AUTH_URL defaults to that origin) but fall back to the next free port when it's taken;
+  // everything except the Sign in with X round trip works on the fallback.
+  server: { port: 3000 },
   // The eligibility prover worker (lib/eligibility/prover/worker.ts) pulls bb.js + noir_js, which
   // code-split; only the "es" worker format supports that.
   worker: { format: "es" },

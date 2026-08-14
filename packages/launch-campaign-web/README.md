@@ -18,8 +18,9 @@ Run dev with `DEBUG=zkmoney` so the backend's diagnostics (src/api/log.ts; curre
 pipeline: scheduling, the xAI round trip with timing, store writes) show in the terminal. Plain
 `pnpm dev` works too, just silently.
 
-Local development is plain `vite`, nothing else: one process, one port (3000, pinned because the X
-OAuth app registers the localhost callback), no second server and no CORS. `@hono/vite-dev-server`
+Local development is plain `vite`, nothing else: one process, one port (3000 preferred since the X
+OAuth app registers that localhost callback; a busy port falls back to the next free one, where
+everything but the Sign in with X round trip still works), no second server and no CORS. `@hono/vite-dev-server`
 mounts the backend (entry `src/api/dev.ts`, which loads `.env` itself) inside the Vite dev server:
 only `/api/*` and `/invite/:code` reach it (an inverted `exclude` regex in `vite.config.ts`), so
 Vite keeps serving the SPA, HMR and modules while API behavior matches production exactly, JSON
