@@ -13,7 +13,7 @@ name: Deploy Launch Campaign (Vercel)
 #   - `vercel-deploy` label    -> opts a draft PR into previews; re-adding the
 #                                 label re-triggers a deploy on any PR (the
 #                                 paths filter still applies)
-#   - `launch-campaign-dev` label -> same opt-in/re-trigger, and each preview
+#   - `launch-campaign-deploy-dev` label -> same opt-in/re-trigger, and each preview
 #                                 deploy of the PR is additionally aliased to
 #                                 launch.dev.zk.money (the dev tier; last
 #                                 labeled PR deployed wins). The label also runs
@@ -85,7 +85,7 @@ env:
   TEAM_SLUG: zkpassport
   # Dev-tier aliasing: previews of PRs carrying DEV_ALIAS_LABEL are re-pointed
   # to DEV_ALIAS_DOMAIN (must be attached to the Vercel project). "" disables.
-  DEV_ALIAS_LABEL: launch-campaign-dev
+  DEV_ALIAS_LABEL: launch-campaign-deploy-dev
   DEV_ALIAS_DOMAIN: launch.dev.zk.money
   # Reporting toggles ("true"/"false").
   GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
@@ -106,7 +106,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Code-only AWS deploy of the dev tier's Lambdas, gated on the same launch-campaign-dev label
+  # Code-only AWS deploy of the dev tier's Lambdas, gated on the same launch-campaign-deploy-dev label
   # as the domain alias. Assumes launch-campaign-ci-deploy-dev (iac/launch-campaign/oidc.tf) via
   # OIDC; the role can update and invoke the two functions and nothing else.
   deploy-backend-dev:
@@ -117,8 +117,8 @@ jobs:
     if: >-
       github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
       github.repository && contains(github.event.pull_request.labels.*.name,
-      'launch-campaign-dev') && (github.event.action != 'labeled' || github.event.label.name ==
-      'vercel-deploy' || github.event.label.name == 'launch-campaign-dev')
+      'launch-campaign-deploy-dev') && (github.event.action != 'labeled' || github.event.label.name ==
+      'vercel-deploy' || github.event.label.name == 'launch-campaign-deploy-dev')
     steps:
       - uses: actions/checkout@v4
         with:
@@ -182,7 +182,7 @@ jobs:
         (github.ref == 'refs/heads/main' && 'production' || github.ref == 'refs/heads/next' &&
         'staging')) || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
-    # vercel-deploy or launch-campaign-dev label opts them in; re-adding either
+    # vercel-deploy or launch-campaign-deploy-dev label opts them in; re-adding either
     # re-triggers a deploy, while additions of any other label do not. Fork PRs
     # get no secrets, so skip them instead of failing at vercel pull. The label
     # literals repeat DEV_ALIAS_LABEL because env isn't available in job-level
@@ -194,10 +194,10 @@ jobs:
       needs.deploy-backend-dev.result == 'skipped') &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'labeled' || github.event.label.name ==
-      'vercel-deploy' || github.event.label.name == 'launch-campaign-dev') &&
+      'vercel-deploy' || github.event.label.name == 'launch-campaign-deploy-dev') &&
       (!github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'vercel-deploy') ||
-      contains(github.event.pull_request.labels.*.name, 'launch-campaign-dev'))))
+      contains(github.event.pull_request.labels.*.name, 'launch-campaign-deploy-dev'))))
     steps:
       - uses: actions/checkout@v4
         with:
