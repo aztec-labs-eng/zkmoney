@@ -1,10 +1,10 @@
 variable "environment" {
-  description = "Which environment's zone this run shapes. Only dev for now: staging and prod DNS pre-date Terraform and stay unmanaged in their accounts."
+  description = "Which environment's zone this run shapes. Dev's zone was created here; staging's pre-dates Terraform and is adopted via terraform import (see README). Prod (apex zk.money) stays out until its campaign domains are decided."
   type        = string
 
   validation {
-    condition     = var.environment == "dev"
-    error_message = "environment must be \"dev\"; staging/prod zones are managed out-of-band."
+    condition     = contains(["dev", "staging"], var.environment)
+    error_message = "environment must be \"dev\" or \"staging\"; the prod zone is managed out-of-band."
   }
 }
 
@@ -21,21 +21,21 @@ variable "aws_profile" {
 }
 
 variable "launch_api_domain" {
-  description = "Hostname the launch-campaign API certificate covers, inside this zone. Null skips the certificate."
+  description = "Hostname the launch-campaign API certificate covers, inside this zone. Null uses the per-env default (api.launch.<env>.zk.money); an empty string skips the certificate."
   type        = string
-  default     = "api.launch.dev.zk.money"
+  default     = null
 }
 
 variable "launch_cdn_domain" {
-  description = "Hostname of the OG-image CDN (CloudFront), inside this zone; its certificate is provisioned in us-east-1 as CloudFront requires. Null skips the certificate."
+  description = "Hostname of the OG-image CDN (CloudFront); its certificate is provisioned in us-east-1 as CloudFront requires. Null uses the per-env default (cdn.launch.<env>.zk.money); an empty string skips the certificate."
   type        = string
-  default     = "cdn.launch.dev.zk.money"
+  default     = null
 }
 
 variable "launch_web_domain" {
-  description = "Hostname of the Vercel-hosted launch-campaign front end, inside this zone. Null skips the record."
+  description = "Hostname of the Vercel-hosted launch-campaign front end. Null uses the per-env default (launch.<env>.zk.money); an empty string skips the record."
   type        = string
-  default     = "launch.dev.zk.money"
+  default     = null
 }
 
 variable "launch_web_vercel_target" {

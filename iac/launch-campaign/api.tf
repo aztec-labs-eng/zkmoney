@@ -181,8 +181,8 @@ resource "aws_lambda_permission" "api_gateway" {
 # account where iac/dns hasn't applied yet). Without a zone, point the domain's CNAME at the
 # api_custom_domain_target output.
 locals {
-  default_api_domains = { dev = "api.launch.dev.zk.money" }
-  managed_zone_names  = { dev = "dev.zk.money" }
+  default_api_domains = { dev = "api.launch.dev.zk.money", staging = "api.launch.staging.zk.money" }
+  managed_zone_names  = { dev = "dev.zk.money", staging = "staging.zk.money" }
 
   api_domain = var.api_domain == "" ? null : (
     var.api_domain != null ? var.api_domain : lookup(local.default_api_domains, var.environment, null)

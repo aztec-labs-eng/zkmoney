@@ -27,7 +27,7 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API (e.g. api.campaign.zk.money); the Vercel rewrite targets it. Null uses the per-env default (dev: api.launch.dev.zk.money; none for staging/prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
+  description = "Custom domain for the campaign API; the Vercel rewrite targets it. Null uses the per-env default (dev/staging: api.launch.<env>.zk.money; none for prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
@@ -39,7 +39,7 @@ variable "api_certificate_arn" {
 }
 
 variable "cdn_domain" {
-  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Null uses the per-env default (dev: cdn.launch.dev.zk.money; none for staging/prod, which skips the CDN). An empty string skips it even where a default exists."
+  description = "Custom domain for the OG-image CDN (CloudFront in front of the bucket). Null uses the per-env default (dev/staging: cdn.launch.<env>.zk.money; none for prod, which skips the CDN). An empty string skips it even where a default exists."
   type        = string
   default     = null
 }
@@ -51,7 +51,7 @@ variable "cdn_certificate_arn" {
 }
 
 variable "dns_zone_id" {
-  description = "Route 53 zone holding api_domain's alias record. Null looks up the Terraform-managed zone where one exists (dev: dev.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
+  description = "Route 53 zone holding the api_domain/cdn_domain alias records. Null looks up the Terraform-managed zone where one exists (dev/staging: <env>.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
   type        = string
   default     = null
 }

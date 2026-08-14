@@ -6,7 +6,7 @@
 # looked up, -var cdn_domain="" opts out.
 
 locals {
-  default_cdn_domains = { dev = "cdn.launch.dev.zk.money" }
+  default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }
 
   cdn_domain = var.cdn_domain == "" ? null : (
     var.cdn_domain != null ? var.cdn_domain : lookup(local.default_cdn_domains, var.environment, null)
