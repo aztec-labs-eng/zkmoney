@@ -13,6 +13,8 @@ on:
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
+  # Tick the roots to apply, or tick none to apply whatever `detect` resolves — which on a
+  # dispatch is every staging root, since there is no diff to narrow it. Prod needs its tick.
   workflow_dispatch:
     inputs:
       accounts_nonprod: { description: "Apply iac/accounts/nonprod", type: boolean, default: false }
@@ -55,9 +57,13 @@ jobs:
     # `staging` restricts deployments to next / rc-* / release/*. No required reviewers —
     # branch-gated, not human-gated.
     environment: staging
+    # The third clause is the tick-nothing dispatch: `detect` has no diff to read there, fails
+    # open to every flag, and the staging roots apply.
     if: >-
-      (github.event_name == 'push' && needs.detect.outputs.accounts_nonprod == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.accounts_nonprod)
+      (github.event_name == 'push' && needs.detect.outputs.accounts_nonprod == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.accounts_nonprod) || (github.event_name ==
+      'workflow_dispatch' && needs.detect.outputs.accounts_nonprod == 'true' &&
+      !(inputs.accounts_nonprod || inputs.staging_app || inputs.accounts_prod || inputs.prod_app))
     runs-on: ubuntu-latest
     concurrency:
       group: iac-apply-accounts-nonprod
@@ -85,8 +91,10 @@ jobs:
     needs: detect
     environment: staging
     if: >-
-      (github.event_name == 'push' && needs.detect.outputs.staging_app == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.staging_app)
+      (github.event_name == 'push' && needs.detect.outputs.staging_app == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.staging_app) || (github.event_name ==
+      'workflow_dispatch' && needs.detect.outputs.staging_app == 'true' && !(inputs.accounts_nonprod
+      || inputs.staging_app || inputs.accounts_prod || inputs.prod_app))
     runs-on: ubuntu-latest
     concurrency:
       group: iac-apply-staging-app
