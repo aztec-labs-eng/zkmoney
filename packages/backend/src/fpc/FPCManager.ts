@@ -526,7 +526,13 @@ export class FPCManager {
       ? { from: adminAddress, fee: { paymentMethod } }
       : { from: adminAddress }
 
-    const fpc = await this.fpcService.deployClaimFPC(adminAddress, password, config, deployOptions)
+    const fpc = await this.fpcService.deployClaimFPC(
+      adminAddress,
+      password,
+      config,
+      network,
+      deployOptions,
+    )
     logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
 
     const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)

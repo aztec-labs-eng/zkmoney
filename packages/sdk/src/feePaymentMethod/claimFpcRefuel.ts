@@ -22,9 +22,12 @@ import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
 export const CLAIM_FPC_SALT = new Fr(0x636c61696d5f6670635f7631n)
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
- * (FieldCompressedString), poseidon2-hashed. ASCII-only, at most 31 chars. */
+ * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
 export async function claimFpcPasswordHash(password: string): Promise<Fr> {
   const bytes = new TextEncoder().encode(password)
+  if (bytes.length === 0) {
+    throw new Error("ClaimFPC password must not be empty")
+  }
   if (bytes.length > 31) {
     throw new Error(`ClaimFPC password must be at most 31 bytes, got ${bytes.length}`)
   }

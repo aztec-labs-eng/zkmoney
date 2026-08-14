@@ -17,6 +17,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
+import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -306,6 +307,7 @@ export class FPCDeployer {
     deployerAddress: AztecAddress,
     password: string,
     config: unknown,
+    network: Network,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
@@ -314,6 +316,19 @@ export class FPCDeployer {
     const passwordHash = await claimFpcPasswordHash(password)
     const counterfactual = await getClaimFpcInstance(artifact, passwordHash)
     const fpcAddress = counterfactual.address
+
+    // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
+    // nothing. A divergence means the artifact, salt, or password moved — update
+    // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
+    // address with oxide before deploying.
+    const pin = CLAIM_FPC_ADDRESS_PINS[network]
+    if (pin && fpcAddress.toString() !== pin.address) {
+      throw new Error(
+        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
+          `address ${pin.address}`,
+      )
+    }
+
     const sendOptions = deployOptions || { from: deployerAddress }
 
     let instance = await this.wallet.node.getContract(fpcAddress)

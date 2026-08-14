@@ -50,6 +50,7 @@ import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
   L1_CHAIN_ID,
+  SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
 import { FPCDeployer } from "./fpc/FPCDeployer.js"
@@ -2183,7 +2184,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // and a sandbox chain is disposable).
       const claimFpcPassword =
         network === Network.SANDBOX && !process.env.CLAIM_FPC_PASSWORD
-          ? "sandbox-claim-fpc-password"
+          ? SANDBOX_CLAIM_FPC_PASSWORD
           : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
       const fpc = await fpcManager.deployAndFundClaimFPC(claimFpcPassword, config, {
         network,
