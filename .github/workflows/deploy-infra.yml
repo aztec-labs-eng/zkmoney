@@ -72,9 +72,13 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - env:
+      - name: Deploy account infrastructure
+        env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: |
+          args=(infra deploy --target staging --root account)
+          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
+          scripts/deployctl "${args[@]}"
 
   apply-staging-app:
     name: Apply — Staging App
@@ -97,9 +101,13 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - env:
+      - name: Deploy application infrastructure
+        env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: |
+          args=(infra deploy --target staging)
+          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
+          scripts/deployctl "${args[@]}"
 
   apply-accounts-prod:
     name: Apply — Production Account
@@ -119,9 +127,13 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - env:
+      - name: Deploy account infrastructure
+        env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: |
+          args=(infra deploy --target prod --root account)
+          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
+          scripts/deployctl "${args[@]}"
 
   # Dispatch only, and only from main's tip: `production` refuses any other branch, and the
   # check below refuses any ref but its current HEAD, so this cannot become a side door around
@@ -154,6 +166,10 @@ jobs:
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
-      - env:
+      - name: Deploy application infrastructure
+        env:
           PLAN_ONLY: ${{ inputs.plan_only }}
-        run: .github/scripts/tf-apply.sh ${{ github.job }}
+        run: |
+          args=(infra deploy --target prod)
+          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
+          scripts/deployctl "${args[@]}"

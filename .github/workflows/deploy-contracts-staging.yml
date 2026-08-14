@@ -126,9 +126,9 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE: ${{ inputs.force }}
         run: |
-          args=(staging)
+          args=(contracts deploy --target staging)
           [ -z "${SLOT}" ] || args+=(--slot "${SLOT}")
           [ -z "${INCLUDES}" ] || args+=(--contracts "${INCLUDES}")
           [ "${DRY_RUN}" != true ] || args+=(--dry-run)
           [ "${FORCE}" != true ] || args+=(--force)
-          .github/scripts/contracts-deploy.sh "${args[@]}"
+          scripts/deployctl "${args[@]}"

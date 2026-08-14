@@ -221,7 +221,7 @@ jobs:
       # The same script staging and a workstation run. Prod publishes buildcache-url=NONE, so this
       # builds from scratch — the target fact decides, not a workflow flag.
       - name: Build + push
-        run: .github/scripts/backend-build.sh prod "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
+        run: scripts/deployctl backend deploy --target prod --services "${{ matrix.service.name }}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -253,7 +253,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run: .github/scripts/backend-roll.sh prod "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
+        run: scripts/deployctl backend deploy --target prod --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()
