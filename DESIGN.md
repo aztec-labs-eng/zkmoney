@@ -906,6 +906,8 @@ again" re-poll — never a false-failure notification). This makes the path **tr
 because finalization is driven by the public burn log against a permissionless Pool, the withdrawal
 completes whenever ANY processor runs — ours or a third party's — and the client only observes it.
 
+**Phase ladder in the UI.** The phases are user-visible on both clients, off one front-core table (`WITHDRAWAL_STEPS` + `withdrawalStepIndex`, `core/services/bridge/withdrawalSteps.ts`) so the rung labels and the phase that advances them can't drift apart. Mobile renders it as the tx-detail step list (`platform/bridge/txDetail.ts`); web renders it in `WithdrawalDetailModal` — opened from the activity row, held by `localId` so the ladder keeps advancing while the sheet is open — over the shared `StageProgress` list, with the derived `delayed` line and its "Check again" re-poll beneath. The ladder shows only while the record is in flight; terminal rows drop it for the burn / release transaction rows. `failed` has no rung of its own and parks inside the ladder — the record keeps no marker of how far it got.
+
 _Retired bespoke path (pre-revival, for reference): the withdrawal was symmetric to deposits but in
 reverse, gated by a `_teeSignature` seam on the L1 portal (passed as `"0x"`, so a future TEE
 attestation could co-sign); the L2 bridge burned and emitted an L2→L1 message, and the L1 portal
