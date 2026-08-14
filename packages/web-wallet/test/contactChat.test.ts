@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
 import { l2TxUrl } from "../src/lib/explorer"
-import type { Contact, PaymentRequest, SIPADepositRecord, Transaction } from "@obsidion/front-core"
+import type {
+  Contact,
+  PaymentRequest,
+  SIPADepositRecord,
+  Transaction,
+  WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
-
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -76,6 +81,20 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
     startTime: 1_700_000_000_000,
     ...overrides,
   } as SIPADepositRecord
+}
+
+function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
+  return {
+    localId: "wdraw_1",
+    recipient: ETH_ADDR,
+    recipientProvenance: "deposit-attested",
+    amount: "4",
+    tokenSymbol: "BOLD",
+    phase: "done",
+    startTime: 1_700_000_001_000,
+    l2TxHash: "0xburn",
+    ...overrides,
+  } as WithdrawalRecord
 }
 
 describe("selectedContactOf", () => {
@@ -156,11 +175,28 @@ describe("buildContactChat", () => {
     expect(declined).toHaveLength(0)
   })
 
-  it("renders SIPA deposits for an L1 contact, with no withdrawal rows possible", () => {
-    const messages = buildContactChat(l1Entry, { sipaDeposits: [sipaDeposit({})] }, txUrl)
-    expect(messages).toHaveLength(1)
-    expect(messages[0].role).toBe("received-confirmed")
+  it("renders SIPA deposits and matching withdrawals for an L1 contact", () => {
+    const messages = buildContactChat(
+      l1Entry,
+      {
+        sipaDeposits: [sipaDeposit({})],
+        withdrawals: [withdrawal({})],
+      },
+      txUrl,
+    )
+    expect(messages.map((m) => m.role)).toEqual(["received-confirmed", "sent-confirmed"])
     expect(messages[0].amount.startsWith("+$")).toBe(true)
+    expect(messages[1].amount.startsWith("-$")).toBe(true)
+    expect(messages[1].explorerUrl).toBe("https://l2.example/tx/0xburn")
+  })
+
+  it("omits a withdrawal whose recipient does not match the L1 contact", () => {
+    const messages = buildContactChat(
+      l1Entry,
+      { withdrawals: [withdrawal({ recipient: "0x" + "2".repeat(40) })] },
+      txUrl,
+    )
+    expect(messages).toHaveLength(0)
   })
 
   it("threads the explorer URL onto on-chain tx rows", () => {

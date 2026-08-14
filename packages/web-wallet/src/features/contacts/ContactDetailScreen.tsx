@@ -20,6 +20,7 @@ import {
   PrimaryGradientButton,
   ScreenNavBar,
   Spinner,
+  TextField,
   TwoPartyAmountCard,
   avatarColors,
 } from "@obsidion/web-ds"
@@ -42,9 +43,11 @@ import { buildContactChat, selectedContactOf } from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
+  l1AliasDraft,
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
+import { renameL1WalletContact } from "./l1WalletContacts"
 import { declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 
@@ -58,6 +61,9 @@ export function ContactDetailScreen() {
   const { tokenService } = useAssetContext()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [alias, setAlias] = useState("")
+  const [savingAlias, setSavingAlias] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -125,6 +131,31 @@ export function ContactDetailScreen() {
     if (!entry) return
     await ContactStorage.get().removeEntry(removeIdentityOf(entry))
     navigate("/contacts", { replace: true })
+  }
+
+  const startRename = () => {
+    if (!entry || entry.addressKind !== "ethereum-l1") return
+    setConfirmingDelete(false)
+    setAlias(l1AliasDraft(entry))
+    setRenaming(true)
+  }
+
+  const saveRename = async () => {
+    if (!entry || savingAlias) return
+    setSavingAlias(true)
+    try {
+      const updated = await renameL1WalletContact({
+        address: entry.address,
+        provider: entry.l1Wallet?.provider ?? "unknown",
+        name: alias,
+      })
+      setEntry(updated)
+      setRenaming(false)
+    } catch (e) {
+      showReportableError(e, "contact:rename")
+    } finally {
+      setSavingAlias(false)
+    }
   }
 
   // Compose: persist the outgoing row (the chat subscription renders the "Requested" bubble
@@ -195,9 +226,24 @@ export function ContactDetailScreen() {
         title=""
         onLeading={back}
         trailing={
-          <GlassCircleButton ariaLabel="Delete contact" onClick={() => setConfirmingDelete(true)}>
-            <Icon name="trash" size={14} color="#fff" />
-          </GlassCircleButton>
+          !renaming ? (
+            <div style={{ display: "flex", gap: 8 }}>
+              {isL1 && (
+                <GlassCircleButton ariaLabel="Edit name" onClick={startRename}>
+                  <Icon name="pencil" size={14} color="#fff" />
+                </GlassCircleButton>
+              )}
+              <GlassCircleButton
+                ariaLabel="Delete contact"
+                onClick={() => {
+                  setRenaming(false)
+                  setConfirmingDelete(true)
+                }}
+              >
+                <Icon name="trash" size={14} color="#fff" />
+              </GlassCircleButton>
+            </div>
+          ) : undefined
         }
       />
 
@@ -210,7 +256,25 @@ export function ContactDetailScreen() {
           size={72}
           style={{ margin: "0 auto" }}
         />
-        <div style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{header.title}</div>
+        {isL1 ? (
+          <button
+            type="button"
+            className="zkm-btn-reset"
+            onClick={startRename}
+            aria-label="Edit name"
+            style={{
+              fontSize: 22,
+              fontWeight: 700,
+              marginTop: 12,
+              color: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            {header.title}
+          </button>
+        ) : (
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{header.title}</div>
+        )}
         <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
           {header.subtitle}
         </div>
@@ -276,7 +340,7 @@ export function ContactDetailScreen() {
         </div>
       )}
 
-      {isL1 && !confirmingDelete && (
+      {isL1 && !confirmingDelete && !renaming && (
         <div style={{ marginTop: "auto", padding: "16px 0", display: "flex", gap: 12 }}>
           <PrimaryGradientButton
             title="Deposit"
@@ -361,7 +425,37 @@ export function ContactDetailScreen() {
         </div>
       )}
 
-      {confirmingDelete && (
+      {renaming && (
+        <Card radius={16} padding={16} style={{ marginTop: "auto" }}>
+          <div style={{ fontWeight: 700, marginBottom: 12 }}>Name this wallet</div>
+          <TextField
+            label="Name"
+            placeholder="Wallet name"
+            autoFocus
+            value={alias}
+            onChange={setAlias}
+            onSubmit={() => void saveRename()}
+          />
+          <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
+            Leave blank to show the address instead.
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16 }}>
+            <PrimaryGradientButton
+              title={savingAlias ? "Saving…" : "Save"}
+              isDisabled={savingAlias}
+              onClick={() => void saveRename()}
+            />
+            <PrimaryGradientButton
+              title="Cancel"
+              buttonStyle="dark"
+              isDisabled={savingAlias}
+              onClick={() => setRenaming(false)}
+            />
+          </div>
+        </Card>
+      )}
+
+      {confirmingDelete && !renaming && (
         <Card radius={16} padding={16} style={{ marginTop: "auto" }}>
           <div style={{ fontWeight: 700, marginBottom: 6 }}>
             Delete {isL1 ? header.title : `@${handle}`}?

@@ -111,6 +111,12 @@ export function l1ContactHeader(entry: Contact): { title: string; subtitle: stri
   return { title: truncated, subtitle: "Ethereum wallet" }
 }
 
+/** Prefill for the L1 rename field: a real label, else empty (not "External Wallet"). */
+export function l1AliasDraft(entry: Contact): string {
+  const name = entry.name?.trim() ?? ""
+  return name && name !== L1_PLACEHOLDER_NAME ? name : ""
+}
+
 /** Send/Request picker: L1 rows open detail (bridge CTAs), L2 rows open the pay rail. */
 export function recipientPickerPath(
   id: string,
