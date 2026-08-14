@@ -1,9 +1,9 @@
 # CloudFront in front of the OG bucket: nicer URLs and edge caching for link-preview fetches.
 # Cards are immutable per key (the app only generates missing objects), so the managed
-# CachingOptimized policy is safe. The bucket's direct public-read stays (main.tf), so switching
-# is just setting OG_IMAGE_PUBLIC_BASE_URL to the cdn_url output in the API secret. Same variable
-# scheme as the API domain: dev defaults on, the certificate (us-east-1, iac/dns) and zone are
-# looked up, -var cdn_domain="" opts out.
+# CachingOptimized policy is safe. The bucket's direct public-read stays (main.tf). The API
+# serves CDN URLs automatically: api.tf sets OG_IMAGE_PUBLIC_BASE_URL on the function whenever
+# the CDN is enabled. Same variable scheme as the API domain: dev/staging default on, the
+# certificate (us-east-1, iac/dns) and zone are looked up, -var cdn_domain="" opts out.
 
 locals {
   default_cdn_domains = { dev = "cdn.launch.dev.zk.money", staging = "cdn.launch.staging.zk.money" }

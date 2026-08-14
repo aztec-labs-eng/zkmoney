@@ -14,7 +14,7 @@ output "public_base_url" {
 }
 
 output "cdn_url" {
-  description = "Set OG_IMAGE_PUBLIC_BASE_URL to this in the API secret so served card URLs go through CloudFront."
+  description = "Where served card URLs point (OG_IMAGE_PUBLIC_BASE_URL is set on the API function automatically); for out-of-AWS writers that want CDN URLs, set their env to this."
   value       = local.cdn_domain != null ? "https://${local.cdn_domain}" : null
 }
 

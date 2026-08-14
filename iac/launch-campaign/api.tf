@@ -114,10 +114,17 @@ resource "aws_lambda_function" "api" {
   memory_size = 1024
 
   environment {
-    variables = {
-      CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
-      CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
-    }
+    # Infrastructure-derived config lives here, not in the secret; function env wins over
+    # same-named secret keys (src/api/aws/secrets.ts).
+    variables = merge(
+      {
+        CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.api.arn
+        CAMPAIGN_KMS_KEY_ID  = aws_kms_key.api_crypto.arn
+        OG_IMAGE_BUCKET      = aws_s3_bucket.og_images.bucket
+        OG_IMAGE_S3_REGION   = var.aws_region
+      },
+      local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
+    )
   }
 
   depends_on = [aws_cloudwatch_log_group.api_lambda]
