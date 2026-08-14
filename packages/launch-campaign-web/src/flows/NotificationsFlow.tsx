@@ -3,7 +3,7 @@ import envelope from "../assets/envelope.png"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
-import { enableWebPush } from "../push"
+import { enableWebPush, isWebPushSupported } from "../push"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
@@ -22,6 +22,9 @@ export function NotificationsFlow() {
   const [error, setError] = useState<EmailError>(null)
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
   const [saving, setSaving] = useState(false)
+  // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
+  // auto-denies without user input, so email is the only option shown.
+  const pushSupported = isWebPushSupported()
 
   // Dismissing the prompt (or a failed subscription upload) returns "default", which stays
   // retryable; only an explicit denial locks the button. The backend awards the reward when the
@@ -117,29 +120,35 @@ export function NotificationsFlow() {
       <div className="lcw-notif">
         <img className="lcw-notif__art" src={envelope} alt="" />
         <h2 className="lcw-notif__title">How should we reach out when you are off the waitlist?</h2>
-        <div className="lcw-notif__option">
-          <span className="lcw-notif__option-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
-              <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
-            </svg>
-          </span>
-          <b>Push notifications</b>
-          {/* "Enable" triggers the native browser push permission prompt. A denied permission
+        {pushSupported && (
+          <div className="lcw-notif__option">
+            <span className="lcw-notif__option-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
+                <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
+              </svg>
+            </span>
+            <b>Push notifications</b>
+            {/* "Enable" triggers the native browser push permission prompt. A denied permission
               cannot be re-prompted, so that state is a disabled "Blocked" (undesigned; minimal
               per ULT-560), leaving email as the alternative. */}
-          <GlassPill
-            className="lcw-notif__cta"
-            onClick={() => void enablePush()}
-            disabled={pushState !== "idle"}
-            title={
-              pushState === "denied"
-                ? "Notifications are blocked in your browser settings"
-                : undefined
-            }
-          >
-            {pushState === "enabled" ? "✓ Enabled" : pushState === "denied" ? "Blocked" : "Enable"}
-          </GlassPill>
-        </div>
+            <GlassPill
+              className="lcw-notif__cta"
+              onClick={() => void enablePush()}
+              disabled={pushState !== "idle"}
+              title={
+                pushState === "denied"
+                  ? "Notifications are blocked in your browser settings"
+                  : undefined
+              }
+            >
+              {pushState === "enabled"
+                ? "✓ Enabled"
+                : pushState === "denied"
+                ? "Blocked"
+                : "Enable"}
+            </GlassPill>
+          </div>
+        )}
         <div className="lcw-notif__option">
           <span className="lcw-notif__option-icon">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>

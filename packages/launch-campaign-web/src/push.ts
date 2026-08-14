@@ -3,6 +3,13 @@
 // subscription, upload to the backend); when the backend has no VAPID key configured the flow
 // degrades to the bare permission prompt so front-end-only dev still behaves.
 
+/** True when this browsing context can possibly deliver web push. False in iOS browser tabs
+ * (WebKit exposes Notification/PushManager only to Home Screen web apps) and legacy browsers,
+ * where prompting is pointless: the request auto-denies without the user ever seeing it. */
+export function isWebPushSupported(): boolean {
+  return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window
+}
+
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4)
   const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"))
