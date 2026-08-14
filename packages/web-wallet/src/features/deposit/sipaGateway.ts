@@ -66,6 +66,7 @@ import {
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
+  upsertDepositL1WalletContact,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -738,6 +739,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         decimals: meta.decimals,
       },
       l1ChainId: this.config.l1ChainId,
+      onFundingWalletDetected: upsertDepositL1WalletContact,
     })
   }
 

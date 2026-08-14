@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
+  upsertSavedL1WalletContact,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -52,6 +53,7 @@ const STAGES: { key: WithdrawStage; label: string }[] = [
  */
 export function WithdrawScreen() {
   const navigate = useNavigate()
+  const location = useLocation()
   const back = useBack("/")
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -67,7 +69,9 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
-  const [recipient, setRecipient] = useState("")
+  // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
+  const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
+  const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
 
@@ -117,6 +121,13 @@ export function WithdrawScreen() {
       fireEvent("withdraw_submitted", {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
+      // Carry the contact's alias through only if the recipient wasn't edited; storage
+      // normalizes empty/placeholder names.
+      void upsertSavedL1WalletContact({
+        address: getAddress(recipient),
+        name:
+          recipient.toLowerCase() === prefill.recipient?.toLowerCase() ? prefill.alias : undefined,
       })
       setPhase("success")
     } catch (e) {
@@ -263,8 +274,8 @@ export function WithdrawScreen() {
               Withdrawal submitted
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once
-              the network finalizes — track it in Activity.
+              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once the
+              network finalizes — track it in Activity.
             </div>
           </div>
           <div
