@@ -4,43 +4,27 @@ title: SIPA Deposits
 
 # SIPA deposits
 
-SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers the supported ERC-20 to it, and a permissionless processor deploys and sweeps that address through the Oxide Pool and Portal. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
+SIPA stands for Segregated Incoming Payment Address. It is the live L1→L2 deposit flow: a sender funds a fresh counterfactual L1 address, a processor sweeps the funds into Aztec, and the recipient's wallet discovers and stores the settled deposit.
 
-The implementation sources and exact Oxide revisions used to verify this document are listed in Sources.
+This guide covers zk.money client behavior. Oxide defines the address, proof, contract, fee, and bridge mechanics; the current Oxide design and implementation are listed in Sources.
 
-## End-to-end flow
+## Wallet flow
 
 ```text
 resolve name → counterfactual SIPA address
              → fund address on L1
              → publish/discover private SIPANote on L2
-             → deploy + sweep through Pool and Portal on L1
-             → wait for the L1→L2 message to settle
-             → store_deposit simulation in the recipient PXE
-             → balance visible; deposit consumed lazily by a later spend
+             → sweep into the L1→L2 bridge
+             → wait for message settlement
+             → run store_deposit in the recipient PXE
+             → show the balance; consume the deposit on a later spend
 ```
 
-Three parts have different roles in that sequence:
+The wallet rejects a zero resolution result and resolves a fresh address for every deposit instead of caching an old address. The self-deposit path can derive the address locally and submit a resolution proof through ClaimFPC's `broadcast_sipa_with_proof`; both paths publish the same type of `SIPANote`.
 
-- The Registry resolution proves which counterfactual address belongs to the recipient and the selected deployment.
-- `SIPABroadcaster` tells the recipient which address to watch; it never moves the ERC-20.
-- The L1 SIPA, Pool, and Portal move the token and enqueue the L1→L2 message. Until that sweep succeeds, the token remains at the L1 SIPA address.
+At startup, `setupSipaDiscovery` selects the resolver whose Pool and fee store match the active manifest. It registers that resolver's L2 address as a PXE sender and registers the generation-correct `SIPABroadcaster` instance and artifact. An older on-chain resolver record must not override the active manifest.
 
-## Resolution and proof verification
-
-For the CCIP-Read path, the sender calls the L1 Registry's ENSIP-10 `resolve`. The Registry loads the user and resolver records, selects the resolver URL, and reverts with the standard EIP-3668 `OffchainLookup`. Viem performs the HTTP lookup and calls `resolveWithProof(response, extraData)` automatically.
-
-The contract does not trust the gateway response. `Registry.resolveWithProof` decodes a proof and public inputs, calls the configured verifier on chain, checks that the proof's day is within the boundary-grace window, binds the proven user public key and L2 address to the Registry's user record, binds the proven resolver public key to the resolver record, and only then computes and returns the counterfactual SIPA address. A gateway can withhold a response and observe resolution traffic, but it cannot make the callback accept an invalid proof or an address derived from different registered keys.
-
-The wallet rejects a zero result and resolves a fresh address for each deposit rather than caching a previously published address. The self-deposit path can also derive against the resolver public key locally and submit a recursive resolution proof through ClaimFPC's `broadcast_sipa_with_proof`. It publishes the same kind of `SIPANote`; the Registry proof rules for external CCIP-Read clients do not change.
-
-At boot, `setupSipaDiscovery` reads resolver records from the Registry, chooses the record whose Pool and fee store match the live manifest, registers that resolver's L2 address as a PXE sender, and registers the generation-correct `SIPABroadcaster` instance and artifact. It must not select a stale resolver record from an older deployment only because that record still exists on chain.
-
-## `SIPABroadcaster` is notification-only
-
-`SIPABroadcaster.broadcast_sipa` creates a private note for the recipient and emits the discovery log. In the current wallet artifact the note contains `shared_secret_salt` and `resweepable`; those values let the recipient derive the same recipient commitment, recovery key, and counterfactual L1 address offline.
-
-The broadcaster does not hold, transfer, approve, sweep, or bridge ERC-20s. A successful broadcast therefore does not mean the deposit is funded or bridged. Conversely, funding can arrive before the recipient's PXE discovers the note; the funds remain on the counterfactual L1 address until a processor sweeps them or the recovery path moves them out.
+The note contains `shared_secret_salt` and `resweepable`, which let the wallet derive the counterfactual address and recovery key. The note is only a discovery signal: its presence does not prove that the address was funded or swept. Funding may also arrive before the PXE discovers the note.
 
 ## Deposit phase machine
 
@@ -50,101 +34,68 @@ The normal successful order is:
 resolved → funding → funded → broadcast → sweeping → pendingClaim → claimed
 ```
 
-The persisted phase meanings are exact:
-
 | Phase | Meaning | Transition evidence |
 | --- | --- | --- |
-| `resolved` | This device resolved the name to a SIPA address. Self-initiated deposits only; the record remains hidden until an observable transfer starts. | A non-zero address returned by resolution. |
-| `funding` | The sender's L1 ERC-20 transfer was broadcast and is awaiting its receipt. Self-initiated deposits only. | The connected wallet returned a funding transaction hash. |
+| `resolved` | This device resolved the name to a non-zero SIPA address. Self-initiated deposits only; the record remains hidden until a transfer starts. | Successful resolution. |
+| `funding` | The sender's L1 ERC-20 transfer was broadcast and is waiting for its receipt. Self-initiated deposits only. | Funding transaction hash. |
 | `funded` | The sender's L1 transfer receipt succeeded. Self-initiated deposits only. | Successful L1 receipt. |
-| `broadcast` | The recipient's PXE discovered the resolver/self-broadcast `SIPANote`. This is the first record for a normal third-party deposit. | Decoded private note from the registered broadcaster and sender. |
-| `sweeping` | The SIPA has a positive balance above the current flat fee and no matching completed sweep has been claimed yet. A hosted or self-selected processor can deploy and/or sweep it. | L1 balance and fee read show `balance > fee`. |
-| `pendingClaim` | A `Sweep(index, netAmount)` and matching Portal `Deposit` event were found, but the resulting L1→L2 message is not settled yet. | Sweep log, inbox index, message key, and an unready settlement read. |
-| `claimed` | `store_deposit` succeeded in the recipient's PXE and the net amount is balance-visible. This is terminal unless an explicit reorg demotion returns it to `pendingClaim` for another claim attempt. | Successful utility simulation for the settled inbox index, or reconciliation showing that deposit already stored. |
-| `failed` | The deposit ended before it became sweep/claim-recoverable, currently used for a reverted self-initiated funding transaction. This is terminal. | Definitive funding receipt failure. Transient discovery, RPC, settlement, or claim errors are retried instead. |
-| `recoverable` | Tokens remain at the SIPA but the normal sweep cannot proceed, for example because the balance is at or below the flat fee floor. `recoverERC20` is the exit. | Positive L1 balance with `balance <= fee`, or another condition that requires recovery. |
-| `recovered` | `recoverERC20` confirmed and moved the SIPA's entire token balance to the selected L1 target. This is terminal. | Successful L1 recovery receipt. |
+| `broadcast` | The PXE discovered the resolver or self-broadcast `SIPANote`. This is the first phase for a normal third-party deposit. | Decoded private note from the registered broadcaster and sender. |
+| `sweeping` | The SIPA has a positive balance above the current flat fee and no completed sweep has been stored. | L1 balance and fee reads show `balance > fee`. |
+| `pendingClaim` | Matching sweep and bridge deposit events were found, but the L1→L2 message is not settled. | Inbox index, message key, and an unready settlement read. |
+| `claimed` | `store_deposit` succeeded in the recipient PXE and the net amount is balance-visible. This is terminal unless a reorg explicitly demotes it for another store attempt. | Successful utility simulation or reconciliation showing the deposit was already stored. |
+| `failed` | A self-initiated funding transaction definitively reverted before the deposit became sweepable or recoverable. This is terminal. | Failed funding receipt. |
+| `recoverable` | Tokens remain at an address that the normal sweep cannot process, including a positive balance at or below the fee floor. | An unsweepable positive L1 balance. |
+| `recovered` | `recoverERC20` moved the full token balance to the selected L1 target. This is terminal. | Successful L1 recovery receipt. |
 
-The phases are ordered, but a record may skip some phases. Third-party records start at `broadcast`. Self-initiated receipt and discovery callbacks can race. The two funding receipt handlers write `funded` only while the current phase is `resolved` or `funding`; they ignore a late receipt after sync advances the record. A processor may also sweep before the recipient's next sync, so the recipient may first observe `pendingClaim` or `claimed`.
+Records may skip phases. Third-party deposits start at `broadcast`, and funding receipts, note discovery, and sweep events can arrive in a different order. Funding receipt handlers only write `funded` while the record is still `resolved` or `funding`, so a late callback cannot move a more advanced record backward.
 
-`claimed` is retained as the UI/store phase name, but it is not an L2 claim transaction. The explicit relayer claim was removed. `TokenService.claimSweptDeposit` runs the utility `store_deposit` simulation locally—no transaction, gas, or proving—and `balance_of` includes the stored deposit. The token contract consumes and nullifies that deposit only when a later transfer or withdrawal needs it. This is the lazy-claim/lazy-spend model.
+`claimed` is a wallet phase name, not an L2 claim transaction. `TokenService.claimSweptDeposit` runs the `store_deposit` utility simulation locally without gas or proving. The token contract consumes the stored deposit only when a later transfer or withdrawal needs it.
 
-## Sweep economics and recovery
+## Recovery and self-processing
 
-The SIPA's configured `DepositFeeStore` supplies a flat fee in raw token units at sweep time. At the committed Oxide pin, `Pool.relayedDeposit` requires the gross balance to be strictly greater than that fee, forwards `gross - fee` to the Portal, and pays the fee to the processor; any configured subsidy is separate. UI and records therefore use the gross amount before a sweep is known and the net amount once the `Sweep` event is available.
+Before the wallet finds a sweep event, it displays the gross L1 balance. After the event, it records the net bridged amount. A balance at or below the fee floor, or another condition that prevents a normal sweep, moves the record to `recoverable` instead of causing endless retries. The wallet derives the recovery signer from the note secret and submits `recoverERC20` for a user-selected L1 target.
 
-If the balance is equal to or below the fee, the Pool rejects the sweep and the wallet marks the record `recoverable` instead of retrying indefinitely. Recovery also handles other unsweepable conditions, such as a deposit that cannot pass the deployed transaction cap. The recipient derives the SIPA recovery private key from its stealth private scalar plus the note secret, verifies that it maps to the SIPA's committed recovery address, and signs the EIP-191 digest over `(SIPA address, chain id, target, token, nonce)`. The SIPA checks the signer, consumes the nonce once, and transfers its entire token balance to `target`. Any EOA may submit that signed `recoverERC20` call; the submitter only pays gas and cannot redirect the signed target.
+Oxide normally processes production deposits, but the wallet can build a permissionless self-sweep with `buildSipaSweepCall`:
 
-## Permissionless processing and self-sweep
+- If the SIPA is still counterfactual, the call deploys and sweeps it atomically through Multicall3.
+- If the SIPA is already deployed, the call invokes its sweep directly.
+- The connected L1 wallet pays gas. The ordinary event-sync path still advances the record through `pendingClaim` and `claimed`.
 
-Oxide's hosted processor normally handles production deposits, but it is not required. `SIPA.sweep` and Pool deposit processing are permissionless. If hosted processing is delayed, the recipient can use `buildSipaSweepCall` and an external L1 wallet to process the same address:
+A `resweepable` address can receive later top-ups. The wallet keeps scanning known addresses, deduplicates deposits by inbox index, and stores each sweep separately. Fresh resolution remains the default because reusing an address makes its L1 activity easier to link.
 
-- If the SIPA is still counterfactual, the call uses Multicall3 to deploy it and sweep it atomically.
-- If code already exists at the SIPA, the call invokes `sweep` directly.
-- The caller supplies its own L1 address as the processor/relayer recipient and pays the transaction gas.
-- Success still produces the same SIPA `Sweep` and Portal `Deposit` events, so the ordinary sync path advances through `pendingClaim` and `claimed`.
+## Retry and reorg handling
 
-The current `resweepable` setting supports later top-ups. A reused SIPA is not broadcast again; the wallet keeps scanning known addresses, deduplicates by inbox index, and stores each later sweep independently. Fresh resolution remains the default because reusing an address makes its L1 transfers easier to link.
+`syncSipaDeposits` pages discovered notes, derives their addresses, scans bounded L1 ranges for sweep events, matches the corresponding bridge deposits, waits for settlement, and stores ready deposits. The cursor overlaps recent blocks for reorg safety and does not advance beyond the oldest unresolved sweep. Stored inbox indexes make repeated scans idempotent.
 
-## Discovery and retry edge cases
+Active `sweeping` and `pendingClaim` records are scanned more often than settled or old inactive records. A failure for one note, RPC call, or temporarily missing event is retried without blocking unrelated deposits.
 
-`syncSipaDeposits` pages notes, derives each address offline, scans bounded L1 ranges for `Sweep` events, matches the Portal `Deposit` by inbox index, waits for settlement, and stores the deposit. Its cursor keeps a reorg overlap and does not advance beyond the oldest unresolved sweep; claimed inbox indexes make overlap reads idempotent. The wallet scans active `sweeping` and `pendingClaim` records often and scans settled or old inactive records less often. An error for one note, RPC response, or not-yet-indexed event is retried without affecting unrelated deposits.
-
-The SIPA address and note secret are required for recovery. If an address is published or funded before the recipient stores the note, the recipient must recover that note or derive the secret again. A broadcaster or PXE registration failure means the recipient cannot discover the deposit; it does not mean the ERC-20 moved elsewhere.
-
-## Portal caps and launch configuration
-
-At the committed Oxide pin, the `Caps` contract implements a refillable token bucket in raw token units. `RATE` and `GLOBAL_LIMIT` are immutable. The bucket starts with `$cachedAvailable = GLOBAL_LIMIT`; `getCurrentAvailable()` returns `min(cachedAvailable + elapsedSeconds × RATE, GLOBAL_LIMIT)`. A deposit calls `_markUsage(amount)`, which first enforces the generated per-transaction `TX_AMOUNT_CAP`, then requires enough current bucket capacity, records the update time, and subtracts the amount. Normal withdrawals and the post-freeze refund functions enforce the per-transaction cap separately and do not reduce this deposit bucket at that revision.
-
-`DeployOxide` reads `OXIDE_RATE` and `OXIDE_GLOBAL_LIMIT`; its code defaults are `0` and `10^27` raw units. Those defaults are deployment fallbacks, not a dollar-denominated launch policy. The live limits depend on the deployed token's decimals, chosen constructor inputs, generated `TX_AMOUNT_CAP`, and current bucket state. This document does not state a dollar cap.
-
-For each launch or redeploy, operators must set and review the rate and global limit in deployment configuration, record the intended raw-unit values and token decimals, and verify the live deployment. Do not copy these values from documentation. At minimum:
-
-1. Confirm the manifest's token, Portal, Pool, fee store, subsidy manager, Registry, and broadcaster addresses all belong to the same deployment and rollup version.
-2. Read the deployed Portal's `RATE()`, `GLOBAL_LIMIT()`, `getCurrentAvailable()`, `$cachedAvailable()`, and `$lastUpdatedTime()` at a recorded block and compare them with the approved deployment inputs.
-3. Verify the deployed bytecode/source metadata contains the intended generated `TX_AMOUNT_CAP`; it is a compile-time constant and has no independent public getter in `Caps`.
-4. Test raw token amounts around the intended per-transaction and bucket limits in the launch environment, including refill behavior when `RATE` is non-zero.
-5. Verify the DepositFeeStore's live flat fee separately. A fee and a cap are independent controls, and both affect whether a funded SIPA can sweep.
-
-## Trust summary
-
-| Component | Trusted for | Not trusted for |
-| --- | --- | --- |
-| Resolver gateway | Availability and privacy of resolution traffic; producing a proof promptly. | Choosing an arbitrary accepted address—the Registry verifies the proof and record bindings on chain. |
-| `SIPABroadcaster` and resolver L2 account | Delivering the recipient's private discovery note. | Custody or movement of the ERC-20. |
-| Hosted processor | Convenient, timely sweep submission. | Exclusive finalization rights; any processor can sweep. |
-| L1 Registry/SIPA/Pool/Portal | Address commitment, recovery authorization, fee/cap enforcement, escrow, and L1→L2 message creation. | Recipient-side note availability. |
-| Recipient wallet/PXE | Keeping the stealth key and note secret, discovering events, storing the settled deposit, and later spending it. | L1 processing exclusivity. |
-
-The L2→L1 flow is documented separately.
+The SIPA address and note secret must remain available for recovery. Failure to discover a funded address means the wallet is missing the note; it does not mean the ERC-20 moved elsewhere.
 
 ## Sources
 
 ### zk.money
 
 - [Bridge design](../../DESIGN.md#24-l1l2-token-bridge)
-- [SIPA deposit-note discovery design](../../DESIGN.md#344-sipa-deposit-note-discovery-setup)
+- [SIPA discovery design](../../DESIGN.md#344-sipa-deposit-note-discovery-setup)
 - [`SIPADepositStore`](../../packages/front-core/src/core/services/deposits/SIPADepositStore.ts)
+- [`setupSipaDiscovery`](../../packages/front-core/src/oxide/sipaDiscovery.ts)
 - [`syncSipaDeposits`](../../packages/front-core/src/oxide/sipaClaims.ts)
-- [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts)
+- [SIPA claim, recovery-call, and self-sweep builders](../../packages/sdk/src/services/sipaClaim.ts)
 - [CCIP-Read resolution](../../packages/sdk/src/services/sipaResolve.ts)
+- [Self-resolution](../../packages/sdk/src/services/sipaSelfResolve.ts)
+- [ClaimFPC sponsored-call builder](../../packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts)
 - [`recoverERC20` wallet integration](../../packages/front-core/src/oxide/sipaRecovery.ts)
 - [`TokenService.claimSweptDeposit`](../../packages/sdk/src/services/TokenService.ts)
+- [Mobile deposit orchestration](../../packages/mobile/wallet-mobile/src/hooks/useSIPADepositFlow.ts)
 - [L2→L1 withdrawals](./withdrawals.md)
 
 ### Oxide
 
 - [Pinned Oxide revision `5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184)
+- [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md)
 - [`AccountRegistry.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/AccountRegistry.sol)
 - [`SIPA.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/SIPA.sol)
 - [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol)
 - [`DepositFeeStore.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/DepositFeeStore.sol)
 - [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
-- [`Caps.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/Caps.sol)
-- [`DeployOxide.s.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/script/DeployOxide.s.sol)
-- [`SIPABroadcaster` contract](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/noir-projects/sipa_broadcaster_contract/src/main.nr)
-- [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md)
-- [Historical tipped-withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/a1294664791d86a3b5b3e9a9da30e4140908cbfd/engineering-design-docs/tipped_withdrawal.md)
-- [Historical tipped-withdrawal revision `a1294664791d86a3b5b3e9a9da30e4140908cbfd`](https://github.com/aztec-labs-eng/oxide/tree/a1294664791d86a3b5b3e9a9da30e4140908cbfd)
-
-The repository commits `vendor/oxide` at `5e839cdbfedb7cba359c20efa0324d52ab3af184`. All Oxide contract behavior in this document was checked against that pin. The pin does not contain `engineering-design-docs/tipped_withdrawal.md`, so that design document was read from the separate working checkout at revision `a1294664791d86a3b5b3e9a9da30e4140908cbfd`. Neither revision is an ancestor of the other. The historical revision is used only for tipped-withdrawal design context, not contract behavior. Where the wallet differs from those design documents—for example `SIPANote { shared_secret_salt, resweepable }` and the proof-gated self-broadcast path—this document follows the verified code in this repository.
+- [`SIPABroadcaster`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/noir-projects/sipa_broadcaster_contract/src/main.nr)
