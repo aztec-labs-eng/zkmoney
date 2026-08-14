@@ -17,6 +17,7 @@ import { runSendPayment } from "./commands/sendPayment.ts"
 import { runSendBadMetadata } from "./commands/sendBadMetadata.ts"
 import { runListen } from "./commands/listen.ts"
 import { runSendRequest } from "./commands/sendRequest.ts"
+import { runListRequests } from "./commands/listRequests.ts"
 import { runRegisterSandbox } from "./commands/registerSandbox.ts"
 import { runClaimDeposit } from "./commands/claimDeposit.ts"
 import { runBalance } from "./commands/balance.ts"
@@ -161,6 +162,29 @@ program
   .action(async (recipient: string, amount: string, cmdOpts: { note?: string }) => {
     const { tag, config } = await buildConfig(program)
     await runSendRequest({ tag, recipient, amount, note: cmdOpts.note, config })
+  })
+
+program
+  .command("list-requests")
+  .description(
+    "List payment requests in the bot's local store (incoming rows require a prior `listen`)",
+  )
+  .option("--status <status>", "filter: pending | cancelled | declined | fulfilled")
+  .option("--direction <dir>", "filter: incoming | outgoing")
+  .action(async (cmdOpts: { status?: string; direction?: string }) => {
+    const status = cmdOpts.status as "pending" | "cancelled" | "declined" | "fulfilled" | undefined
+    const direction = cmdOpts.direction as "incoming" | "outgoing" | undefined
+    if (
+      status !== undefined &&
+      !["pending", "cancelled", "declined", "fulfilled"].includes(status)
+    ) {
+      throw new Error(`--status must be pending|cancelled|declined|fulfilled, got "${cmdOpts.status}"`)
+    }
+    if (direction !== undefined && !["incoming", "outgoing"].includes(direction)) {
+      throw new Error(`--direction must be incoming|outgoing, got "${cmdOpts.direction}"`)
+    }
+    const { tag, config } = await buildConfig(program, { needsRollupId: false })
+    await runListRequests({ tag, config, status, direction })
   })
 
 program

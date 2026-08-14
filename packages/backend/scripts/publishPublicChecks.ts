@@ -104,7 +104,7 @@ async function main() {
     wallet.node,
     wallet.pxe,
     network,
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    { useHardcodedArtifact: true },
     "",
   )
   await contractService.setContractAddress(

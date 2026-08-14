@@ -1,5 +1,9 @@
 import { Network } from "@obsidion/sdk"
-import { l1ChainIdForNetwork, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import {
+  DEFAULT_FPC_REFUEL_THRESHOLD,
+  l1ChainIdForNetwork,
+  OXIDE_ENV_PROFILES,
+} from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
@@ -8,8 +12,6 @@ import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
-  /** address-registry base URL — `/addresses/*` and, on sandbox, `/oxide/sandbox.json`. */
-  registryUrl: string
   /** The pointer URL ContractService resolves to the versioned address document. */
   addressRegistryUrl: string
   /**
@@ -25,6 +27,8 @@ export type WebWalletConfig = {
   rpId: string
   rpName: string
   l1RpcUrl: string
+  /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
+  fpcRefuelThreshold: bigint
   accountServiceUrl: string
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -179,9 +183,36 @@ function resolvePredicateConfig(
   }
 }
 
+/**
+ * Runtime endpoint overrides injected by a host page: the desktop launcher writes
+ * `window.__ZKMONEY_ENDPOINTS__` into index.html ahead of the module scripts, so a
+ * packaged desktop bundle can be repointed without a rebuild. Nothing injects the
+ * global on the hosted deployment, so every value falls through to the baked env.
+ * Only the keys named here are honored — an injected object cannot touch the RP ID
+ * or any other config.
+ */
+export type RuntimeEndpoints = Partial<
+  Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "addressRegistryUrl">
+>
+
+const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "addressRegistryUrl"] as const
+
+function runtimeEndpoints(): RuntimeEndpoints {
+  const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
+  if (!raw || typeof raw !== "object") return {}
+  const source = raw as Record<string, unknown>
+  const picked: RuntimeEndpoints = {}
+  for (const key of RUNTIME_ENDPOINT_KEYS) {
+    const value = source[key]
+    if (typeof value === "string" && value.length > 0) picked[key] = value
+  }
+  return picked
+}
+
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
+  runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): WebWalletConfig {
   const rawNetwork = env.VITE_NETWORK ?? "sandbox"
   const network = NETWORKS[rawNetwork]
@@ -192,16 +223,22 @@ export function loadConfig(
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
-    nodeUrl: env.VITE_NODE_URL ?? "http://localhost:8080",
-    registryUrl,
-    addressRegistryUrl: env.VITE_ADDRESS_REGISTRY_URL ?? `${registryUrl}/addresses/latest.json`,
+    nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
+    addressRegistryUrl:
+      runtime.addressRegistryUrl ??
+      env.VITE_ADDRESS_REGISTRY_URL ??
+      `${registryUrl}/addresses/latest.json`,
     oxideProfile: resolveOxideProfile(env, network, registryUrl),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
-    l1RpcUrl: env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    // Whole fee-juice units (1 FJ = 1e18 wei).
+    fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
+      ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
+      : DEFAULT_FPC_REFUEL_THRESHOLD,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",

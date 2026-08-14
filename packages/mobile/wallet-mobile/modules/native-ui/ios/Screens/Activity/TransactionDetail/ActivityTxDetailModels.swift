@@ -7,6 +7,7 @@ enum ActivityTxKind {
     case transferReceived  // L2 → L2, incoming
     case paylink           // shared payment link awaiting/claimed
     case incomingRequest   // contact asking the user to pay — hero shows their avatar
+    case paidRequestLink   // fulfilled outgoing request link — identity card shows who paid
 }
 
 /// Race-leg classification for an activity row.
@@ -322,7 +323,7 @@ extension ActivityTxDetail {
                     ("L1 confirmed", "20:10:33"),
                     ("Completed", "20:12:04"),
                 ]
-            case .transferSent, .transferReceived, .paylink, .incomingRequest:
+            case .transferSent, .transferReceived, .paylink, .incomingRequest, .paidRequestLink:
                 return [
                     ("Submitted", "18:30:02"),
                     ("Mining on L2", "18:30:18"),

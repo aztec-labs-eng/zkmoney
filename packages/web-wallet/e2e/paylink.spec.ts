@@ -104,7 +104,8 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
-  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible()
+  // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
+  await expect(page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" })).toBeVisible()
 
   // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
   // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). The window is defined in CHAIN time and the

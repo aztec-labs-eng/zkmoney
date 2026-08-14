@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { ConfigProfileError, fetchConfigProfile, resolveBand } from "../src/client.ts"
-import { testnetDoc } from "./helpers.ts"
+import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.ts"
+import { stagingDoc } from "./helpers.ts"
 
-const PROFILE_URL = "https://config.example/profiles/testnet.json"
+const PROFILE_URL = "https://config.example/profiles/staging.json"
 
 /** Stub fetch serving one JSON document — the fetchImpl seam exists for exactly this. */
 function fetchDoc(doc: unknown): typeof fetch {
@@ -21,42 +21,29 @@ async function errorCode(promise: Promise<unknown>): Promise<string> {
 }
 
 describe("fetchConfigProfile", () => {
-  it("fetches + validates a profile and resolves bands", async () => {
-    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(testnetDoc()) })
-    expect(profile.profileId).toBe("testnet")
-    expect(profile.class).toBe("staging")
+  it("fetches + validates a profile and resolves versions", async () => {
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(stagingDoc()) })
+    expect(profile.profileId).toBe("staging")
+    expect(profile.network).toBe("testnet")
 
-    expect(resolveBand(profile).bandId).toBe(profile.canonical)
-    const other = Object.keys(profile.bands).find((b) => b !== profile.canonical)!
-    expect(resolveBand(profile, other).bandId).toBe(other)
-    expect(() => resolveBand(profile, "no-such-band")).toThrow(ConfigProfileError)
+    expect(resolveVersion(profile).versionId).toBe(profile.canonical)
+    const other = Object.keys(profile.versions).find((v) => v !== profile.canonical)!
+    expect(resolveVersion(profile, other).versionId).toBe(other)
+    expect(() => resolveVersion(profile, "no-such-version")).toThrow(ConfigProfileError)
+    // An override must not reach the prototype chain and hand back `Object` as a version.
+    expect(() => resolveVersion(profile, "constructor")).toThrow(ConfigProfileError)
   })
 
-  it("refuses a staging profile in a production-only build (fail closed)", async () => {
-    expect(
-      await errorCode(
-        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(testnetDoc()), allowedClasses: ["production"] }),
-      ),
-    ).toBe("CLASS_REFUSED")
-  })
-
-  it("treats an unknown class as ephemeral and refuses it in a release allow-list", async () => {
-    const doc = testnetDoc()
-    doc.class = "preview"
-    doc.expiresAt = "2030-01-01T00:00:00Z"
-
-    const lax = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
-    expect(lax.class).toBe("ephemeral")
-    expect(
-      await errorCode(
-        fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc), allowedClasses: ["production", "staging"] }),
-      ),
-    ).toBe("CLASS_REFUSED")
+  it("a malformed document is fatal, not degraded", async () => {
+    const doc = stagingDoc()
+    delete doc.versions[doc.canonical].l1RpcUrl
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
+      "INVALID_PROFILE",
+    )
   })
 
   it("an expired profile is fatal", async () => {
-    const doc = testnetDoc()
-    doc.class = "ephemeral"
+    const doc = stagingDoc()
     doc.expiresAt = "2030-01-01T00:00:00Z"
     expect(
       await errorCode(

@@ -25,13 +25,12 @@ import {
   applyIdentityOutcome,
   getPendingStore,
   hasCustody,
-  hasDetectionSettled,
   isTagPresentationPending,
   lostRegistrationNotice,
-  pendingNoCustodyRecord,
-  resetDetectionSettledForTests,
+  onDetectionSettled,
   runDetectionTick,
   startDetectionLoop,
+  type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
 import { buildRetrySignDeps, type OnboardingKeys } from "../src/features/onboarding/oxideOnboarding"
@@ -109,17 +108,27 @@ function detectionDeps(store: PendingRegistrationStore, l1Over: Record<string, u
     // A stub client: readNameClaimLog is mocked, so only its presence matters.
     publicClient: {},
     // No getSignDeps: boot detection is credential-free by construction.
-  } as unknown as OxideResumeDeps
+  } as unknown as WebDetectionDeps
 }
 
 beforeEach(() => {
-  resetDetectionSettledForTests()
   resetStore()
   clearWalletIdentity()
   readNameClaimLog.mockReset()
   readNameClaimLog.mockResolvedValue(LOG_ENTRY)
   fireEvent.mockReset()
 })
+
+/** A spy on the detection settle signal, unsubscribed after each test. */
+const settleCleanup: Array<() => void> = []
+afterEach(() => {
+  settleCleanup.splice(0).forEach((off) => off())
+})
+function settleSpy() {
+  const spy = vi.fn()
+  settleCleanup.push(onDetectionSettled(spy))
+  return spy
+}
 
 describe("walletIdentity — phase helpers", () => {
   it("round-trips the pending marker and confirms it away", () => {
@@ -247,11 +256,12 @@ describe("runDetectionTick — identity consequences + settle", () => {
     await store.upsert(ACCOUNT, {}, record())
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
 
+    const settled = settleSpy()
     const deps = detectionDeps(store, { readUserAddress: vi.fn(async () => OTHER) })
     expect(await runDetectionTick(deps)).toBe("taken")
     expect(loadWalletIdentity()).toBeNull()
     expect(store.get(ACCOUNT)?.phase).toBe("failed_taken")
-    expect(hasDetectionSettled()).toBe(true)
+    expect(settled).toHaveBeenCalled()
   })
 
   it("a confirmed registration settles the pending identity", async () => {
@@ -282,8 +292,9 @@ describe("runDetectionTick — identity consequences + settle", () => {
       }),
     })
     // The machine swallows transient failures into a backed-off "pending" — never a rejection.
+    const settled = settleSpy()
     await expect(runDetectionTick(deps)).resolves.toBe("pending")
-    expect(hasDetectionSettled()).toBe(true)
+    expect(settled).toHaveBeenCalled()
     expect(store.get(ACCOUNT)?.nextAttemptAt).toBeDefined()
   })
 
@@ -303,49 +314,34 @@ describe("runBootDetection", () => {
     // A cold-boot RPC blip must not pin the tag surfaces in claiming-in-progress for the session.
     const store = resetStore()
     await store.upsert(ACCOUNT, {}, record())
+    const settled = settleSpy()
     const { runBootDetection } = await import("../src/features/onboarding/webRegistration")
     await expect(
       runBootDetection({ l1RpcUrl: "http://127.0.0.1:1" } as never),
     ).rejects.toBeDefined()
-    expect(hasDetectionSettled()).toBe(true)
+    expect(settled).toHaveBeenCalled()
   })
 
   it("settles without building RPC deps when no record exists", async () => {
     resetStore()
+    const settled = settleSpy()
     const { runBootDetection } = await import("../src/features/onboarding/webRegistration")
     expect(await runBootDetection({} as never)).toBe("idle")
-    expect(hasDetectionSettled()).toBe(true)
+    expect(settled).toHaveBeenCalled()
   })
 })
 
-describe("custody discovery", () => {
-  it("offers a record whose op never reached the bundler as no-custody", async () => {
-    const store = resetStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      record({ attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 } }),
-    )
-    expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
-  })
-
-  it("offers a record left by a credential failure (attempt cleared, nothing sent)", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ attempt: undefined }))
-    expect(pendingNoCustodyRecord()?.account).toBe(ACCOUNT)
-  })
-
-  it("hasCustody accepts a promoted hash or a confirmed close, nothing else", async () => {
+describe("hasCustody", () => {
+  it("is true for a promoted hash or a stamped attempt, false otherwise", () => {
     const base = { ...record(), account: ACCOUNT } as PendingRegistrationRecord
     expect(hasCustody(base)).toBe(false)
     expect(hasCustody({ ...base, userOpHash: `0x${"ab".repeat(32)}` as Hex })).toBe(true)
-    expect(hasCustody({ ...base, phase: "confirmed" })).toBe(true)
-  })
-
-  it("a custody-bearing record is not offered as no-custody", async () => {
-    const store = resetStore()
-    await store.upsert(ACCOUNT, {}, record({ userOpHash: `0x${"ab".repeat(32)}` as Hex }))
-    expect(pendingNoCustodyRecord()).toBeNull()
+    expect(
+      hasCustody({
+        ...base,
+        attempt: { userOpHash: `0x${"ab".repeat(32)}` as Hex, attemptedAt: 1 },
+      }),
+    ).toBe(true)
   })
 })
 
@@ -784,7 +780,7 @@ describe("forced resume tick — sign-deps wiring (the pending step's retry path
       deps: {
         ...detectionDeps(store, { getUserOpHash: vi.fn(async () => NEW_HASH) }),
         getSignDeps,
-      } as OxideResumeDeps,
+      } as WebDetectionDeps,
       getSignDeps,
     }
   }
@@ -884,7 +880,7 @@ describe("forced resume tick — sign-deps wiring (the pending step's retry path
       accountServiceUrl: "http://127.0.0.1:1",
       accountServiceTestMode: false,
     } as WebWalletConfig
-    const deps: OxideResumeDeps = {
+    const deps: WebDetectionDeps = {
       ...detectionDeps(store),
       getSignDeps: async () =>
         buildRetrySignDeps(keys, config, credential as unknown as XSessionCredential),

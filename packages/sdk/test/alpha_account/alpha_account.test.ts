@@ -46,6 +46,7 @@ import {
   createAlphaTeeHelpers,
   teeContextFromSandbox,
 } from "./helpers.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 // Length of the entrypoint `intent_hashes` array. Unused slots are padded
 // with Fr.ZERO (build-invariant), so an intent flow can carry at most this
@@ -288,6 +289,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
           alphaAccount.getAddress(),
           depositContract.address,
           BigInt(1e18),
+          emptyTransferMeta(),
           nonce,
         ),
       }
@@ -362,6 +364,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
           alphaAccount.getAddress(),
           depositContract.address,
           BigInt(1e18),
+          emptyTransferMeta(),
           nonce,
         ),
       }
@@ -474,7 +477,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
       node,
       provingWallet.pxe,
       Network.SANDBOX,
-      { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+      { useHardcodedArtifact: true },
       // Disable address-registry HTTP fetch (sandbox has no registry).
       "",
     )
@@ -525,7 +528,13 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // the next deposit tx exercises `entrypoint_with_intent` (not setup).
     // sender == from here, so no authwit needed for this priming tx.
     await tokenContract.methods
-      .transfer(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+      .transfer(
+        alphaAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        emptyTransferMeta(),
+        0,
+      )
       .send({ from: alphaAccount.getAddress() })
 
     depositContract = await deployDepositContract(provingWallet, provingDeployer.getAddress())

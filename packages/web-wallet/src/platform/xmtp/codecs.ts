@@ -10,5 +10,5 @@ export const webConnectBackCodec = new ConnectBackCodec()
 export const webSendTransferCodec = new AztecSendTransferCodec()
 export const webPaymentRequestCodec = new AztecPaymentRequestCodec()
 
-/** Full codec list: connect-back is the stage-2 receive path; transfer + request enable U10/U12. */
+/** Every codec the web client registers: transfers, connect-backs, payment requests. */
 export const webXmtpCodecs = [webSendTransferCodec, webConnectBackCodec, webPaymentRequestCodec]

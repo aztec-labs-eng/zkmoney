@@ -4,9 +4,9 @@ Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart con
 version: `v5.1.0` (vendored oxide at aztec `5.1.0`).
 
 The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
-change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
-paylink flavors, the L1↔L2 stealth bridge, tag resolution, the trust model, the six-layer code
-architecture, CI, and release management.
+change — it covers the account model, ObsidionFPC App Attest and ClaimFPC fee-payment flows, the two
+paylink flavors, SIPA deposits, Atlatl withdrawals, tag resolution, the trust model, the six-layer
+code architecture, CI, and release management.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 
@@ -15,8 +15,7 @@ Any change to:
 - `packages/core/**`, `packages/contracts/**`, `packages/sdk/**`, `packages/front-core/**`,
   `packages/proving-progress/**` (the cross-package types and contract callers documented in
   DESIGN.md §3.1–§3.3)
-- `packages/l1-bridge/**` (Solidity portal + stealth factory + TS utils — DESIGN.md §2.4, §3.6)
-- `packages/backend/**` (the Express services — DESIGN.md §3.5, §5)
+- `packages/backend/**` (backend services and sandbox runners — DESIGN.md §3.5, §5)
 - `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
   wrappers — DESIGN.md §3.4)
 - `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
@@ -34,8 +33,8 @@ why no update is needed.
 ## Workflow rule: always open PRs as drafts
 
 Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
-guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) — marking the PR
-ready for review is what triggers the CI run.
+guards on `!github.event.pull_request.draft`; `push` CI only runs on `main`/`alpha`/`next`) —
+marking the PR ready for review is what triggers the CI run.
 
 ## Style
 
@@ -44,18 +43,18 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 
-| Layer                | Tech                     | Version          |
-| -------------------- | ------------------------ | ---------------- |
-| Package Manager      | pnpm                     | 9.14.4           |
-| Node.js              | required                 | >= 20.10.0       |
-| TypeScript           | strict, ES2022           | 5.7.3            |
-| Backend              | Express.js               | 4.21.2           |
-| Mobile               | React Native + Expo      | 0.81.5 / 54.0.33 |
-| L2 Contracts         | Noir (Aztec)             | —                |
-| L1 Contracts         | Solidity (Foundry/Forge) | —                |
-| Testing              | Vitest                   | —                |
-| iOS minimum          | iOS 18.4                 | Xcode 16.3+      |
-| Rust (mobile native) | required for JSI modules | 1.89.0           |
+| Layer                | Tech                     | Version            |
+| -------------------- | ------------------------ | ------------------ |
+| Package Manager      | pnpm                     | 9.14.4             |
+| Node.js              | required                 | >= 20.10.0         |
+| TypeScript           | strict, ES2022           | 5.7.3              |
+| Backend              | Express.js               | 4.21.2             |
+| Mobile               | React Native + Expo      | 0.83.6 / ~55.0.26  |
+| L2 Contracts         | Noir (Aztec)             | —                  |
+| L1 Contracts         | Vendored Oxide Solidity | vendor pin         |
+| Testing              | Vitest                   | —                  |
+| iOS minimum          | iOS 18.4                 | Xcode 26.2+        |
+| Rust (mobile native) | required for JSI modules | 1.89.0             |
 
 ## Commands
 
@@ -64,7 +63,7 @@ long lines and the editor handles soft-wrap. Preserve that style on edits.
 ```shell
 pnpm i                     # Install all dependencies
 pnpm build                 # Build backend (alias for build:backend)
-pnpm build:backend         # Build backend (typechecks contracts → l1-bridge → sdk → backend)
+pnpm build:backend         # Build backend (typechecks core → contracts → sdk → backend)
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
 pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
 pnpm codegen               # Re-run codegen alone
@@ -95,10 +94,8 @@ npx expo run:ios --device  # Alternative: build + install via Expo CLI
 cd packages/core && pnpm build                 # Build leaf types+constants (fast; no upstream)
 cd packages/contracts && pnpm build            # Build contracts (chains: core → contracts)
 cd packages/contracts && pnpm test             # Contract tests (Vitest)
-cd packages/sdk && pnpm build                  # Build SDK (chains: core → contracts → l1-bridge → sdk)
+cd packages/sdk && pnpm build                  # Build SDK (chains: core → contracts → sdk)
 cd packages/sdk && pnpm test                   # SDK integration tests (Vitest, real PXE)
-cd packages/l1-bridge && pnpm test             # Forge tests (Solidity)
-cd packages/l1-bridge && pnpm test:ts          # Bridge TS tests (Vitest)
 cd packages/front-core && pnpm test            # Front-core tests (Vitest)
 cd packages/backend && pnpm typecheck          # Aggregate typecheck across all backend services
 cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration tests (needs a running sandbox)
@@ -108,8 +105,7 @@ cd packages/backend && pnpm test:fpc           # FPC deploy-helper integration t
 > Each package's build script handles cleanup and uses the correct tsc configuration.
 >
 > **TYPECHECK RULE**: Run `pnpm build` from `packages/backend` if you modified more than 3 files
-> across backend server services. This typechecks the full chain (contracts → l1-bridge → sdk →
-> backend).
+> across backend server services. This typechecks the full chain (core → contracts → sdk → backend).
 
 ### Backend services
 
@@ -117,7 +113,6 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
-cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/oxide-relayer && pnpm start     # SANDBOX-ONLY runner for oxide's upstream relayer at the vendor pin (production SIPA sweeping + withdrawal finalization is oxide-hosted). Sweeps SIPA deposits AND finalizes zero-tip L2->L1 withdrawals via the Atlatl Pool under --allow-unprofitable (relayer EOA absorbs the gas; the manifest's distinct deposit/withdrawal SubsidyManagers feed --deposit-subsidy-manager and, in withdrawals mode, --withdrawal-subsidy-manager — both unfunded). Reads OXIDE_ENV_REGISTRY_URL from .env.sandbox (no default; fails loudly without it); `pnpm start:dry` never signs. NOT a pnpm workspace member — see its run.sh.
 ```
 
@@ -150,16 +145,21 @@ packages/
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
-  backend/           — Express API server
-    email-registry/  — Email verification (Mailgun)
-    address-registry/ — Contract deployer registry
-    account-service/ — L1 ERC-4337 onboarding operator (gasless tag claim)
-    oxide-relayer/   — sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
+  backend/           — Backend services and sandbox runners
+    account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
+    address-registry/ — Contract deployment registry
+    config-service/   — Public, versioned wallet configuration profiles
+    mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
+    oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
+    oxide-relayer/    — Sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
+    resolver-service/ — Sandbox-only Oxide CCIP deposit-address resolver and SIPA watcher
+    zkmoney-api/      — Receives analytics events and user-submitted error reports
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
-  l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool
-  landing-page-web/  — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
+  web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
+  web-wallet-desktop/ — Electron launcher running the built web wallet locally
+  paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); serves the iOS apple-app-site-association for universal links
 
 scripts/
   build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
@@ -171,7 +171,7 @@ docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
   mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
   paylink/           — Payment link specs (direct/email flavors)
-  state-migration/   — State migration proposals + Obsidion Portal design
+  state-migration/   — Mobile migration integration design
 ```
 
 ## Package Layering
@@ -276,7 +276,6 @@ never the reverse.
 - `PaylinkService` / `TokenService` / `OidcKeyRegistryService` — call contract methods on their
   respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
   loads artifacts; sdk only re-exports it.)
-- `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
 
 **Belongs in `wallet-mobile`:**
 
@@ -362,7 +361,7 @@ packages/mobile/
     react-native-keys/            # Secure master key storage via JSI
     front-core-mobile/            # Wrapper: re-exports @obsidion/front-core with mobile @aztec deps
     sdk-mobile/                   # Wrapper: re-exports @obsidion/sdk with mobile @aztec deps
-    l1-bridge-mobile/             # Wrapper: re-exports @obsidion/l1-bridge with mobile @aztec deps
+    l1-contracts-mobile/          # Wrapper: re-exports @oxide/l1-contracts with mobile @aztec deps
 
   wallet-mobile/                  # The React Native Expo app
     app/                          # Expo Router pages (tabs: home, activity)
@@ -402,11 +401,13 @@ packages/mobile/
 ### How PXE initialization works
 
 ```typescript
-// wallet-mobile/App.tsx
-const simulator = new ACVMRNSimulator()
-const prover = new BBRNPrivateKernelProver(simulator)
-const store = await createStore("pxe_data", config, logger)
-await initializePXE(prover, store, simulator)
+// wallet-mobile/app/_layout.tsx (v5 path, abbreviated)
+const { simulator, prover } = await getGenerationToolchain(manifestCanonicalVersion())
+const genPrefix = generationStorePrefix(manifestCanonicalVersion(), currentNetwork.name)
+const store = await createStore("pxe_data", { dataDirectory: genPrefix }, storeLogger)
+const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+const masterKeyProvider = new MobileMasterKeyProvider(authService)
+await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
 ```
 
 ### SwiftUI native UI architecture
@@ -522,7 +523,7 @@ Xcode instances are open, set `MCP_XCODE_PID` in the environment to pin to a spe
 
 Forces all `@aztec/*` imports to resolve to mobile forks at install time. Also overrides
 `@obsidion/front-core` → `front-core-mobile`, `@obsidion/sdk` → `sdk-mobile`, and
-`@obsidion/l1-bridge` → `l1-bridge-mobile`. `@obsidion/proving-progress` is consumed via `link:`
+`@oxide/l1-contracts` → `l1-contracts-mobile`. `@obsidion/proving-progress` is consumed via `link:`
 directly from the root-workspace package (no env-specific deps, so a wrapper isn't needed).
 `@obsidion/core` and `@obsidion/contracts` are NOT overridden — they have no mobile-specific runtime
 and resolve through hoisting from the root workspace. `@obsidion/core/types` and

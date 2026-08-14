@@ -59,6 +59,7 @@ async function baseConfig(
     sipa_vkey_hash: new Fr(0x11n),
     refill_period: 86_400n,
     policy_root: policy.root,
+    claim_secret: new Fr(0x5ecn),
     ...overrides,
   } as never
 }

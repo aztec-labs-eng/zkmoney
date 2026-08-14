@@ -1,5 +1,5 @@
 import type { IStorageAdapter, WithdrawalRecord } from "@obsidion/front-core"
-import { fireEvent, type AnalyticsProps } from "../../lib/analytics"
+import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
 
 /**
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the
@@ -19,7 +19,7 @@ const REPORT_LOCK = "webwallet.analytics.withdrawFunnel"
 export type ReportedPhases = Record<string, "finalizing_l1" | "done">
 
 export interface FunnelEvent {
-  event: "withdraw_finalization_ready" | "withdraw_finalized"
+  event: Extract<AnalyticsEvent, `withdraw_final${string}`>
   props: AnalyticsProps
 }
 

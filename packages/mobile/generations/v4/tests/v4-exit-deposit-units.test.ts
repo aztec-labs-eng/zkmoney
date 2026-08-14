@@ -88,6 +88,11 @@ const REFUND_REQUEST = {
 const buildFrozenDeposit = vi.fn(async () => REFUND_REQUEST)
 const buildUnprocessedDeposit = vi.fn(async () => REFUND_REQUEST)
 
+// Hoisted so the mock factory below can install it while the spec body still
+// reads it — the runtime's ContractService call is the only executable check on
+// exitRuntime.js, which is hand-written and not typechecked.
+const { getInstanceSpy } = vi.hoisted(() => ({ getInstanceSpy: vi.fn() }))
+
 vi.mock("@aztec/pxe/config", () => ({ getPXEConfig: () => ({}) }))
 vi.mock("@aztec/ethereum/client", () => ({ createExtendedL1Client: () => ({}) }))
 vi.mock("@aztec/aztec.js/node", () => ({ createAztecNodeClient: () => fakeNode }))
@@ -118,10 +123,13 @@ vi.mock("@obsidion/sdk-impl-v4", () => {
     ObsidionWallet: { create: async () => wallet },
     ObsidionAlphaTestWallet: { create: async () => wallet },
     ContractService: {
-      getInstance: () => ({
-        getContractAddress: async () => tokenAddress,
-        getArtifactForContract: async () => ({ name: "AssertedToken" }),
-      }),
+      getInstance: (...args: unknown[]) => {
+        getInstanceSpy(...args)
+        return {
+          getContractAddress: async () => tokenAddress,
+          getArtifactForContract: async () => ({ name: "AssertedToken" }),
+        }
+      },
     },
     DEFAULT_CONTRACTS: { assertedToken: "assertedToken" },
     PaylinkService: class {},
@@ -221,6 +229,17 @@ describe("v4 exit runtime — deposit units", () => {
     syncContractNotes.mockClear()
     buildFrozenDeposit.mockClear()
     buildUnprocessedDeposit.mockClear()
+    getInstanceSpy.mockClear()
+  })
+
+  it("builds the frozen ContractService with six arguments", async () => {
+    await boot([DEPOSITS[0]])
+
+    // exitRuntime.js is hand-written and excluded from the package typecheck, so
+    // this is the only check on the argument list it passes into the frozen
+    // stack, which supplies its own registry default.
+    expect(getInstanceSpy).toHaveBeenCalled()
+    expect(getInstanceSpy.mock.calls[0]).toHaveLength(6)
   })
 
   it("does not let a stale unclaimed-deposit capsule block independent exit units", async () => {

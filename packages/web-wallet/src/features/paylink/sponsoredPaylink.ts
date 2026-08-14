@@ -3,8 +3,8 @@
  * create; claim is direct-only — the email claim needs a zkJWT proof and runs
  * in the app). The sponsored create/claim/view orchestration lives in the
  * shared `PaylinkService` (converged with mobile); this module only supplies
- * the web-specific inputs: the `PaylinkSponsorContext` (ClaimFPC
- * address+artifact + per-chain-day sponsor index), the localStorage-parked
+ * the web-specific inputs: the ClaimFPC sponsor context (via
+ * `claimSponsorContext`), the localStorage-parked
  * funding-deposit redemption, and the amount/link formatting. Screens build
  * `PaylinkService` from the shared front-core contexts and call these helpers.
  */
@@ -16,13 +16,11 @@ import {
   ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
-  loadClaimFpcPolicy,
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
   type ObsidionAccount,
   type ObsidionWallet,
-  type PaylinkSponsorContext,
   type TeeSigner,
   type TokenService,
 } from "@obsidion/sdk"
@@ -37,11 +35,12 @@ import {
   TxLifecycleService,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
-import { noteSubscribed, subscribeContext } from "../onboarding/accountSetup"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
+import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable. */
@@ -77,10 +76,6 @@ interface PendingDeposit {
   messageSecret: string
 }
 
-async function tokenDecimals(deps: SponsoredPaylinkDeps): Promise<number> {
-  return (await deps.tokenService.fetchTokenInformation()).decimals
-}
-
 function service(deps: SponsoredPaylinkDeps): PaylinkService {
   return new PaylinkService(
     deps.wallet,
@@ -90,31 +85,6 @@ function service(deps: SponsoredPaylinkDeps): PaylinkService {
     undefined,
     deps.teeSigner,
   )
-}
-
-/**
- * ClaimFPC address + artifact, plus the subscribe leg when the live FPC has no subscription for
- * this account — the sponsored leg then rides `subscribe_with_name_claim`, folding the subscription
- * (and account setup) into this very tx.
- */
-async function sponsorContext(deps: SponsoredPaylinkDeps): Promise<PaylinkSponsorContext> {
-  const [{ policy, fpcAddress }, fpcArtifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
-  if (!fpcAddress) throw new Error("No ClaimFPC on this network — sponsored paylinks unavailable")
-  return {
-    fpcAddress,
-    fpcArtifact,
-    policy,
-    subscribe: await subscribeContext({
-      wallet: deps.wallet,
-      account: deps.account,
-      config: getConfig(),
-      fpcAddress,
-      fpcArtifact,
-    }),
-  }
 }
 
 /** Parked funding deposits, or [] when the key is absent or unparseable. */
@@ -178,7 +148,7 @@ export async function startPaylinkRow(
   amountHuman: number,
   opts?: { flavor?: LinkFlavor; to?: string },
 ): Promise<string> {
-  TransactionStorage.get(new WebStorageAdapter())
+  TransactionStorage.get(webStorage)
   const lifecycle = TxLifecycleService.getInstance()
   const queueId = await lifecycle.startTrackingTx(action, 240_000, svc)
   const token = await deps.tokenService.fetchTokenInformation()
@@ -249,7 +219,7 @@ export async function markCreateRowClaimed(
   account: string,
 ): Promise<void> {
   try {
-    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+    await TransactionStorage.get(webStorage).updateTransaction(
       createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
@@ -263,13 +233,13 @@ export async function markCreateRowClaimed(
 }
 
 /** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
-export async function markCreateRowRefunded(
+async function markCreateRowRefunded(
   secret: string,
   flavor: LinkFlavor,
   account: string,
 ): Promise<void> {
   try {
-    await TransactionStorage.get(new WebStorageAdapter()).updateTransaction(
+    await TransactionStorage.get(webStorage).updateTransaction(
       createRowMatcher(secret, flavor, account),
       (tx) => {
         const ptx = tx as PaylinkTransaction
@@ -284,19 +254,14 @@ export async function markCreateRowRefunded(
 
 /**
  * This device's create row for a link, keyed by the fragment's secret + flavor — presence marks
- * the viewer as the creator; `untilClaimable`/`isRefunded` gate the Reclaim CTA.
+ * the viewer as the creator; the full row feeds front-core's `paylinkRefundEligibility`.
  */
-export async function creatorRowFor(
-  fragment: string,
-): Promise<Pick<
-  PaylinkTransaction,
-  "untilClaimable" | "isClaimed" | "isRefunded" | "obsidionAccountAddress"
-> | null> {
+export async function creatorRowFor(fragment: string): Promise<PaylinkTransaction | null> {
   try {
     const params = decodePaylinkInline(fragment)
     const flavor: LinkFlavor =
       params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-    const rows = await TransactionStorage.get(new WebStorageAdapter()).getTransactions()
+    const rows = await TransactionStorage.get(webStorage).getTransactions()
     const row = rows.find(createRowMatcher(params.secret.toString(), flavor)) as
       | PaylinkTransaction
       | undefined
@@ -341,7 +306,7 @@ export async function createSponsoredLink(
 ): Promise<PaymentLink> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await sponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps)
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
@@ -360,7 +325,7 @@ export async function createSponsoredLink(
   }
   const flavor: LinkFlavor = email ? "email" : "direct"
 
-  const decimals = await tokenDecimals(deps)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
@@ -402,9 +367,10 @@ export async function createSponsoredLink(
       { operationId: nextOperationId("paylink-create") },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email), createdAt: Date.now() }
+    link = linkShape(fragment, amount, decimals, flavor, email)
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -435,7 +401,7 @@ export async function claimSponsoredLink(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await sponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
@@ -445,7 +411,7 @@ export async function claimSponsoredLink(
     await deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
   }
   const flavor: LinkFlavor = isEmail ? "email" : "direct"
-  const decimals = await tokenDecimals(deps)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const queueId = await startPaylinkRow(
     deps,
     svc,
@@ -461,6 +427,7 @@ export async function claimSponsoredLink(
       ...(isEmail ? { zkProof } : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowClaimed(
@@ -487,12 +454,12 @@ export async function refundSponsoredLink(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await sponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
   if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
     throw new Error("Only email-locked links are reclaimed this way")
   }
-  const decimals = await tokenDecimals(deps)
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
   const queueId = await startPaylinkRow(
     deps,
     svc,
@@ -507,6 +474,7 @@ export async function refundSponsoredLink(
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowRefunded(
@@ -528,14 +496,12 @@ function linkShape(
   email?: string,
 ): PaymentLink {
   return {
-    id: fragment.slice(0, 8),
     url: `${location.origin}/link#${fragment}`,
     fragment,
     amount: formatUnits(amount, decimals),
     status: "unclaimed",
     flavor,
     email,
-    createdAt: 0,
   }
 }
 
@@ -593,7 +559,7 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
         params.taggingPublicKey,
         deps.account,
       )
-      const decimals = await deps.tokenService.fetchTokenInformation().then((t) => t.decimals)
+      const decimals = tokenDecimalsForNetwork(getConfig().network)
       return { ...link, status: "unclaimed", amount: formatUnits(note.amount, decimals) }
     } catch {
       // Note sync failed but nullifier says unclaimed — keep the decoded amount.

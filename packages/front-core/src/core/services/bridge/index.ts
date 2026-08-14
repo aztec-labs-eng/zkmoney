@@ -1,7 +1,7 @@
 export { RecordStorage } from "./RecordStorage"
 export type { RecordStorageOptions } from "./RecordStorage"
 
-export { WithdrawalStorage } from "./WithdrawalStorage"
+export { WithdrawalStorage, newWithdrawalLocalId } from "./WithdrawalStorage"
 
 export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type {
@@ -10,6 +10,9 @@ export type {
   WithdrawalProvenance,
   WithdrawalRecord,
 } from "./types"
+
+export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
+export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
   WithdrawalTrackingService,

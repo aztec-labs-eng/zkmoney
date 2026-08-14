@@ -1,15 +1,19 @@
 import { z } from "zod"
 
 /**
- * One document per profile, stored at `profiles/<profileId>.json` with filename == profileId.
- * `network` is a closed enum: an ephemeral env is a new profile on an existing network, never a new
- * network value, so preview envs cannot side-step mainnet fail-closed logic.
+ * One document per profile, stored at `profiles/<profileId>.json` with filename == profileId. The
+ * profile id names the deployment tier (`staging`, `mainnet`, an ephemeral stack's own id); the
+ * `network` enum names the chain, and is closed so a preview env cannot side-step mainnet
+ * fail-closed logic by inventing a network value.
  */
 
+/**
+ * Still "1" across a wire-incompatible reshape, deliberately: no profile has ever been published,
+ * so no consumer holds a document of the earlier v1 shape to be confused by this one. Bumping would
+ * also collide with a "2" already in use elsewhere for a different shape. The next shape change
+ * after a document ships must bump.
+ */
 export const PROFILE_SCHEMA_VERSION = "1"
-
-export const PROFILE_CLASSES = ["production", "staging", "ephemeral"] as const
-export type ProfileClass = (typeof PROFILE_CLASSES)[number]
 
 export const PROFILE_NETWORKS = ["sandbox", "testnet", "mainnet"] as const
 export type ProfileNetwork = (typeof PROFILE_NETWORKS)[number]
@@ -28,97 +32,143 @@ const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char low
 const isoInstant = z.iso.datetime({ offset: true })
 const httpUrl = z.url({ protocol: /^https?$/ })
 
-// CCIP-style gateway URL; placeholders are substituted before URL-parsing.
-const templateUrl = nonEmpty.refine((s) => {
-  try {
-    new URL(s.replaceAll("{sender}", "x").replaceAll("{data}", "x"))
-    return true
-  } catch {
-    return false
-  }
-}, "expected a URL (may contain {sender}/{data} placeholders)")
-
 const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
-const bandId = z
+const versionId = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9._-]{0,31}$/, "band id: lowercase alphanumeric + [._-], max 32 chars")
+  .regex(/^[a-z0-9][a-z0-9._-]{0,31}$/, "version id: lowercase alphanumeric + [._-], max 32 chars")
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
 
-// Every object is strict: an unrecognized key is a schema bump, not a silent passenger. This is
-// also what makes `shared.l2` unrepresentable — every L2 contract is deployed per band.
-const sharedL1Schema = z.strictObject({
-  token: l1Address,
-  factory: l1Address.optional(),
-  paymaster: l1Address.optional(),
+/**
+ * One entry per contract the wallet needs to know about, on either layer.
+ *
+ * On L2, `classId` is required and `address` is not: a contract can have a class without a
+ * canonical instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
+ * class is an entry the wallet cannot verify. On L1 the reverse holds — there is no class to
+ * verify, only a deployed address — so the two shapes are separate rather than one shape with
+ * everything optional, which would let an L2 entry omit its class and still validate.
+ *
+ * The address widths tell them apart on their own: 20 bytes is L1, 32 is L2.
+ *
+ * `meta` is the deliberate exception to strict-object-everywhere: it is per-contract config with no
+ * other home, and its shape is owned by whoever consumes it, not by this schema. Consumers must
+ * validate their own payload fail-closed — `parseClaimFpcPolicyManifest` in @obsidion/sdk is the
+ * pattern (it recomputes the policy root and rejects any entry that does not reproduce it).
+ */
+const l1ContractEntry = z.strictObject({
+  address: l1Address,
 })
 
+const l2ContractEntry = z.strictObject({
+  address: field32.optional(),
+  classId: field32,
+  meta: z.record(z.string(), z.unknown()).optional(),
+})
+
+const contractEntry = z.union([l1ContractEntry, l2ContractEntry])
+
+export type ConfigContractEntry = z.infer<typeof contractEntry>
+export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
+export type ConfigL2ContractEntry = z.infer<typeof l2ContractEntry>
+
+/** Presence of `classId` separates the two: an L1 entry has no class to verify against. */
+export function isL2ContractEntry(entry: ConfigContractEntry): entry is ConfigL2ContractEntry {
+  return "classId" in entry
+}
+
+// Every object is strict: an unrecognized key is a schema bump, not a silent passenger.
 const sharedSchema = z.strictObject({
   l1ChainId: z.int().positive(),
-  l1RpcUrl: httpUrl,
-  accountServiceUrl: httpUrl,
-  zkmoneyApiUrl: httpUrl,
-  googleClientId: nonEmpty,
-  ensDomain: nonEmpty,
   xmtpEnv: z.enum(["local", "dev", "production"]),
-  l1: sharedL1Schema,
 })
 
-const bandSchema = z.strictObject({
+/**
+ * A version is a self-contained snapshot of one deployment: everything that can move between
+ * deployments lives here, so reading an older version tells you what it actually shipped with
+ * rather than borrowing whatever the current one uses. `shared` holds what every deployment on the
+ * profile agrees on: the chain id, which is pinned to `network`, and the messaging network, which
+ * is enumerated but not pinned — nothing stops a testnet profile naming `production` there.
+ *
+ * The name collides with the oxide manifest's own `versions` map, which keys oxide's stack. They
+ * are different axes: `oxide.stack` is the key into theirs.
+ */
+const versionSchema = z.strictObject({
+  /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
+  gitSha: fullGitSha.optional(),
   rollupVersion: z.string().regex(/^\d+$/, "on-chain rollupVersion as a decimal string"),
   nodeUrl: httpUrl,
-  resolverGatewayUrl: templateUrl.optional(),
+  l1RpcUrl: httpUrl,
+  /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
+  accountServiceUrl: httpUrl,
+  zkmoneyApiUrl: httpUrl,
+  /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
+  paylinkDomain: httpUrl,
   // Oxide by pointer, never copied: everything oxide publishes is fetched from its own manifest.
+  // `expectedGitSha` is advisory and sits with the pointer it qualifies — a client warns when the
+  // live manifest has moved off it, and never adopts.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,
+    expectedGitSha: fullGitSha.optional(),
   }),
-  l1: z.strictObject({
-    portal: l1Address,
-    exitSubsidyManager: l1Address.optional(),
-  }),
-  // Exactly the set obsidion deploys. Absent = key absent — "" never passes.
-  l2: z.record(contractName, field32),
-  // Parallel map, not nested: key sets legitimately differ from l2.
-  artifactHashes: z.record(contractName, field32),
-  // Advisory drift comparators — a client warns against its baked copy, never adopts.
-  pins: z
+  /**
+   * Both layers, one map. Obsidion deploys and owns the 4337 `accountFactory` on L1; the rest of
+   * the L1 surface is either oxide's (token, portal, registry — reached through the manifest
+   * pointer) or the bundler's (paymaster, entryPoint), so neither appears here.
+   *
+   * Key sets differ per version by design — a version predating a contract simply omits it.
+   */
+  contracts: z.record(contractName, contractEntry),
+  // Hashes, never full vkeys: the circuit is compiled into each app, so served bytes could only
+  // match-or-fail against the bundled copy. A hash gives the same cross-app skew detection, and both
+  // apps check their bundled vkey against it at boot.
+  vkeys: z
     .strictObject({
-      expectedGitSha: fullGitSha.optional(),
+      zkJwtVkeyHash: field32,
     })
     .optional(),
 })
 
-export type ConfigBand = z.infer<typeof bandSchema>
+export type ConfigVersion = z.infer<typeof versionSchema>
 
 const baseSchema = z.strictObject({
   schemaVersion: z.literal(PROFILE_SCHEMA_VERSION),
   profileId,
-  class: z.enum(PROFILE_CLASSES),
   network: z.enum(PROFILE_NETWORKS),
   publishedAt: isoInstant,
   expiresAt: isoInstant.optional(),
+  /**
+   * The commit the DOCUMENT was published from; the publish CLI stamps it. Each version carries
+   * its own `gitSha` for the deployment it describes, which is a different question.
+   */
   gitSha: fullGitSha.optional(),
-  // Top-level pointer, not per-band status: cutover is one atomic field edit and two canonicals
-  // are unrepresentable. A band removed from `bands` is retired.
-  canonical: bandId,
+  // Top-level pointer, not per-version status: cutover is one atomic field edit and two canonicals
+  // are unrepresentable. A version removed from `versions` is retired.
+  canonical: versionId,
   shared: sharedSchema,
-  bands: z.record(bandId, bandSchema),
+  versions: z.record(versionId, versionSchema),
 })
 
 export const configProfileSchema = baseSchema.check((ctx) => {
   const p = ctx.value
 
-  if (Object.keys(p.bands).length === 0) {
-    ctx.issues.push({ code: "custom", message: "bands must not be empty", input: p.bands, path: ["bands"] })
-  }
-  if (!(p.canonical in p.bands)) {
+  if (Object.keys(p.versions).length === 0) {
     ctx.issues.push({
       code: "custom",
-      message: `canonical "${p.canonical}" is not a key of bands (${Object.keys(p.bands).join(", ")})`,
+      message: "versions must not be empty",
+      input: p.versions,
+      path: ["versions"],
+    })
+  }
+  // Own keys only: `in` would accept "constructor" and friends off the prototype chain, and the
+  // resolver would then hand a consumer `Object` typed as a version.
+  if (!Object.hasOwn(p.versions, p.canonical)) {
+    ctx.issues.push({
+      code: "custom",
+      message: `canonical "${p.canonical}" is not a key of versions (${Object.keys(p.versions).join(", ")})`,
       input: p.canonical,
       path: ["canonical"],
     })
@@ -132,14 +182,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       path: ["shared", "l1ChainId"],
     })
   }
-  if (p.class === "ephemeral" && !p.expiresAt) {
-    ctx.issues.push({
-      code: "custom",
-      message: "ephemeral profiles require expiresAt",
-      input: p,
-      path: ["expiresAt"],
-    })
-  }
   if (p.expiresAt && Date.parse(p.expiresAt) <= Date.parse(p.publishedAt)) {
     ctx.issues.push({
       code: "custom",
@@ -149,24 +191,55 @@ export const configProfileSchema = baseSchema.check((ctx) => {
     })
   }
 
-  // Durable classes serve real users: every endpoint must be https. Ephemeral/sandbox profiles
-  // may point at localhost.
-  if (p.class !== "ephemeral") {
-    const urls: [string, string][] = [
-      ["shared.l1RpcUrl", p.shared.l1RpcUrl],
-      ["shared.accountServiceUrl", p.shared.accountServiceUrl],
-      ["shared.zkmoneyApiUrl", p.shared.zkmoneyApiUrl],
-    ]
-    for (const [id, band] of Object.entries(p.bands)) {
-      urls.push([`bands.${id}.nodeUrl`, band.nodeUrl])
-      urls.push([`bands.${id}.oxide.manifestUrl`, band.oxide.manifestUrl])
-      if (band.resolverGatewayUrl) urls.push([`bands.${id}.resolverGatewayUrl`, band.resolverGatewayUrl])
+  for (const [id, version] of Object.entries(p.versions)) {
+    // A version with no contracts tells a consumer nothing it can act on.
+    if (Object.keys(version.contracts).length === 0) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" has no contracts`,
+        input: version.contracts,
+        path: ["versions", id, "contracts"],
+      })
+    }
+    // Obsidion deploys the account factory on every tier and a wallet cannot onboard without it,
+    // so its absence is a broken document rather than a version that predates it. The entry shapes
+    // are structurally disjoint but the map does not bind names to layers, so state the layer here.
+    const factory = version.contracts.accountFactory
+    if (!factory || isL2ContractEntry(factory)) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" must carry an L1 accountFactory entry ({ address })`,
+        input: factory,
+        path: ["versions", id, "contracts", "accountFactory"],
+      })
+    } else if (/^0x0{40}$/i.test(factory.address)) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" accountFactory is the zero address`,
+        input: factory.address,
+        path: ["versions", id, "contracts", "accountFactory", "address"],
+      })
+    }
+  }
+
+  // Every network but sandbox serves real users over the public internet, so every endpoint must be
+  // https. Keying this on `network` rather than a self-declared tier means a document cannot opt
+  // itself out.
+  if (p.network !== "sandbox") {
+    const urls: [string, string][] = []
+    for (const [id, version] of Object.entries(p.versions)) {
+      urls.push([`versions.${id}.nodeUrl`, version.nodeUrl])
+      urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
+      urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
+      urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
+      urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
+      urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
     }
     for (const [path, url] of urls) {
       if (!url.startsWith("https://")) {
         ctx.issues.push({
           code: "custom",
-          message: `${path} must be https on a ${p.class} profile`,
+          message: `${path} must be https on a ${p.network} profile`,
           input: url,
           path: path.split("."),
         })
@@ -177,20 +250,7 @@ export const configProfileSchema = baseSchema.check((ctx) => {
 
 export type ConfigProfile = z.infer<typeof configProfileSchema>
 
-export type ParseMode = "strict" | "client"
-
-/**
- * strict — authoring/publish gate: everything must be well-formed, unknown class is an error.
- * client — consumer gate: a missing/unknown class degrades to "ephemeral" so the allowed-classes
- * check downstream refuses it in a release build (fail closed, loudly, at boot).
- */
-export function parseConfigProfile(data: unknown, mode: ParseMode = "strict"): ConfigProfile {
-  if (mode === "client" && data !== null && typeof data === "object" && !Array.isArray(data)) {
-    const cls = (data as Record<string, unknown>).class
-    if (typeof cls !== "string" || !(PROFILE_CLASSES as readonly string[]).includes(cls)) {
-      data = { ...(data as Record<string, unknown>), class: "ephemeral" satisfies ProfileClass }
-    }
-  }
+export function parseConfigProfile(data: unknown): ConfigProfile {
   return configProfileSchema.parse(data)
 }
 

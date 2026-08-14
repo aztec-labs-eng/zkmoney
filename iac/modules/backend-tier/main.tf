@@ -72,6 +72,8 @@ locals {
         # ClaimFPC bakes the pubkey immutably at deploy time and the live services expose only the
         # domainOwner address — a deploy scope including claimFpc fails without this.
         CLAIM_FPC_DOMAIN_OWNER_PUBKEY = "Uncompressed secp256k1 domain-owner pubkey (0x04||x||y) ClaimFPC binds — must match the oxide manifest's domainOwner"
+        # Gates ClaimFPC's one-shot configure; its hash is the FPC's only constructor arg.
+        CLAIM_FPC_PASSWORD = "ClaimFPC configure secret (str<31>) — high-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
         # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       }
     } : {},

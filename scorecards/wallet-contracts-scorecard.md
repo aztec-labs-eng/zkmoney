@@ -12,7 +12,7 @@ title: Wallet contracts scorecard
 2. **Owner:** Porco
 3. **Backup owner:** Niall
 4. **Component group status:** RED
-5. **Last reviewed:** 2026-07-28
+5. **Last reviewed:** 2026-08-13
 
 ## Component Description
 
@@ -51,8 +51,8 @@ Anything a user or developer can interact with, directly or indirectly.
    - Account entrypoints (`entrypoint_with_intent`, auth-key management) called by both clients,
      through the `@obsidion/sdk` service classes
    - [Paylink](glossary.md#paylink) deposit / claim / refund entrypoints, per flavour
-   - FPC fee entrypoints (`fee_entrypoint_private`, `fee_entrypoint_sponsor_zk`, `sponsor_call_zk`)
-     and the App-Attest approval path
+   - FPC fee entrypoints (`fee_entrypoint_private`, `fee_entrypoint_sponsor_zk`) and the App-Attest
+     approval path
    - `OidcKeyRegistry.set_issuer_jwks` (operator-only), and the deployer `pnpm run:deploy`
 
 2. **Indirect:**
@@ -130,9 +130,7 @@ See [user-journeys.md](user-journeys.md).
       paylink, or FPC circuits — the highest-value soundness surface in the product — nor for the
       `@obsidion/sdk` layer that drives them.
       [Codex PR review](glossary.md#codex-pr-review) is advisory and opt-in. An external reviewer
-      has started on the issue backlog. Note: `docs/reviews` is a tracked symlink to
-      `../../docs/reviews`, outside the repo and broken on this checkout. Any review record it
-      points at is not verifiable here; resolve the link or move the reports into the repo.
+      has started on the issue backlog.
       tracked: [ULT-513](https://linear.app/aztec-labs/issue/ULT-513)
 
 ## Observability
@@ -224,7 +222,7 @@ Every component or component group this one depends on. Both external and intern
    so onboarding stops
 3. Deployments (address registry + the `artifactHash` gate) - internal - when it publishes wrongly:
    clients resolve the wrong contracts
-4. Backend services (email-registry [JWK](glossary.md#jwk-and-jwks) cron) - internal - when it
+4. Backend services (`oidc-jwk-cron`) - internal - when the [JWK](glossary.md#jwk-and-jwks) worker
    stops: `OidcKeyRegistry` becomes stale, and email paylink claims stop with no signal
 5. Google / Apple [OIDC](glossary.md#oidc-openid-connect) issuers - external - when they rotate keys
    unexpectedly: email paylink claims fail until the registry catches up

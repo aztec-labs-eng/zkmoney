@@ -80,6 +80,17 @@ export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
   )
 }
 
+/** On-chain funder + funding tx for the deposit detail sheet. Prefers the Transfer sender. */
+export function depositAttribution(record: SIPADepositRecord): {
+  funder?: string
+  fundingTxHash?: string
+} {
+  return {
+    funder: record.fundingFromAddress ?? record.walletAddress,
+    fundingTxHash: record.fundingTxHash,
+  }
+}
+
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",

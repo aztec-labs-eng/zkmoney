@@ -71,16 +71,12 @@ ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
 ```bash
 # Address registry
 rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
-
-# Artifact registry
-rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./artifact-registry/ ubuntu@35.223.207.154:/home/ubuntu/artifact-registry
 ```
 
 ### Server tmux sessions
 
 ```bash
 tmux a -t address   # Address registry logs
-tmux a -t artifact  # Artifact registry logs
 ```
 
 ### Nginx

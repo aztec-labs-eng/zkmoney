@@ -14,6 +14,10 @@
  *   4. claim via `TokenService.claimSweptDeposit` — after which
  *      `balance_of` reflects the net amount and the next transfer spends it.
  *
+ * Alongside, the first `Transfer(to = sipa)` in the scan window stamps the
+ * funding attribution (funder address + tx) and fires the deposit-attested
+ * contact hook — read once per SIPA, then never again.
+ *
  * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
  * never re-broadcast, so later `Sweep` events are visible only here; claims
  * dedup by inbox index. A funded SIPA whose balance is at or below the protocol
@@ -41,6 +45,7 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
+  readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
   type SipaNote,
@@ -110,6 +115,15 @@ async function isSweepMessageReady(node: SipaClaimsNode, messageHash: Fr): Promi
   return isL1ToL2MessageReady(node as never, messageHash as never)
 }
 
+/** The funder proven by the on-chain funding transfer — the legacy gateway hook's shape. */
+export interface SipaFundingWalletDetected {
+  address: Address
+  walletName?: string
+  walletImageUrl?: string
+  walletProvider?: string
+  lastUsedAt?: number
+}
+
 export interface SipaDepositSyncDeps {
   publicClient: PublicClient
   /** Node handle for the settlement check (`isSweepMessageReady`). */
@@ -126,6 +140,12 @@ export interface SipaDepositSyncDeps {
   /** L1 token the deposits arrive in (display metadata for the record). */
   token: { address: Address; symbol: string; decimals: number }
   l1ChainId: number
+  /**
+   * Fired once per SIPA when funding attribution first lands — the app-level
+   * hook for saving deposit-attested contacts. Wallet identity fields are set
+   * only when the funder matches the record's connected-session wallet.
+   */
+  onFundingWalletDetected?: (params: SipaFundingWalletDetected) => Promise<void>
 }
 
 export interface SipaDepositSyncResult {
@@ -264,6 +284,46 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   return result
 }
 
+/** Stamp the funder + funding tx off the first observed `Transfer(to = sipa)` and fire the contact hook. */
+async function attributeFunding(
+  deps: SipaDepositSyncDeps,
+  sipaAddress: Address,
+  fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase">,
+  fromBlock: bigint | undefined,
+  toBlock: bigint,
+): Promise<void> {
+  const transfers = await readFundingTransfers(
+    deps.publicClient as never,
+    deps.token.address as never,
+    sipaAddress as never,
+    fromBlock,
+    toBlock,
+  )
+  if (transfers.length === 0) return
+  const first = transfers[0]
+
+  const current = deps.store.get(sipaAddress)
+  const patch: Partial<SIPADepositRecord> = {
+    fundingTxHash: first.txHash,
+    fundingFromAddress: first.from,
+  }
+  // Backfill the display identity so third-party deposits thread under a
+  // contact; a connected-session identity is never overwritten.
+  if (!current?.walletAddress) patch.walletAddress = first.from
+  await deps.store.upsert(sipaAddress, { phase: current?.phase ?? "broadcast", ...patch }, fallback)
+
+  if (deps.onFundingWalletDetected) {
+    const sessionMatch = current?.walletAddress?.toLowerCase() === first.from.toLowerCase()
+    await deps.onFundingWalletDetected({
+      address: first.from,
+      walletName: sessionMatch ? current?.walletName : undefined,
+      walletImageUrl: sessionMatch ? current?.walletImageUrl : undefined,
+      walletProvider: sessionMatch ? current?.walletProvider : undefined,
+      lastUsedAt: Date.now(),
+    })
+  }
+}
+
 /** Values shared by every note in one run: the scan's upper bound, its clock, its fee floor. */
 interface SyncRunContext {
   head: bigint
@@ -339,6 +399,19 @@ async function syncOneNote(
       : scannedThrough > SCAN_REORG_OVERLAP_BLOCKS
       ? scannedThrough - SCAN_REORG_OVERLAP_BLOCKS
       : 0n
+
+  // Funding attribution: the token-level sender of the first Transfer into the
+  // SIPA — the data the retired gateway's Transfer scan used to report. Shares
+  // the sweep scan's window and stops reading once stamped, so it costs one
+  // extra getLogs per unattributed SIPA and nothing at steady state. Isolated:
+  // attribution is auxiliary and must not fail the claim path.
+  if (!record?.fundingFromAddress) {
+    try {
+      await attributeFunding(deps, sipaAddress, fallback, fromBlock, run.head)
+    } catch (err) {
+      logger.warn("[sipaClaims] funding attribution failed (will retry next sync):", err)
+    }
+  }
 
   const sweeps = await readSweepEvents(
     deps.publicClient as never,

@@ -1,0 +1,7 @@
+{
+  "target": "prod",
+  "awsAccountId": "478111025638",
+  "awsRegion": "eu-west-2",
+  "network": "mainnet",
+  "ssmPrefix": "/obsidion/prod"
+}

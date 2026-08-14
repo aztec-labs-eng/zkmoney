@@ -12,7 +12,7 @@ generated on the user's own device.
 
 This doc is the mobile view: the user experience, how each phase runs on-device, and the one piece
 still open. The related paylink-escrow variant is in
-[the paylink escrow exit doc](./2026-07-06-paylink-escrow-exit-implementation.md).
+[the mobile architecture section of the system design](../../DESIGN.md#34-mobile).
 
 The flow is proven end-to-end — `run-migration-tests.sh` migrates a seeded v4 balance to a v5
 private balance (seed → cutover → freeze + real escape-door proof → L1 withdrawal → reclaim) on the
@@ -40,7 +40,7 @@ is the *only* code allowed to touch an old generation.
 The manifest is `GENERATIONS` in `@obsidion/core/constants` — keyed by on-chain rollup version,
 with the canonical current entry plus a frozen entry per old rollup (node URL, portal, L1 asset,
 and which runner asset handles it). `MigrationService` is the single seam that consumes it. And
-because the boundary to the old runner is a **versioned envelope** (`EXIT_BUNDLE_PROTOCOL_VERSION`),
+because the boundary to the old runner is a **versioned envelope** (the exit-bundle codec's wire version),
 every exit request/result is version-tagged — nothing else in the app is generation-aware.
 
 ## What the user experiences
@@ -109,9 +109,9 @@ alongside the v5 ones — native proving speed. Each generation's toolchain is p
 versioned dynamic framework (`BBRNv4.framework`, `BBRNv5.framework`, …) so both can export the same C
 ABI without symbol collision; dyld's two-level namespace binds each client to its own image, and the
 frozen framework pages in lazily only when a migration runs. See the
-[U1 coexistence spike](./2026-07-07-u1-toolchain-coexistence-spike.md) — GO, proven end-to-end with a
-full UltraHonk proof per toolchain in one process. (Static symbol-namespacing was the first candidate
-and is a no-go with the current toolchain; dynamic frameworks are the shipped approach.)
+[on-device PXE bootstrap section](../../DESIGN.md#341-on-device-pxe-bootstrap) for details on the
+dual-runtime packaging. (Static symbol-namespacing was the first candidate and is a no-go with the
+current toolchain; dynamic frameworks are the shipped approach.)
 
 The contract is deliberately shaped so the runner stays **isolated** — the app treats it as an opaque
 proof source:

@@ -20,12 +20,13 @@ import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { claimFpcOverheadGas } from "@obsidion/contracts"
+import { claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import {
   claimFpcBatchGas,
   claimFpcCallGas,
   claimFpcSponsoredFee,
 } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
+import { claimFpcRefuelFee } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { deriveClaimFpcGasBudgets } from "../../src/feePaymentMethod/claimFpcGasBudgets.js"
 import { SPEND_LADDER } from "../../src/feePaymentMethod/claimFpcGasModel.js"
 import { CLAIM_FPC_GAS_TABLE } from "../../src/feePaymentMethod/claimFpcGasTable.js"
@@ -127,8 +128,23 @@ describe("ClaimFPC declared gas limits", () => {
     })
   })
 
-  it("declares limits that cover every measured tx and fit its ceiling", () => {
-    for (const [tableKey, measured] of Object.entries(CLAIM_FPC_GAS_TABLE)) {
+  it("pins refuel's declared limits to the artifact global and the measured table", () => {
+    // refuel is the FPC's own entrypoint tx (fixed shape), so declared == artifact == measured
+    // exactly; claimFpcRefuelFee throws on table drift, and the sandbox e2e pins the live send.
+    const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
+    expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
+    const { gasSettings } = claimFpcRefuelFee()
+    expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
+    expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
+      claimFpcRefuelGas(),
+    )
+  })
+
+  it("declares limits that cover every measured sponsored batch and fit its ceiling", () => {
+    // Bracketed keys are sponsored-batch shapes; `refuel` (its own entrypoint) is pinned above.
+    const batchFlavors = Object.entries(CLAIM_FPC_GAS_TABLE).filter(([key]) => key.includes("["))
+    expect(batchFlavors.length).toBe(Object.keys(CLAIM_FPC_GAS_TABLE).length - 1)
+    for (const [tableKey, measured] of batchFlavors) {
       const calls = callsOf(tableKey)
       const { gasSettings } = claimFpcSponsoredFee(calls)
       // The assert sums both limits, and no sponsorable call registers a public teardown function.

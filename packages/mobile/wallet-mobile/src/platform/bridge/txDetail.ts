@@ -1,5 +1,10 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import { depositAmounts, isWithdrawalDelayed } from "@obsidion/front-core"
+import {
+  depositAmounts,
+  isWithdrawalDelayed,
+  WITHDRAWAL_STEPS,
+  withdrawalStepIndex,
+} from "@obsidion/front-core"
 import type { SIPADepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxUrl } from "../../utils/explorer"
 
@@ -226,6 +231,17 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
         value: truncateMiddle(record.walletAddress || record.sipaAddress, 12),
         opensExplorer: true,
       },
+      // The on-chain-proven funding tx (Transfer into the SIPA) — distinct from
+      // the sweep/claim hashes above.
+      ...(record.fundingTxHash
+        ? [
+            {
+              label: "Funding transaction",
+              value: truncateMiddle(record.fundingTxHash, 12),
+              url: l1ExplorerTxUrl(record.fundingTxHash),
+            },
+          ]
+        : []),
       { label: "Created on", value: formatDateTime(record.startTime) },
       { label: "Transaction ID", value: terminalOrPendingId(isPending, txHash), url: txIdUrl },
     ],
@@ -238,25 +254,6 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
     ),
     bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
     explorerUrl,
-  }
-}
-
-function withdrawalActiveIndex(phase: WithdrawalRecord["phase"]): number {
-  switch (phase) {
-    case "submitting":
-      return 0
-    case "l2_mined":
-      return 1
-    case "awaiting_proven":
-      return 2
-    case "finalizing_l1":
-      return 3
-    case "done":
-      return 5
-    case "failed":
-      return 2
-    default:
-      return 0
   }
 }
 
@@ -286,7 +283,11 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   // phase=failed + cancelReason on the WithdrawalStorage record.
   const isCancelled = record.phase === "failed" && record.cancelReason !== undefined
   const state: NativeTxDetailDTO["state"] = isPending
-    ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
+    ? {
+        kind: "pending",
+        progress: withdrawalStepIndex(record.phase) / WITHDRAWAL_STEPS.length,
+        timeRemaining,
+      }
     : isCancelled
     ? { kind: "cancelled" }
     : { kind: "completed" }
@@ -334,8 +335,8 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       },
     ],
     steps: buildSteps(
-      ["L2 submitted", "L2 confirmed", "Proven", "L1 finalized", "Completed"],
-      withdrawalActiveIndex(record.phase),
+      WITHDRAWAL_STEPS.map((step) => step.label),
+      withdrawalStepIndex(record.phase),
       record.phase === "done",
       timeRemaining,
       record.endTime,

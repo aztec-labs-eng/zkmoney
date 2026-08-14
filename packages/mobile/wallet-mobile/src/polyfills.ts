@@ -197,10 +197,6 @@ global.process.env.USE_HARDCODED_ARTIFACT =
   Constants.expoConfig?.extra?.USE_HARDCODED_ARTIFACT ||
   process.env.USE_HARDCODED_ARTIFACT ||
   "false"
-global.process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN =
-  Constants.expoConfig?.extra?.USE_LOCAL_ARTIFACT_FOR_TOKEN ||
-  process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN ||
-  "false"
 global.process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE =
   Constants.expoConfig?.extra?.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
   process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||

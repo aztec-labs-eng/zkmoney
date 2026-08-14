@@ -67,7 +67,7 @@ export async function setupHarnessWallet(opts: {
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true, useLocalArtifactForToken: true },
+    { useHardcodedArtifact: true },
     "",
   )
 

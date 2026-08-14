@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
+  upsertSavedL1WalletContact,
   useAccountContext,
-  useAddressScreening,
   useAssetContext,
   useAztecContext,
   useBalance,
   useContractServiceContext,
-  useScreener,
 } from "@obsidion/front-core"
 import {
   AmountChipRow,
@@ -23,8 +22,11 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { useL1Wallet } from "../deposit/l1Wallet"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { shortAddr, usd } from "../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack } from "../../ui/hooks"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
@@ -51,6 +53,7 @@ const STAGES: { key: WithdrawStage; label: string }[] = [
  */
 export function WithdrawScreen() {
   const navigate = useNavigate()
+  const location = useLocation()
   const back = useBack("/")
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -61,14 +64,16 @@ export function WithdrawScreen() {
   // Connected-wallet quick pick — withdrawing back to the wallet you funded
   // from is the common case, and the injected provider already knows it.
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
+  // The desktop launcher's Chrome profile carries no wallet extension, so the quick pick has
+  // nothing to read
+  const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
-  const [recipient, setRecipient] = useState("")
+  // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
+  const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
+  const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
-
-  const screener = useScreener()
-  const { lastScreened, screen } = useAddressScreening(screener)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -76,29 +81,17 @@ export function WithdrawScreen() {
   const overspent = assetsLoaded && parsed > (boldAsset?.balance ?? 0)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const validRecipient = isAddress(recipient)
-  const shortRecipient = validRecipient
-    ? `${recipient.slice(0, 6)}…${recipient.slice(-4)}`
-    : recipient
+  const shortRecipient = validRecipient ? shortAddr(recipient) : recipient
 
   // Screen the recipient once it parses as an address; typing and the quick-pick both land here.
-  useEffect(() => {
-    if (!validRecipient) {
-      void screen("")
-      return
-    }
-    const timer = setTimeout(() => void screen(getAddress(recipient)), 300)
-    return () => clearTimeout(timer)
-  }, [recipient, validRecipient, screen])
-
-  // The verdict for the CURRENT field value (a stale one must never clear a new address).
-  const screening =
-    validRecipient && lastScreened?.address === recipient.toLowerCase() ? lastScreened : null
-  const recipientCleared = screening?.status === "compliant"
-
-  useEffect(() => {
-    // Never the address (withdrawFunnel rule) — only that a verdict blocked the flow.
-    if (screening?.status === "blocked") fireEvent("screening_blocked", { flow: "withdraw" })
-  }, [screening?.status, screening?.address])
+  const {
+    screener,
+    verdict: screening,
+    cleared: recipientCleared,
+    rescreen,
+  } = useScreenedAddress(validRecipient ? getAddress(recipient) : null, "withdraw", {
+    debounceMs: 300,
+  })
 
   useEffect(() => {
     fireEvent("withdraw_opened")
@@ -110,15 +103,13 @@ export function WithdrawScreen() {
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
-      if (!obsidionWallet || !obsidionAccount || !tokenService || !contractService) {
-        throw new Error("Wallet not ready — try again in a moment")
-      }
+      // The confirm CTA gates on `ready`, so the four context values are present here.
       await submitSponsoredWithdrawal(
         {
-          wallet: obsidionWallet,
-          account: obsidionAccount,
-          tokenService,
-          contractService,
+          wallet: obsidionWallet!,
+          account: obsidionAccount!,
+          tokenService: tokenService!,
+          contractService: contractService!,
           screener,
         },
         getAddress(recipient),
@@ -130,6 +121,13 @@ export function WithdrawScreen() {
       fireEvent("withdraw_submitted", {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
+      // Carry the contact's alias through only if the recipient wasn't edited; storage
+      // normalizes empty/placeholder names.
+      void upsertSavedL1WalletContact({
+        address: getAddress(recipient),
+        name:
+          recipient.toLowerCase() === prefill.recipient?.toLowerCase() ? prefill.alias : undefined,
       })
       setPhase("success")
     } catch (e) {
@@ -161,30 +159,16 @@ export function WithdrawScreen() {
               onChange={setRecipient}
             />
             {validRecipient && !recipientCleared && (
-              <div style={{ fontSize: 13, marginTop: -8 }}>
-                {(!screening || screening.status === "screening") && (
-                  <span style={{ color: "var(--text-secondary)" }}>Checking address…</span>
-                )}
-                {screening?.status === "blocked" && (
-                  <span style={{ color: "var(--accent-red, #e66)" }}>
-                    {screening.reason?.message ?? "This address can't receive withdrawals."}
-                  </span>
-                )}
-                {screening?.status === "error" && (
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Couldn't verify this address.{" "}
-                    <span
-                      role="button"
-                      onClick={() => void screen(getAddress(recipient))}
-                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                    >
-                      Retry
-                    </span>
-                  </span>
-                )}
-              </div>
+              <ScreeningNotice
+                verdict={screening}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't receive withdrawals."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+                style={{ marginTop: -8 }}
+              />
             )}
-            {!l1.account && (
+            {!l1.account && !bridgeMode && (
               <button type="button" style={rowButtonStyle} onClick={() => void l1.connect()}>
                 <GlassRowCard>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -252,7 +236,7 @@ export function WithdrawScreen() {
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
               Withdraw to Ethereum
             </div>
-            <div style={{ fontSize: 40, fontWeight: 700 }}>${parsed.toFixed(2)}</div>
+            <div style={{ fontSize: 40, fontWeight: 700 }}>{usd(parsed)}</div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
             <ConfirmationSheetDetailRow label="To" value={shortRecipient} />
@@ -290,8 +274,8 @@ export function WithdrawScreen() {
               Withdrawal submitted
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              ${parsed.toFixed(2)} is on its way to {shortRecipient}. Funds arrive on Ethereum once
-              the network finalizes — track it in Activity.
+              {usd(parsed)} is on its way to {shortRecipient}. Funds arrive on Ethereum once the
+              network finalizes — track it in Activity.
             </div>
           </div>
           <div

@@ -12,8 +12,6 @@ export enum Network {
   MAINNET = "mainnet",
 }
 
-export const networks = [Network.TESTNET, Network.SANDBOX]
-
 /** True when a registry value is keyed by network rather than holding one flat value. */
 export function isNetworkScoped(value: object): boolean {
   return Object.values(Network).some((network) => network in value)
@@ -177,7 +175,49 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
-export const FEE_JUICE_DECIMALS = 0
+
+/**
+ * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
+ * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
+ * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
+ * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
+ * the event capacity and the tokens must be recompiled.
+ */
+export const TRANSFER_META_LEN = 7
+
+/** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
+export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
+
+/** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
+ * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
+export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
+
+/** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
+ * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
+
+/**
+ * Counterfactual ClaimFPC addresses per network: the poseidon2 hash of the tier's configure
+ * password, and the address it fixes together with `CLAIM_FPC_SALT` and the current claim_fpc
+ * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
+ * team. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each pin from the freshly
+ * built artifact (a contract or salt change moves the address, fails the pin, and is the signal
+ * to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a counterfactual
+ * that diverges from its network's pin.
+ */
+export const CLAIM_FPC_ADDRESS_PINS: Partial<
+  Record<Network, { passwordHash: string; address: string }>
+> = {
+  [Network.SANDBOX]: {
+    passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
+    address: "0x213c5d4c5df55263639051a84a4f11b5c1a60d7945427f4130ada3deca90303c",
+  },
+  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
+  [Network.TESTNET]: {
+    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
+    address: "0x1159f575d86b695aa3c231c8151a2054523e6c3e571719e56458cbf472e2c4e8",
+  },
+}
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
@@ -270,12 +310,6 @@ export const L1_RPC_URL = {
 const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
-export const WALLET_URL = "https://app.obsidion.xyz"
-
-export const GOOGLE_CLIENT_ID =
-  _env("GOOGLE_CLIENT_ID") ||
-  "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
-
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
@@ -285,7 +319,6 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
 export const ADDRESS_REGISTRY_URL =
   _env("ADDRESS_REGISTRY_URL") || "https://addresses.zk.money/addresses/latest.json"
-export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
 // ── Oxide env-registry ───────────────────────────────────────────────
 // Builds bake ONLY this pointer (manifest URL + pinned version key); the
@@ -368,12 +401,9 @@ export const SERVICE_PORTS = {
 // paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
-  paylinkEmail: "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
+  paylinkDirect: "0x1121178b79f610ec2c357a491b022035b6d49182f98bdf1b4cd022fa74594be4",
+  paylinkEmail: "0x0d35eea070ca0eb73a8f6df3b3ac69896448ba06fa62717acf37cc9080f98f02",
 }
-
-export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── BEGIN AUTO-GEN: zkjwt vkey hash ──
@@ -395,13 +425,6 @@ export const VKEY_FIELD_COUNT = 115
 export const PROOF_FIELD_COUNT = 458
 /** Public input count emitted by the zkJWT circuit. */
 export const ZKJWT_PUBLIC_INPUT_COUNT = 7
-
-// ── Exit-bundle protocol ─────────────────────────────────────────────
-// Wire version of the host↔exit-bundle postMessage envelope (types in
-// ../types/exitBundle.ts). Bump only on a non-additive wire change; the
-// bundle mirror and the golden vector must move in the same change.
-
-export const EXIT_BUNDLE_PROTOCOL_VERSION = 4
 
 /**
  * Exit-broadcast calls per v5 transaction: the account entrypoint's 5-slot AppPayload
@@ -479,7 +502,7 @@ export const GENERATIONS = [
     portalAddress: "0x63106a40897B33Ae00F7b315B1c8D6469AF505f6",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+    expectedGitSha: "f5ddda36dbad5873309ed25e43e486c4999037c6",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {
