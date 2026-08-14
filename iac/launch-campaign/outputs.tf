@@ -39,18 +39,13 @@ output "push_lambda_name" {
 }
 
 output "rds_address" {
-  description = "Hostname of the staging/prod campaign Postgres (null on dev, which uses Neon); resolves to a private IP, reach it through the Instance Connect tunnel (see README)."
+  description = "Hostname of the staging/prod campaign Postgres (null on dev, which uses Neon) for composing DATABASE_URL; private, reachable only from the Lambdas."
   value       = local.rds_enabled ? aws_db_instance.campaign[0].address : null
 }
 
 output "rds_master_secret_arn" {
-  description = "RDS-managed master credentials; used once through the tunnel to create the app role, never by the app."
+  description = "RDS-managed master credentials; the db-bootstrap invoke task reads them itself, so this output is informational/break-glass."
   value       = local.rds_enabled ? aws_db_instance.campaign[0].master_user_secret[0].secret_arn : null
-}
-
-output "eice_id" {
-  description = "Instance Connect endpoint for tunnelling to the private RDS (aws ec2-instance-connect open-tunnel)."
-  value       = local.rds_enabled ? aws_ec2_instance_connect_endpoint.campaign[0].id : null
 }
 
 output "api_endpoint" {

@@ -1,9 +1,9 @@
 # Dedicated Postgres for staging/prod: a small VPC with private RDS, both Lambdas joined to it,
 # and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev stays on Neon (cheap),
 # so none of this exists there; staging mirrors what prod runs. The master password is
-# RDS-managed (rotating, never used by the app); the app connects as a static role created once
-# through the EC2 Instance Connect Endpoint tunnel, and DATABASE_URL reaches the Lambdas via the
-# campaign secrets like every other environment. See the README's RDS section for the bring-up.
+# RDS-managed (rotating, used only by the db-bootstrap invoke task); the app connects as a static
+# role that task creates, and DATABASE_URL reaches the Lambdas via the campaign secrets like
+# every other environment. See the README's database section for the bring-up.
 
 locals {
   rds_enabled = contains(["staging", "prod"], var.environment)
@@ -105,27 +105,12 @@ resource "aws_security_group" "lambda" {
   }
 }
 
-# Operator access to the private database (psql, pnpm db:migrate) without a bastion:
-#   aws ec2-instance-connect open-tunnel --instance-connect-endpoint-id <eice_id output> \
-#     --private-ip-address <resolved rds_address> --remote-port 5432 --local-port 15432
-resource "aws_security_group" "eice" {
-  count       = local.rds_enabled ? 1 : 0
-  name        = "launch-campaign-eice-${var.environment}"
-  description = "Instance Connect tunnel endpoint to RDS"
-  vpc_id      = aws_vpc.campaign[0].id
-
-  egress {
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.rds[0].id]
-  }
-}
-
+# No operator network path exists on purpose: bootstrap and migrations run inside the VPC as
+# API-Lambda invoke tasks (src/api/aws/db-admin.ts; see the README's database section).
 resource "aws_security_group" "rds" {
   count       = local.rds_enabled ? 1 : 0
   name        = "launch-campaign-rds-${var.environment}"
-  description = "Campaign Postgres: 5432 from the Lambdas and the tunnel endpoint only"
+  description = "Campaign Postgres: 5432 from the Lambdas only"
   vpc_id      = aws_vpc.campaign[0].id
 }
 
@@ -137,22 +122,6 @@ resource "aws_security_group_rule" "rds_from_lambda" {
   protocol                 = "tcp"
   security_group_id        = aws_security_group.rds[0].id
   source_security_group_id = aws_security_group.lambda[0].id
-}
-
-resource "aws_security_group_rule" "rds_from_eice" {
-  count                    = local.rds_enabled ? 1 : 0
-  type                     = "ingress"
-  from_port                = 5432
-  to_port                  = 5432
-  protocol                 = "tcp"
-  security_group_id        = aws_security_group.rds[0].id
-  source_security_group_id = aws_security_group.eice[0].id
-}
-
-resource "aws_ec2_instance_connect_endpoint" "campaign" {
-  count              = local.rds_enabled ? 1 : 0
-  subnet_id          = aws_subnet.private[0].id
-  security_group_ids = [aws_security_group.eice[0].id]
 }
 
 resource "aws_db_subnet_group" "campaign" {

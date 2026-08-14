@@ -60,7 +60,7 @@ resource "aws_iam_role_policy" "api_lambda" {
   role = aws_iam_role.api_lambda.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -97,7 +97,15 @@ resource "aws_iam_role_policy" "api_lambda" {
         Action   = "lambda:InvokeFunction"
         Resource = local.api_function_arn
       },
-    ]
+      ], local.rds_enabled ? [
+      {
+        # The db-bootstrap invoke task creates the static app role with the RDS-managed master
+        # credentials (rds.tf).
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = aws_db_instance.campaign[0].master_user_secret[0].secret_arn
+      },
+    ] : [])
   })
 }
 
@@ -124,6 +132,12 @@ resource "aws_lambda_function" "api" {
         OG_IMAGE_S3_REGION   = var.aws_region
       },
       local.cdn_domain != null ? { OG_IMAGE_PUBLIC_BASE_URL = "https://${local.cdn_domain}" } : {},
+      # The db-admin invoke tasks (bootstrap with master credentials, migrations) read these.
+      local.rds_enabled ? {
+        CAMPAIGN_RDS_MASTER_SECRET_ARN = aws_db_instance.campaign[0].master_user_secret[0].secret_arn
+        CAMPAIGN_RDS_HOST              = aws_db_instance.campaign[0].address
+        CAMPAIGN_RDS_DATABASE          = aws_db_instance.campaign[0].db_name
+      } : {},
     )
   }
 

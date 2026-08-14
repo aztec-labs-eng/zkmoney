@@ -38,6 +38,8 @@ const wasmName = "barretenberg-threads.wasm.gz"
 const bbWasm = join(bbEntry, "../../node/barretenberg_wasm", wasmName)
 cpSync(bbWasm, join(outDir, wasmName))
 cpSync(join(root, "lib/invite/og-template.png"), join(outDir, "lib/invite/og-template.png"))
+// The db-migrate invoke task reads these off disk (migrate.ts cwd candidate).
+cpSync(join(root, "migrations/postgres"), join(outDir, "migrations/postgres"), { recursive: true })
 
 execFileSync("zip", ["-q", "-X", "-r", zipPath, "."], { cwd: outDir })
 console.log(`built ${zipPath}`)

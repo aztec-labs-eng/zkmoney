@@ -51,31 +51,26 @@ Terraform sets the infrastructure-derived config directly on the function (`OG_I
 
 ## The database (staging/prod: RDS; dev: Neon)
 
-Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, both Lambdas joined to the VPC, and an EC2 Instance Connect Endpoint for operator access (no bastion). Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
 
-The master password is RDS-managed and rotating; the app never uses it. Bring-up after the first apply:
+There is deliberately no operator network path to the database (no bastion, no tunnel): the API Lambda runs inside the VPC, so operator work happens as direct invoke tasks (`src/api/aws/db-admin.ts`; IAM `lambda:InvokeFunction` is the authorization). The master password is RDS-managed and rotating; only the bootstrap task uses it. Bring-up after the first apply:
 
 ```shell
-# 1. Tunnel to the private database (resolve the endpoint to its private IP first):
-RDS_IP=$(dig +short "$(./iac/scripts/tf.sh <env> launch-campaign output -raw rds_address)" | tail -1)
-AWS_PROFILE=zkmoney-<env> aws ec2-instance-connect open-tunnel \
-  --instance-connect-endpoint-id "$(./iac/scripts/tf.sh <env> launch-campaign output -raw eice_id)" \
-  --private-ip-address "$RDS_IP" --remote-port 5432 --local-port 15432
+# 1. Create the static app role (idempotent; re-running rotates its password):
+APP_PW="$(openssl rand -base64 24 | tr -d '/+=')"
+AWS_PROFILE=zkmoney-<env> aws lambda invoke --function-name launch-campaign-api-<env> \
+  --cli-binary-format raw-in-base64-out \
+  --payload "{\"lcwTask\":\"lcw.db-bootstrap\",\"appPassword\":\"$APP_PW\"}" /dev/stdout
 
-# 2. In another terminal: create the static app role (master credentials from the
-#    rds_master_secret_arn output; fetch with aws secretsmanager get-secret-value):
-psql "postgres://campaign_admin:<master-pw>@localhost:15432/launch_campaign?sslmode=require" \
-  -c "create role campaign_app login password '<generated app password>';" \
-  -c "grant all on database launch_campaign to campaign_app;" \
-  -c "grant all on schema public to campaign_app;"
-
-# 3. DATABASE_URL for the campaign secrets (both Lambdas read it from their secrets):
-#    postgres://campaign_app:<app password>@<rds_address>:5432/launch_campaign?sslmode=no-verify
+# 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
+#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
 #    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
 
-# 4. Migrations run through the same tunnel:
-DATABASE_URL="postgres://campaign_app:<app password>@localhost:15432/launch_campaign?sslmode=no-verify" \
-  pnpm db:migrate
+# 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
+#    any deploy that ships new migration files):
+AWS_PROFILE=zkmoney-<env> aws lambda invoke --function-name launch-campaign-api-<env> \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"lcwTask":"lcw.db-migrate"}' /dev/stdout
 ```
 
 ## Wiring into Vercel
