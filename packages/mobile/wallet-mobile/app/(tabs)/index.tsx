@@ -21,6 +21,11 @@ import {
   type Contact,
   WithdrawalStorage,
   type WithdrawalRecord,
+  requestLinkedSipaAddresses,
+  withoutPaidLinkReceives,
+  type PaymentRequest,
+  type Transaction,
+  type TxContactDirectory,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import {
@@ -77,7 +82,11 @@ import { useRequestResult } from "../../src/requests/RequestResultProvider"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { useRequestRowActions } from "../../src/hooks/useRequestRowActions"
 import { useMinuteTick } from "../../src/hooks/useMinuteTick"
-import { transformPaymentRequests } from "../../src/utils/requestRows"
+import {
+  paidLinkDetailFields,
+  transformPaidLinkRows,
+  transformPaymentRequests,
+} from "../../src/utils/requestRows"
 import { logger } from "@/utils/logger"
 
 registerBridgeNotificationTargets()
@@ -134,6 +143,8 @@ function HomeWithAccount() {
   const { totalBalanceUsd } = useBalance()
   const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
+  const paymentRequests = usePaymentRequests()
+  const nowTick = useMinuteTick()
   const {
     setSheetVisible,
     setTabBarHidden,
@@ -317,10 +328,17 @@ function HomeWithAccount() {
     [contactsDirectoryForTx],
   )
 
-  const sipaRows = useMemo(
-    () => transformSipaDeposits(depositFlow.sipaRecords, resolveContactAvatar),
-    [depositFlow.sipaRecords, resolveContactAvatar],
-  )
+  const sipaRows = useMemo(() => {
+    const linkedSipas = requestLinkedSipaAddresses(paymentRequests.requests)
+    return transformSipaDeposits(
+      // Recoverable deposits keep their row — it carries the only recovery affordance.
+      depositFlow.sipaRecords.filter(
+        (record) =>
+          record.phase === "recoverable" || !linkedSipas.has(record.sipaAddress.toLowerCase()),
+      ),
+      resolveContactAvatar,
+    )
+  }, [depositFlow.sipaRecords, resolveContactAvatar, paymentRequests.requests])
 
   const withdrawalRows = useMemo(
     () => transformWithdrawals(withdrawals, resolveContactAvatar),
@@ -336,15 +354,28 @@ function HomeWithAccount() {
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
-      ...transformTransactions(transactions, resolveTag, {
-        pendingTxHashes: new Set(),
-        now: Date.now(),
-        resolveContactAvatar,
-      }),
+      ...transformPaidLinkRows(paymentRequests.requests, depositFlow.sipaRecords, transactions),
+      ...transformTransactions(
+        withoutPaidLinkReceives(transactions, paymentRequests.requests),
+        resolveTag,
+        {
+          pendingTxHashes: new Set(),
+          now: Date.now(),
+          resolveContactAvatar,
+        },
+      ),
       ...sipaRows,
       ...withdrawalRows,
     ],
-    [transactions, sipaRows, withdrawalRows, resolveTag, resolveContactAvatar],
+    [
+      transactions,
+      sipaRows,
+      withdrawalRows,
+      resolveTag,
+      resolveContactAvatar,
+      paymentRequests.requests,
+      depositFlow.sipaRecords,
+    ],
   )
 
   const homeTransactionsJson = useMemo(
@@ -354,11 +385,6 @@ function HomeWithAccount() {
       ),
     [mergedTransactions],
   )
-
-  const paymentRequests = usePaymentRequests()
-  // Minute tick so a request crossing `expiresAt` drops out of the rows/card
-  // without a storage change to trigger a recompute.
-  const nowTick = useMinuteTick()
 
   const requestRows = useMemo(
     () => transformPaymentRequests(paymentRequests.requests, { now: nowTick }),
@@ -545,7 +571,18 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      if (paymentRequests.findById(id)) return // request rows act via their buttons only
+      const request = paymentRequests.findById(id)
+      if (request) {
+        if (request.kind === "link" && request.status === "fulfilled") {
+          const row = mergedTransactions.find((t) => t.id === id)
+          if (!row) return
+          dispatchTopOverlay({
+            type: "TX_DETAIL_SELECT",
+            tx: buildPaidLinkDetailDTO(request, row, transactions, contactsDirectoryForTx),
+          })
+        }
+        return
+      }
       const sipaRecord = depositFlow.sipaRecords.find(
         (r) => r.sipaAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -574,7 +611,14 @@ function HomeWithAccount() {
         tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
       })
     },
-    [mergedTransactions, depositFlow, withdrawals, contactsDirectoryForTx, paymentRequests.findById],
+    [
+      mergedTransactions,
+      depositFlow,
+      withdrawals,
+      contactsDirectoryForTx,
+      paymentRequests.findById,
+      transactions,
+    ],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -724,6 +768,12 @@ function HomeWithAccount() {
         contactsDirectoryForTx,
       )
     }
+    if (sel.kind === "paidRequestLink") {
+      const request = paymentRequests.findById(sel.id)
+      const live = mergedTransactions.find((t) => t.id === sel.id)
+      if (!request || !live) return sel
+      return buildPaidLinkDetailDTO(request, live, transactions, contactsDirectoryForTx)
+    }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
       if (sel.queueId && t.queueId === sel.queueId) return true
@@ -738,6 +788,8 @@ function HomeWithAccount() {
     depositFlow.sipaRecords,
     withdrawals,
     contactsDirectoryForTx,
+    paymentRequests.findById,
+    transactions,
   ])
 
   const selectedTxJson = useMemo(
@@ -1133,6 +1185,21 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     // PaylinkRefundController.tsx. The escrow only allows reclaim post-expiry,
     // so the refund wiring stays dormant and the modal is view-only.
   }
+}
+
+/** Detail DTO for a fulfilled request-link row: base DTO + "Paid by" identity, contact-enriched. */
+function buildPaidLinkDetailDTO(
+  request: PaymentRequest,
+  row: NativeHomeTransactionDTO,
+  transactions: Transaction[],
+  directory: TxContactDirectory,
+): NativeTxDetailDTO {
+  const fields = paidLinkDetailFields(request, transactions, directory)
+  return enrichTxDetailWithContact(
+    { ...buildTxDetailDTO(row), ...fields },
+    fields.contactAddress,
+    directory,
+  )
 }
 
 // ─── Root ────────────────────────────────────────────────────────────────────

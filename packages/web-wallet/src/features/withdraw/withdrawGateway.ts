@@ -33,6 +33,7 @@ import {
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
@@ -144,6 +145,7 @@ export async function submitSponsoredWithdrawal(
       { operationId, userAccount: deps.account },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage("submitting")
     const mined = await store.markMined(
       localId,

@@ -81,7 +81,9 @@ module "oidc" {
   repo = var.github_repo
   # Branch eligibility is controlled by the staging environment's deployment branch policy in repo
   # settings, not in IaC.
-  allowed_refs         = ["environment:staging"]
+  allowed_refs = ["environment:staging"]
+  # Contract deployment restores, updates, and publishes one registry slot under one credential set.
+  max_session_duration = 7200
   create_oidc_provider = false
   existing_oidc_provider_arn = (
     var.oidc_provider_arn != null

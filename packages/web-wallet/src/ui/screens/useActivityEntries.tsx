@@ -6,13 +6,17 @@ import {
   SIPADepositStore,
   TransactionStorage,
   RequestStorage,
+  buildPaidLinkRows,
   buildRequestRows,
   depositAmounts,
   globalEventEmitter,
   isWithdrawalDelayed,
+  payerForPaidLink,
+  requestLinkedSipaAddresses,
   useAssetContext,
   useCachedRecords,
   useContactsDirectory,
+  withoutPaidLinkReceives,
   type ActivityItem,
   type BridgeActivityItem,
   type PaymentRequest,
@@ -183,7 +187,9 @@ export interface ActivityEntriesState {
  * means "still loading", not "no activity".
  *
  * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
- * path instead of duplicating the state plumbing.
+ * path instead of duplicating the state plumbing. A verified receive that fulfills an outgoing link
+ * is omitted — the paid-link row is the canonical incoming entry; the detail modal's Paid by row
+ * comes from `payerForPaidLink`.
  */
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
@@ -252,16 +258,38 @@ export function useActivityEntries(): ActivityEntriesState {
     [tokenService],
   )
 
-  const rows = useMemo(
-    () => buildActivityRows(transactions, directory),
+  const rows = useMemo(() => {
+    const visible = withoutPaidLinkReceives(transactions, requests)
+    return buildActivityRows(visible, directory)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-    [transactions, directory.contacts],
-  )
+  }, [transactions, requests, directory.contacts])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
   )
+  const sipaRecords = useMemo(
+    () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
+    [items],
+  )
+  const paidLinkRows = useMemo(
+    () => buildPaidLinkRows(requests, sipaRecords, transactions),
+    [requests, sipaRecords, transactions],
+  )
+
+  const payerForRequest = useCallback(
+    (request: PaymentRequest) => payerForPaidLink(request, transactions, directory),
+    // directory is a fresh object each render; contacts is the state that actually feeds resolution.
+    [transactions, directory.contacts],
+  )
+
+  const openLinkDetail = (id: string) => {
+    const request = requestsById.get(id)
+    if (request) setRequestLinkDetail(request)
+  }
+
+  // Request-link SIPAs render as the request row, not a generic deposit.
+  const linkedSipas = requestLinkedSipaAddresses(requests)
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -277,14 +305,25 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
-          onOpen={
-            row.kind === "outgoingLink"
-              ? () => {
-                  const request = requestsById.get(row.id)
-                  if (request) setRequestLinkDetail(request)
-                }
-              : undefined
-          }
+          onOpen={row.kind === "outgoingLink" ? () => openLinkDetail(row.id) : undefined}
+        />
+      ),
+    })),
+    ...paidLinkRows.map((row) => ({
+      ts: row.timestampMs,
+      direction: "in" as const,
+      pending: false,
+      node: (
+        <ActivityListRow
+          key={row.id}
+          counterparty={row.counterparty}
+          counterpartyBadge="Requested"
+          timestamp={rowTimestamp(row.timestampMs)}
+          amount={row.amount}
+          statusLabel="Paid"
+          avatarIcon="link"
+          onClick={() => openLinkDetail(row.id)}
+          ariaLabel="Open request link details"
         />
       ),
     })),
@@ -337,7 +376,12 @@ export function useActivityEntries(): ActivityEntriesState {
         ]
       }
       if (item.kind === "bridge.sipaDeposit") {
-        if (isUnfundedSipaDeposit(item.record)) return []
+        if (
+          isUnfundedSipaDeposit(item.record) ||
+          linkedSipas.has(item.record.sipaAddress.toLowerCase())
+        ) {
+          return []
+        }
         return [
           {
             ts: bridgeItemTime(item),
@@ -370,6 +414,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <RequestLinkDetailModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
+            payer={payerForRequest(requestLinkDetail)}
             onClose={() => setRequestLinkDetail(null)}
           />
         )}

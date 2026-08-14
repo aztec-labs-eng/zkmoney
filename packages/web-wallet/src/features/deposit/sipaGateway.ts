@@ -76,6 +76,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -95,6 +96,19 @@ export type DepositStage =
   | "awaiting-browser"
   | "confirming"
   | "done"
+
+/** Progress copy for each stage. Screens with their own wording override the keys they differ on. */
+export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
+  resolving: "Deriving your deposit address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
+  connecting: "Connecting your wallet",
+  minting: "Minting test tokens",
+  sending: "Sending from your wallet",
+  "awaiting-browser": "Approve the transfer in your browser",
+  confirming: "Waiting for L1 confirmation",
+  done: "Done",
+}
 
 export interface DepositAddress {
   /** The L1 SIPA address a sender funds. */
@@ -543,6 +557,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
+    maybeRefuelFpc({ wallet, contractService })
   }
 
   /**

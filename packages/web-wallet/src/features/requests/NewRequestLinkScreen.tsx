@@ -1,11 +1,11 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   formatExpiryDuration,
-  mintRequestLink,
   RequestLinkMintError,
   RequestStorage,
   useAssetContext,
   useAztecContext,
+  useContractServiceContext,
   type MintedRequestLink,
 } from "@obsidion/front-core"
 import {
@@ -23,54 +23,93 @@ import { useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel } from "../../ui/format"
-import { useBack, useCopy } from "../../ui/hooks"
+import { useBack } from "../../ui/hooks"
+import {
+  DEPOSIT_STAGE_LABEL,
+  getSipaDepositGateway,
+  type DepositStage,
+} from "../deposit/sipaGateway"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { createAndStoreRequestLink } from "./requestLinkCreation"
+import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 const MS_PER_DAY = 86_400_000
+
+// Only the derivation stages are reachable here; "payment" reads better than "deposit" on a link.
+const STAGE_LABEL: Record<DepositStage, string> = {
+  ...DEPOSIT_STAGE_LABEL,
+  resolving: "Deriving your payment address",
+}
 
 /** Create a serverless request link, persist its status row, then offer QR/copy/share. */
 export function NewRequestLinkScreen() {
   const back = useBack("/")
   const identity = loadWalletIdentity()
   const claiming = useTagPresentationPending()
-  const { rollupAddress } = useAztecContext()
+  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
   const { tokenService } = useAssetContext()
 
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [expirationDays, setExpirationDays] = useState("7")
   const [busy, setBusy] = useState(false)
+  const [stage, setStage] = useState<DepositStage>()
   const [error, setError] = useState<string>()
   const [result, setResult] = useState<MintedRequestLink>()
-  const { copied, copy } = useCopy()
+  const { copied, copy, share } = useRequestLinkSharing(result?.url)
 
-  const chipAmount = Number(amount)
+  const parsedAmount = amount.trim() ? Number(amount) : 0
+  const validAmount = !amount.trim() || (Number.isFinite(parsedAmount) && parsedAmount >= 0)
   const parsedDays = Number(expirationDays)
   const validDays = Number.isInteger(parsedDays) && parsedDays >= 1 && parsedDays <= 365
-  const ready = !!identity?.handle && !claiming && !!rollupAddress && !!tokenService
+  // One list for both the CTA state and the runtime guard, so a new dependency can't be added to
+  // only half of them; the bundle is also what narrows the optionals for `create`.
+  const deps =
+    identity?.handle &&
+    !claiming &&
+    rollupAddress &&
+    tokenService &&
+    obsidionWallet &&
+    contractService
+      ? { handle: identity.handle, rollupAddress, tokenService, obsidionWallet, contractService }
+      : null
+  const ready = !!deps
 
   const create = async () => {
-    if (!identity?.handle || claiming || !rollupAddress || !tokenService || !validDays) return
+    // Enter in the amount field can fire this while a mint is already deriving a SIPA.
+    if (!deps || !validDays || busy) return
     setBusy(true)
+    setStage(undefined)
     setError(undefined)
     try {
-      const token = await tokenService.fetchTokenInformation()
-      const minted = mintRequestLink({
-        requestId: Fr.random().toString(),
-        requesterTag: identity.handle,
-        requesterAddress: identity.address,
-        tokenAddress: token.address,
-        tokenDecimals: token.decimals,
-        tokenSymbol: token.symbol,
-        networkId: rollupAddress,
-        baseUrl: location.origin,
-        amountInput: amount,
-        noteInput: note,
-        durationMs: parsedDays * MS_PER_DAY,
-        now: Date.now(),
-      })
-      await RequestStorage.get().add(minted.row)
+      const token = await deps.tokenService.fetchTokenInformation()
+      const { address, published } = await getSipaDepositGateway().depositAddress(
+        deps.obsidionWallet,
+        deps.contractService,
+        deps.handle,
+        { fresh: true, onStage: setStage },
+      )
+      if (published) await published
+      const minted = await createAndStoreRequestLink(
+        {
+          requestId: Fr.random().toString(),
+          requesterTag: deps.handle,
+          requesterAddress: identity?.address,
+          tokenAddress: token.address,
+          tokenDecimals: token.decimals,
+          tokenSymbol: token.symbol,
+          networkId: deps.rollupAddress,
+          baseUrl: location.origin,
+          amountInput: amount,
+          noteInput: note,
+          durationMs: parsedDays * MS_PER_DAY,
+          now: Date.now(),
+          sipaAddress: address,
+        },
+        RequestStorage.get(),
+      )
       setResult(minted)
     } catch (cause) {
       const message =
@@ -83,8 +122,17 @@ export function NewRequestLinkScreen() {
       }
     } finally {
       setBusy(false)
+      setStage(undefined)
     }
   }
+
+  const createTitle = claiming
+    ? "Tag still registering…"
+    : busy
+      ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating request link")
+      : ready
+        ? "Create request link"
+        : "Connecting…"
 
   return (
     <div className="ww-flow">
@@ -112,11 +160,12 @@ export function NewRequestLinkScreen() {
               autoFocus
               value={amount}
               onChange={setAmount}
-              onSubmit={() => ready && validDays && void create()}
+              error={validAmount ? undefined : "Enter a valid amount or leave it blank."}
+              onSubmit={() => ready && validAmount && validDays && void create()}
             />
             <AmountChipRow
               values={[10, 25, 50]}
-              selectedValue={amount.trim() && Number.isFinite(chipAmount) ? chipAmount : undefined}
+              selectedValue={amount.trim() && validAmount ? parsedAmount : undefined}
               onSelect={(value) => setAmount(String(value))}
             />
             <TextField
@@ -164,11 +213,9 @@ export function NewRequestLinkScreen() {
 
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
-              title={
-                claiming ? "Tag still registering…" : ready ? "Create request link" : "Connecting…"
-              }
+              title={createTitle}
               isLoading={busy}
-              isDisabled={!ready || !validDays}
+              isDisabled={!ready || !validAmount || !validDays}
               onClick={() => void create()}
             />
           </div>
@@ -199,7 +246,7 @@ export function NewRequestLinkScreen() {
             url={result.url}
             copied={copied}
             style={{ marginTop: 16 }}
-            onCopy={() => void copy(result.url)}
+            onCopy={() => void copy()}
           />
 
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
@@ -223,20 +270,11 @@ export function NewRequestLinkScreen() {
               gap: 12,
             }}
           >
-            <PrimaryGradientButton
-              title="Share link"
-              onClick={() => {
-                if (typeof navigator.share === "function") {
-                  void navigator.share({ url: result.url }).catch(() => {})
-                } else {
-                  void copy(result.url)
-                }
-              }}
-            />
+            <PrimaryGradientButton title="Share link" onClick={() => void share()} />
             <PrimaryGradientButton
               title={copied ? "Copied!" : "Copy link"}
               buttonStyle="dark"
-              onClick={() => void copy(result.url)}
+              onClick={() => void copy()}
             />
           </div>
         </>

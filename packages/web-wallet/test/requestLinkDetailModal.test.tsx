@@ -41,6 +41,7 @@ vi.mock("@obsidion/web-ds", () => ({
     <button onClick={onClick}>{title}</button>
   ),
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
+  StatusPill: ({ label }: { label: string }) => <span>{label}</span>,
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -135,8 +136,43 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => shareButton?.click())
 
     expect(share).toHaveBeenCalledWith({
+      title: "Payment request",
       url: expect.stringContaining(`${location.origin}/request#`),
     })
+  })
+
+  it("shows Paid when the stored request is fulfilled", async () => {
+    await act(async () => {
+      root.render(
+        <RequestLinkDetailModal
+          request={{ ...request, status: "fulfilled" }}
+          requesterTag="alice"
+          onClose={() => {}}
+        />,
+      )
+    })
+    expect(container.textContent).toContain("Paid")
+    expect(container.textContent).not.toContain("Pending")
+    expect(container.textContent).not.toContain("Share link")
+    expect(container.textContent).not.toContain("Copy link")
+    expect(container.textContent).not.toContain("/request#")
+    expect(container.textContent).not.toContain("cannot be shared")
+    expect(container.textContent).not.toContain("Paid by")
+  })
+
+  it("shows who paid a fulfilled link when a payer is supplied", async () => {
+    await act(async () => {
+      root.render(
+        <RequestLinkDetailModal
+          request={{ ...request, status: "fulfilled" }}
+          requesterTag="alice"
+          payer={{ displayName: "@bob" }}
+          onClose={() => {}}
+        />,
+      )
+    })
+    expect(container.textContent).toContain("Paid by")
+    expect(container.textContent).toContain("@bob")
   })
 
   it("copies the URL when the browser has no Web Share API", async () => {

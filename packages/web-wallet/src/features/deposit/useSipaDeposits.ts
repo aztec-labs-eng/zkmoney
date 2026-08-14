@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react"
 import {
   SIPADepositStore,
+  RequestStorage,
+  reconcileSipaRequestFulfillments,
   useAssetContext,
   useAztecContext,
   useCachedRecords,
@@ -68,6 +70,14 @@ export function useSipaDeposits(): void {
 
   const store = useMemo(() => SIPADepositStore.get(webStorage), [])
   const { records } = useCachedRecords(store)
+
+  // A claimed deposit closes the request link it was minted for.
+  useEffect(() => {
+    void reconcileSipaRequestFulfillments(
+      RequestStorage.get(),
+      records,
+    ).catch((err) => console.warn("[sipaDeposits] request reconcile failed:", err))
+  }, [records])
 
   // Per-mount, so a StrictMode re-run reuses the same reporter and re-reports nothing.
   const reportSweeps = useRef<ReturnType<typeof createClaimSweepReporter> | null>(null)

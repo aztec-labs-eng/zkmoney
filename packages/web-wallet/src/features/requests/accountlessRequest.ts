@@ -1,8 +1,11 @@
 /**
- * Accountless request payment: resolve a one-time SIPA deposit address for the
- * requester's tag (CCIP gateway — slow, the resolver proves per resolution)
- * and build the EIP-681 URI a visitor pays from any L1 wallet. Pure async with
- * injected deps; the screen owns single-flight and retry. No wallet, no PXE.
+ * Accountless request payment: build the EIP-681 URI a visitor pays from any L1 wallet. An
+ * embedded `sipaAddress` is the payee directly; otherwise the requester's tag CCIP-resolves to
+ * one (slow — the resolver proves per resolution). Pure async with injected deps; the screen
+ * owns single-flight and retry. No wallet, no PXE.
+ *
+ * An embedded SIPA rides in an unsigned fragment, so a failed tag pin is reported as
+ * `tagWarning` rather than thrown — the payee is the address, and the screen must say so.
  *
  * Fee model: a SIPA deposit credits gross − depositFee on L2, so fulfilling a
  * request of X means sending X + fee. Amounts at or below the fee are lost to
@@ -21,7 +24,8 @@ export interface AccountlessResolveResult {
   /** amountAtomic + fee for a fixed-amount request; 0n for an any-amount link. */
   grossAtomic: bigint
   paymentUri: string
-  requesterL2Address: string
+  /** Tag pin failed or the @tag no longer matches — the SIPA is still the payee. */
+  tagWarning?: string
 }
 
 export async function resolveAccountlessRequest(
@@ -34,21 +38,8 @@ export async function resolveAccountlessRequest(
     timeoutMs?: number
   },
 ): Promise<AccountlessResolveResult> {
-  const registry = requireTupleField(deps.tuple, "registry") as Address
-  const ensDomain = requireTupleField(deps.tuple, "ensDomain")
   const token = requireTupleField(deps.tuple, "token") as Address
   requireTupleField(deps.tuple, "depositFeeStore")
-
-  const resolution = await deps.resolveRequester(packet.requesterTag)
-  if (resolution.status !== "resolved") {
-    throw new Error(`@${packet.requesterTag} is no longer registered`)
-  }
-  if (
-    packet.requesterAddress &&
-    resolution.l2Address.toLowerCase() !== packet.requesterAddress.toLowerCase()
-  ) {
-    throw new Error(`@${packet.requesterTag} no longer matches this payment request`)
-  }
 
   const feeAtomic = await readDepositFee(
     deps.publicClient,
@@ -56,25 +47,23 @@ export async function resolveAccountlessRequest(
     token,
   )
 
-  const timeoutMs = deps.timeoutMs ?? 60_000
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Address resolution timed out — try again")), timeoutMs)
-  })
-  let sipaAddress: Address
-  try {
-    sipaAddress = await Promise.race([
-      resolveSipaAddress(deps.publicClient, registry, `${packet.requesterTag}.${ensDomain}`),
-      deadline,
-    ])
-  } finally {
-    clearTimeout(timer)
+  const pin = await pinRequester(packet, deps)
+  let sipaAddress = packet.sipaAddress as Address | undefined
+  if (!sipaAddress) {
+    // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
+    if (pin.error) throw new Error(pin.error)
+    sipaAddress = await resolveSipaViaCcip(packet, deps)
   }
 
   const fixed = packet.amountAtomic > 0n
   const grossAtomic = fixed ? packet.amountAtomic + feeAtomic : 0n
   const paymentUri = fixed
-    ? buildErc20TransferUri({ token, chainId: deps.chainId, to: sipaAddress, rawAmount: grossAtomic })
+    ? buildErc20TransferUri({
+        token,
+        chainId: deps.chainId,
+        to: sipaAddress,
+        rawAmount: grossAtomic,
+      })
     : buildErc20TransferUriWithoutAmount({ token, chainId: deps.chainId, to: sipaAddress })
 
   return {
@@ -82,6 +71,55 @@ export async function resolveAccountlessRequest(
     feeAtomic,
     grossAtomic,
     paymentUri,
-    requesterL2Address: resolution.l2Address,
+    ...(pin.error ? { tagWarning: pin.error } : {}),
+  }
+}
+
+async function resolveSipaViaCcip(
+  packet: RequestInlinePacket,
+  deps: {
+    tuple: OxideEnvTuple
+    publicClient: PublicClient
+    timeoutMs?: number
+  },
+): Promise<Address> {
+  const registry = requireTupleField(deps.tuple, "registry") as Address
+  const ensDomain = requireTupleField(deps.tuple, "ensDomain")
+  const timeoutMs = deps.timeoutMs ?? 60_000
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Address resolution timed out — try again")),
+      timeoutMs,
+    )
+  })
+  try {
+    return await Promise.race([
+      resolveSipaAddress(deps.publicClient, registry, `${packet.requesterTag}.${ensDomain}`),
+      deadline,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function pinRequester(
+  packet: RequestInlinePacket,
+  deps: { resolveRequester(tag: string): Promise<RegistryTagResolution> },
+): Promise<{ error?: string }> {
+  try {
+    const resolution = await deps.resolveRequester(packet.requesterTag)
+    if (resolution.status !== "resolved") {
+      return { error: `@${packet.requesterTag} is no longer registered` }
+    }
+    if (
+      packet.requesterAddress &&
+      resolution.l2Address.toLowerCase() !== packet.requesterAddress.toLowerCase()
+    ) {
+      return { error: `@${packet.requesterTag} no longer matches this payment request` }
+    }
+    return {}
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
   }
 }
