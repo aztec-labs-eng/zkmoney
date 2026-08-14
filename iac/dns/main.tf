@@ -85,6 +85,9 @@ resource "aws_acm_certificate" "launch_api" {
   domain_name       = var.launch_api_domain
   validation_method = "DNS"
 
+  # The CAA records must exist before ACM runs its issuance checks.
+  depends_on = [aws_route53_record.launch_caa]
+
   lifecycle {
     create_before_destroy = true
   }
@@ -113,6 +116,23 @@ resource "aws_acm_certificate_validation" "launch_api" {
   validation_record_fqdns = [for r in aws_route53_record.launch_api_validation : r.fqdn]
 }
 
+# launch.dev.zk.money's CNAME hands the CAA climb to Vercel's policy (Let's Encrypt et al, no
+# Amazon), which blocks ACM issuance for every name beneath it. Explicit CAA at the exact
+# hostnames short-circuits the climb so issuance and managed renewal keep working.
+resource "aws_route53_record" "launch_caa" {
+  for_each = toset([for d in [var.launch_api_domain, var.launch_cdn_domain] : d if d != null])
+  zone_id  = aws_route53_zone.env.zone_id
+  name     = each.value
+  type     = "CAA"
+  ttl      = 300
+  records = [
+    "0 issue \"amazon.com\"",
+    "0 issue \"amazontrust.com\"",
+    "0 issue \"awstrust.com\"",
+    "0 issue \"amazonaws.com\"",
+  ]
+}
+
 # Certificate for the OG-image CDN (CloudFront in iac/launch-campaign consumes the ARN); must be
 # us-east-1, CloudFront accepts no other region. Validation records live in the same zone.
 resource "aws_acm_certificate" "launch_cdn" {
@@ -120,6 +140,9 @@ resource "aws_acm_certificate" "launch_cdn" {
   provider          = aws.us_east_1
   domain_name       = var.launch_cdn_domain
   validation_method = "DNS"
+
+  # The CAA records must exist before ACM runs its issuance checks.
+  depends_on = [aws_route53_record.launch_caa]
 
   lifecycle {
     create_before_destroy = true
