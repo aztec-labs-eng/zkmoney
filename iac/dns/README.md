@@ -14,10 +14,13 @@ Via the per-env wrapper (`iac/scripts/tf.sh`: per-env `TF_DATA_DIR`, backend inj
 **Staging first-time only**: the zone already exists (created manually at tier bootstrap and already delegated), so adopt it before the first apply:
 
 ```shell
-./iac/scripts/tf.sh staging dns import aws_route53_zone.env \
+TF_VAR_launch_api_domain="" TF_VAR_launch_cdn_domain="" \
+  ./iac/scripts/tf.sh staging dns import aws_route53_zone.env \
   "$(AWS_PROFILE=zkmoney-staging aws route53 list-hosted-zones-by-name \
       --dns-name staging.zk.money --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')"
 ```
+
+The empty domain overrides matter: `terraform import` evaluates the whole config but cannot handle the not-yet-created certificates' unknown validation-record keys, so the certs sit out the import and the next plain `apply` creates them normally.
 
 Certificate validation completes on its own for a delegated zone. For a **fresh, undelegated zone** (dev's bootstrap went this way) the apply **blocks on certificate validation until the zone is delegated**; while it waits, fetch the name servers in a second terminal:
 
