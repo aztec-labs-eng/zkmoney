@@ -6,6 +6,36 @@ Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://
 
 All commands run from the repo root unless noted.
 
+## 0. AWS SSO profiles (one-time machine setup)
+
+Everything below assumes the `zkmoney-<env>` SSO profiles and the shared `obsidion` sso-session. Either run `aws configure sso` interactively or put this in `~/.aws/config` (prod will follow the same pattern with account 478111025638):
+
+```ini
+[profile zkmoney-dev]
+sso_session = obsidion
+sso_account_id = 537528034684
+sso_role_name = AdministratorAccess
+region = eu-west-2
+
+[profile zkmoney-staging]
+sso_session = obsidion
+sso_account_id = 482881544723
+sso_role_name = AdministratorAccess
+region = eu-west-2
+
+[sso-session obsidion]
+sso_start_url = https://ssoins-82598d979aece739.portal.ap-southeast-2.app.aws
+sso_region = ap-southeast-2
+sso_registration_scopes = sso:account:access
+```
+
+Confirm access:
+
+```sh
+aws sts get-caller-identity --profile zkmoney-dev
+aws sts get-caller-identity --profile zkmoney-staging
+```
+
 ## 1. Fresh session + fresh bundles
 
 ```sh
