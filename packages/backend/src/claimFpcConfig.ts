@@ -282,8 +282,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       selector: await selectorField(artifacts.account, "authorize_intents"),
       max_fee: pricedFee(mAuth),
     },
-    // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
-    // dispatchable at all.
     {
       kind: KIND_BY_SELF,
       target: Fr.ZERO,
