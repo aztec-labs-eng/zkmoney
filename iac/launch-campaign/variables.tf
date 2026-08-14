@@ -62,6 +62,12 @@ variable "rds_instance_class" {
   default     = "db.t4g.micro"
 }
 
+variable "github_repo" {
+  description = "GitHub org/repo whose Actions runs may assume the CI deploy role (oidc.tf)."
+  type        = string
+  default     = "aztec-labs-eng/obsidion-wallet"
+}
+
 variable "expected_account_ids" {
   description = "Per-environment account interlock; a null entry skips the check. Defaults are the Obsidion account ids for each environment."
   type        = map(string)

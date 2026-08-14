@@ -16,7 +16,14 @@ name: Deploy Launch Campaign (Vercel)
 #   - `launch-campaign-dev` label -> same opt-in/re-trigger, and each preview
 #                                 deploy of the PR is additionally aliased to
 #                                 launch.dev.zk.money (the dev tier; last
-#                                 labeled PR deployed wins)
+#                                 labeled PR deployed wins). The label also runs
+#                                 deploy-backend-dev first: a code-only AWS
+#                                 deploy of the dev tier's two Lambdas (built
+#                                 zips via update-function-code, then the
+#                                 lcw.db-migrate invoke task) so the aliased
+#                                 front end never fronts a stale dev API.
+#                                 Terraform never runs in CI; infra changes
+#                                 stay operator-applied (iac/launch-campaign).
 #
 # PR deploys get a stable <project>-pr-<N>-<team> alias. Reporting is
 # toggleable in the env block below: a GitHub Deployment record (the PR's
@@ -99,8 +106,73 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Code-only AWS deploy of the dev tier's Lambdas, gated on the same launch-campaign-dev label
+  # as the domain alias. Assumes launch-campaign-ci-deploy-dev (iac/launch-campaign/oidc.tf) via
+  # OIDC; the role can update and invoke the two functions and nothing else.
+  deploy-backend-dev:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC assume of the CI deploy role
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && contains(github.event.pull_request.labels.*.name,
+      'launch-campaign-dev') && (github.event.action != 'labeled' || github.event.label.name ==
+      'vercel-deploy' || github.event.label.name == 'launch-campaign-dev')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Lambda bundles
+        run: |
+          pnpm --filter "$PKG_NAME" build:api-lambda
+          pnpm --filter "$PKG_NAME" build:push-lambda
+
+      - name: Assume the dev deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Update Lambda code
+        run: |
+          aws lambda update-function-code --function-name launch-campaign-api-dev \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name launch-campaign-push-worker-dev \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name launch-campaign-api-dev
+          aws lambda wait function-updated --function-name launch-campaign-push-worker-dev
+
+      # The migrate invoke task applies the zip's bundled migration files with the DATABASE_URL
+      # from the campaign secret, so it must run after the code update above.
+      - name: Run database migrations
+        run: |
+          aws lambda invoke --function-name launch-campaign-api-dev \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
+          cat migrate-out.json; echo
+          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
+            echo "::error::lcw.db-migrate failed (see payload above)"; exit 1
+          fi
+
   deploy:
     runs-on: ubuntu-latest
+    # Ordered after the backend deploy when that runs (label present), so the aliased front end
+    # never outruns the dev API; skipped backend (no label, push events) lets this proceed alone.
+    needs: deploy-backend-dev
     env:
       # main hits the production slot, next hits the `staging` custom
       # environment; PRs and any other ref preview. The dispatch `production`
@@ -114,14 +186,18 @@ jobs:
     # re-triggers a deploy, while additions of any other label do not. Fork PRs
     # get no secrets, so skip them instead of failing at vercel pull. The label
     # literals repeat DEV_ALIAS_LABEL because env isn't available in job-level
-    # `if`; keep them in sync.
+    # `if`; keep them in sync. The needs-result clause runs this after a
+    # successful backend deploy, alone when that was skipped (no label, push
+    # events), and not at all when it failed.
     if: >-
-      github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
+      !cancelled() && (needs.deploy-backend-dev.result == 'success' ||
+      needs.deploy-backend-dev.result == 'skipped') &&
+      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'labeled' || github.event.label.name ==
       'vercel-deploy' || github.event.label.name == 'launch-campaign-dev') &&
       (!github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'vercel-deploy') ||
-      contains(github.event.pull_request.labels.*.name, 'launch-campaign-dev')))
+      contains(github.event.pull_request.labels.*.name, 'launch-campaign-dev'))))
     steps:
       - uses: actions/checkout@v4
         with:
