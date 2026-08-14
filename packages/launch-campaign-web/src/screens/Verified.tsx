@@ -38,7 +38,7 @@ export function Verified() {
           </p>
           <h1 className="lcw-verified__headline">You&rsquo;re on the list!</h1>
           <p className="lcw-verified__subhead">
-            &lsquo;{user.tag}&rsquo; is now your private payments tag.
+            {user.tag.toLowerCase()} is now your private payments tag.
           </p>
         </div>
         <div className="lcw-verified__card">
