@@ -202,8 +202,8 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
-    passwordHash: "0x10ecb8122604e85ffbc17b972eb6ae2f5e1900d3dec903f50f033c69695d98ef",
-    address: "0x0a0ca2bad534b25257352751126d73d622e13862e8177312fb0a247265d17cc9",
+    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
+    address: "0x1159f575d86b695aa3c231c8151a2054523e6c3e571719e56458cbf472e2c4e8",
   },
 }
 
