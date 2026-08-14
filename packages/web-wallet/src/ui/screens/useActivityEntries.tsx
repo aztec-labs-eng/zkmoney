@@ -300,11 +300,10 @@ export function useActivityEntries(): ActivityEntriesState {
   const linkedSipas = requestLinkedSipaAddresses(requests)
 
   const withdrawalDetail =
-    items.flatMap((item) =>
-      item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId
-        ? [item.record]
-        : [],
-    )[0] ?? null
+    items.find(
+      (item): item is Extract<ActivityItem, { kind: "bridge.withdrawal" }> =>
+        item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId,
+    )?.record ?? null
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
