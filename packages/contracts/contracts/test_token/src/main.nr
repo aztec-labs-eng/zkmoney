@@ -12,7 +12,7 @@ pub contract TestToken {
             functions::{authorize_once, external, initializer, internal, only_self, view},
             storage::storage,
         },
-        messages::delivery::MessageDelivery,
+        messages::{delivery::MessageDelivery, logs::event::MAX_EVENT_SERIALIZED_LEN},
         protocol::address::AztecAddress,
         state_vars::{Owned, PublicImmutable},
     };
@@ -24,6 +24,10 @@ pub contract TestToken {
     // max notes per recursive call once the initial max is exceeded
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
 
+    // Mirrors OxideToken::TRANSFER_META_LEN. Derived from the same aztec-nr constant so the two
+    // tokens cannot drift apart on an SDK bump.
+    pub global TRANSFER_META_LEN: u32 = MAX_EVENT_SERIALIZED_LEN - 3;
+
     // Same shape as OxideToken::Transfer -- event selectors derive from type name + field types, so consumers
     // decoding with the asserted token's ABI see these events.
     #[event]
@@ -31,6 +35,8 @@ pub contract TestToken {
         pub from: AztecAddress,
         pub to: AztecAddress,
         pub amount: u128,
+        /// Unparsed passthrough blob; sized to the private-event capacity, so it costs no extra DA.
+        pub meta: [Field; TRANSFER_META_LEN],
     }
 
     #[storage]
@@ -55,13 +61,19 @@ pub contract TestToken {
     // they are given.
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
-    fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, authwit_nonce: Field) {
+    fn transfer(
+        from: AztecAddress,
+        to: AztecAddress,
+        amount: u128,
+        meta: [Field; TRANSFER_META_LEN],
+        authwit_nonce: Field,
+    ) {
         self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
         self.internal._increase_private_balance(to, amount);
 
-        self.emit(Transfer { from, to, amount }).deliver_to(
+        self.emit(Transfer { from, to, amount, meta }).deliver_to(
             to,
-            MessageDelivery::onchain_constrained(),
+            MessageDelivery::onchain_unconstrained(),
         );
     }
 

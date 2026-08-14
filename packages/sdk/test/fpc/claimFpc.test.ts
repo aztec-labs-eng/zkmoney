@@ -71,6 +71,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const MAX_FEE = 10n ** 21n
 const TRANSFER_AMOUNT = 10n ** 18n
@@ -98,7 +99,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let contractService: ContractService
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
-    return token.methods.transfer(from, recipient, amount, nonce)
+    return token.methods.transfer(from, recipient, amount, emptyTransferMeta(), nonce)
   }
 
   async function buildSponsoredTransfer(
@@ -659,6 +660,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         user.getAddress(),
         instance.address,
         PAYLINK_AMOUNT,
+        emptyTransferMeta(),
         0,
       )
       const intentHash = await computeAuthWitMessageHash(
@@ -814,6 +816,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         user.getAddress(),
         instance.address,
         PAYLINK_AMOUNT,
+        emptyTransferMeta(),
         0,
       )
       const pullIntent = await computeAuthWitMessageHash(

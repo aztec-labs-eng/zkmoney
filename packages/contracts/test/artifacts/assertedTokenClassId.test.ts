@@ -2,10 +2,10 @@
  * OxideToken class-id drift sentinel.
  *
  * Pinned to the LOCAL-build class id of `vendor/oxide`'s oxide_token_contract at
- * the pinned commit (`5e839cdb`), compiled with the same
- * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. That pin's token
- * changes (backward spent-deposit pruning in oxide #426, registry-gated deposits
- * in #427, k1 constant renames) moved the class id off the previous cut's.
+ * the pinned commit (`f5ddda36`), compiled with the same
+ * `--inliner-aggressiveness 0` flag oxide's cd-dev pipeline uses. At this cut
+ * `transfer` carries the `meta` passthrough and the `Transfer` event is delivered
+ * unconstrained.
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the live instance
  * running it: staging's `v5.current.l2Token`, deployed from this pin, so local build
@@ -28,11 +28,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
-const EXPECTED_CLASS_ID = "0x2dab35fe062ac12451b668acdab9e9d5d6399ba2242167b99620b3f3581132e8"
+const EXPECTED_CLASS_ID = "0x13a1ee36ab021efd19a98829539db3a81cc11f9119799430235ea0b79bf47a28"
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const LIVE_ASSERTED_TOKEN_ADDRESS =
-  "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b"
+  "0x250e194fe8cb61c520f021195cfe2bc4d52bfe78130050d9c70d3ea3fa6fd50c"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

@@ -22,7 +22,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
-import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
+import { emptyTransferMeta, EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -1027,7 +1027,13 @@ export class PaylinkService extends ServiceBase {
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
-    const pull = token.methods.transfer!(user, instance.address, args.amount, 0)
+    const pull = token.methods.transfer!(
+      user,
+      instance.address,
+      args.amount,
+      emptyTransferMeta(),
+      0,
+    )
     const intentHash = await computeAuthWitMessageHash(
       { caller: instance.address, action: pull },
       { chainId, version },
