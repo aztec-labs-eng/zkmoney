@@ -472,10 +472,11 @@ call into the vendored
 `sipa_broadcaster_contract`), hardcoding `resweepable: true` as oxide's own CCIP resolutions do — a
 self-broadcast address that receives a second deposit stays sweepable instead of needing the
 recovery flow, and since the flag is one of the SIPA's six CREATE2 immutable args, every client
-predicts the address with it set (`SELF_BROADCAST_RESWEEPABLE`, sdk). Service deployments
-(`packages/backend/src/claimFpcConfig.ts`, the FPCManager deploy path) zero the whole SIPA block AND
-emit no `BySelf` entry, so an unpinned deployment cannot dispatch the broadcast at all — only the sdk
-e2e fixture deploys a SIPA-enabled config today. Drain bound: the SubscriptionNote (must have
+predicts the address with it set (`SELF_BROADCAST_RESWEEPABLE`, sdk). Every service deployment pins
+the SIPA block and emits the `BySelf` entry (`packages/backend/src/claimFpcConfig.ts` requires the
+pins; `resolveClaimFpcSipaPins` fails the deploy loudly on a manifest without the SIPA surface —
+self-generated deposit addresses are part of the product surface, and an FPC that rejects every
+broadcast is a misdeploy, not a mode). Drain bound: the SubscriptionNote (must have
 claimed/subscribed; broadcasts share `max_daily_tx` with other sponsored uses). Client-side:
 `SipaSelfResolver`
 (`packages/sdk/src/services/sipaSelfResolve.ts`) derives (day, nonce) → message secret → recipient

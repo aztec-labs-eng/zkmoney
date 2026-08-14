@@ -142,12 +142,11 @@ export interface ClaimFpcConfigInputs {
     claimFpc: ContractArtifact
   }
   /**
-   * Proof-gated SIPA self-broadcast. Omit to deploy with it disabled (zero config — no vkey can hash
-   * to zero, so every proof is rejected, and no BY_SELF entry is emitted); a deployment that wants
-   * self-generated deposit addresses must pin the broadcaster and the resolver whose key its users
-   * derive against.
+   * Proof-gated SIPA self-broadcast: the broadcaster the sponsored call dispatches into and the
+   * resolver whose key the users' resolution proofs must target. Every deployment pins these —
+   * self-generated deposit addresses are part of the product surface.
    */
-  sipa?: {
+  sipa: {
     /** L2 SIPABroadcaster the sponsored call dispatches into. */
     broadcaster: AztecAddress
     /** The resolver's registry stealth key — the ECDH counterparty every client resolves against. */
@@ -165,8 +164,7 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
  * The sponsorable call set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
  * email paylink create/claim pairs plus the email post-expiry refund, the alpha account's setup +
- * intent-authorization entrypoints, and — when SIPA is pinned — the FPC's own
- * `broadcast_sipa_with_proof`.
+ * intent-authorization entrypoints, and the FPC's own `broadcast_sipa_with_proof`.
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey, token, artifacts, sipa } = inputs
@@ -197,7 +195,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const paylinkEmailClassId = (await getContractClassFromArtifact(artifacts.paylinkEmail)).id
   const tokenField = token.toField()
 
-  const resolverKey = sipa ? k1PointLimbs(sipa.resolverStealthPublicKey) : null
+  const resolverKey = k1PointLimbs(sipa.resolverStealthPublicKey)
 
   // The compiled circuit's own `CLAIM_FPC_OVERHEAD_GAS` goes in, so a deploy prices the overhead
   // the artifact it is about to deploy actually charges. Clients pass nothing and get the
@@ -285,17 +283,13 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       max_fee: pricedFee(mAuth),
     },
     // The SIPA broadcast rides a batch like any other call, so it needs an entry to be
-    // dispatchable at all. Omitted when SIPA is unpinned, matching the zeroed config block.
-    ...(sipa
-      ? [
-          {
-            kind: KIND_BY_SELF,
-            target: Fr.ZERO,
-            selector: await sipaBroadcastSelector(artifacts.claimFpc),
-            max_fee: pricedFee(mSipa),
-          },
-        ]
-      : []),
+    // dispatchable at all.
+    {
+      kind: KIND_BY_SELF,
+      target: Fr.ZERO,
+      selector: await sipaBroadcastSelector(artifacts.claimFpc),
+      max_fee: pricedFee(mSipa),
+    },
   ]
   const policy = await buildClaimFpcPolicy(entries)
   const config: ClaimFpcConfig = {
@@ -308,12 +302,12 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
     max_daily_tx: MAX_DAILY_TX,
-    sipa_broadcaster: sipa?.broadcaster ?? AztecAddress.ZERO,
-    sipa_resolver_pub_key_x_lo: resolverKey?.xLo ?? Fr.ZERO,
-    sipa_resolver_pub_key_x_hi: resolverKey?.xHi ?? Fr.ZERO,
-    sipa_resolver_pub_key_y_lo: resolverKey?.yLo ?? Fr.ZERO,
-    sipa_resolver_pub_key_y_hi: resolverKey?.yHi ?? Fr.ZERO,
-    sipa_vkey_hash: sipa ? await computeSipaResolutionVkeyHash() : Fr.ZERO,
+    sipa_broadcaster: sipa.broadcaster,
+    sipa_resolver_pub_key_x_lo: resolverKey.xLo,
+    sipa_resolver_pub_key_x_hi: resolverKey.xHi,
+    sipa_resolver_pub_key_y_lo: resolverKey.yLo,
+    sipa_resolver_pub_key_y_hi: resolverKey.yHi,
+    sipa_vkey_hash: await computeSipaResolutionVkeyHash(),
     refill_period: REFILL_PERIOD_SECONDS,
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
@@ -326,10 +320,11 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
 }
 
 /**
- * The SIPA self-broadcast pins for a deploy target, or undefined when the manifest has no SIPA
- * surface (the entrypoint then deploys disabled). The resolver is chosen with the SAME policy the
+ * The SIPA self-broadcast pins for a deploy target. The resolver is chosen with the SAME policy the
  * wallet's discovery and signup paths use — pinning one resolver's key while clients derive
  * against another rejects every proof, and the config is immutable, so a mismatch means a redeploy.
+ * Every ClaimFPC deployment carries these pins, so a manifest without the SIPA surface fails the
+ * deploy loudly instead of shipping an FPC that rejects every broadcast.
  */
 export async function resolveClaimFpcSipaPins(
   l1: PublicClient,
@@ -337,7 +332,10 @@ export async function resolveClaimFpcSipaPins(
   network: Network,
 ): Promise<ClaimFpcConfigInputs["sipa"]> {
   if (!tuple.registry || !tuple.l2SipaBroadcaster || !tuple.pool || !tuple.depositFeeStore) {
-    return undefined
+    throw new Error(
+      "oxide manifest lacks the SIPA surface (registry / l2SipaBroadcaster / pool / " +
+        "depositFeeStore) — ClaimFPC cannot pin its self-broadcast config without it",
+    )
   }
   const records = await fetchSipaResolverRecords(l1, tuple.registry as Hex)
   const resolver = selectManifestSipaResolver(records, {
