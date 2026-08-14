@@ -18,10 +18,14 @@ let dbPromise: Promise<Db> | undefined
 let sender: PushSender | undefined
 
 async function boot(): Promise<void> {
+  const deployed = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME?.trim())
   const secretId = process.env.CAMPAIGN_SECRETS_ARN?.trim()
   if (secretId) await loadSecretsIntoEnv(secretId)
-  else if (process.env.AWS_LAMBDA_FUNCTION_NAME?.trim()) {
-    throw new Error("CAMPAIGN_SECRETS_ARN is not set on the function")
+  else if (deployed) throw new Error("CAMPAIGN_SECRETS_ARN is not set on the function")
+  // Without this guard a missing DATABASE_URL falls back to SQLite at a relative path, which on
+  // Lambda's read-only filesystem surfaces as EROFS instead of the real problem.
+  if (deployed && !process.env.DATABASE_URL?.trim()) {
+    throw new Error("DATABASE_URL missing from the push worker secret")
   }
   // debug computed its enabled set at module import, before the secret merge; re-apply.
   if (process.env.DEBUG) createDebug.enable(process.env.DEBUG)
