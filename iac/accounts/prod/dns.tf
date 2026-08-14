@@ -143,7 +143,7 @@ locals {
     # target once the project exists, so an operator must replace this with the value from that
     # project's Domains tab (shape <hash>.vercel-dns-0NN.com.) before the page resolves. Only the
     # page is manual — the installers it links to come from dl.zk.money, fully terraformed in
-    # iac/deployment (module.desktop_downloads).
+    # iac/desktop-deployment (which owns that record and its cert).
     "download" = { ttl = 300, records = ["REPLACE-WITH-VERCEL-TARGET.vercel-dns-016.com."] }
   }
 }

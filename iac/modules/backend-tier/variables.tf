@@ -223,16 +223,3 @@ variable "config_service_bucket_name" {
   type        = string
   default     = null
 }
-
-# ─── desktop downloads ───────────────────────────────────────────────────────
-
-variable "enable_desktop_downloads" {
-  description = "Stand up the desktop-wallet download CDN (S3 + CloudFront at dl.<zone>). Prod-only: there is one published desktop channel, and a staging distribution would only serve installers nobody is pointed at."
-  type        = bool
-}
-
-variable "desktop_downloads_bucket_name" {
-  description = "Globally-unique S3 bucket name for the desktop download CDN. null derives <name_prefix>-desktop-downloads. Whatever this resolves to must match iac/accounts/prod's desktop_downloads_bucket_name — that root scopes the publish role by bucket name, not by a cross-root state read."
-  type        = string
-  default     = null
-}

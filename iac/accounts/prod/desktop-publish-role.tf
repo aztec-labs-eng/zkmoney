@@ -1,6 +1,7 @@
-# The desktop release-publish role: the only writer of the desktop download CDN's bucket
-# (iac/deployment as prod, module.desktop_downloads). Defined here because every CI OIDC role whose
-# ARN GitHub Actions assumes lives in the account roots — the deployment root defines no IAM.
+# The desktop release-publish role: the only writer of the prod desktop download CDN's bucket
+# (iac/desktop-deployment as prod). Defined here because every CI OIDC role whose ARN GitHub Actions
+# assumes lives in the account roots — the deployment roots define no IAM. Its staging counterpart
+# is iac/accounts/nonprod/desktop-publish-role.tf.
 #
 # Deliberately not the prod admin deploy role: publishing installers runs on `release: published`,
 # a far broader trigger than a reviewed tag deploy, so it gets a credential that can do nothing but
@@ -37,8 +38,8 @@ data "aws_iam_policy_document" "desktop_publish" {
   }
 
   # Flushes the mutable /desktop/latest* pointers so a new release is visible before their TTL
-  # expires. Distribution ids are AWS-assigned, so the exact ARN only exists after the deployment
-  # root's first prod apply — until desktop_downloads_distribution_id is set this stays an
+  # expires. Distribution ids are AWS-assigned, so the exact ARN only exists after
+  # iac/desktop-deployment's first prod apply — until desktop_downloads_distribution_id is set this stays an
   # account-scoped wildcard (an invalidation is a cache flush, not a data path).
   statement {
     sid     = "InvalidateDownloadCdn"

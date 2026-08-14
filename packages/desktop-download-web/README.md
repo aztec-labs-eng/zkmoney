@@ -37,7 +37,9 @@ The primary button is chosen from `navigator.userAgentData?.platform ?? navigato
 offers every build with equal weight rather than guessing.
 
 CORS on `dl.zk.money` is what makes the cross-origin fetch work; it is configured CDN-side, not
-here. `VITE_LATEST_JSON_URL` overrides the index URL for local work against a fixture.
+here. `VITE_LATEST_JSON_URL` overrides the index URL — for local work against a fixture, and on the
+Vercel `staging` environment, where it points at `dl.staging.zk.money` so that deploy shows
+pre-releases.
 
 One deliberate exception: the `SHA256SUMS` link is NOT taken from the manifest. `sha256sumsUrl`
 (`src/latest.ts`) builds it from the release tag against the hard-coded GitHub repo origin, so the
@@ -84,7 +86,9 @@ One-time setup:
   only from the workflow).
 - Vercel dashboard: attach the `download.zk.money` domain to the production slot.
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
-  `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
+  `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist. Set
+  `VITE_LATEST_JSON_URL=https://dl.staging.zk.money/desktop/latest.json` on that environment so the
+  staging page shows pre-releases (which publish to the staging CDN) rather than prod's latest.
 - GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Optional: a `VERCEL_TOKEN_<GITHUB_USERNAME>` secret (username uppercased,
   non-alphanumerics as `_`) holding that teammate's own Vercel token gets their deploys attributed

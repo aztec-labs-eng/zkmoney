@@ -17,13 +17,13 @@ variable "github_repo" {
 }
 
 variable "desktop_downloads_bucket_name" {
-  description = "Globally-unique S3 bucket name for the desktop download CDN (the bucket itself lives in the prod tier, iac/deployment; this root only needs the name to build a deterministic ARN for the publish role's policy). Must match what the deployment root resolves desktop_downloads_bucket_name to."
+  description = "Globally-unique S3 bucket name for the desktop download CDN (the bucket itself lives in iac/desktop-deployment, applied as prod; this root only needs the name to build a deterministic ARN for the publish role's policy). Must match what that root resolves desktop_downloads_bucket_name to."
   type        = string
   default     = "obsidion-prod-desktop-downloads"
 }
 
 variable "desktop_downloads_distribution_id" {
-  description = "CloudFront distribution id behind dl.zk.money, narrowing the publish role's cloudfront:CreateInvalidation grant to that one distribution. null — the pre-bring-up state, since the id is AWS-assigned — leaves it wildcarded across this account's distributions; set it from the deployment root's desktop_downloads_distribution_id output after the first prod apply."
+  description = "CloudFront distribution id behind dl.zk.money, narrowing the publish role's cloudfront:CreateInvalidation grant to that one distribution. null — the pre-bring-up state, since the id is AWS-assigned — leaves it wildcarded across this account's distributions; set it from iac/desktop-deployment's desktop_downloads_distribution_id output after the first prod apply."
   type        = string
   default     = null
   nullable    = true

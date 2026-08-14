@@ -238,14 +238,17 @@ This section walks an admin through everything that has to be set up **once** be
 releases can ship. Nothing here changes code, and every step is safe to repeat. When you are done,
 shipping a release is simply: push a tag, then publish the draft release that appears.
 
-Two names come up throughout:
+Three names come up throughout:
 
 - **`dl.zk.money`** — where the installer files themselves are served from. An S3 bucket behind
   CloudFront, created by Terraform in step 1 and filled by
-  `.github/workflows/publish-desktop-cdn.yml` every time a release is published.
+  `.github/workflows/publish-desktop-cdn.yml` every time a full release is published.
+- **`dl.staging.zk.money`** — the same thing for pre-releases, in the staging AWS account. A release
+  marked **pre-release** on GitHub syncs here instead of prod, so a build can be exercised end to
+  end before it reaches anyone's download page.
 - **`download.zk.money`** — the public download page (`packages/desktop-download-web`). It reads
   `dl.zk.money/desktop/latest.json` in the browser, so it always shows the newest release without
-  being redeployed.
+  being redeployed. Its `staging` Vercel environment points at the staging index instead.
 
 > **⚠ Choose `dl.zk.money` for good — it is effectively permanent.** The address is written into
 > every published `latest.json`, and once auto-update ships, every installed app will poll it for
@@ -254,28 +257,35 @@ Two names come up throughout:
 
 **Step 1 — Create the CDN (Terraform).**
 
-Apply `iac/deployment` against prod. This creates the `obsidion-prod-desktop-downloads` bucket, the
-CloudFront distribution in front of it (versioned files cached forever, `latest*` files for 60
-seconds), and the `dl.zk.money` DNS record with its TLS certificate. Nothing else is needed for that
-domain — it works as soon as the apply finishes.
+Apply `iac/desktop-deployment` once per tier — `-var environment=prod` and
+`-var environment=staging`, each with that account's credentials (`iac/desktop-deployment/README.md`
+has the exact init/plan lines). Each apply creates the tier's bucket
+(`obsidion-prod-desktop-downloads` / `obsidion-staging-desktop-downloads`), the CloudFront
+distribution in front of it (versioned files cached forever, `latest*` files for 60 seconds), and
+the `dl.<zone>` DNS record with its TLS certificate. Nothing else is needed for those domains — they
+work as soon as the apply finishes. Staging is optional if you don't want a pre-release channel, but
+the rest of this runbook assumes both.
 
-Then give the publish workflow a way in. In `iac/accounts/prod`, set two variables and apply:
+Then give the publish workflow a way in. In `iac/accounts/prod` (and `iac/accounts/nonprod` for
+staging), set two variables and apply:
 
-- `desktop_downloads_distribution_id` — the distribution id the first apply printed. This narrows
-  the workflow's cache-invalidation permission to just this distribution.
+- `desktop_downloads_distribution_id` — the distribution id that tier's first apply printed. This
+  narrows the workflow's cache-invalidation permission to just this distribution.
 - `desktop_publish_allow_latest_delete = true` — the publish job mirrors the newest release into
   `desktop/latest/` and deletes the previous version's files from it; this lets it do that, and only
   inside that folder.
 
-This second apply creates the `github-actions-desktop-publish-prod` AWS role that the publish
-workflow assumes. No long-lived AWS keys are stored anywhere.
+These applies create the `github-actions-desktop-publish-prod` and
+`github-actions-desktop-publish-staging` AWS roles that the publish workflow assumes. No long-lived
+AWS keys are stored anywhere.
 
 **Step 2 — Create the `desktop-release` environment on GitHub.**
 
 In the repo, go to **Settings → Environments** and create an environment named `desktop-release`.
-The AWS role from step 1 only trusts publish jobs running inside this environment — without it,
-every publish run fails when it tries to sign in to AWS. You don't need to add required reviewers: a
-human clicking "publish" on the draft release is already the approval step.
+Both AWS roles from step 1 only trust publish jobs running inside this environment — without it,
+every publish run fails when it tries to sign in to AWS. One environment covers both channels; which
+role a run assumes is decided by whether the release is marked pre-release. You don't need to add
+required reviewers: a human clicking "publish" on the draft release is already the approval step.
 
 **Step 3 — Fill in the GitHub variables and secrets.**
 
@@ -285,16 +295,26 @@ In **Settings → Secrets and variables → Actions**, add:
 | ------------------------------------ | ------ | --------------------------------------------------------------------- |
 | `WEB_WALLET_DESKTOP_RELEASE_ENABLED` | var    | `true` — the shared on/off switch for the release + publish workflows |
 | `AWS_DESKTOP_PUBLISH_ROLE`           | secret | role ARN from `iac/accounts/prod` output `desktop_publish_role_arn`   |
-| `DESKTOP_S3_BUCKET`                  | var    | deployment output `desktop_downloads_bucket`                          |
-| `DESKTOP_CDN_DISTRIBUTION_ID`        | var    | deployment output `desktop_downloads_distribution_id`                 |
+| `DESKTOP_S3_BUCKET`                  | var    | prod `desktop_downloads_bucket` output                                |
+| `DESKTOP_CDN_DISTRIBUTION_ID`        | var    | prod `desktop_downloads_distribution_id` output                       |
 | `DESKTOP_DL_BASE_URL`                | var    | `https://dl.zk.money/desktop` (no trailing slash)                     |
-| `DESKTOP_CDN_AWS_REGION`             | var    | `eu-west-2`                                                           |
+| `DESKTOP_CDN_AWS_REGION`             | var    | `eu-west-2` — both buckets                                            |
+
+And, for the pre-release channel:
+
+| Name                                  | Kind   | Value                                                                  |
+| ------------------------------------- | ------ | ---------------------------------------------------------------------- |
+| `AWS_DESKTOP_PUBLISH_ROLE_STAGING`    | secret | role ARN from `iac/accounts/nonprod` output `desktop_publish_role_arn` |
+| `DESKTOP_STAGING_S3_BUCKET`           | var    | staging `desktop_downloads_bucket` output                              |
+| `DESKTOP_STAGING_CDN_DISTRIBUTION_ID` | var    | staging `desktop_downloads_distribution_id` output                     |
+| `DESKTOP_STAGING_DL_BASE_URL`         | var    | `https://dl.staging.zk.money/desktop` (no trailing slash)              |
 
 You also need the macOS signing secrets (table above) and the `WEB_WALLET_*` network target shared
 with `deploy-web-wallet.yml`.
 
-If a value is missing, the publish job stops with a clear error before touching anything — and the
-installers are still attached to the GitHub release either way, so nothing is lost.
+If a value is missing, the publish job stops with a clear error before touching anything — naming
+the channel it was publishing to — and the installers are still attached to the GitHub release
+either way, so nothing is lost.
 
 **Step 4 — Create the Vercel project for the download page.**
 
@@ -303,7 +323,9 @@ In the zkpassport Vercel team, create a project named `desktop-download-web`:
 - Root Directory: leave **empty** (the deploy workflow runs the CLI with the right directory).
 - **Do not connect a Git repository** — the GitHub workflow is meant to be the only deploy path.
 - Add a custom environment named `staging` (Project Settings → Environments); pushes to `next`
-  deploy there.
+  deploy there. On that environment set
+  `VITE_LATEST_JSON_URL=https://dl.staging.zk.money/desktop/latest.json`, so the staging page shows
+  pre-releases instead of prod's latest.
 - Attach the `download.zk.money` domain to production.
 
 Then add the repo secret `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID` with the project's id. The shared
@@ -330,6 +352,14 @@ release for an older tag will never trigger the CDN sync.
    `download.zk.money` shows the new version with no page redeploy.
 4. Load the page once to confirm. Publishing the same release again just re-runs the sync — it is
    safe.
+
+**Shipping a pre-release first.** Tick **Set as a pre-release** on the draft before publishing, and
+step 3 goes to `dl.staging.zk.money` instead — same workflow, same tag shape, the staging bucket,
+distribution and publish role. The staging download page (the `next` deploy of
+`packages/desktop-download-web`) reads that index, so a build can be downloaded, installed and
+verified before any user-facing address changes. Prod is untouched until a full release is
+published; that later publish is an ordinary release of its own tag, not a promotion of the
+pre-release's files.
 
 One maintenance note: the download-verification commands live in two places — USER-GUIDE.md
 ("Verifying your download", the canonical copy) and `packages/desktop-download-web/src/platform.ts`

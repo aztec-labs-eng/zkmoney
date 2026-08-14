@@ -116,18 +116,3 @@ output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }
-
-output "desktop_downloads_bucket" {
-  description = "Desktop download S3 bucket — the release-publish workflow uploads desktop/** here. null on staging."
-  value       = module.backend_tier.desktop_downloads_bucket
-}
-
-output "desktop_downloads_distribution_id" {
-  description = "CloudFront distribution ID behind dl.<zone> — the release-publish workflow invalidates /desktop/latest* here. Feed it back into accounts/prod's desktop_downloads_distribution_id to narrow the publish role's invalidation grant to this one distribution."
-  value       = module.backend_tier.desktop_downloads_distribution_id
-}
-
-output "desktop_downloads_base_url" {
-  description = "Base URL for installer links and electron-updater feeds (https://dl.<zone>/desktop, no trailing slash)."
-  value       = module.backend_tier.desktop_downloads_base_url
-}

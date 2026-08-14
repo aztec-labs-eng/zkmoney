@@ -10,15 +10,16 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$("${HERE}/tf-root.sh" "${1:?job id required}")"
 ENV="$("${HERE}/tf-root.sh" -e "$1")"
+KEY="$("${HERE}/tf-root.sh" -k "$1")"
 cd "${ROOT}"
 
 init_args=(-input=false)
 plan_args=(-input=false -lock-timeout=120s)
 if [ -n "${ENV}" ]; then
-  # The joint root's backend is partial; each tier keeps its pre-consolidation state path.
+  # A flagged root's backend is partial: bucket per tier, state key per root+tier (tf-root.sh -k).
   init_args+=(
     -backend-config="bucket=obsidion-tfstate-${ENV}"
-    -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate"
+    -backend-config="key=${KEY}"
   )
   plan_args+=(-var "environment=${ENV}")
 fi
