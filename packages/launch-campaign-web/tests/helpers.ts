@@ -33,7 +33,7 @@ export async function createTestBackend(
     secret: TEST_SECRET,
     x: { clientId: "test-x-client-id", clientSecret: "test-x-client-secret" },
     crypto: testCrypto,
-    onUserCreated: (user, headers) => handleSignUp(db, background, user, headers),
+    onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
   const campaign: Partial<CampaignContext> = {
     siteUrl: baseURL,

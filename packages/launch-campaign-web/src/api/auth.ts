@@ -370,7 +370,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     secret: env.authSecret,
     x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
     crypto: deps.crypto(env),
-    onUserCreated: (user, headers) => handleSignUp(db, background, user, headers),
+    onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
   const campaign: CampaignContext = {
     siteUrl: env.baseURL,

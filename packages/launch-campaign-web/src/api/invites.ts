@@ -176,7 +176,7 @@ export interface BackgroundTasks {
   ensureOgImage(user: SignedUpUser): Promise<void>
 }
 
-/** The actual OG-card work; runners call this, requests never await it. */
+/** The actual OG-card work; background runners and the sign-up path call this. */
 export async function ensureOgImageNow(
   db: Db,
   og: OgImageService | null,
@@ -201,18 +201,40 @@ export function createInlineBackgroundTasks(db: Db, og: OgImageService | null): 
   }
 }
 
+// Cap on how long the OAuth callback waits for the OG card before handing the work to the
+// background runner: comfortably above a normal xAI edit (~8s) and safely inside API Gateway's
+// 29s limit.
+const OG_SIGNUP_WAIT_MS = 15_000
+
 /**
  * Everything that happens when a user row is first created: referral attribution from the invite
- * cookie, their own two invite links, and the OG card generation (off-request; sign-in never
- * waits on xAI/S3).
+ * cookie, their own two invite links, and the OG card. The card generates inline so the page
+ * after the OAuth redirect has it immediately; past OG_SIGNUP_WAIT_MS the work moves to the
+ * background runner (and the invites poll re-ensures) rather than risking the callback timing
+ * out. Generation failures propagate to the caller's catch and never block the sign-up.
  */
 export async function handleSignUp(
   db: Db,
+  og: OgImageService | null,
   background: BackgroundTasks,
   user: SignedUpUser,
   requestHeaders: Headers | null,
 ): Promise<void> {
   await attributeSignUp(db, user, inviteCodeFromCookieHeader(requestHeaders?.get("cookie") ?? null))
   await ensureInviteLinks(db, user.id)
-  await background.ensureOgImage(user)
+
+  const generation = ensureOgImageNow(db, og, user)
+  generation.catch(() => {}) // surfaced via the race below or retried off-request, never unhandled
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const finished = await Promise.race([
+      generation.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), OG_SIGNUP_WAIT_MS)
+      }),
+    ])
+    if (!finished) await background.ensureOgImage(user)
+  } finally {
+    clearTimeout(timer)
+  }
 }
