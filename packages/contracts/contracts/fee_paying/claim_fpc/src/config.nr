@@ -33,10 +33,10 @@ pub struct WhitelistEntry {
     pub max_fee: u128,
 }
 
-/// The FPC's entire configuration, fixed at deployment in one `PublicImmutable` (WithHash-backed:
-/// a private read is ONE historical storage proof regardless of size). Changing anything means
-/// deploying (and funding) a new FPC -- an unfunded FPC is inert, so deployment is the update
-/// mechanism and there is no admin surface.
+/// The FPC's entire configuration, fixed by the one-shot `configure` in one `PublicImmutable`
+/// (WithHash-backed: a private read is ONE historical storage proof regardless of size). Changing
+/// anything means deploying (and funding) a new FPC -- an unfunded FPC is inert, so deployment is
+/// the update mechanism and there is no admin surface.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 pub struct Config {
     /// The domain owner's full secp256k1 pubkey, each coordinate split into 16-byte halves (a
@@ -78,6 +78,10 @@ pub struct Config {
     /// Root of a fixed-depth (64-leaf) Poseidon2 tree. The canonical manifest is public and lives
     /// off-chain; each sponsored call supplies its committed entry and six-sibling inclusion path.
     pub policy_root: Field,
+    /// Preimage of the secret hash oxide's skim pool attaches to every FeeJuicePortal deposit for
+    /// this FPC. PUBLIC BY DESIGN (published in oxide's manifest): it gates nothing -- the message
+    /// content hash already pins recipient and amount -- it only lets anyone run `refuel`.
+    pub claim_secret: Field,
 }
 
 /// Address-derivation witness for a BY_CLASS whitelist match: proves the call's target address is
@@ -368,5 +372,6 @@ fn test_config(policy_witness: PolicyMerkleProof) -> Config {
         max_fee_per_da_gas: 0,
         max_fee_per_l2_gas: 0,
         policy_root: policy_merkle_root(policy_witness),
+        claim_secret: 0,
     }
 }

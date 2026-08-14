@@ -39,6 +39,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
@@ -366,6 +367,7 @@ export async function createSponsoredLink(
       { operationId: nextOperationId("paylink-create") },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
     link = linkShape(fragment, amount, decimals, flavor, email)
@@ -425,6 +427,7 @@ export async function claimSponsoredLink(
       ...(isEmail ? { zkProof } : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowClaimed(
@@ -471,6 +474,7 @@ export async function refundSponsoredLink(
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    maybeRefuelFpc(deps)
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowRefunded(
