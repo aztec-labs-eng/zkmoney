@@ -98,7 +98,7 @@ export interface ClaimFpcConfig {
   /** Root of the fixed 64-leaf immutable sponsorship policy. */
   policy_root: Fr
   /** Preimage of the secret hash oxide's skim pool attaches to its FeeJuicePortal deposits for
-   * this FPC. Public by design (oxide's manifest); it only lets anyone run `refuel`. */
+   * this FPC. Public by design (oxide's `PORTAL_CONSTANT_SECRET`); it only lets anyone run `refuel`. */
   claim_secret: Fr
 }
 

@@ -6,7 +6,7 @@
  *
  * Everything is recoverable from chain + the FPC's own config: candidate messages come from the
  * canonical FeeJuicePortal's `DepositToAztecPublic` L1 logs filtered by recipient, and the claim
- * secret is public (oxide's manifest, mirrored in `config.claim_secret`). Losing a claim race to
+ * secret is public (oxide's `PORTAL_CONSTANT_SECRET`, mirrored in `config.claim_secret`). Losing a claim race to
  * another wallet is the expected common case and costs only local proving time — the duplicate
  * message nullifier drops the tx before any fee is charged.
  */
