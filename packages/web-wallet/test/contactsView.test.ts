@@ -6,6 +6,8 @@ import {
   findContactEntry,
   freshResolutionConfirms,
   inlinePanelState,
+  l1AliasDraft,
+  l1ContactHeader,
   removeIdentityOf,
   shouldResolveInline,
 } from "../src/features/contacts/contactsView"
@@ -125,6 +127,28 @@ describe("findContactEntry / addressKindLabel", () => {
       addressKind: "ethereum-l1",
       provider: "rainbow",
     })
+  })
+
+  it("l1ContactHeader uses the saved label, else the truncated address", () => {
+    expect(l1ContactHeader(l1)).toEqual({
+      title: "Cold wallet",
+      subtitle: "0x1111...1111",
+    })
+    expect(
+      l1ContactHeader({
+        ...l1,
+        name: "External Wallet",
+      }),
+    ).toEqual({
+      title: "0x1111...1111",
+      subtitle: "Ethereum wallet",
+    })
+  })
+
+  it("l1AliasDraft prefills a real label and blanks the placeholder", () => {
+    expect(l1AliasDraft(l1)).toBe("Cold wallet")
+    expect(l1AliasDraft({ ...l1, name: "External Wallet" })).toBe("")
+    expect(l1AliasDraft({ ...l1, name: "  " })).toBe("")
   })
 })
 

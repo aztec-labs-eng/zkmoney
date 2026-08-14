@@ -10,6 +10,9 @@
 #      - DEPLOYER_PRIVATE_KEY  (secp256k1; separate Sepolia ENS owner)
 #      - FPC_PASSWORD          (PasswordFPC fee secret; per-tier — gates
 #                              fee payment on this tier's own PasswordFPC)
+#      - CLAIM_FPC_PASSWORD    (ClaimFPC configure secret; per-tier — its
+#                              hash is the FPC's only constructor arg, so
+#                              it fixes the deterministic FPC address)
 #      - RELAYER_CLIENT_SECRET (X-Obsidion-Client edge token; per-tier so
 #                              dev app builds can't cross tiers. Terraform
 #                              bakes it into the relayer_auth CF function —
@@ -246,6 +249,28 @@ if [ -z "$fpc_current" ] || [ "$fpc_current" = "REPLACE" ] || [ "$FORCE" = "true
   echo "FPC_PASSWORD=$fpc_password" >> "$BACKUP_FILE"
 else
   echo "  ⏭  skipping (already set): $full_fpc_path"
+fi
+
+echo
+echo "==> /deploy/ — ClaimFPC configure password (fresh; per-tier)"
+claim_fpc_path="deploy/CLAIM_FPC_PASSWORD"
+full_claim_fpc_path="/obsidion/staging/$claim_fpc_path"
+claim_fpc_current=""
+if claim_fpc_current=$(staging_aws ssm get-parameter --with-decryption \
+                         --name "$full_claim_fpc_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
+
+if [ -z "$claim_fpc_current" ] || [ "$claim_fpc_current" = "REPLACE" ] || [ "$FORCE" = "true" ]; then
+  # Same spec as FPC_PASSWORD (assertFpcPassword validates both identically). Its poseidon2 hash
+  # is ClaimFPC's only constructor arg, so rotating it moves the deterministic FPC address.
+  claim_fpc_password=$(openssl rand -base64 48 | tr -d '=+/\n' | head -c 31)
+  if ! [[ "$claim_fpc_password" =~ ^[A-Za-z0-9]{31}$ ]]; then
+    echo "::error::generated CLAIM_FPC_PASSWORD has unexpected shape" >&2
+    exit 1
+  fi
+  seed_param "$claim_fpc_path" "$claim_fpc_password" "ClaimFPC configure secret (31-char alnum CSPRNG)"
+  echo "CLAIM_FPC_PASSWORD=$claim_fpc_password" >> "$BACKUP_FILE"
+else
+  echo "  ⏭  skipping (already set): $full_claim_fpc_path"
 fi
 
 # ── 2. secp256k1 EOAs ─────────────────────────────────────────────────────────

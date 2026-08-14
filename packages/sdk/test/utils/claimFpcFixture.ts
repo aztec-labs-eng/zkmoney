@@ -30,6 +30,7 @@ import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
@@ -43,6 +44,9 @@ import {
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
+
+/** Configure-password for test instances; not a secret. */
+export const TEST_CLAIM_FPC_PASSWORD = "test-claim-fpc-password"
 
 // Synthetic L1 constants — the FPC only checks signature/derivation consistency against its
 // config, so the Registry/factory need not exist on the test chain.
@@ -211,6 +215,8 @@ export async function makeTestClaimFpcConfig(
     refillPeriodSeconds?: bigint
     /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
     maxFeePerGas?: bigint
+    /** Public skim-pool claim secret `refuel` consumes messages with. */
+    claimSecret?: Fr
   },
 ): Promise<TestClaimFpcConfig> {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
@@ -240,6 +246,7 @@ export async function makeTestClaimFpcConfig(
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     policy_root: policy.root,
+    claim_secret: opts?.claimSecret ?? new Fr(0x746573745f736b696dn), // "test_skim"
   }
   return { config, policy }
 }
@@ -274,11 +281,13 @@ export async function setupClaimFPC(
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
+  // Random salt: production uses the fixed CLAIM_FPC_SALT for a deterministic address, but tests
+  // deploy several differently-configured instances against one sandbox and configure is one-shot.
   console.log("Deploying ClaimFPC...")
-  const deployment = ClaimFPCContract.deploy(wallet, fpcArtifact, {
-    ...config,
-    max_daily_tx: config.max_daily_tx,
-    refill_period: config.refill_period,
+  const passwordHash = await claimFpcPasswordHash(TEST_CLAIM_FPC_PASSWORD)
+  const deployment = ClaimFPCContract.deploy(wallet, fpcArtifact, passwordHash, {
+    salt: Fr.random(),
+    universalDeploy: true,
   })
   const deployed = await deployment.send({
     from: deployerAccount.getAddress(),
@@ -289,6 +298,14 @@ export async function setupClaimFPC(
 
   const fpcInstance = await node.getContract(fpcAddress)
   await wallet.registerContract(fpcInstance!, fpcArtifact)
+
+  console.log("Configuring ClaimFPC...")
+  await ClaimFPCContract.at(fpcAddress, fpcArtifact, wallet)
+    .methods.configure(TEST_CLAIM_FPC_PASSWORD, config)
+    .send({
+      from: deployerAccount.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    })
 
   console.log("Bridging fee juice to ClaimFPC...")
   const hdAccount = mnemonicToAccount(ANVIL_TEST_MNEMONIC, { addressIndex: 0 })

@@ -144,15 +144,15 @@ const isGenericProvider = (provider: string | undefined): boolean =>
   !provider || GENERIC_L1_PROVIDERS.has(provider)
 
 /** Display-name placeholder written for an L1 wallet with no user label / known wallet name. */
-const L1_PLACEHOLDER_NAME = "External Wallet"
+export const L1_PLACEHOLDER_NAME = "External Wallet"
 /**
  * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
- * not the "External Wallet" placeholder. The deduplication source of truth for the "show
- * the label, else the address" rule; the mobile `isRealWalletLabel` and the
- * SwiftUI `isUserWalletLabel` mirror this exact rule (kept in lockstep by hand —
- * a one-line predicate isn't worth a cross-package runtime import).
+ * not the "External Wallet" placeholder. The source of truth for the "show
+ * the label, else the address" rule; the DS `ContactRow`, the mobile
+ * `isRealWalletLabel`, and the SwiftUI `isUserWalletLabel` mirror this exact
+ * rule (kept in lockstep by hand — those packages can't import front-core).
  */
-const isUserLabel = (name: string | undefined): boolean =>
+export const isUserLabel = (name: string | null | undefined): boolean =>
   !!name && name.trim().length > 0 && name.trim() !== L1_PLACEHOLDER_NAME
 
 /**

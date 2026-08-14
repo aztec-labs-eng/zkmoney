@@ -176,6 +176,37 @@ export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
 
+/** ClaimFPC fee-juice balance (wei, 1 FJ = 1e18) below which the wallet tries a `refuel` tx after
+ * its own L2 ops. Matches the backend deploy's minimum funding threshold. */
+export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
+
+/** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
+ * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
+
+/**
+ * Counterfactual ClaimFPC addresses per network: the poseidon2 hash of the tier's configure
+ * password, and the address it fixes together with `CLAIM_FPC_SALT` and the current claim_fpc
+ * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
+ * team. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each pin from the freshly
+ * built artifact (a contract or salt change moves the address, fails the pin, and is the signal
+ * to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a counterfactual
+ * that diverges from its network's pin.
+ */
+export const CLAIM_FPC_ADDRESS_PINS: Partial<
+  Record<Network, { passwordHash: string; address: string }>
+> = {
+  [Network.SANDBOX]: {
+    passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
+    address: "0x213c5d4c5df55263639051a84a4f11b5c1a60d7945427f4130ada3deca90303c",
+  },
+  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
+  [Network.TESTNET]: {
+    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
+    address: "0x1159f575d86b695aa3c231c8151a2054523e6c3e571719e56458cbf472e2c4e8",
+  },
+}
+
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient

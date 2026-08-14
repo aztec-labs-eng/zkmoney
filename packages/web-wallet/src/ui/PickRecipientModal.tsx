@@ -13,8 +13,8 @@ import {
 import { filterContacts } from "../features/contacts/contactsView"
 import { useInlineContactSearch } from "../features/contacts/useInlineContactSearch"
 
-/** Recipient picker for the Send / Request quick actions; routes into the contact pay flow, adding
- *  an unsaved @tag from the registry first. */
+/** Recipient picker for the Send / Request quick actions; L2 rows route into the contact pay
+ *  flow (adding an unsaved @tag from the registry first), L1 rows open contact detail. */
 export function PickRecipientModal({
   mode,
   onClose,
@@ -29,9 +29,10 @@ export function PickRecipientModal({
   const inline = useInlineContactSearch(contacts, query, refresh)
   const panel = inline.panel
 
-  const openContact = (id: string) => {
+  const openContact = (id: string, addressKind?: "aztec-l2" | "ethereum-l1") => {
     onClose()
-    navigate(`/contacts/${encodeURIComponent(id)}/${mode}`)
+    const base = `/contacts/${encodeURIComponent(id)}`
+    navigate(addressKind === "ethereum-l1" ? base : `${base}/${mode}`)
   }
 
   const addAndOpen = async (tag: string) => {
@@ -161,7 +162,7 @@ export function PickRecipientModal({
                 name={c.name}
                 isL1={c.addressKind === "ethereum-l1"}
                 colors={avatarColors(c.tag)}
-                onClick={() => openContact(c.id)}
+                onClick={() => openContact(c.id, c.addressKind)}
               />
             ))}
             {filtered.length === 0 && panel.kind === "none" && (

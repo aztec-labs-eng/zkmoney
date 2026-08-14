@@ -37,6 +37,7 @@ import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
 
@@ -86,7 +87,7 @@ function WithdrawalRow({
   )
 }
 
-function DepositRow({ record }: { record: SIPADepositRecord }) {
+function DepositRow({ record, onOpen }: { record: SIPADepositRecord; onOpen: () => void }) {
   const pending = record.phase !== "claimed"
   const amounts = depositAmounts(record)
   // Net zero means the L1 amount is not known yet, never a real zero — sub-fee-floor
@@ -99,6 +100,8 @@ function DepositRow({ record }: { record: SIPADepositRecord }) {
       amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
       statusLabel={pending ? "Pending" : undefined}
       avatarIcon="arrow-down-circle"
+      onClick={onOpen}
+      ariaLabel="Open deposit details"
     />
   )
 }
@@ -212,6 +215,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by id, not by value: the tracker advances the record while the sheet is
   // open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
+  const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
@@ -399,7 +403,13 @@ export function useActivityEntries(): ActivityEntriesState {
             ts: bridgeItemTime(item),
             direction: "in",
             pending: item.record.phase !== "claimed",
-            node: <DepositRow key={item.record.sipaAddress} record={item.record} />,
+            node: (
+              <DepositRow
+                key={item.record.sipaAddress}
+                record={item.record}
+                onOpen={() => setDepositDetail(item.record)}
+              />
+            ),
           },
         ]
       }
@@ -419,6 +429,9 @@ export function useActivityEntries(): ActivityEntriesState {
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={(hash) => void checkAgain(hash)}
           />
+        )}
+        {depositDetail && (
+          <DepositDetailModal record={depositDetail} onClose={() => setDepositDetail(null)} />
         )}
         {requestLinkDetail && (
           <RequestLinkDetailModal

@@ -66,6 +66,7 @@ import {
   setupSipaDiscovery,
   syncSipaDeposits,
   SIPADepositStore,
+  upsertDepositL1WalletContact,
   type SIPADepositRecord,
   type SipaDepositSyncResult,
 } from "@obsidion/front-core"
@@ -75,6 +76,7 @@ import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/o
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
@@ -555,6 +557,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
+    maybeRefuelFpc({ wallet, contractService })
   }
 
   /**
@@ -736,6 +739,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         decimals: meta.decimals,
       },
       l1ChainId: this.config.l1ChainId,
+      onFundingWalletDetected: upsertDepositL1WalletContact,
     })
   }
 
