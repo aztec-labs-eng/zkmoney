@@ -35,8 +35,7 @@ and create an NS record set named `<env>.zk.money` in the parent `zk.money` zone
 With the zone applied, a plain apply of `iac/launch-campaign` picks everything up (the domains are its per-env defaults, and it looks up the issued certificates and this zone by name):
 
 ```shell
-cd ../launch-campaign
-terraform apply -var environment=<env>
+./iac/scripts/tf.sh <env> launch-campaign apply
 ```
 
 That creates the API Gateway domain, the API mapping, and the Route 53 alias records for `api.launch.<env>.zk.money` and the CDN, so no manual CNAME step remains. Then update `CAMPAIGN_API_ORIGIN` on the Vercel project to `https://api.launch.<env>.zk.money` and rebuild + redeploy the front end (the rewrite target is baked at `vercel build` time).

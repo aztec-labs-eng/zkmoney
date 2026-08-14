@@ -127,7 +127,23 @@ resource "aws_lambda_function" "api" {
     )
   }
 
+  # Staging/prod: joined to the campaign VPC so the private RDS is reachable (rds.tf); egress
+  # runs through the NAT gateway. Dev has no VPC.
+  dynamic "vpc_config" {
+    for_each = local.rds_enabled ? [1] : []
+    content {
+      subnet_ids         = aws_subnet.private[*].id
+      security_group_ids = [aws_security_group.lambda[0].id]
+    }
+  }
+
   depends_on = [aws_cloudwatch_log_group.api_lambda]
+}
+
+resource "aws_iam_role_policy_attachment" "api_lambda_vpc" {
+  count      = local.rds_enabled ? 1 : 0
+  role       = aws_iam_role.api_lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_cloudwatch_log_group" "api_gateway" {
@@ -158,6 +174,13 @@ resource "aws_apigatewayv2_stage" "api_default" {
   name        = "$default"
   auto_deploy = true
 
+  # Basic auth is checked inside the Lambda, so unthrottled floods still invoke and bill;
+  # same limits as the backend tier's paylink API.
+  default_route_settings {
+    throttling_burst_limit = 200
+    throttling_rate_limit  = 100
+  }
+
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.api_gateway.arn
     format = jsonencode({
@@ -181,9 +204,10 @@ resource "aws_lambda_permission" "api_gateway" {
   source_arn    = "${aws_apigatewayv2_api.api.execution_arn}/*/*"
 }
 
-# Custom domain the Vercel rewrite targets (e.g. api.campaign.zk.money). The ACM certificate
-# comes from iac/dns (dev) or is requested and DNS-validated out-of-band (staging/prod). Dev
-# needs no -var flags: the domain below is fixed, and the certificate and zone are looked up.
+# Custom domain the Vercel rewrite targets. The ACM certificate comes from iac/dns (dev and
+# staging) or is requested and DNS-validated out-of-band (prod, until its domains are decided).
+# Dev/staging need no -var flags: the domain below is fixed, and the certificate and zone are
+# looked up.
 # -var api_domain overrides; an empty string disables the custom domain entirely (e.g. a fresh
 # account where iac/dns hasn't applied yet). Without a zone, point the domain's CNAME at the
 # api_custom_domain_target output.

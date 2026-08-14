@@ -138,6 +138,8 @@ resource "aws_route53_record" "launch_caa" {
   name     = each.value
   type     = "CAA"
   ttl      = 300
+  # The staging zone is adopted with pre-existing hand-created records; take them over.
+  allow_overwrite = true
   records = [
     "0 issue \"amazon.com\"",
     "0 issue \"amazontrust.com\"",
@@ -195,5 +197,7 @@ resource "aws_route53_record" "launch_web" {
   name    = local.launch_web_domain
   type    = "CNAME"
   ttl     = 300
-  records = [var.launch_web_vercel_target]
+  # The staging zone is adopted with pre-existing hand-created records; take them over.
+  allow_overwrite = true
+  records         = [var.launch_web_vercel_target]
 }

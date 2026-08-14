@@ -49,6 +49,35 @@ Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-we
 
 Terraform sets the infrastructure-derived config directly on the function (`OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, and `OG_IMAGE_PUBLIC_BASE_URL` when the CDN is enabled); function env wins over same-named secret keys. The secret carries the rest. Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
 
+## The database (staging/prod: RDS; dev: Neon)
+
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, both Lambdas joined to the VPC, and an EC2 Instance Connect Endpoint for operator access (no bastion). Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
+
+The master password is RDS-managed and rotating; the app never uses it. Bring-up after the first apply:
+
+```shell
+# 1. Tunnel to the private database (resolve the endpoint to its private IP first):
+RDS_IP=$(dig +short "$(./iac/scripts/tf.sh <env> launch-campaign output -raw rds_address)" | tail -1)
+AWS_PROFILE=zkmoney-<env> aws ec2-instance-connect open-tunnel \
+  --instance-connect-endpoint-id "$(./iac/scripts/tf.sh <env> launch-campaign output -raw eice_id)" \
+  --private-ip-address "$RDS_IP" --remote-port 5432 --local-port 15432
+
+# 2. In another terminal: create the static app role (master credentials from the
+#    rds_master_secret_arn output; fetch with aws secretsmanager get-secret-value):
+psql "postgres://campaign_admin:<master-pw>@localhost:15432/launch_campaign?sslmode=require" \
+  -c "create role campaign_app login password '<generated app password>';" \
+  -c "grant all on database launch_campaign to campaign_app;" \
+  -c "grant all on schema public to campaign_app;"
+
+# 3. DATABASE_URL for the campaign secrets (both Lambdas read it from their secrets):
+#    postgres://campaign_app:<app password>@<rds_address>:5432/launch_campaign?sslmode=no-verify
+#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+
+# 4. Migrations run through the same tunnel:
+DATABASE_URL="postgres://campaign_app:<app password>@localhost:15432/launch_campaign?sslmode=no-verify" \
+  pnpm db:migrate
+```
+
 ## Wiring into Vercel
 
 Vercel only needs what the front-end build and the edge middleware read:

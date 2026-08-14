@@ -80,7 +80,22 @@ resource "aws_lambda_function" "push_worker" {
     }
   }
 
+  # Staging/prod: joined to the campaign VPC for the private RDS (rds.tf); dev has no VPC.
+  dynamic "vpc_config" {
+    for_each = local.rds_enabled ? [1] : []
+    content {
+      subnet_ids         = aws_subnet.private[*].id
+      security_group_ids = [aws_security_group.lambda[0].id]
+    }
+  }
+
   depends_on = [aws_cloudwatch_log_group.push_lambda]
+}
+
+resource "aws_iam_role_policy_attachment" "push_lambda_vpc" {
+  count      = local.rds_enabled ? 1 : 0
+  role       = aws_iam_role.push_lambda.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_lambda_event_source_mapping" "push" {
@@ -88,6 +103,10 @@ resource "aws_lambda_event_source_mapping" "push" {
   function_name           = aws_lambda_function.push_worker.arn
   batch_size              = 10
   function_response_types = ["ReportBatchItemFailures"]
+
+  # Lambda validates the role's SQS permissions at create time; without this edge a fresh
+  # apply can race IAM propagation.
+  depends_on = [aws_iam_role_policy.push_lambda]
 
   # Bounded fan-out keeps the database connection count and push-service rate friendly.
   scaling_config {

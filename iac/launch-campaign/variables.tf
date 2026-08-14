@@ -1,5 +1,5 @@
 variable "environment" {
-  description = "Which campaign environment this run shapes: dev, staging, or prod. No default — every invocation says which. Each lives in its own AWS account."
+  description = "Which campaign environment this run shapes: dev, staging, or prod. No default: every invocation says which. Each lives in its own AWS account."
   type        = string
 
   validation {
@@ -15,7 +15,7 @@ variable "aws_region" {
 }
 
 variable "aws_profile" {
-  description = "AWS profile. Null uses the ambient credential chain (env / SSO / IMDS) — CI never sets it."
+  description = "AWS profile. Null uses the ambient credential chain (env / SSO / IMDS); CI never sets it."
   type        = string
   default     = null
 }
@@ -33,7 +33,7 @@ variable "api_domain" {
 }
 
 variable "api_certificate_arn" {
-  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Null looks up the account's issued certificate for api_domain (iac/dns provisions it for dev)."
+  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Null looks up the account's issued certificate for api_domain (iac/dns provisions it for dev/staging)."
   type        = string
   default     = null
 }
@@ -45,7 +45,7 @@ variable "cdn_domain" {
 }
 
 variable "cdn_certificate_arn" {
-  description = "ACM certificate in us-east-1 covering cdn_domain (CloudFront accepts no other region). Null looks up the account's issued certificate (iac/dns provisions it for dev)."
+  description = "ACM certificate in us-east-1 covering cdn_domain (CloudFront accepts no other region). Null looks up the account's issued certificate (iac/dns provisions it for dev/staging)."
   type        = string
   default     = null
 }
@@ -54,6 +54,12 @@ variable "dns_zone_id" {
   description = "Route 53 zone holding the api_domain/cdn_domain alias records. Null looks up the Terraform-managed zone where one exists (dev/staging: <env>.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
   type        = string
   default     = null
+}
+
+variable "rds_instance_class" {
+  description = "Instance class for the staging/prod campaign database (rds.tf; dev has no RDS). One value for both so staging mirrors prod."
+  type        = string
+  default     = "db.t4g.micro"
 }
 
 variable "expected_account_ids" {
