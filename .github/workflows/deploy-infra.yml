@@ -10,7 +10,6 @@ on:
     paths:
       - "iac/accounts/nonprod/**"
       - "iac/deployment/**"
-      - "iac/desktop-deployment/**"
       - "iac/modules/**"
       # Negated inline: GitHub rejects `paths` and `paths-ignore` on the same event.
       - "!**.md"
@@ -18,12 +17,8 @@ on:
     inputs:
       accounts_nonprod: { description: "Apply iac/accounts/nonprod", type: boolean, default: false }
       staging_app: { description: "Apply iac/deployment as staging", type: boolean, default: false }
-      staging_desktop:
-        { description: "Apply iac/desktop-deployment as staging", type: boolean, default: false }
       accounts_prod: { description: "Apply iac/accounts/prod", type: boolean, default: false }
       prod_app: { description: "Apply iac/deployment as prod", type: boolean, default: false }
-      prod_desktop:
-        { description: "Apply iac/desktop-deployment as prod", type: boolean, default: false }
       plan_only: { description: "Plan only; skip the apply", type: boolean, default: false }
 
 permissions:
@@ -43,7 +38,6 @@ jobs:
     outputs:
       accounts_nonprod: ${{ steps.roots.outputs.iac_accounts_nonprod }}
       staging_app: ${{ steps.roots.outputs.iac_staging_app }}
-      staging_desktop: ${{ steps.roots.outputs.iac_staging_desktop }}
     steps:
       - uses: actions/checkout@v4
       - id: roots
@@ -115,35 +109,6 @@ jobs:
           [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
           scripts/deployctl "${args[@]}"
 
-  apply-staging-desktop:
-    name: Apply — Staging Desktop CDN
-    needs: detect
-    environment: staging
-    if: >-
-      (github.event_name == 'push' && needs.detect.outputs.staging_desktop == 'true')
-      || (github.event_name == 'workflow_dispatch' && inputs.staging_desktop)
-    runs-on: ubuntu-latest
-    concurrency:
-      group: iac-apply-staging-desktop
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - name: Deploy desktop CDN infrastructure
-        env:
-          PLAN_ONLY: ${{ inputs.plan_only }}
-        run: |
-          args=(infra deploy --target staging --root desktop)
-          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
-          scripts/deployctl "${args[@]}"
-
   apply-accounts-prod:
     name: Apply — Production Account
     environment: infra-core # reviewer-gated: approve to apply
@@ -206,42 +171,5 @@ jobs:
           PLAN_ONLY: ${{ inputs.plan_only }}
         run: |
           args=(infra deploy --target prod)
-          [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
-          scripts/deployctl "${args[@]}"
-
-  # Same gating as apply-prod-app: dispatch only, `production`, and only from main's tip.
-  apply-prod-desktop:
-    name: Apply — Prod Desktop CDN
-    environment: production
-    if: github.event_name == 'workflow_dispatch' && inputs.prod_desktop
-    runs-on: ubuntu-latest
-    concurrency:
-      group: iac-apply-prod-desktop
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/github-script@v7
-        with:
-          script: |
-            const { data: main } = await github.rest.repos.getBranch({
-              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
-            })
-            if (context.sha !== main.commit.sha) {
-              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
-                `(${main.commit.sha}). Prod only ever applies from main's tip.`)
-            }
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_PROD }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - name: Deploy desktop CDN infrastructure
-        env:
-          PLAN_ONLY: ${{ inputs.plan_only }}
-        run: |
-          args=(infra deploy --target prod --root desktop)
           [ "${PLAN_ONLY}" != true ] || args+=(--dry-run)
           scripts/deployctl "${args[@]}"

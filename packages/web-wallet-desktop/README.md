@@ -196,10 +196,26 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
 `WEB_WALLET_PASSKEY_RP_ID`, enclave target parsed from web-wallet's `vercel.json`), and attaches
-them — plus a `SHA256SUMS` file — to a draft GitHub release. Trigger: push a `desktop-v*` tag (the
-suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release.
-**Currently disabled**: it no-ops until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is
-set to `true`.
+them — plus a `SHA256SUMS` file and electron-updater's `latest*.yml` metadata — to a draft GitHub
+release. Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or
+`workflow_dispatch` for artifacts without a release. **Currently disabled**: it no-ops until the
+repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+
+**GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
+either from the releases page directly or through the download page's stable permalinks
+(`releases/latest/download/<asset>`), which work because the artifact names carry no version:
+`zkmoney-desktop-mac-arm64.dmg`/`.zip`, `zkmoney-desktop-windows-setup.exe`,
+`zkmoney-desktop-linux-x64.AppImage` (package.json `build.*.artifactName`). Those names and the repo
+slug are the permanent public contract — the download page embeds them, and once auto-update ships
+every installed app polls them — so treat renaming either like changing the passkey RP ID.
+
+**Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
+`releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
+staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
+updaters never see it — testers install it from the release page itself. A hyphenated tag
+(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
+publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
+pre-release.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):
@@ -234,132 +250,24 @@ is also what determines the certificate's publisher name.
 
 ### One-time enablement runbook
 
-This section walks an admin through everything that has to be set up **once** before desktop
-releases can ship. Nothing here changes code, and every step is safe to repeat. When you are done,
-shipping a release is simply: push a tag, then publish the draft release that appears.
+Everything needed to turn releases on. No infrastructure, no cloud accounts — the repo being
+**public** is the one hard prerequisite (release assets on a private repo aren't anonymously
+downloadable).
 
-Three names come up throughout:
+1. **GitHub settings** (Settings → Secrets and variables → Actions): set the repo variable
+   `WEB_WALLET_DESKTOP_RELEASE_ENABLED` to `true`, and make sure the `WEB_WALLET_*` build vars and
+   secrets used by `deploy-web-wallet.yml` exist (the desktop bundle bakes the same tier). Signing
+   is optional and independently switchable — the macOS and Windows secret tables above; unsigned
+   releases still ship.
+2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish
+   (pre-release for the staging channel, full release for prod). That's the whole pipeline.
 
-- **`dl.zk.money`** — where the installer files themselves are served from. An S3 bucket behind
-  CloudFront, created by Terraform in step 1 and filled by
-  `.github/workflows/publish-desktop-cdn.yml` every time a full release is published.
-- **`dl.staging.zk.money`** — the same thing for pre-releases, in the staging AWS account. A release
-  marked **pre-release** on GitHub syncs here instead of prod, so a build can be exercised end to
-  end before it reaches anyone's download page.
-- **`download.zk.money`** — the public download page (`packages/desktop-download-web`). It reads
-  `dl.zk.money/desktop/latest.json` in the browser, so it always shows the newest release without
-  being redeployed. Its `staging` Vercel environment points at the staging index instead.
-
-> **⚠ Choose `dl.zk.money` for good — it is effectively permanent.** The address is written into
-> every published `latest.json`, and once auto-update ships, every installed app will poll it for
-> updates forever. Treat it like the passkey RP ID: picked once, deliberately. Moving it later would
-> strand every app already installed.
-
-**Step 1 — Create the CDN (Terraform).**
-
-Apply `iac/desktop-deployment` once per tier — `-var environment=prod` and
-`-var environment=staging`, each with that account's credentials (`iac/desktop-deployment/README.md`
-has the exact init/plan lines). Each apply creates the tier's bucket
-(`obsidion-prod-desktop-downloads` / `obsidion-staging-desktop-downloads`), the CloudFront
-distribution in front of it (versioned files cached forever, `latest*` files for 60 seconds), and
-the `dl.<zone>` DNS record with its TLS certificate. Nothing else is needed for those domains — they
-work as soon as the apply finishes. Staging is optional if you don't want a pre-release channel, but
-the rest of this runbook assumes both.
-
-Then give the publish workflow a way in. In `iac/accounts/prod` (and `iac/accounts/nonprod` for
-staging), set two variables and apply:
-
-- `desktop_downloads_distribution_id` — the distribution id that tier's first apply printed. This
-  narrows the workflow's cache-invalidation permission to just this distribution.
-- `desktop_publish_allow_latest_delete = true` — the publish job mirrors the newest release into
-  `desktop/latest/` and deletes the previous version's files from it; this lets it do that, and only
-  inside that folder.
-
-These applies create the `github-actions-desktop-publish-prod` and
-`github-actions-desktop-publish-staging` AWS roles that the publish workflow assumes. No long-lived
-AWS keys are stored anywhere.
-
-**Step 2 — Create the `desktop-release` environment on GitHub.**
-
-In the repo, go to **Settings → Environments** and create an environment named `desktop-release`.
-Both AWS roles from step 1 only trust publish jobs running inside this environment — without it,
-every publish run fails when it tries to sign in to AWS. One environment covers both channels; which
-role a run assumes is decided by whether the release is marked pre-release. You don't need to add
-required reviewers: a human clicking "publish" on the draft release is already the approval step.
-
-**Step 3 — Fill in the GitHub variables and secrets.**
-
-In **Settings → Secrets and variables → Actions**, add:
-
-| Name                                 | Kind   | Value                                                                 |
-| ------------------------------------ | ------ | --------------------------------------------------------------------- |
-| `WEB_WALLET_DESKTOP_RELEASE_ENABLED` | var    | `true` — the shared on/off switch for the release + publish workflows |
-| `AWS_DESKTOP_PUBLISH_ROLE`           | secret | role ARN from `iac/accounts/prod` output `desktop_publish_role_arn`   |
-| `DESKTOP_S3_BUCKET`                  | var    | prod `desktop_downloads_bucket` output                                |
-| `DESKTOP_CDN_DISTRIBUTION_ID`        | var    | prod `desktop_downloads_distribution_id` output                       |
-| `DESKTOP_DL_BASE_URL`                | var    | `https://dl.zk.money/desktop` (no trailing slash)                     |
-| `DESKTOP_CDN_AWS_REGION`             | var    | `eu-west-2` — both buckets                                            |
-
-And, for the pre-release channel:
-
-| Name                                  | Kind   | Value                                                                  |
-| ------------------------------------- | ------ | ---------------------------------------------------------------------- |
-| `AWS_DESKTOP_PUBLISH_ROLE_STAGING`    | secret | role ARN from `iac/accounts/nonprod` output `desktop_publish_role_arn` |
-| `DESKTOP_STAGING_S3_BUCKET`           | var    | staging `desktop_downloads_bucket` output                              |
-| `DESKTOP_STAGING_CDN_DISTRIBUTION_ID` | var    | staging `desktop_downloads_distribution_id` output                     |
-| `DESKTOP_STAGING_DL_BASE_URL`         | var    | `https://dl.staging.zk.money/desktop` (no trailing slash)              |
-
-You also need the macOS signing secrets (table above) and the `WEB_WALLET_*` network target shared
-with `deploy-web-wallet.yml`.
-
-If a value is missing, the publish job stops with a clear error before touching anything — naming
-the channel it was publishing to — and the installers are still attached to the GitHub release
-either way, so nothing is lost.
-
-**Step 4 — Create the Vercel project for the download page.**
-
-In the zkpassport Vercel team, create a project named `desktop-download-web`:
-
-- Root Directory: leave **empty** (the deploy workflow runs the CLI with the right directory).
-- **Do not connect a Git repository** — the GitHub workflow is meant to be the only deploy path.
-- Add a custom environment named `staging` (Project Settings → Environments); pushes to `next`
-  deploy there. On that environment set
-  `VITE_LATEST_JSON_URL=https://dl.staging.zk.money/desktop/latest.json`, so the staging page shows
-  pre-releases instead of prod's latest.
-- Attach the `download.zk.money` domain to production.
-
-Then add the repo secret `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID` with the project's id. The shared
-`VERCEL_ORG_ID` and `VERCEL_TOKEN` already exist and are reused.
-
-**Step 5 — Finish the DNS for the page.**
-
-The Vercel project's **Domains** tab shows the CNAME target for `download.zk.money`. Put it in place
-of the placeholder on the `download` record in `iac/accounts/prod/dns.tf` and apply once more.
-(`dl.zk.money` needs no manual step — step 1 covered it fully.)
-
-**Step 6 — Cut the first release from a commit that has the publish workflow.**
-
-GitHub runs `release:` workflows from the code **as of the tag's commit**. So the first tag you
-publish must point at a commit that already contains `publish-desktop-cdn.yml` — publishing a
-release for an older tag will never trigger the CDN sync.
-
-**What a release looks like from now on:**
-
-1. Push a `desktop-v*` tag — the build workflow attaches installers (signed, when the secrets exist)
-   and `SHA256SUMS` to a **draft** GitHub release.
-2. A human checks the draft and clicks **publish**.
-3. The publish workflow copies everything to `dl.zk.money` and refreshes `latest.json` —
-   `download.zk.money` shows the new version with no page redeploy.
-4. Load the page once to confirm. Publishing the same release again just re-runs the sync — it is
-   safe.
-
-**Shipping a pre-release first.** Tick **Set as a pre-release** on the draft before publishing, and
-step 3 goes to `dl.staging.zk.money` instead — same workflow, same tag shape, the staging bucket,
-distribution and publish role. The staging download page (the `next` deploy of
-`packages/desktop-download-web`) reads that index, so a build can be downloaded, installed and
-verified before any user-facing address changes. Prod is untouched until a full release is
-published; that later publish is an ordinary release of its own tag, not a promotion of the
-pre-release's files.
+**The download page is optional and can come later.** Users can be pointed straight at the GitHub
+releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain
+are a separate one-time setup documented in `packages/desktop-download-web/README.md` ("Deploy" →
+one-time setup); until then its deploy workflow skips PR previews with a notice and nothing blocks.
+A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
+on the Vercel project — no AWS) and not set up yet.
 
 One maintenance note: the download-verification commands live in two places — USER-GUIDE.md
 ("Verifying your download", the canonical copy) and `packages/desktop-download-web/src/platform.ts`
@@ -367,5 +275,7 @@ One maintenance note: the download-verification commands live in two places — 
 
 ## Follow-ups
 
-- auto-update via electron-updater (viable for macOS once signing secrets are configured).
+- auto-update via electron-updater’s GitHub provider (the releases already attach `latest*.yml`, so
+  releases shipped before the updater still count as update targets; viable for macOS once signing
+  secrets are configured).
 - `wallet.zk.money` migration once the web wallet itself moves (U9)

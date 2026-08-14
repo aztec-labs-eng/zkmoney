@@ -1,8 +1,7 @@
 name: CI — Infra
 
-# fmt/validate the whole iac tree, and plan staging's side: accounts/nonprod plus the two flagged
-# roots (iac/deployment, iac/desktop-deployment) as environment=staging — which also PR-proves the
-# code prod applies.
+# fmt/validate the whole iac tree, and plan staging's side: accounts/nonprod plus the joint
+# iac/deployment root as environment=staging — which also PR-proves the code prod applies.
 # Prod deliberately never plans on a PR — its plan role trusts `environment:infra-core` only,
 # so a prod plan job would put a reviewer in the merge path of any required check. Applying is
 # deploy-infra.yml.
@@ -15,7 +14,6 @@ on:
     inputs:
       accounts_nonprod: { required: true, type: boolean }
       staging_app: { required: true, type: boolean }
-      staging_desktop: { required: true, type: boolean }
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: { required: true }
 
@@ -87,26 +85,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           scripts/deployctl infra plan --target staging
-          --pr "${{ github.event.pull_request.number }}"
-
-  plan-staging-desktop:
-    name: Plan — Staging Desktop CDN
-    if: inputs.staging_desktop
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          scripts/deployctl infra plan --target staging --root desktop
           --pr "${{ github.event.pull_request.number }}"

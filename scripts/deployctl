@@ -16,9 +16,9 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deployctl <layer> <action> --target <target>
 
-  infra deploy      --target staging|prod [--root app|account|desktop] [--dry-run]
+  infra deploy      --target staging|prod [--root app|account] [--dry-run]
                     terraform apply (default root: app; --dry-run plans only)
-  infra plan        --target staging|prod [--root app|account|desktop] [--pr <number>]
+  infra plan        --target staging|prod [--root app|account] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--contracts <csv>] [--slot <version>] [--dry-run] [--force]
@@ -94,8 +94,7 @@ case "${layer} ${action}" in
       account)
         if [ "${target}" = staging ]; then job="accounts-nonprod"; else job="accounts-prod"; fi
         ;;
-      desktop) job="${target}-desktop" ;;
-      *) die "--root must be 'app', 'account' or 'desktop'" ;;
+      *) die "--root must be 'app' or 'account'" ;;
     esac
     need terraform
     check_aws_account

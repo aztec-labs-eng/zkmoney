@@ -46,8 +46,6 @@ jobs:
       iac_staging_app:  ${{ steps.filter.outputs.iac_staging_app }}
       iac_accounts_prod:    ${{ steps.filter.outputs.iac_accounts_prod }}
       iac_prod_app:     ${{ steps.filter.outputs.iac_prod_app }}
-      iac_staging_desktop:  ${{ steps.filter.outputs.iac_staging_desktop }}
-      iac_prod_desktop: ${{ steps.filter.outputs.iac_prod_desktop }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
@@ -144,9 +142,7 @@ jobs:
         needs.detect.outputs.iac_accounts_nonprod == 'true' ||
         needs.detect.outputs.iac_staging_app == 'true' ||
         needs.detect.outputs.iac_accounts_prod == 'true' ||
-        needs.detect.outputs.iac_prod_app == 'true' ||
-        needs.detect.outputs.iac_staging_desktop == 'true' ||
-        needs.detect.outputs.iac_prod_desktop == 'true'
+        needs.detect.outputs.iac_prod_app == 'true'
       )
     permissions:
       id-token: write # OIDC -> the read-only staging plan role
@@ -156,7 +152,6 @@ jobs:
     with:
       accounts_nonprod: ${{ needs.detect.outputs.iac_accounts_nonprod == 'true' }}
       staging_app:  ${{ needs.detect.outputs.iac_staging_app == 'true' }}
-      staging_desktop:  ${{ needs.detect.outputs.iac_staging_desktop == 'true' }}
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
 

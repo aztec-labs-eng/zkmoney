@@ -1,20 +1,9 @@
-import type { PlatformKey } from "./latest"
+import { ASSETS, type PlatformKey } from "./releases"
 
 export const PLATFORM_LABELS: Record<PlatformKey, string> = {
   mac: "macOS",
   windows: "Windows",
   linux: "Linux",
-}
-
-const KIND_LABELS: Record<string, string> = {
-  dmg: ".dmg",
-  zip: ".zip",
-  nsis: ".exe installer",
-  AppImage: ".AppImage",
-}
-
-export function kindLabel(kind: string): string {
-  return KIND_LABELS[kind] ?? kind
 }
 
 /**
@@ -35,8 +24,8 @@ export function detectPlatform(): PlatformKey | null {
 }
 
 /** PowerShell has no checksum-file verifier, so Windows compares a single hash by eye. */
-export function verifyCommand(platform: PlatformKey, installer: string): string {
-  const name = installer || "<installer>"
+export function verifyCommand(platform: PlatformKey, installer = ""): string {
+  const name = installer || ASSETS[platform].name
   switch (platform) {
     // Kept byte-identical with USER-GUIDE.md's "Verifying your download" —
     // the guide is canonical; update both together.
@@ -45,7 +34,7 @@ export function verifyCommand(platform: PlatformKey, installer: string): string 
     case "linux":
       return "sha256sum --check --ignore-missing SHA256SUMS"
     case "windows":
-      // Quoted: installer names contain spaces. Get-FileHash defaults to SHA256.
+      // Quoted for consistency with the guide. Get-FileHash defaults to SHA256.
       return `Get-FileHash "${name}"`
   }
 }

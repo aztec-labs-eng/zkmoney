@@ -24,8 +24,8 @@ name: Deploy Desktop Download Web (Vercel)
 # non-alphanumerics as _) deploys with that teammate's own token so Vercel
 # credits them as creator; everyone else uses the shared VERCEL_TOKEN.
 #
-# The page reads the release index (dl.zk.money/desktop/latest.json) in the
-# browser, so shipping a desktop release needs no deploy here.
+# The page is fully static — it embeds GitHub's releases/latest/download
+# permalinks — so shipping a desktop release needs no deploy here.
 #
 # Derived from deploy-launch-campaign.yml — see the duplication recipe in that
 # file's header before copying this one again. One addition over the recipe:

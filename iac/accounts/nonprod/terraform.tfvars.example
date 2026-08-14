@@ -8,13 +8,6 @@ address_registry_bucket_name = "obsidion-address-registry-staging"
 
 service_domain_zone = "staging.zk.money"
 
-# Must match what iac/desktop-deployment resolves as staging — same name-derived ARN reasoning as
-# address_registry_bucket_name above. Set the distribution id (and the latest-mirror delete grant the
-# publish workflow's `s3 sync --delete` needs) after that root's first staging apply.
-desktop_downloads_bucket_name = "obsidion-staging-desktop-downloads"
-# desktop_downloads_distribution_id   = "E..."
-# desktop_publish_allow_latest_delete = true
-
 # ENS DNS-import anchor — staging deployer address for _ens.staging.zk.money TXT.
 # Derive (never expose the key itself):
 #   cast wallet address "$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)"

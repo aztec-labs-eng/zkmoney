@@ -74,7 +74,7 @@ installer. Checking the fingerprint proves the file on your disk is byte-for-byt
 published, and wasn't corrupted or tampered with on the way.
 
 Download `SHA256SUMS` from the
-[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/download),
+[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download),
 separate from the websites the installers come from. Put it into the same folder as the installer
 (usually Downloads), then:
 
@@ -87,11 +87,11 @@ shasum -a 256 --check --ignore-missing SHA256SUMS
 
 You should see the file you downloaded followed by `OK`.
 
-**Windows** — open PowerShell and run (with your file's exact name):
+**Windows** — open PowerShell and run:
 
 ```
 cd ~\Downloads
-Get-FileHash "zk.money Desktop Setup 0.1.0.exe"
+Get-FileHash "zkmoney-desktop-windows-setup.exe"
 ```
 
 Open `SHA256SUMS` in Notepad and compare the long code PowerShell printed with the one next to your

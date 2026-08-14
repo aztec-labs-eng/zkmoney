@@ -157,10 +157,6 @@ locals {
     "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/github-actions-infra-staging-plan",
   ]
 
-  # This root creates the desktop publish role (desktop-publish-role.tf) but its name is outside the
-  # ${local.name_prefix}-* pattern IamManageOwnRoles covers, so the apply role gets it by literal ARN.
-  desktop_publish_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.desktop_publish_role_name}"
-
   # ARN patterns for app-root resources whose names we choose via name_prefix. Resources with
   # AWS-assigned IDs (CloudFront, ACM, WAF, autoscaling targets) fall back to Resource "*" below.
   infra_elb_arns = [
@@ -282,7 +278,6 @@ data "aws_iam_policy_document" "staging_infra" {
     resources = [
       "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/core/terraform.tfstate*",
       "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/app/terraform.tfstate*",
-      "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/desktop/terraform.tfstate*",
     ]
   }
 
@@ -298,13 +293,6 @@ data "aws_iam_policy_document" "staging_infra" {
     sid       = "AddressRegistryBucket"
     actions   = ["s3:*"]
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
-  }
-
-  # iac/desktop-deployment's bucket — same name-derived ARN reasoning as address-registry above.
-  statement {
-    sid       = "DesktopDownloadsBucket"
-    actions   = ["s3:*"]
-    resources = ["arn:aws:s3:::${var.desktop_downloads_bucket_name}", "arn:aws:s3:::${var.desktop_downloads_bucket_name}/*"]
   }
 
   # Records only — staging doesn't own the zone (iac/accounts/prod does). These actions have no
@@ -436,14 +424,6 @@ data "aws_iam_policy_document" "staging_infra" {
     ]
   }
 
-  # One literal role, not a github-actions-* pattern: the apply role manages the desktop publish role
-  # this root declares and nothing else outside its name_prefix.
-  statement {
-    sid       = "IamManageDesktopPublishRole"
-    actions   = ["iam:*"]
-    resources = [local.desktop_publish_role_arn]
-  }
-
   statement {
     sid       = "IamPassRole"
     actions   = ["iam:PassRole"]
@@ -521,7 +501,6 @@ data "aws_iam_policy_document" "staging_infra_read" {
     resources = [
       "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/core/terraform.tfstate*",
       "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/app/terraform.tfstate*",
-      "arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/desktop/terraform.tfstate*",
     ]
   }
 
@@ -535,12 +514,6 @@ data "aws_iam_policy_document" "staging_infra_read" {
     sid       = "AddressRegistryBucketRead"
     actions   = ["s3:Get*", "s3:List*"]
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
-  }
-
-  statement {
-    sid       = "DesktopDownloadsBucketRead"
-    actions   = ["s3:Get*", "s3:List*"]
-    resources = ["arn:aws:s3:::${var.desktop_downloads_bucket_name}", "arn:aws:s3:::${var.desktop_downloads_bucket_name}/*"]
   }
 
   statement {
@@ -634,7 +607,6 @@ data "aws_iam_policy_document" "staging_infra_read" {
     resources = [
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.name_prefix}-*",
       "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${local.name_prefix}-*",
-      local.desktop_publish_role_arn,
     ]
   }
 

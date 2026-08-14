@@ -5,7 +5,6 @@ import { Downloads } from "./sections/Downloads"
 import { Hero } from "./sections/Hero"
 import { SmallPrint } from "./sections/SmallPrint"
 import { Verify } from "./sections/Verify"
-import { useLatest } from "./latest"
 import { detectPlatform } from "./platform"
 
 /**
@@ -19,14 +18,13 @@ function currentDoc() {
 }
 
 function DownloadPage() {
-  const state = useLatest()
   const detected = useMemo(detectPlatform, [])
 
   return (
     <main className="dlw-main">
       <Hero />
-      <Downloads state={state} detected={detected} />
-      <Verify state={state} detected={detected} />
+      <Downloads detected={detected} />
+      <Verify detected={detected} />
       <SmallPrint />
     </main>
   )

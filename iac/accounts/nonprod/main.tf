@@ -46,8 +46,4 @@ locals {
   name_prefix = "obsidion-${local.env}"
 
   config_service_bucket_name = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
-
-  # Named here, not only in desktop-publish-role.tf: oidc.tf's infra policies grant the apply role
-  # management of this one role by literal ARN.
-  desktop_publish_role_name = "github-actions-desktop-publish-staging"
 }

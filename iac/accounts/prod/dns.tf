@@ -139,11 +139,10 @@ locals {
     "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     # WebAuthn RP origin — serves the passkey AASA and .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
-    # Desktop-wallet download page (Vercel). PLACEHOLDER: Vercel only reveals the project-specific
-    # target once the project exists, so an operator must replace this with the value from that
-    # project's Domains tab (shape <hash>.vercel-dns-0NN.com.) before the page resolves. Only the
-    # page is manual — the installers it links to come from dl.zk.money, fully terraformed in
-    # iac/desktop-deployment (which owns that record and its cert).
+    # Wallet download page (Vercel); the installers it links to are served by GitHub releases, so
+    # this record is the whole of its infrastructure. PLACEHOLDER: Vercel only reveals the
+    # project-specific target once the project exists, so an operator must replace this with the
+    # value from that project's Domains tab (shape <hash>.vercel-dns-0NN.com.) before it resolves.
     "download" = { ttl = 300, records = ["REPLACE-WITH-VERCEL-TARGET.vercel-dns-016.com."] }
   }
 }

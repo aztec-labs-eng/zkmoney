@@ -17,10 +17,10 @@ PR="${2:?pr number required}"
 init_args=(-input=false)
 plan_args=(-input=false -lock-timeout=120s -no-color)
 if [ -n "${ENV}" ]; then
-  # A flagged root's backend is partial: bucket per tier, state key per root+tier (tf-root.sh -k).
+  # The joint root's backend is partial; each tier keeps its pre-consolidation state path.
   init_args+=(
     -backend-config="bucket=obsidion-tfstate-${ENV}"
-    -backend-config="key=$("${HERE}/tf-root.sh" -k "$1")"
+    -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate"
   )
   plan_args+=(-var "environment=${ENV}")
 fi

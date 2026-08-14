@@ -61,27 +61,6 @@ variable "address_registry_bucket_name" {
   default     = "obsidion-address-registry-staging"
 }
 
-# ─── Desktop download CDN (staging) ─────────────────────────────────────────
-
-variable "desktop_downloads_bucket_name" {
-  description = "Globally-unique S3 bucket name for the staging desktop download CDN (the bucket itself lives in iac/desktop-deployment, applied as staging; this root only needs the name to build deterministic ARNs for the publish and infra-apply roles' policies). Must match what that root resolves desktop_downloads_bucket_name to."
-  type        = string
-  default     = "obsidion-staging-desktop-downloads"
-}
-
-variable "desktop_downloads_distribution_id" {
-  description = "CloudFront distribution id behind dl.staging.zk.money, narrowing the publish role's cloudfront:CreateInvalidation grant to that one distribution. null — the pre-bring-up state, since the id is AWS-assigned — leaves it wildcarded across this account's distributions; set it from iac/desktop-deployment's desktop_downloads_distribution_id output after the first staging apply."
-  type        = string
-  default     = null
-  nullable    = true
-}
-
-variable "desktop_publish_allow_latest_delete" {
-  description = "Add s3:DeleteObject on desktop/latest/* to the publish role. Needed only if the publish workflow mirrors with `aws s3 sync --delete`; without it, a file that disappears between pre-releases lingers in the mirror. Default false keeps the role write-only. The versioned prefix is never deletable either way."
-  type        = bool
-  default     = false
-}
-
 variable "config_service_enabled" {
   description = "Attach the deploy role's config-service publish policy. Off until ../app's config_service_enabled flips — keep the two in lockstep."
   type        = bool
