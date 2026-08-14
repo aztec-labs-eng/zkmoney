@@ -226,6 +226,17 @@ function buildSipaDepositDetail(record: SIPADepositRecord): NativeTxDetailDTO {
         value: truncateMiddle(record.walletAddress || record.sipaAddress, 12),
         opensExplorer: true,
       },
+      // The on-chain-proven funding tx (Transfer into the SIPA) — distinct from
+      // the sweep/claim hashes above.
+      ...(record.fundingTxHash
+        ? [
+            {
+              label: "Funding transaction",
+              value: truncateMiddle(record.fundingTxHash, 12),
+              url: l1ExplorerTxUrl(record.fundingTxHash),
+            },
+          ]
+        : []),
       { label: "Created on", value: formatDateTime(record.startTime) },
       { label: "Transaction ID", value: terminalOrPendingId(isPending, txHash), url: txIdUrl },
     ],

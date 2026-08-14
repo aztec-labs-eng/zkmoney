@@ -83,6 +83,34 @@ const SWEEP_MAX_LOOKBACK_BLOCKS = 50_000n
 /** Per-`getLogs` chunk. 10k is the ceiling public RPCs converge on; over it they reject outright. */
 const SWEEP_LOG_RANGE_BLOCKS = 10_000n
 
+/** Bounded, chunked `getContractEvents` — the shared scan shape of the sweep and funding reads. */
+async function chunkedContractEvents(
+  publicClient: PublicClient,
+  request: { address: Address; abi: unknown; eventName: string; args?: unknown },
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<unknown[]> {
+  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
+  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
+  // silently excludes the newest logs — a caller that sweeps and then reads sees nothing at all.
+  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
+  const start =
+    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
+
+  const logs: unknown[] = []
+  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
+    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
+    logs.push(
+      ...((await publicClient.getContractEvents({
+        ...request,
+        fromBlock: from,
+        toBlock: chunkEnd < head ? chunkEnd : head,
+      } as never)) as unknown[]),
+    )
+  }
+  return logs
+}
+
 /**
  * Read a SIPA's `Sweep` events — the ONLY source of the claim inputs.
  *
@@ -101,26 +129,12 @@ export async function readSweepEvents(
   fromBlock?: bigint,
   toBlock?: bigint,
 ): Promise<SipaSweepEvent[]> {
-  // `cacheTime: 0` because viem caches `getBlockNumber` for a polling interval by default, which
-  // makes the head lag a block or two. This value is an upper BOUND on the scan, so a lagging one
-  // silently excludes the newest sweeps — a caller that sweeps and then reads sees nothing at all.
-  const head = toBlock ?? (await publicClient.getBlockNumber({ cacheTime: 0 }))
-  const start =
-    fromBlock ?? (head > SWEEP_MAX_LOOKBACK_BLOCKS ? head - SWEEP_MAX_LOOKBACK_BLOCKS : 0n)
-
-  const logs: unknown[] = []
-  for (let from = start; from <= head; from += SWEEP_LOG_RANGE_BLOCKS) {
-    const chunkEnd = from + SWEEP_LOG_RANGE_BLOCKS - 1n
-    logs.push(
-      ...((await publicClient.getContractEvents({
-        address: sipa,
-        abi: SIPAAbi,
-        eventName: "Sweep",
-        fromBlock: from,
-        toBlock: chunkEnd < head ? chunkEnd : head,
-      } as never)) as unknown[]),
-    )
-  }
+  const logs = await chunkedContractEvents(
+    publicClient,
+    { address: sipa, abi: SIPAAbi, eventName: "Sweep" },
+    fromBlock,
+    toBlock,
+  )
 
   return logs.map((log) => {
     const { args, blockNumber, transactionHash } = log as {
@@ -129,6 +143,44 @@ export async function readSweepEvents(
       transactionHash: Hex
     }
     return { index: args.index, amount: args.amount, blockNumber, txHash: transactionHash }
+  })
+}
+
+/** An ERC-20 `Transfer` into a SIPA — the funding-attribution source. */
+export interface SipaFundingTransfer {
+  /** Token-level sender. A contract-mediated transfer attributes the intermediary, not the wallet. */
+  from: Address
+  amount: bigint
+  blockNumber: bigint
+  txHash: Hex
+}
+
+/**
+ * Read the token `Transfer(to = sipa)` logs — who funded a SIPA, and with which
+ * tx. Client-side replacement for the data the retired ens-gateway's on-chain
+ * Transfer scan used to report. Same window semantics as `readSweepEvents`.
+ */
+export async function readFundingTransfers(
+  publicClient: PublicClient,
+  token: Address,
+  sipa: Address,
+  fromBlock?: bigint,
+  toBlock?: bigint,
+): Promise<SipaFundingTransfer[]> {
+  const logs = await chunkedContractEvents(
+    publicClient,
+    { address: token, abi: erc20Abi, eventName: "Transfer", args: { to: sipa } },
+    fromBlock,
+    toBlock,
+  )
+
+  return logs.map((log) => {
+    const { args, blockNumber, transactionHash } = log as {
+      args: { from: Address; value: bigint }
+      blockNumber: bigint
+      transactionHash: Hex
+    }
+    return { from: args.from, amount: args.value, blockNumber, txHash: transactionHash }
   })
 }
 

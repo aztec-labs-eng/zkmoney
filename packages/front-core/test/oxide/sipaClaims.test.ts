@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   fetchSipaNotes: vi.fn(),
   readSweepEvents: vi.fn(),
   readDepositMessageKey: vi.fn(),
+  readFundingTransfers: vi.fn(),
   readSipaFundingStatus: vi.fn(),
   readDepositFee: vi.fn(),
   computeStealthRecipientHash: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@obsidion/sdk", () => ({
   fetchSipaNotes: mocks.fetchSipaNotes,
   readSweepEvents: mocks.readSweepEvents,
   readDepositMessageKey: mocks.readDepositMessageKey,
+  readFundingTransfers: mocks.readFundingTransfers,
   readSipaFundingStatus: mocks.readSipaFundingStatus,
   readDepositFee: mocks.readDepositFee,
 }))
@@ -131,6 +133,7 @@ beforeEach(() => {
   mocks.isL1ToL2MessageReady.mockResolvedValue(true)
   mocks.readDepositMessageKey.mockResolvedValue(fr(`0x${"0a".repeat(32)}`))
   mocks.readDepositFee.mockResolvedValue(100n)
+  mocks.readFundingTransfers.mockResolvedValue([])
 })
 
 describe("syncSipaDeposits", () => {
@@ -602,5 +605,117 @@ describe("syncSipaDeposits scan rationing", () => {
     expect(
       (deps.publicClient as unknown as { getBlockNumber: ReturnType<typeof vi.fn> }).getBlockNumber,
     ).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("syncSipaDeposits funding attribution", () => {
+  const FUNDER = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
+  const FUNDING_TX = `0x${"cd".repeat(32)}`
+  const transfer = { from: FUNDER, amount: 1_000_000n, blockNumber: 5n, txHash: FUNDING_TX }
+
+  it("stamps funder + funding tx, backfills walletAddress, and fires the hook with the bare address", async () => {
+    const { deps, store } = makeDeps()
+    const onFundingWalletDetected = vi.fn(async () => undefined)
+    ;(deps as { onFundingWalletDetected?: unknown }).onFundingWalletDetected =
+      onFundingWalletDetected
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([transfer])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 1_000_000n, fee: 100n, sweepable: true })
+
+    await syncSipaDeposits(deps)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      fundingTxHash: FUNDING_TX,
+      fundingFromAddress: FUNDER,
+      walletAddress: FUNDER,
+    })
+    // Third-party deposit: no session identity to pass through.
+    expect(onFundingWalletDetected).toHaveBeenCalledTimes(1)
+    expect(onFundingWalletDetected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: FUNDER,
+        walletName: undefined,
+        walletProvider: undefined,
+      }),
+    )
+  })
+
+  it("never re-reads transfers once attributed", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "sweeping",
+      fundingFromAddress: FUNDER,
+      fundingTxHash: FUNDING_TX,
+      messageSecret: SECRET_A.toString(),
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    expect(mocks.readFundingTransfers).not.toHaveBeenCalled()
+  })
+
+  it("keeps the connected-session identity when the on-chain funder differs, and passes it when matching", async () => {
+    const sessionWallet = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "funded",
+      walletAddress: sessionWallet,
+      walletName: "Rainbow",
+      walletProvider: "rainbow",
+      messageSecret: SECRET_A.toString(),
+    })
+    const { deps } = makeDeps(store)
+    const onFundingWalletDetected = vi.fn(async () => undefined)
+    ;(deps as { onFundingWalletDetected?: unknown }).onFundingWalletDetected =
+      onFundingWalletDetected
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readFundingTransfers.mockResolvedValue([transfer])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 1_000_000n, fee: 100n, sweepable: true })
+
+    await syncSipaDeposits(deps)
+
+    // Divergence: both fields kept, session identity not overwritten.
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      walletAddress: sessionWallet,
+      fundingFromAddress: FUNDER,
+    })
+    expect(onFundingWalletDetected).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FUNDER, walletName: undefined }),
+    )
+
+    // Matching funder: the record's session identity rides along.
+    onFundingWalletDetected.mockClear()
+    store.records.set(SIPA_A, {
+      phase: "funded",
+      walletAddress: FUNDER.toUpperCase().replace("0X", "0x"),
+      walletName: "Rainbow",
+      walletProvider: "rainbow",
+      messageSecret: SECRET_A.toString(),
+    })
+    await syncSipaDeposits(deps)
+    expect(onFundingWalletDetected).toHaveBeenCalledWith(
+      expect.objectContaining({ address: FUNDER, walletName: "Rainbow", walletProvider: "rainbow" }),
+    )
+  })
+
+  it("isolates attribution failures from the claim path", async () => {
+    const { deps, store, tokenService } = makeDeps()
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readFundingTransfers.mockRejectedValue(new Error("rpc down"))
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledTimes(1)
+    expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
   })
 })
