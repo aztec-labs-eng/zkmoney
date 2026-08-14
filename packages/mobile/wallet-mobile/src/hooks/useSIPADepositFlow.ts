@@ -277,6 +277,9 @@ export function useSIPADepositFlow({
             decimals: TOKEN_DECIMALS,
           },
           l1ChainId: TARGET_CHAIN.id,
+          // Deposit-attested contact for the on-chain-proven funder — covers the
+          // EIP-681/manual/third-party paths the WC send-path upsert can't see.
+          onFundingWalletDetected: upsertDepositL1WalletContact,
         })
         // Log only when the tick did something — a quiet loop stays quiet.
         if (

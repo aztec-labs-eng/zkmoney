@@ -1378,7 +1378,7 @@ decode as 6.
   flow a record is created at `broadcast` — note discovery is the recipient's first observable
   signal; `resolved`/`funding`/`funded` occur only when this device is also the sender (`funding` =
   L1 transfer broadcast with a hash, awaiting receipt — the legacy `l1_pending` equivalent, and the
-  phase that makes the pending card visible the moment the user returns from their wallet).
+  phase that makes the pending card visible the moment the user returns from their wallet). The record also carries the on-chain funding attribution (`fundingTxHash` / `fundingFromAddress`, first `Transfer(to = sipa)` observed — see §3.4.4), which backfills the sender-wallet display identity (`walletAddress` and friends) on third-party deposits.
   `BridgeActivityFeed` projects it as one of two bridge sources — alongside restored L2→L1
   withdrawals (§2.4.2), each an additive store the feed unions at read time (the legacy
   CREATE2-deposit store is gone; persisted terminal legacy records are simply no longer rendered) —
@@ -3086,6 +3086,8 @@ permissionless self-sweep fallback is built by `buildSipaSweepCall` — deploy+s
 Multicall3 `aggregate3`, or sweep-only when the SIPA is already deployed; its submission channel is
 the deposit UX's external-wallet path). Per-note failures are isolated and retried on the next sync.
 
+**Funding attribution.** The sync loop also recovers the funder identity the retired ens-gateway used to report: the funding is a plain ERC-20 `Transfer(to = sipa)`, so `readFundingTransfers` (sdk, sharing `readSweepEvents`' bounded-chunk scan shape) reads it client-side over the SAME per-SIPA window as the sweep scan, and the first observed transfer stamps `fundingTxHash` + `fundingFromAddress` on the record (first transfer only; per-top-up attribution would need an array). The read runs only while a SIPA is unattributed — once stamped it costs nothing, so the scan-rationing budget is untouched at steady state. On third-party deposits the funder backfills the sender-wallet display identity (`walletAddress`), which is what threads them under a contact in `buildChatMessages`; a connected-session identity is never overwritten — when the on-chain funder differs (the user paid from a different wallet than the WC session), both are kept and the on-chain pair is the truth, the legacy rule. Attribution also fires the optional `onFundingWalletDetected` hook (the legacy gateway hook's shape) exactly once per SIPA — mobile wires it to `upsertDepositL1WalletContact`, restoring deposit-attested L1 wallet contacts for the EIP-681/manual/third-party paths the WC send-path upsert cannot see (user renames stay protected by `ContactStorage`'s `existing.name ?? incoming.name` merge). The known ceiling is the token-level sender: a contract-mediated transfer (exchange hot wallet, router) attributes the intermediary — same limitation the gateway had. The tx-detail sheet surfaces the funding tx as its own explorer-linked row beside the sweep/claim hashes.
+
 **Scan rationing.** Every address the wallet hands out is single-use and permanent, so the watched
 set only grows, and a per-tick full scan of all of them is what exhausts a keyless public RPC's
 per-IP budget. Measured: `sepolia.drpc.org` sustains ~4.7k requests/min from one IP and its
@@ -3141,9 +3143,9 @@ auto-advance from address screen to progress on funding, balance refresh on comp
 completion notifications (claimed/recovered/failed collapse onto the bridge producer's done/failed
 vocabulary, keyed per inbox index so a re-used SIPA notifies per deposit). Two legacy capabilities
 are re-based rather than reproduced: funding detection is client-side (a balance poll while the flow
-is open, plus the WC receipt) instead of ens-gateway push — for third-party deposits the recipient's
-first observable signal is the broadcast note by design — and the gateway's TTL/expiry model becomes
-the resolver retention window. New over the legacy flow: the fee-floor pre-check blocks sub-fee
+is open, plus the WC receipt, plus the sync loop's funding attribution above) instead of ens-gateway
+push — for third-party deposits the recipient's first observable signal is the broadcast note by
+design — and the gateway's TTL/expiry model becomes the resolver retention window. New over the legacy flow: the fee-floor pre-check blocks sub-fee
 sends before signing (`amount > depositFee` — the pool hard-reverts at or below it, and a
 third-party sender has no client guard), and `recoverable` records surface the `recoverERC20` exit
 (`runSipaRecovery`: recovery key derived on-device from the stealth scalar + note secret,
