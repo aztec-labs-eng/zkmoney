@@ -208,7 +208,7 @@ jobs:
       # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
       # facts bus, logs in, and builds one image per service.
       - name: Build + push
-        run: .github/scripts/backend-build.sh staging "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
+        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -241,7 +241,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run: .github/scripts/backend-roll.sh staging "${{ needs.preflight.outputs.commit }}" "${{ matrix.service.name }}"
+        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()
