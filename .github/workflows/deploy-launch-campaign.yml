@@ -13,6 +13,10 @@ name: Deploy Launch Campaign (Vercel)
 #   - `vercel-deploy` label    -> opts a draft PR into previews; re-adding the
 #                                 label re-triggers a deploy on any PR (the
 #                                 paths filter still applies)
+#   - `launch-campaign-dev` label -> same opt-in/re-trigger, and each preview
+#                                 deploy of the PR is additionally aliased to
+#                                 launch.dev.zk.money (the dev tier; last
+#                                 labeled PR deployed wins)
 #
 # PR deploys get a stable <project>-pr-<N>-<team> alias. Reporting is
 # toggleable in the env block below: a GitHub Deployment record (the PR's
@@ -72,6 +76,10 @@ env:
   PROJECT_NAME: launch-campaign-web # Vercel project; used in alias + environment names
   DISPLAY_NAME: Launch campaign # PR comment wording
   TEAM_SLUG: zkpassport
+  # Dev-tier aliasing: previews of PRs carrying DEV_ALIAS_LABEL are re-pointed
+  # to DEV_ALIAS_DOMAIN (must be attached to the Vercel project). "" disables.
+  DEV_ALIAS_LABEL: launch-campaign-dev
+  DEV_ALIAS_DOMAIN: launch.dev.zk.money
   # Reporting toggles ("true"/"false").
   GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
   PR_DESCRIPTION_ALIAS: "true" # append the stable alias to the PR description once
@@ -102,14 +110,18 @@ jobs:
         (github.ref == 'refs/heads/main' && 'production' || github.ref == 'refs/heads/next' &&
         'staging')) || 'preview' }}
     # Drafts deploy nothing (previews start at ready_for_review) unless the
-    # vercel-deploy label opts them in; re-adding that label re-triggers a
-    # deploy, while additions of any other label do not. Fork PRs get no
-    # secrets, so skip them instead of failing at vercel pull.
+    # vercel-deploy or launch-campaign-dev label opts them in; re-adding either
+    # re-triggers a deploy, while additions of any other label do not. Fork PRs
+    # get no secrets, so skip them instead of failing at vercel pull. The label
+    # literals repeat DEV_ALIAS_LABEL because env isn't available in job-level
+    # `if`; keep them in sync.
     if: >-
       github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'labeled' || github.event.label.name ==
-      'vercel-deploy') && (!github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'vercel-deploy')))
+      'vercel-deploy' || github.event.label.name == 'launch-campaign-dev') &&
+      (!github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'vercel-deploy') ||
+      contains(github.event.pull_request.labels.*.name, 'launch-campaign-dev')))
     steps:
       - uses: actions/checkout@v4
         with:
@@ -179,6 +191,10 @@ jobs:
           TARGET=""
           [ "$SLOT" != "preview" ] && TARGET="--target=$SLOT"
           vercel build $TARGET --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          # `vercel deploy` recompiles vercel.ts against the bare step env (only
+          # `vercel build` composes the pulled project env); source the pulled
+          # file so the CAMPAIGN_API_ORIGIN guard in vercel.ts passes.
+          set -a; . "$PKG_DIR/.vercel/.env.${SLOT}.local"; set +a
           DEPLOY_URL=$(vercel deploy --prebuilt $TARGET --token "$VC_TOKEN" --yes --cwd "$PKG_DIR")
           echo "DEPLOY_URL=$DEPLOY_URL" >> "$GITHUB_ENV"
 
@@ -189,6 +205,13 @@ jobs:
             ALIAS="${PROJECT_NAME}-pr-${{ github.event.pull_request.number }}-${TEAM_SLUG}.vercel.app"
             vercel alias set "$DEPLOY_URL" "$ALIAS" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
             echo "DEPLOY_ALIAS=https://$ALIAS" >> "$GITHUB_ENV"
+          fi
+
+          # DEV_ALIAS_LABEL re-points the dev-tier domain at this deploy.
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "$DEV_ALIAS_DOMAIN" ] && \
+             [ "${{ contains(github.event.pull_request.labels.*.name, env.DEV_ALIAS_LABEL) }}" = "true" ]; then
+            vercel alias set "$DEPLOY_URL" "$DEV_ALIAS_DOMAIN" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
+            echo "dev tier: aliased to https://$DEV_ALIAS_DOMAIN"
           fi
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates
