@@ -11,7 +11,7 @@ Manager and are resolved at the consumption point.
 | `awsAccountId` | The AWS account this target deploys into. `deployctl` refuses to dispatch when the ambient credentials belong to any other account. |
 | `awsRegion`    | Primary region (both targets are locked to eu-west-2).                  |
 | `network`      | Chain the target deploys contracts against: `testnet` or `mainnet`.     |
-| `ssmPrefix`    | Root of the target's published facts: app infra writes non-secret outputs as SSM parameters under this prefix; consumers resolve them there instead of being fed env vars. |
+| `ssmPrefix`    | The target's SSM namespace root. Non-secret published facts live under `<ssmPrefix>/facts/…` (written by `iac/deployment`, see `ssm-facts.tf`); service secrets live under `<ssmPrefix>/<service>/…`. Facts consumers get IAM on the facts subtree only, never the whole prefix. |
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these
 roles, so it is not a target the tooling can act on. GitHub Actions resolves those roles from
 repository or environment secrets; local runs use the ambient AWS credential chain.

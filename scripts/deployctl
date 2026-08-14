@@ -16,9 +16,12 @@ usage() {
   cat <<'EOF'
 Usage: scripts/deployctl <layer> <action> --target <target>
 
-  infra deploy      --target staging|prod [--dry-run]   terraform apply of iac/deployment (--dry-run plans only)
-  backend deploy        (not wired yet)
-  contracts deploy      (not wired yet)
+  infra deploy      --target staging|prod [--root app|account] [--dry-run]
+                    terraform apply (default root: app; --dry-run plans only)
+  infra plan        --target staging|prod [--root app|account] [--pr <number>]
+                    terraform plan; --pr also upserts the plan comment
+  backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
+  contracts deploy  --target staging|prod [--contracts <csv>] [--slot <version>] [--dry-run] [--force]
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -30,11 +33,19 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" dry_run=false
+target="" root="" pr="" dry_run=false services="" contracts="" slot="" build_only=false roll_only=false force=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
+    --root) root="${2:?--root needs a value}"; shift 2 ;;
+    --pr) pr="${2:?--pr needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
+    --services) services="${2:?--services needs a value}"; shift 2 ;;
+    --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
+    --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
+    --build-only) build_only=true; shift ;;
+    --roll-only) roll_only=true; shift ;;
+    --force) force=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -54,18 +65,76 @@ check_aws_account() {
     die "credentials belong to account ${actual_account}, not ${target}'s account ${expected_account}"
 }
 
+source_commit() {
+  need git
+  git rev-parse HEAD
+}
+
+require_clean_tracked_worktree() {
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    die "tracked worktree changes present; check out and deploy the exact commit you intend to deploy"
+  fi
+}
+
 case "${layer} ${action}" in
-  "infra deploy")
+  "infra deploy"|"infra plan")
+    if [ "${action}" = deploy ]; then
+      allowed_args="--target, --root, and --dry-run"
+      [ -z "${pr}" ] || die "--pr applies to 'infra plan', not 'infra deploy'"
+    else
+      allowed_args="--target, --root, and --pr"
+      [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
+      [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
+    fi
+    [ -z "${services}${contracts}${slot}" ] && [ "${build_only}${roll_only}${force}" = falsefalsefalse ] ||
+      die "'infra ${action}' takes only ${allowed_args}"
+    root="${root:-app}"
+    case "${root}" in
+      app) job="${target}-app" ;;
+      account)
+        if [ "${target}" = staging ]; then job="accounts-nonprod"; else job="accounts-prod"; fi
+        ;;
+      *) die "--root must be 'app' or 'account'" ;;
+    esac
     need terraform
     check_aws_account
-    if [ "${dry_run}" = true ]; then
-      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${target}-app"
+    if [ "${action}" = plan ] && [ -n "${pr}" ]; then
+      need gh
+      exec .github/scripts/tf-plan.sh "plan-${job}" "${pr}"
     fi
-    exec .github/scripts/tf-apply.sh "apply-${target}-app"
+    if [ "${action}" = plan ] || [ "${dry_run}" = true ]; then
+      PLAN_ONLY=true exec .github/scripts/tf-apply.sh "plan-${job}"
+    fi
+    exec .github/scripts/tf-apply.sh "apply-${job}"
     ;;
-  "backend deploy"|"contracts deploy")
-    [ "${dry_run}" = false ] || die "'${layer} ${action}' does not take --dry-run"
-    die "'${layer} ${action}' is not wired yet"
+  "backend deploy")
+    [ -z "${root}${pr}" ] && [ "${dry_run}${force}" = falsefalse ] && [ -z "${contracts}${slot}" ] ||
+      die "'backend deploy' takes only --target, --services, --build-only, and --roll-only"
+    [ "${build_only}${roll_only}" != truetrue ] ||
+      die "--build-only and --roll-only are mutually exclusive"
+    check_aws_account
+    require_clean_tracked_worktree
+    commit="$(source_commit)"
+    if [ "${roll_only}" != true ]; then
+      need docker
+      .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
+    fi
+    if [ "${build_only}" != true ]; then
+      .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+    fi
+    ;;
+  "contracts deploy")
+    [ -z "${root}${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+      die "'contracts deploy' takes only --target, --contracts, --slot, --dry-run, and --force"
+    need pnpm
+    check_aws_account
+    if [ "${dry_run}" != true ]; then require_clean_tracked_worktree; fi
+    args=("${target}")
+    [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
+    [ -z "${slot}" ] || args+=(--slot "${slot}")
+    [ "${dry_run}" != true ] || args+=(--dry-run)
+    [ "${force}" != true ] || args+=(--force)
+    exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
   *)
     usage >&2

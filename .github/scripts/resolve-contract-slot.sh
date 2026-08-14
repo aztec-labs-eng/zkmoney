@@ -3,26 +3,28 @@
 # default because that is the slot clients built from this commit will read; an override is
 # allowed but warned about, since nothing built here would read it.
 #
+# The resolved slot goes to STDOUT so a caller can capture it; the human messages go to stderr, and
+# GITHUB_ENV is written only when there is one. Runs the same on a workstation as in Actions.
+#
 # Usage: resolve-contract-slot.sh [version-override]
 
 set -euo pipefail
-
-: "${GITHUB_ENV:?GITHUB_ENV not set — run inside GitHub Actions}"
 
 CONSTANTS=packages/core/src/constants/index.ts
 constant=$(sed -n 's/^export const CONTRACT_SERVICE_VERSION = "\(.*\)"$/\1/p' "${CONSTANTS}")
 
 if [ -z "${constant}" ]; then
-  echo "::error::CONTRACT_SERVICE_VERSION not found in ${CONSTANTS}"
+  echo "::error::CONTRACT_SERVICE_VERSION not found in ${CONSTANTS}" >&2
   exit 1
 fi
 
 v="${1:-}"
 if [ -z "${v}" ]; then
   v="${constant}"
-  echo "Using the checkout's CONTRACT_SERVICE_VERSION: ${v}"
+  echo "Using the checkout's CONTRACT_SERVICE_VERSION: ${v}" >&2
 elif [ "${v}" != "${constant}" ]; then
-  echo "::warning::Slot override ${v} differs from the checkout's CONTRACT_SERVICE_VERSION (${constant}) — no client built from this commit reads this slot"
+  echo "::warning::Slot override ${v} differs from the checkout's CONTRACT_SERVICE_VERSION (${constant}) — no client built from this commit reads this slot" >&2
 fi
 
-echo "SLOT_VERSION=${v}" >> "${GITHUB_ENV}"
+echo "${v}"
+[ -z "${GITHUB_ENV:-}" ] || echo "SLOT_VERSION=${v}" >> "${GITHUB_ENV}"

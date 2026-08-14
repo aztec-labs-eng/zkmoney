@@ -1,0 +1,27 @@
+# The facts bus: non-secret app-infra outputs published as SSM parameters under
+# /obsidion/<env>/facts/ so any consumer with modest IAM — shell, TS, a workstation, a
+# runner — resolves them there instead of being fed env vars by a workflow. Deliberately
+# disjoint from /obsidion/<env>/<service>/ (service-secret SecureStrings): an IAM grant
+# on the facts subtree must never include a secret path.
+
+locals {
+  ssm_facts = {
+    "address-registry/bucket"          = module.backend_tier.address_registry_bucket
+    "address-registry/distribution-id" = module.backend_tier.address_registry_distribution_id
+    "address-registry/url"             = module.backend_tier.address_registry_url
+    "backend/ecr-url"                  = module.backend_tier.ecr_url
+    "backend/cluster"                  = module.backend_tier.ecs_cluster_name
+    "backend/services"                 = join(",", module.backend_tier.backend_services)
+    "backend/buildcache-url"           = coalesce(module.backend_tier.buildcache_url, "NONE")
+    "services/account-service/url"     = module.backend_tier.account_service_url
+    "services/zkmoney-api/url"         = module.backend_tier.zkmoney_api_url
+  }
+}
+
+resource "aws_ssm_parameter" "fact" {
+  for_each = local.ssm_facts
+
+  name  = "/obsidion/${var.environment}/facts/${each.key}"
+  type  = "String"
+  value = each.value
+}

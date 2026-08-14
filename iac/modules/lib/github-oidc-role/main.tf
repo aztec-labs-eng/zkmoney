@@ -46,6 +46,7 @@ resource "aws_iam_role" "this" {
   name                 = var.role_name != null ? var.role_name : "github-actions-${var.env}"
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   permissions_boundary = var.permissions_boundary_arn
+  max_session_duration = var.max_session_duration
   tags                 = var.tags
 }
 
