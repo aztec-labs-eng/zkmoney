@@ -1,9 +1,9 @@
 # Dedicated Postgres for staging/prod: a small VPC with private RDS, both Lambdas joined to it,
 # and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev stays on Neon (cheap),
 # so none of this exists there; staging mirrors what prod runs. The master password is
-# RDS-managed (rotating, used only by the db-bootstrap invoke task); the app connects as a static
-# role that task creates, and DATABASE_URL reaches the Lambdas via the campaign secrets like
-# every other environment. See the README's database section for the bring-up.
+# RDS-managed (rotating, used only by the operator through the bastion tunnel); the app connects
+# as a static role the operator creates, and DATABASE_URL reaches the Lambdas via the campaign
+# secrets like every other environment. See the README's database section for the bring-up.
 
 locals {
   rds_enabled = contains(["staging", "prod"], var.environment)
@@ -105,12 +105,13 @@ resource "aws_security_group" "lambda" {
   }
 }
 
-# No operator network path exists on purpose: bootstrap and migrations run inside the VPC as
-# API-Lambda invoke tasks (src/api/aws/db-admin.ts; see the README's database section).
+# TODO: the description wording predates the bastion. It is immutable, and a plain replace fails
+# (the RDS ENI can't be detached while the DB references the SG); fixing it needs name_prefix +
+# create_before_destroy so the DB moves to the new SG before the old one is deleted.
 resource "aws_security_group" "rds" {
   count       = local.rds_enabled ? 1 : 0
   name        = "launch-campaign-rds-${var.environment}"
-  description = "Campaign Postgres: 5432 from the Lambdas only"
+  description = "Campaign Postgres: 5432 from the Lambdas and the tunnel endpoint only"
   vpc_id      = aws_vpc.campaign[0].id
 }
 
@@ -122,6 +123,90 @@ resource "aws_security_group_rule" "rds_from_lambda" {
   protocol                 = "tcp"
   security_group_id        = aws_security_group.rds[0].id
   source_security_group_id = aws_security_group.lambda[0].id
+}
+
+# Operator DB access: an SSM-managed t4g.nano in a private subnet. No public IP, no SSH keys, no
+# ingress rules at all; sessions ride the SSM channel (agent dials out through the NAT), and IAM
+# is the authorization. Used for the one-time role bootstrap and ad-hoc psql via port forwarding;
+# migrations stay a Lambda invoke task. See the README's database section.
+data "aws_ssm_parameter" "al2023_arm64" {
+  count = local.rds_enabled ? 1 : 0
+  name  = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+}
+
+resource "aws_iam_role" "bastion" {
+  count = local.rds_enabled ? 1 : 0
+  name  = "launch-campaign-bastion-${var.environment}"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "bastion_ssm" {
+  count      = local.rds_enabled ? 1 : 0
+  role       = aws_iam_role.bastion[0].name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "bastion" {
+  count = local.rds_enabled ? 1 : 0
+  name  = "launch-campaign-bastion-${var.environment}"
+  role  = aws_iam_role.bastion[0].name
+}
+
+resource "aws_security_group" "bastion" {
+  count       = local.rds_enabled ? 1 : 0
+  name        = "launch-campaign-bastion-${var.environment}"
+  description = "DB bastion: no ingress; egress for SSM (via NAT) and Postgres"
+  vpc_id      = aws_vpc.campaign[0].id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_security_group_rule" "rds_from_bastion" {
+  count                    = local.rds_enabled ? 1 : 0
+  type                     = "ingress"
+  from_port                = 5432
+  to_port                  = 5432
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.rds[0].id
+  source_security_group_id = aws_security_group.bastion[0].id
+}
+
+resource "aws_instance" "bastion" {
+  count                       = local.rds_enabled ? 1 : 0
+  ami                         = data.aws_ssm_parameter.al2023_arm64[0].value
+  instance_type               = "t4g.nano"
+  subnet_id                   = aws_subnet.private[0].id
+  vpc_security_group_ids      = [aws_security_group.bastion[0].id]
+  iam_instance_profile        = aws_iam_instance_profile.bastion[0].name
+  associate_public_ip_address = false
+
+  metadata_options {
+    http_tokens = "required"
+  }
+
+  root_block_device {
+    encrypted = true
+  }
+
+  # AL2023 releases move the SSM parameter often; pin the launched AMI so applies don't churn.
+  # Patching is repaving: terraform apply -replace 'aws_instance.bastion[0]'.
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
+  tags = { Name = "launch-campaign-bastion-${var.environment}" }
 }
 
 resource "aws_db_subnet_group" "campaign" {

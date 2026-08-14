@@ -53,25 +53,37 @@ Terraform sets the infrastructure-derived config directly on the function (`OG_I
 
 Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
 
-There is deliberately no operator network path to the database (no bastion, no tunnel): the API Lambda runs inside the VPC, so operator work happens as direct invoke tasks (`src/api/aws/db-admin.ts`; IAM `lambda:InvokeFunction` is the authorization). The master password is RDS-managed and rotating; only the bootstrap task uses it. Bring-up after the first apply:
+Operator access goes through the bastion (`rds.tf`): a `t4g.nano` in a private subnet with no public IP, no SSH keys, and no ingress rules; sessions ride SSM Session Manager, so IAM is the authorization and nothing is exposed to the network. The local prerequisite is the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). The master password is RDS-managed and rotating; only the one-time role bootstrap below uses it, and nothing running in AWS can read it. Migrations stay a Lambda invoke task (`src/api/aws/db-admin.ts`, IAM `lambda:InvokeFunction`) since the app's own `DATABASE_URL` covers them. Bring-up after the first apply:
 
 ```shell
-# 1. Create the static app role (idempotent; re-running rotates its password):
+# 0. Tunnel to Postgres via the bastion (leave running; instance id + host from tf output):
+AWS_PROFILE=zkmoney-<env> aws ssm start-session \
+  --target <bastion_instance_id output> \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters "host=<rds_address output>,portNumber=5432,localPortNumber=15432"
+
+# 1. Create the static app role as the master user (master password from the managed secret;
+#    idempotent apart from the password: re-run with ALTER ROLE ... PASSWORD to rotate):
 APP_PW="$(openssl rand -base64 24 | tr -d '/+=')"
-AWS_PROFILE=zkmoney-<env> aws lambda invoke --function-name launch-campaign-api-<env> \
-  --cli-binary-format raw-in-base64-out \
-  --payload "{\"lcwTask\":\"lcw.db-bootstrap\",\"appPassword\":\"$APP_PW\"}" /dev/stdout
+MASTER_PW="$(AWS_PROFILE=zkmoney-<env> aws secretsmanager get-secret-value \
+  --secret-id "$(./iac/scripts/tf.sh <env> launch-campaign output -raw rds_master_secret_arn)" \
+  --query SecretString --output text | jq -r .password)"
+PGPASSWORD="$MASTER_PW" psql "host=127.0.0.1 port=15432 user=campaign_admin dbname=launch_campaign sslmode=require" <<SQL
+CREATE ROLE campaign_app LOGIN PASSWORD '$APP_PW';
+GRANT ALL ON DATABASE launch_campaign TO campaign_app;
+GRANT ALL ON SCHEMA public TO campaign_app;
+SQL
 
 # 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
 #    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
 #    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
 
 # 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
-#    any deploy that ships new migration files):
-AWS_PROFILE=zkmoney-<env> aws lambda invoke --function-name launch-campaign-api-<env> \
-  --cli-binary-format raw-in-base64-out \
-  --payload '{"lcwTask":"lcw.db-migrate"}' /dev/stdout
+#    any deploy that ships new migration files). From packages/launch-campaign-web:
+pnpm db:migrate:aws <env>
 ```
+
+The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.
 
 ## Wiring into Vercel
 

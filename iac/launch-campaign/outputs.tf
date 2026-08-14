@@ -44,8 +44,13 @@ output "rds_address" {
 }
 
 output "rds_master_secret_arn" {
-  description = "RDS-managed master credentials; the db-bootstrap invoke task reads them itself, so this output is informational/break-glass."
+  description = "RDS-managed master credentials; read the password from here for the one-time role bootstrap over the bastion tunnel (README's database section)."
   value       = local.rds_enabled ? aws_db_instance.campaign[0].master_user_secret[0].secret_arn : null
+}
+
+output "bastion_instance_id" {
+  description = "SSM target for the operator DB tunnel (aws ssm start-session, README's database section); null on dev."
+  value       = local.rds_enabled ? aws_instance.bastion[0].id : null
 }
 
 output "api_endpoint" {
