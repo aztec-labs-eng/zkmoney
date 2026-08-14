@@ -2,7 +2,7 @@
 
 Per-environment AWS resources for the launch campaign (see `packages/launch-campaign-web`; Vercel hosts only the static front end): the campaign API (Lambda + API Gateway HTTP API + KMS key + Secrets Manager secret), the S3 bucket + writer IAM user for invite-link OG card images, and the SQS queue (+ DLQ + IAM user) that fans out web push notification broadcasts.
 
-One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned (fill in the dev account id in `variables.tf` once that account exists).
+One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned.
 
 ## Apply
 
@@ -21,12 +21,10 @@ cd iac/launch-campaign
 terraform init \
   -backend-config=bucket=<tfstate-bucket-in-that-account> \
   -backend-config=key=iac/envs/<env>/launch-campaign/terraform.tfstate
-terraform apply -var environment=<env> \
-  -var api_domain=<api.campaign.zk.money-flavor domain> \
-  -var api_certificate_arn=<ACM cert ARN covering it>
+terraform apply -var environment=<env>
 ```
 
-The two `api_*` variables enable the API's custom domain (the origin the Vercel rewrite targets); the certificate is requested and DNS-validated out-of-band, like access keys. Omitting both still creates the API on its execute-api endpoint (`api_endpoint` output) for smoke tests. Redeploying API code is rebuilding the zip and re-applying: the source hash triggers the function update.
+The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev needs no flags: the domain defaults to `api.launch.dev.zk.money`, and the certificate and the Route 53 alias record's zone are looked up from the account (`iac/dns` provisions both, so apply it first; `-var api_domain=""` opts out before that, leaving just the execute-api endpoint). Staging/prod add `-var api_domain=<api.campaign.zk.money-flavor domain>` and `-var api_certificate_arn=<ACM cert ARN covering it>` (requested and DNS-validated out-of-band, like access keys) and point the domain's CNAME at the `api_custom_domain_target` output. Without `api_domain` the API still serves on its execute-api endpoint (`api_endpoint` output) for smoke tests. Redeploying API code is rebuilding the zip and re-applying: the source hash triggers the function update.
 
 Switching environments means re-running `init` against the other backend (or using per-env `TF_DATA_DIR`s, like the deployment root does).
 
@@ -47,7 +45,9 @@ aws secretsmanager put-secret-value \
   --secret-id launch-campaign-api-<env> --secret-string file://secrets.json
 ```
 
-Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, `OG_IMAGE_PUBLIC_BASE_URL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
+Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up).
+
+Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, `OG_IMAGE_PUBLIC_BASE_URL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
 
 ## Wiring into Vercel
 

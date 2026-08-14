@@ -27,22 +27,28 @@ variable "bucket_name" {
 }
 
 variable "api_domain" {
-  description = "Custom domain for the campaign API (e.g. api.campaign.zk.money); the Vercel rewrite targets it. Null skips the API Gateway domain resources (the execute-api endpoint still works for smoke tests)."
+  description = "Custom domain for the campaign API (e.g. api.campaign.zk.money); the Vercel rewrite targets it. Null uses the per-env default (dev: api.launch.dev.zk.money; none for staging/prod, which skips the API Gateway domain resources). An empty string skips them even where a default exists."
   type        = string
   default     = null
 }
 
 variable "api_certificate_arn" {
-  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Required with api_domain (the domain resource's precondition enforces the pairing)."
+  description = "ACM certificate (same region) covering api_domain, requested and DNS-validated out-of-band. Null looks up the account's issued certificate for api_domain (iac/dns provisions it for dev)."
+  type        = string
+  default     = null
+}
+
+variable "dns_zone_id" {
+  description = "Route 53 zone holding api_domain's alias record. Null looks up the Terraform-managed zone where one exists (dev: dev.zk.money via iac/dns); environments without one keep DNS out-of-band (point a CNAME at the api_custom_domain_target output)."
   type        = string
   default     = null
 }
 
 variable "expected_account_ids" {
-  description = "Per-environment account interlock; a null entry skips the check. Staging/prod default to the existing Obsidion accounts; record the dev account id here once it exists."
+  description = "Per-environment account interlock; a null entry skips the check. Defaults are the Obsidion account ids for each environment."
   type        = map(string)
   default = {
-    dev     = null
+    dev     = "537528034684"
     staging = "482881544723"
     prod    = "478111025638"
   }

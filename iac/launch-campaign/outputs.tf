@@ -39,8 +39,8 @@ output "api_endpoint" {
 }
 
 output "api_custom_domain_target" {
-  description = "Point the api_domain DNS CNAME here; set CAMPAIGN_API_ORIGIN on the Vercel project to https://<api_domain>."
-  value       = var.api_domain != null ? aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].target_domain_name : null
+  description = "Point the api_domain DNS CNAME here (not needed when the alias record is managed here); set CAMPAIGN_API_ORIGIN on the Vercel project to https://<api_domain>."
+  value       = local.api_domain != null ? aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].target_domain_name : null
 }
 
 output "api_secret_name" {

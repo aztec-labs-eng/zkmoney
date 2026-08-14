@@ -174,30 +174,72 @@ resource "aws_lambda_permission" "api_gateway" {
   source_arn    = "${aws_apigatewayv2_api.api.execution_arn}/*/*"
 }
 
-# Custom domain the Vercel rewrite targets (e.g. api.campaign.zk.money). The ACM certificate is
-# requested and DNS-validated out-of-band (DNS is not managed here, same as access keys); set
-# both variables to enable, then point the domain's CNAME at the api_custom_domain_target output.
+# Custom domain the Vercel rewrite targets (e.g. api.campaign.zk.money). The ACM certificate
+# comes from iac/dns (dev) or is requested and DNS-validated out-of-band (staging/prod). Dev
+# needs no -var flags: the domain below is fixed, and the certificate and zone are looked up.
+# -var api_domain overrides; an empty string disables the custom domain entirely (e.g. a fresh
+# account where iac/dns hasn't applied yet). Without a zone, point the domain's CNAME at the
+# api_custom_domain_target output.
+locals {
+  default_api_domains = { dev = "api.launch.dev.zk.money" }
+  managed_zone_names  = { dev = "dev.zk.money" }
+
+  api_domain = var.api_domain == "" ? null : (
+    var.api_domain != null ? var.api_domain : lookup(local.default_api_domains, var.environment, null)
+  )
+}
+
+data "aws_acm_certificate" "api" {
+  count       = local.api_domain != null && var.api_certificate_arn == null ? 1 : 0
+  domain      = local.api_domain
+  statuses    = ["ISSUED"]
+  most_recent = true
+}
+
+data "aws_route53_zone" "api" {
+  count = local.api_domain != null && var.dns_zone_id == null && lookup(local.managed_zone_names, var.environment, null) != null ? 1 : 0
+  name  = local.managed_zone_names[var.environment]
+}
+
+locals {
+  api_certificate_arn = var.api_certificate_arn != null ? var.api_certificate_arn : one(data.aws_acm_certificate.api[*].arn)
+  api_dns_zone_id     = var.dns_zone_id != null ? var.dns_zone_id : one(data.aws_route53_zone.api[*].zone_id)
+}
+
 resource "aws_apigatewayv2_domain_name" "api" {
-  count       = var.api_domain != null ? 1 : 0
-  domain_name = var.api_domain
+  count       = local.api_domain != null ? 1 : 0
+  domain_name = local.api_domain
 
   domain_name_configuration {
-    certificate_arn = var.api_certificate_arn
+    certificate_arn = local.api_certificate_arn
     endpoint_type   = "REGIONAL"
     security_policy = "TLS_1_2"
   }
 
   lifecycle {
     precondition {
-      condition     = var.api_certificate_arn != null
-      error_message = "api_certificate_arn must be set together with api_domain."
+      condition     = local.api_certificate_arn != null
+      error_message = "No certificate for api_domain: pass api_certificate_arn (or apply iac/dns first for dev)."
     }
   }
 }
 
 resource "aws_apigatewayv2_api_mapping" "api" {
-  count       = var.api_domain != null ? 1 : 0
+  count       = local.api_domain != null ? 1 : 0
   api_id      = aws_apigatewayv2_api.api.id
   domain_name = aws_apigatewayv2_domain_name.api[0].id
   stage       = aws_apigatewayv2_stage.api_default.id
+}
+
+resource "aws_route53_record" "api" {
+  count   = local.api_domain != null && local.api_dns_zone_id != null ? 1 : 0
+  zone_id = local.api_dns_zone_id
+  name    = local.api_domain
+  type    = "A"
+
+  alias {
+    name                   = aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].target_domain_name
+    zone_id                = aws_apigatewayv2_domain_name.api[0].domain_name_configuration[0].hosted_zone_id
+    evaluate_target_health = false
+  }
 }
