@@ -122,7 +122,7 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => copy?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0]).toMatch(/^https:\/\/paylink\.test\.zk\.money\/request#/)
+    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
     expect(container.textContent).toContain("$1,250.00")
   })
@@ -137,7 +137,7 @@ describe("RequestLinkDetailModal", () => {
 
     expect(share).toHaveBeenCalledWith({
       title: "Payment request",
-      url: expect.stringMatching(/^https:\/\/paylink\.test\.zk\.money\/request#/),
+      url: expect.stringContaining(`${location.origin}/request#`),
     })
   })
 
@@ -155,7 +155,7 @@ describe("RequestLinkDetailModal", () => {
     expect(container.textContent).not.toContain("Pending")
     expect(container.textContent).not.toContain("Share link")
     expect(container.textContent).not.toContain("Copy link")
-    expect(container.textContent).not.toMatch(/paylink\.test\.zk\.money/)
+    expect(container.textContent).not.toContain("/request#")
     expect(container.textContent).not.toContain("cannot be shared")
   })
 
@@ -169,7 +169,7 @@ describe("RequestLinkDetailModal", () => {
     await act(async () => shareButton?.click())
 
     expect(writeText).toHaveBeenCalledOnce()
-    expect(writeText.mock.calls[0][0]).toMatch(/^https:\/\/paylink\.test\.zk\.money\/request#/)
+    expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
   })
 
   it("opens link-request details from the activity row without hijacking its actions", async () => {

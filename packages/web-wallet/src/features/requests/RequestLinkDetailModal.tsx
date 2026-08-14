@@ -1,8 +1,4 @@
-import {
-  buildRequestShareUrl,
-  paylinkLandingBaseUrl,
-  type PaymentRequest,
-} from "@obsidion/front-core"
+import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
@@ -11,7 +7,6 @@ import {
   StatusPill,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { getConfig } from "../../config/env"
 import { requestAmountLabel } from "../../ui/format"
 import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
@@ -25,11 +20,7 @@ export function RequestLinkDetailModal({
   requesterTag: string
   onClose: () => void
 }) {
-  const url = buildRequestShareUrl(
-    request,
-    requesterTag,
-    paylinkLandingBaseUrl(getConfig().network),
-  )
+  const url = buildRequestShareUrl(request, requesterTag, location.origin)
   const { copied, copy, share } = useRequestLinkSharing(url ?? undefined)
 
   return (

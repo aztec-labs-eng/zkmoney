@@ -1,7 +1,6 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   formatExpiryDuration,
-  paylinkLandingBaseUrl,
   RequestLinkMintError,
   RequestStorage,
   useAssetContext,
@@ -22,7 +21,6 @@ import {
 } from "@obsidion/web-ds"
 import { useState } from "react"
 import { renderSVG } from "uqr"
-import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
@@ -103,7 +101,7 @@ export function NewRequestLinkScreen() {
           tokenDecimals: token.decimals,
           tokenSymbol: token.symbol,
           networkId: deps.rollupAddress,
-          baseUrl: paylinkLandingBaseUrl(getConfig().network),
+          baseUrl: location.origin,
           amountInput: amount,
           noteInput: note,
           durationMs: parsedDays * MS_PER_DAY,
