@@ -1,14 +1,21 @@
 /**
  * Native-DTO decoration over front-core's shared payment-request feed projection
- * (`buildRequestRows` — admission, labels, amounts), plus the share-URL re-mint for outgoing link
+ * (`buildRequestRows` / `buildPaidLinkRows`), plus the share-URL re-mint for outgoing link
  * requests (every field the fragment needs is persisted on the row, so no URL is stored).
  */
 
-import { buildRequestRows } from "@obsidion/front-core"
+import {
+  buildPaidLinkRows,
+  buildRequestRows,
+  payerForPaidLink,
+  type PaidLinkSipaDeposit,
+  type PaymentRequest,
+  type Transaction,
+  type TxContactDirectory,
+} from "@obsidion/front-core"
 
 import type { NativeHomeTransactionDTO } from "../../modules/native-ui"
 import { avatarColorsForTag } from "./avatarColors"
-import type { PaymentRequest } from "./requestStorage"
 
 const ACTIONS: Record<string, NativeHomeTransactionDTO["actions"]> = {
   incoming: [
@@ -44,6 +51,40 @@ export function transformPaymentRequests(
       actions: ACTIONS[row.kind],
     }),
   )
+}
+
+/** Fulfilled outgoing link requests as settled feed rows — no actions, Paid pill. */
+export function transformPaidLinkRows(
+  requests: PaymentRequest[],
+  sipaDeposits: ReadonlyArray<PaidLinkSipaDeposit>,
+  transactions: Transaction[],
+): NativeHomeTransactionDTO[] {
+  return buildPaidLinkRows(requests, sipaDeposits, transactions).map(
+    (row): NativeHomeTransactionDTO => ({
+      id: row.id,
+      timestampMs: row.timestampMs,
+      pending: false,
+      counterparty: row.counterparty,
+      amountFormatted: row.amount,
+      kind: "outgoingRequest",
+      phaseLabel: "Paid",
+      avatar: { type: "linkGlyph" },
+      txHash: row.fulfillmentTxHash,
+    }),
+  )
+}
+
+export function paidLinkDetailFields(
+  request: PaymentRequest,
+  transactions: Transaction[],
+  directory: TxContactDirectory,
+): { kind: "paidRequestLink"; counterparty: string; contactAddress?: string } {
+  const payer = payerForPaidLink(request, transactions, directory)
+  return {
+    kind: "paidRequestLink",
+    counterparty: payer?.displayName ?? "Requested via link",
+    contactAddress: payer?.contact?.address,
+  }
 }
 
 /** "Today, 14:32" for same-day, otherwise "27 Feb, 18:00" — the request-sheet Date row. */

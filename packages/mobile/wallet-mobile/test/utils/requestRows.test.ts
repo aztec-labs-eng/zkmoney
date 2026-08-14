@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import { formatUnits } from "viem"
 import { buildRequestShareUrl, decodeRequestInline } from "@obsidion/front-core"
 
-import { formatRequestDateLabel, transformPaymentRequests } from "../../src/utils/requestRows"
+import {
+  formatRequestDateLabel,
+  transformPaidLinkRows,
+  transformPaymentRequests,
+} from "../../src/utils/requestRows"
 import type { PaymentRequest } from "../../src/utils/requestStorage"
 
 const NOW = 1_800_000_000_000
@@ -102,6 +106,39 @@ describe("transformPaymentRequests", () => {
       { now: NOW },
     )
     expect(rows.map((r) => r.id)).toEqual(["r5"])
+  })
+})
+
+describe("transformPaidLinkRows", () => {
+  it("projects a fulfilled outgoing link as a settled Paid row without actions", () => {
+    const rows = transformPaidLinkRows(
+      [
+        req({
+          id: "paid",
+          direction: "outgoing",
+          kind: "link",
+          contactTag: "",
+          status: "fulfilled",
+          amount: 25,
+          fulfillmentTxHash: "0xpay",
+        }),
+        req({ id: "still-pending", direction: "outgoing", kind: "link", contactTag: "" }),
+      ],
+      [],
+      [],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: "paid",
+      counterparty: "Requested via link",
+      amountFormatted: "+$25.00",
+      kind: "outgoingRequest",
+      pending: false,
+      phaseLabel: "Paid",
+      txHash: "0xpay",
+    })
+    expect(rows[0].avatar).toEqual({ type: "linkGlyph" })
+    expect(rows[0].actions).toBeUndefined()
   })
 })
 

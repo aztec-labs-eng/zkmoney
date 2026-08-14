@@ -219,7 +219,7 @@ struct ActivityTransactionDetailSheet: View {
     /// ("Sent via link", Figma 8233-7531); the other unified kinds stay
     /// title-less.
     private var headerTitle: String? {
-        detail.kind == .paylink ? "Sent via link" : nil
+        detail.kind == .paylink ? "Sent via link" : detail.kind == .paidRequestLink ? "Request link" : nil
     }
 
     // MARK: - Amount
@@ -262,6 +262,18 @@ struct ActivityTransactionDetailSheet: View {
                 foreground: AppTheme.accentGold,
                 fallbackFill: AppTheme.accentGold.opacity(0.03)
             )
+        case .paidRequestLink:
+            LiquidGlassPill(
+                label: "Paid",
+                icon: "",
+                customIcon: AnyView(
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(AppTheme.accentGreen)
+                ),
+                foreground: AppTheme.accentGreen,
+                fallbackFill: AppTheme.accentGreen.opacity(0.03)
+            )
         }
     }
 
@@ -290,6 +302,7 @@ struct ActivityTransactionDetailSheet: View {
         case .transferSent, .withdrawal: return "Send to"
         case .transferReceived, .deposit: return "Receive from"
         case .incomingRequest: return "Request from"
+        case .paidRequestLink: return "Paid by"
         case .paylink: return nil
         }
     }
@@ -1059,6 +1072,32 @@ struct ActivityTransactionDetailSheet: View {
                 addressKind: "aztec-l2",
                 provenance: nil,
                 avatarColors: [AppTheme.accentPink, AppTheme.accentGold]
+            )
+        ),
+        onClose: { print("close") },
+        onShowContact: { print("show_contact") }
+    )
+}
+
+#Preview("Paid request link") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-paid-link-1",
+            kind: .paidRequestLink,
+            counterparty: "@bob",
+            amount: "+$25.00",
+            createdOn: "13 Feb 2026, 16:42",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [],
+            contact: PaymentContact(
+                id: "bob",
+                name: "Bob",
+                tag: "@bob",
+                address: nil,
+                addressKind: "aztec-l2",
+                provenance: nil,
+                avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
             )
         ),
         onClose: { print("close") },

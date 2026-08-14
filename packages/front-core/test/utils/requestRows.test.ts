@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
+import type { ContactRow } from "../../src/hooks/useContactsDirectory"
 import type { PaymentRequest } from "../../src/core/storages/RequestStorage"
-import { buildPaidLinkRows, buildRequestRows, paidLinkRequests } from "../../src/utils/requestRows"
+import type { Transaction } from "../../src/types/transactions"
+import {
+  buildPaidLinkRows,
+  buildRequestRows,
+  payerForPaidLink,
+  withoutPaidLinkReceives,
+  type PaidLinkSipaDeposit,
+} from "../../src/utils/requestRows"
 
 const NOW = 1_800_000_000_000
 
@@ -85,10 +93,61 @@ describe("buildRequestRows", () => {
   })
 })
 
+const TX = "0x" + "ab".repeat(32)
+const OTHER = "0x" + "cd".repeat(32)
+const L2 = "0x" + "11".repeat(32)
+const SIPA = "0x" + "5a".repeat(20)
+
+const alice: ContactRow = {
+  id: "alice",
+  name: "Alice",
+  tag: "alice",
+  address: L2,
+  addressKind: "aztec-l2",
+}
+
+function directory(rows: ContactRow[]) {
+  return {
+    contacts: rows,
+    lookup: (idOrTag: string) => rows.find((c) => c.id === idOrTag || c.tag === idOrTag),
+  }
+}
+
+function receive(from: string, hash = TX, amount = 50.25): Transaction {
+  return {
+    action: "receive",
+    status: "success",
+    timestamp: NOW,
+    txHash: hash,
+    from,
+    senderL2Address: L2,
+    token: {
+      address: "0x" + "aa".repeat(32),
+      name: "BOLD",
+      symbol: "BOLD",
+      decimals: 18,
+      logo: "",
+      amount,
+      price: 1,
+    },
+  }
+}
+
+function sipaDeposit(overrides: Partial<PaidLinkSipaDeposit> = {}): PaidLinkSipaDeposit {
+  return {
+    sipaAddress: SIPA,
+    startTime: NOW - 30_000,
+    endTime: NOW + 5_000,
+    amount: "42",
+    netAmount: "42000000000000000000",
+    fee: "0",
+    ...overrides,
+  }
+}
+
 describe("buildPaidLinkRows", () => {
-  it("projects fulfilled outgoing links and prefers the SIPA settlement time", () => {
-    const sipa = "0xabc"
-    const [row] = buildPaidLinkRows(
+  it("projects fulfilled outgoing links only, timestamped at the SIPA settlement", () => {
+    const [row, ...rest] = buildPaidLinkRows(
       [
         req({
           id: "paid",
@@ -96,23 +155,22 @@ describe("buildPaidLinkRows", () => {
           kind: "link",
           status: "fulfilled",
           contactTag: "",
-          sipaAddress: sipa,
+          sipaAddress: SIPA.toUpperCase(),
         }),
         req({ id: "pending-link", direction: "outgoing", kind: "link", contactTag: "" }),
         req({ id: "contact-paid", direction: "outgoing", status: "fulfilled" }),
       ],
-      new Map([[sipa, NOW + 5_000]]),
+      [sipaDeposit()],
     )
+    expect(rest).toEqual([])
     expect(row).toMatchObject({
       id: "paid",
       counterparty: "Requested via link",
-      amount: "+$50.25",
       timestampMs: NOW + 5_000,
     })
   })
 
-  it("labels a zero-amount link 'Any amount'", () => {
-    const sipa = "0xabc"
+  it("shows the deposit net for a SIPA-paid link, even on an any-amount link", () => {
     const [row] = buildPaidLinkRows(
       [
         req({
@@ -121,51 +179,131 @@ describe("buildPaidLinkRows", () => {
           status: "fulfilled",
           contactTag: "",
           amount: 0,
-          sipaAddress: sipa,
+          sipaAddress: SIPA,
         }),
       ],
-      new Map([[sipa, NOW]]),
+      [sipaDeposit()],
     )
-    expect(row.amount).toBe("Any amount")
+    expect(row.amount).toBe("+$42.00")
   })
 
-  // The paying deposit's own row is hidden in favour of this one, so a row without a matching
-  // deposit would double-count a link settled over L2 — and hide nothing in exchange.
-  it("emits nothing for a fulfilled link no SIPA deposit paid", () => {
-    const rows = buildPaidLinkRows(
+  it("shows the verified receive's amount for an L2-paid link", () => {
+    const [row] = buildPaidLinkRows(
       [
-        req({ direction: "outgoing", kind: "link", status: "fulfilled", contactTag: "" }),
         req({
           direction: "outgoing",
           kind: "link",
           status: "fulfilled",
           contactTag: "",
-          sipaAddress: "0xabc",
+          amount: 10,
+          fulfillmentTxHash: TX,
         }),
       ],
-      new Map(),
+      [],
+      [receive("bob", TX, 15)],
     )
-    expect(rows).toEqual([])
+    expect(row.amount).toBe("+$15.00")
   })
 
-  it("paidLinkRequests returns exactly the rows buildPaidLinkRows renders", () => {
-    const sipa = "0xabc"
-    const requests = [
-      req({
-        id: "paid",
-        direction: "outgoing",
-        kind: "link",
-        status: "fulfilled",
-        sipaAddress: sipa,
-      }),
-      req({ id: "pending", direction: "outgoing", kind: "link", sipaAddress: "0xdef" }),
-    ]
-    const times = new Map([
-      [sipa, NOW],
-      ["0xdef", NOW],
-    ])
-    expect(paidLinkRequests(requests, times).map((r) => r.id)).toEqual(
-      buildPaidLinkRows(requests, times).map((r) => r.id),
+  it("falls back to the requested amount and createdAt when nothing has landed locally", () => {
+    const [row] = buildPaidLinkRows(
+      [
+        req({
+          direction: "outgoing",
+          kind: "link",
+          status: "fulfilled",
+          contactTag: "",
+          amount: 0,
+        }),
+      ],
+      [],
     )
+    expect(row.amount).toBe("Any amount")
+    expect(row.timestampMs).toBe(NOW - 60_000)
+  })
+
+  it("carries the fulfillment tx hash when present", () => {
+    const [row] = buildPaidLinkRows(
+      [
+        req({
+          direction: "outgoing",
+          kind: "link",
+          status: "fulfilled",
+          contactTag: "",
+          fulfillmentTxHash: "0xAbC",
+        }),
+      ],
+      [],
+    )
+    expect(row.fulfillmentTxHash).toBe("0xAbC")
+  })
+})
+
+describe("withoutPaidLinkReceives", () => {
+  it("drops receives whose hash fulfills a paid link and keeps everything else", () => {
+    const send: Transaction = { ...receive("bob", OTHER), action: "send" }
+    const kept = withoutPaidLinkReceives(
+      [receive("alice"), receive("bob", OTHER), send],
+      [
+        req({
+          direction: "outgoing",
+          kind: "link",
+          status: "fulfilled",
+          contactTag: "",
+          fulfillmentTxHash: TX.toUpperCase(),
+        }),
+        req({
+          id: "pending",
+          direction: "outgoing",
+          kind: "link",
+          contactTag: "",
+          fulfillmentTxHash: OTHER,
+        }),
+        req({
+          id: "contact",
+          direction: "outgoing",
+          status: "fulfilled",
+          fulfillmentTxHash: OTHER,
+        }),
+      ],
+    )
+    expect(kept.map((tx) => tx.txHash)).toEqual([OTHER, OTHER])
+    expect(kept.map((tx) => tx.action)).toEqual(["receive", "send"])
+  })
+
+  it("is a no-op when no request fulfills anything", () => {
+    const txs = [receive("alice")]
+    expect(withoutPaidLinkReceives(txs, [])).toEqual(txs)
+  })
+})
+
+describe("payerForPaidLink", () => {
+  const paid = req({
+    direction: "outgoing",
+    kind: "link",
+    status: "fulfilled",
+    contactTag: "",
+    fulfillmentTxHash: TX,
+  })
+
+  it("resolves a saved contact name from the matching receive", () => {
+    expect(payerForPaidLink(paid, [receive("alice")], directory([alice]))).toEqual({
+      displayName: "Alice",
+      contact: alice,
+    })
+  })
+
+  it("falls back to @tag when the sender is unsaved", () => {
+    expect(payerForPaidLink(paid, [receive("bob")], directory([]))).toEqual({
+      displayName: "@bob",
+      contact: undefined,
+    })
+  })
+
+  it("returns undefined when the receive has not landed (SIPA / in-flight)", () => {
+    expect(payerForPaidLink(paid, [], directory([]))).toBeUndefined()
+    expect(
+      payerForPaidLink({ fulfillmentTxHash: undefined }, [receive("alice")], directory([])),
+    ).toBeUndefined()
   })
 })

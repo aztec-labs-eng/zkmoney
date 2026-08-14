@@ -4,6 +4,7 @@ import type { Address, Hash } from "viem"
 import type { SIPADepositRecord } from "../../src/core/services/deposits/SIPADepositStore"
 import {
   reconcileSipaRequestFulfillments,
+  requestLinkedSipaAddresses,
   sipaDepositFulfillsRequest,
 } from "../../src/core/paymentRequest/sipaRequestFulfillment"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
@@ -104,6 +105,18 @@ describe("sipaDepositFulfillsRequest", () => {
     expect(sipaDepositFulfillsRequest(deposit(), pendingLink({ sipaAddress: undefined }))).toBe(
       false,
     )
+  })
+})
+
+describe("requestLinkedSipaAddresses", () => {
+  it("collects lowercased addresses, skipping rows without one", () => {
+    expect(
+      requestLinkedSipaAddresses([
+        pendingLink(),
+        pendingLink({ sipaAddress: undefined }),
+        pendingLink({ sipaAddress: OTHER.toUpperCase() as Address }),
+      ]),
+    ).toEqual(new Set([SIPA.toLowerCase(), OTHER.toLowerCase()]))
   })
 })
 

@@ -1098,7 +1098,7 @@ export interface NativeTxDetailInfoRowDTO {
 
 export interface NativeTxDetailDTO {
   id: string
-  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived" | "paylink"
+  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived" | "paylink" | "paidRequestLink"
   counterparty: string
   amountFormatted: string
   createdOn: string
