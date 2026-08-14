@@ -611,20 +611,6 @@ was dropped for the alpha rollup phase for two reasons:
 
 The modular architecture may **return** in a later rollup phase. (Intent, per internal direction.)
 
-> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.**
-> [`benchmark.txt`](./benchmark.txt) contains stale modular-era results. It profiles the external
-> `EcdsaK256Module` and pre-v5 kernels, so it does not represent the current inline account. It
-> records `private_kernel_inner` at 107,186 gates. The deleted `alpha_account.md` derived an
-> estimated ~57k net savings per transaction. Both figures predate two changes:
->
-> - **Oxide.** zk.money actions now go through Oxide, which adds ~2 more kernel calls not reflected
->   in those numbers.
-> - **Aztec v5.** Per Aztec Labs (Grego), v5 collapses the kernel-inner
->   overhead to a **single** one regardless of how many kernel calls a circuit makes — which
->   substantially weakens the gate-count rationale for staying non-modular.
->
-> Treat the old gate numbers as historical/indicative only until a fresh benchmark lands.
-
 ---
 
 ## Future directions
