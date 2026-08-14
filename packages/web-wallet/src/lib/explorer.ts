@@ -1,10 +1,11 @@
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { l2ExplorerTxEffectsBase } from "@obsidion/front-core"
 import type { Network } from "@obsidion/sdk"
 
 /** Etherscan origin for a public L1. Local anvil has no explorer. */
 function l1EtherscanOrigin(chainId: number): string | null {
-  if (chainId === 1) return "https://etherscan.io"
-  if (chainId === 11155111) return "https://sepolia.etherscan.io"
+  if (chainId === L1_CHAIN_ID.MAINNET) return "https://etherscan.io"
+  if (chainId === L1_CHAIN_ID.SEPOLIA) return "https://sepolia.etherscan.io"
   return null
 }
 

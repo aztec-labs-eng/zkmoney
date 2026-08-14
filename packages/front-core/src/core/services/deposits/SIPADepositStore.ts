@@ -98,6 +98,12 @@ export interface SIPADepositRecord {
   fundingTxHash?: Hash
   fundingFromAddress?: Address
   /**
+   * The funding-transfer scan gave up: mint-only funding, or the funding block
+   * is provably below every window a future scan will read. Stops the
+   * attribution getLogs from re-running every tick.
+   */
+  fundingScanExhausted?: boolean
+  /**
    * Sender-wallet display identity: the connected wallet on self-initiated
    * deposits, backfilled from `fundingFromAddress` on third-party ones once
    * the funding transfer is observed.

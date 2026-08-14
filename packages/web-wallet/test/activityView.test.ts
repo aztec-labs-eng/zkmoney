@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { ContactRow, Transaction } from "@obsidion/front-core"
+import { depositAttribution, type ContactRow, type Transaction } from "@obsidion/front-core"
 import {
   buildActivityRows,
-  depositAttribution,
   linkFragmentOf,
   mergePaylinkLiveStatus,
 } from "../src/ui/screens/activityView"

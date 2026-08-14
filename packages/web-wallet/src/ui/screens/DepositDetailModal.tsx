@@ -1,12 +1,16 @@
 /**
  * SIPA deposit detail — funder address and the L1 funding tx as Etherscan links.
  */
-import { depositAmounts, truncateMiddle, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  depositAmounts,
+  depositAttribution,
+  truncateMiddle,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow, StatusBadge, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l1AddressUrl, l1TxUrl } from "../../lib/explorer"
 import { rowTimestamp } from "../format"
-import { depositAttribution } from "./activityView"
 
 function explorerLink(href: string | null, value: string | undefined) {
   if (!value) return "Detecting…"

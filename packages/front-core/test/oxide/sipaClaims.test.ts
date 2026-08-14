@@ -719,3 +719,133 @@ describe("syncSipaDeposits funding attribution", () => {
     expect(store.records.get(SIPA_A)).toMatchObject({ phase: "claimed" })
   })
 })
+
+describe("syncSipaDeposits attribution give-up + re-anchor", () => {
+  const FUNDER = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
+  const FUNDING_TX = `0x${"cd".repeat(32)}`
+  const ZERO = "0x0000000000000000000000000000000000000000" as Address
+
+  it("skips mint transfers (from = 0x0) and exhausts instead of stamping the zero address", async () => {
+    const { deps, store } = makeDeps()
+    const onFundingWalletDetected = vi.fn(async () => undefined)
+    ;(deps as { onFundingWalletDetected?: unknown }).onFundingWalletDetected =
+      onFundingWalletDetected
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 100n, txHash: TX_HASH },
+    ])
+    mocks.readFundingTransfers.mockResolvedValue([
+      { from: ZERO, amount: 1_000_000n, blockNumber: 90n, txHash: FUNDING_TX },
+    ])
+
+    await syncSipaDeposits(deps)
+
+    const record = store.records.get(SIPA_A)
+    expect(record?.fundingFromAddress).toBeUndefined()
+    expect(record?.walletAddress).toBeUndefined()
+    expect(record?.fundingScanExhausted).toBe(true)
+    expect(onFundingWalletDetected).not.toHaveBeenCalled()
+  })
+
+  it("re-anchors under a known sweep when the cursor window misses the funding transfer", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      inboxIndex: "7",
+      claimedInboxIndexes: ["7"],
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: "50000",
+      lastScanAt: 0,
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 7n, amount: 990_000n, blockNumber: 20_000n, txHash: TX_HASH },
+    ])
+    mocks.readFundingTransfers
+      .mockResolvedValueOnce([]) // cursor window: funding already below it
+      .mockResolvedValueOnce([
+        { from: FUNDER, amount: 1_000_000n, blockNumber: 19_990n, txHash: FUNDING_TX },
+      ])
+
+    await syncSipaDeposits(deps)
+
+    expect(mocks.readFundingTransfers).toHaveBeenCalledTimes(2)
+    // Second read anchored one chunk below the oldest sweep.
+    expect(mocks.readFundingTransfers.mock.calls[1].slice(3)).toEqual([10_000n, 20_000n])
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      fundingFromAddress: FUNDER,
+      fundingTxHash: FUNDING_TX,
+    })
+  })
+
+  it("exhausts a settled record whose sweeps predate every window, then never reads again", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "claimed",
+      inboxIndex: "7",
+      claimedInboxIndexes: ["7"],
+      messageSecret: SECRET_A.toString(),
+      lastScannedBlock: "50000",
+      lastScanAt: 0,
+    })
+    const { deps } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+    expect(store.records.get(SIPA_A)).toMatchObject({ fundingScanExhausted: true })
+
+    // Re-arm the slow lane and sync again: the exhausted gate skips the read.
+    mocks.readFundingTransfers.mockClear()
+    const again = store.records.get(SIPA_A) as Record<string, unknown>
+    store.records.set(SIPA_A, { ...again, lastScanAt: 0 })
+    await syncSipaDeposits(deps)
+    expect(mocks.readFundingTransfers).not.toHaveBeenCalled()
+  })
+
+  it("keeps retrying an unfunded, unsettled SIPA (no sweep, nothing to give up on)", async () => {
+    const { deps, store } = makeDeps()
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 0n, fee: 100n, sweepable: false })
+
+    await syncSipaDeposits(deps)
+
+    const record = store.records.get(SIPA_A)
+    expect(record?.fundingScanExhausted).toBeUndefined()
+    expect(record?.fundingFromAddress).toBeUndefined()
+  })
+
+  it("threads the reorg epoch and withholds the hook when the store fences the write", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_A, {
+      phase: "pendingClaim",
+      reorgEpoch: 2,
+      messageSecret: SECRET_A.toString(),
+    })
+    const patches: Record<string, unknown>[] = []
+    // Simulate the reorg-epoch fence: capture the patch, apply nothing.
+    store.upsert.mockImplementation(async (address: string, patch: Record<string, unknown>) => {
+      patches.push(patch)
+      return store.records.get(address.toLowerCase())!
+    })
+    const { deps } = makeDeps(store)
+    const onFundingWalletDetected = vi.fn(async () => undefined)
+    ;(deps as { onFundingWalletDetected?: unknown }).onFundingWalletDetected =
+      onFundingWalletDetected
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 1_000_000n, fee: 100n, sweepable: true })
+    mocks.readFundingTransfers.mockResolvedValue([
+      { from: FUNDER, amount: 1_000_000n, blockNumber: 5n, txHash: FUNDING_TX },
+    ])
+
+    await syncSipaDeposits(deps)
+
+    const attribution = patches.find((p) => p.fundingFromAddress === FUNDER)
+    expect(attribution?.reorgEpoch).toBe(2)
+    expect(onFundingWalletDetected).not.toHaveBeenCalled()
+  })
+})

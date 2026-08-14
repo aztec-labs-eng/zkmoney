@@ -207,7 +207,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
+  // Keyed by address, record derived from the live feed each render — an open
+  // modal must reflect sync-loop updates ("Detecting…" -> resolved), not a snapshot.
+  const [depositDetailAddress, setDepositDetailAddress] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
@@ -290,6 +292,13 @@ export function useActivityEntries(): ActivityEntriesState {
 
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
+
+  const depositDetail: SIPADepositRecord | null = depositDetailAddress
+    ? items.find(
+        (item): item is BridgeActivityItem & { kind: "bridge.sipaDeposit" } =>
+          item.kind === "bridge.sipaDeposit" && item.record.sipaAddress === depositDetailAddress,
+      )?.record ?? null
+    : null
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
@@ -391,7 +400,7 @@ export function useActivityEntries(): ActivityEntriesState {
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
-                onOpen={() => setDepositDetail(item.record)}
+                onOpen={() => setDepositDetailAddress(item.record.sipaAddress)}
               />
             ),
           },
@@ -408,7 +417,7 @@ export function useActivityEntries(): ActivityEntriesState {
       <>
         {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
         {depositDetail && (
-          <DepositDetailModal record={depositDetail} onClose={() => setDepositDetail(null)} />
+          <DepositDetailModal record={depositDetail} onClose={() => setDepositDetailAddress(null)} />
         )}
         {requestLinkDetail && (
           <RequestLinkDetailModal
