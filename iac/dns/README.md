@@ -4,20 +4,19 @@ Route 53 zone for a campaign environment plus the ACM certificates launch-campai
 
 ## Apply
 
+Via the per-env wrapper (`iac/scripts/tf.sh`: per-env `TF_DATA_DIR`, backend injection, `-var environment`, `AWS_PROFILE` defaulting; see the launch-campaign README):
+
 ```shell
-cd iac/dns
-terraform init \
-  -backend-config=bucket=<tfstate-bucket-in-that-account> \
-  -backend-config=key=iac/envs/<env>/dns/terraform.tfstate
-terraform apply -var environment=<env>
+./iac/scripts/tf.sh <env> dns init   # once per environment
+./iac/scripts/tf.sh <env> dns apply
 ```
 
 **Staging first-time only**: the zone already exists (created manually at tier bootstrap and already delegated), so adopt it before the first apply:
 
 ```shell
-terraform import -var environment=staging aws_route53_zone.env \
-  "$(aws route53 list-hosted-zones-by-name --dns-name staging.zk.money \
-      --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')"
+./iac/scripts/tf.sh staging dns import aws_route53_zone.env \
+  "$(AWS_PROFILE=zkmoney-staging aws route53 list-hosted-zones-by-name \
+      --dns-name staging.zk.money --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')"
 ```
 
 Certificate validation completes on its own for a delegated zone. For a **fresh, undelegated zone** (dev's bootstrap went this way) the apply **blocks on certificate validation until the zone is delegated**; while it waits, fetch the name servers in a second terminal:

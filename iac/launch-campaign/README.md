@@ -14,19 +14,18 @@ pnpm build:api-lambda    # dist-lambda/api-lambda.zip  -> api.tf
 pnpm build:push-lambda   # dist-lambda/push-lambda.zip -> lambda.tf
 ```
 
-Then run with the target account's credentials and that account's state bucket:
+Then run via the per-env wrapper (`iac/scripts/tf.sh`): it keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`, gitignored) so all environments stay initialized side by side, injects that environment's backend bucket/key on `init`, appends `-var environment=<env>`, and defaults `AWS_PROFILE` to `zkmoney-<env>`:
 
 ```shell
-cd iac/launch-campaign
-terraform init \
-  -backend-config=bucket=<tfstate-bucket-in-that-account> \
-  -backend-config=key=iac/envs/<env>/launch-campaign/terraform.tfstate
-terraform apply -var environment=<env>
+./iac/scripts/tf.sh <env> launch-campaign init   # once per environment
+./iac/scripts/tf.sh <env> launch-campaign apply
 ```
+
+(Raw `terraform` still works with the `-backend-config` flags in `main.tf`'s header, at the cost of re-running `init` on every environment switch.)
 
 The API's custom domain (the origin the Vercel rewrite targets) is driven by `api_domain`. Dev and staging need no flags: the domain defaults to `api.launch.<env>.zk.money`, and the certificate and the Route 53 alias record's zone are looked up from the account (`iac/dns` provisions both, so apply it first; `-var api_domain=""` opts out before that, leaving just the execute-api endpoint). Prod, until its domains are decided and added to the defaults, passes `-var api_domain=...` and `-var api_certificate_arn=<ACM cert ARN covering it>` (requested and DNS-validated out-of-band, like access keys) and points the domain's CNAME at the `api_custom_domain_target` output. Without `api_domain` the API still serves on its execute-api endpoint (`api_endpoint` output) for smoke tests. Redeploying API code is rebuilding the zip and re-applying: the source hash triggers the function update.
 
-Switching environments means re-running `init` against the other backend (or using per-env `TF_DATA_DIR`s, like the deployment root does).
+Switching environments is just running the wrapper with the other environment name; no re-init needed once each has been initialized.
 
 ## What it creates
 
