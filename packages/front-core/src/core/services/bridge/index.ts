@@ -11,6 +11,9 @@ export type {
   WithdrawalRecord,
 } from "./types"
 
+export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
+export type { WithdrawalStep } from "./withdrawalSteps"
+
 export {
   WithdrawalTrackingService,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
