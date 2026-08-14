@@ -2193,6 +2193,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         // claimFpc alone gets 120s for an L1→L2 message, which testnet does not
         // reliably make, so its funding times out while D1/D3/D4 succeed.
         bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
+        // Skim refuels are the funding path past bootstrap, so testnet+ gets a deliberately
+        // small float: it drains within hours of real use, which is what exercises the refuel
+        // race on staging. The threshold sits under the float so deploy reruns skip instead of
+        // stacking 20 FJ each run, and re-fund only a drained instance. Sandbox keeps the fat
+        // defaults — its e2e suites spend from the deployed FPC and have no skim pool to
+        // refuel from.
+        ...(network === Network.SANDBOX
+          ? {}
+          : { feeJuiceAmount: 20n * 10n ** 18n, minBalanceThreshold: 10n * 10n ** 18n }),
       })
       return { address: fpc.address }
     },
