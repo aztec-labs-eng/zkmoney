@@ -31,11 +31,10 @@ export interface PushEnv {
   vapidPrivateKey: string | undefined
   vapidSubject: string
   /** SQS queue for broadcast dispatch (staging/production; iac/launch-campaign provisions it).
-   * Unset = the broadcast CLI sends directly and blocks until done (dev). */
+   * Unset = the broadcast CLI sends directly and blocks until done (dev). Credentials come from
+   * the ambient AWS chain (SSO profile, standard AWS_* env vars, or the Lambda role). */
   sqsQueueUrl: string | undefined
   sqsRegion: string | undefined
-  sqsAccessKeyId: string | undefined
-  sqsSecretAccessKey: string | undefined
 }
 
 export interface ServerEnv {
@@ -75,8 +74,6 @@ export function loadPushEnv(env: NodeJS.ProcessEnv = process.env): PushEnv {
     vapidSubject: env.VAPID_SUBJECT?.trim() || "mailto:hello@zk.money",
     sqsQueueUrl: env.PUSH_SQS_QUEUE_URL?.trim() || undefined,
     sqsRegion: env.PUSH_SQS_REGION?.trim() || undefined,
-    sqsAccessKeyId: env.PUSH_SQS_ACCESS_KEY_ID?.trim() || undefined,
-    sqsSecretAccessKey: env.PUSH_SQS_SECRET_ACCESS_KEY?.trim() || undefined,
   }
 }
 

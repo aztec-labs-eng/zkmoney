@@ -58,13 +58,7 @@ export interface PushQueue {
 export function createSqsPushQueue(env: PushEnv): PushQueue {
   const queueUrl = env.sqsQueueUrl
   if (!queueUrl) throw new Error("PUSH_SQS_QUEUE_URL is not configured")
-  const client = new SQSClient({
-    region: env.sqsRegion,
-    credentials:
-      env.sqsAccessKeyId && env.sqsSecretAccessKey
-        ? { accessKeyId: env.sqsAccessKeyId, secretAccessKey: env.sqsSecretAccessKey }
-        : undefined,
-  })
+  const client = new SQSClient({ region: env.sqsRegion })
   return {
     async enqueue(entries) {
       const messageIds = new Map<string, string>()

@@ -1,5 +1,7 @@
-// Push the deployed API's Secrets Manager secret from a local dotenv file, then recycle the
-// Lambda so warm environments stop serving the old values. Non-interactive; credentials come
+// Push the deployed secrets from a local dotenv file, then recycle the Lambdas so warm
+// environments stop serving the old values. Two secrets are covered: the API's
+// (launch-campaign-api-<env>, the whole file minus local-only keys) and the push worker's
+// (launch-campaign-push-<env>, just the delivery subset). Non-interactive; credentials come
 // from the ambient chain:
 //   AWS_PROFILE=zkmoney-dev pnpm secrets:push dev
 // The file defaults to .env.secrets.<env> (gitignored). Keep it separate from the local-dev
@@ -11,9 +13,12 @@ import { parseEnv } from "node:util"
 import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda"
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
 
-// Never part of the deployed secret: the Lambda role covers S3, SQLite and VITE_* are
-// local-only, and PUSH_SQS_* belongs to the broadcast CLI / worker env.
+// Never part of any deployed secret: the Lambda roles cover S3/SQS, SQLite and VITE_* are
+// local-only, and PUSH_SQS_* is broadcast-CLI config.
 const DROP = [/^OG_IMAGE_S3_ACCESS_KEY_/, /^SQLITE_PATH$/, /^VITE_/, /^PUSH_SQS_/]
+
+// What the push worker reads (push-lambda.ts); everything else stays API-only.
+const WORKER_KEYS = ["DATABASE_URL", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "DEBUG"]
 
 const [env = "dev", file = `.env.secrets.${env}`] = process.argv.slice(2)
 if (!["dev", "staging", "prod"].includes(env)) {
@@ -25,27 +30,38 @@ const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))
 for (const key of dropped) delete values[key]
 
-const name = `launch-campaign-api-${env}`
 const region = process.env.AWS_REGION ?? "eu-west-2"
-const keys = Object.keys(values)
-if (keys.length === 0) {
-  console.error(`${file} parsed to zero keys; refusing to overwrite ${name}`)
+if (Object.keys(values).length === 0) {
+  console.error(`${file} parsed to zero keys; refusing to overwrite the secrets`)
   process.exit(1)
 }
+if (dropped.length > 0) console.log(`dropped local-only keys: ${dropped.join(", ")}`)
 
 const secrets = new SecretsManagerClient({ region })
-const put = await secrets.send(
-  new PutSecretValueCommand({ SecretId: name, SecretString: JSON.stringify(values) }),
-)
-console.log(`${name}: ${keys.length} keys (${keys.join(", ")})`)
-if (dropped.length > 0) console.log(`dropped local-only keys: ${dropped.join(", ")}`)
-console.log(`secret version ${put.VersionId}`)
-
 const lambda = new LambdaClient({ region })
-await lambda.send(
-  new UpdateFunctionConfigurationCommand({
-    FunctionName: name,
-    Description: `secrets update ${new Date().toISOString()}`,
-  }),
+
+async function push(secretId: string, functionName: string, payload: Record<string, string>) {
+  const keys = Object.keys(payload)
+  const put = await secrets.send(
+    new PutSecretValueCommand({ SecretId: secretId, SecretString: JSON.stringify(payload) }),
+  )
+  console.log(`${secretId}: ${keys.length} keys (${keys.join(", ")}) -> version ${put.VersionId}`)
+  await lambda.send(
+    new UpdateFunctionConfigurationCommand({
+      FunctionName: functionName,
+      Description: `secrets update ${new Date().toISOString()}`,
+    }),
+  )
+  console.log(`${functionName}: environments recycling; next invoke cold-starts on the new secret`)
+}
+
+await push(`launch-campaign-api-${env}`, `launch-campaign-api-${env}`, values)
+
+const workerValues = Object.fromEntries(
+  WORKER_KEYS.filter((key) => values[key] !== undefined).map((key) => [key, values[key]]),
 )
-console.log(`${name}: environments recycling; next invoke cold-starts on the new secret`)
+if (Object.keys(workerValues).length > 0) {
+  await push(`launch-campaign-push-${env}`, `launch-campaign-push-worker-${env}`, workerValues)
+} else {
+  console.log(`no worker keys (${WORKER_KEYS.join(", ")}) in ${file}; push secret left untouched`)
+}

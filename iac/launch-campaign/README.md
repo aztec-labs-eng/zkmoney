@@ -33,8 +33,8 @@ Switching environments means re-running `init` against the other backend (or usi
 - `launch-campaign-api-<env>` Lambda (`api.tf`): the whole campaign backend (`src/api/lambda.ts`, Node 22) behind an API Gateway HTTP API with payload v2 and a `$default` route/stage, access-logged to CloudWatch. Its role is least-privilege: its own log group, `kms:Encrypt`/`kms:Decrypt` on the campaign key, `GetSecretValue` on the campaign secret, OG-bucket read/write, and async self-invocation (off-request OG card generation). Plus the `alias/launch-campaign-api-<env>` KMS CMK (rotation enabled; encrypts the X OAuth tokens at rest) and the `launch-campaign-api-<env>` Secrets Manager secret.
 - `zkmoney-launch-campaign-og-<env>` bucket, BucketOwnerEnforced, ACLs blocked. Objects under `og/*` are public-read via bucket policy: link previews (Slack, iMessage, X) fetch `og:image` unauthenticated.
 - `launch-campaign-og-writer-<env>` IAM user with `GetObject`/`PutObject` on `og/*` and `ListBucket` (so a missing-key `HeadObject` answers 404, which the app's exists-check requires). The deployed API writes with its Lambda role instead; the user is for writers outside AWS.
-- `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for the broadcast CLI and the dev drain.
-- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its env (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) is set out-of-band via `aws lambda update-function-configuration` so no secret enters TF state (`ignore_changes` keeps applies from wiping it).
+- `zkmoney-launch-campaign-push-<env>` SQS queue (long polling, 60s visibility timeout) with a DLQ redrive after 5 receives, plus the `launch-campaign-push-<env>` IAM user (send + receive + delete) for out-of-AWS senders that need static credentials; the broadcast CLI and dev drain otherwise use the ambient credential chain.
+- `launch-campaign-push-worker-<env>` Lambda + SQS event source mapping: the serverless queue consumer (batch size 10, `ReportBatchItemFailures`, max concurrency 5). Its config (`DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) comes from the `launch-campaign-push-<env>` Secrets Manager secret, merged into its env on cold start exactly like the API's; Terraform sets only `CAMPAIGN_SECRETS_ARN`, so no secret enters TF state.
 
 ## The API secret
 
@@ -45,7 +45,7 @@ aws secretsmanager put-secret-value \
   --secret-id launch-campaign-api-<env> --secret-string file://secrets.json
 ```
 
-Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up).
+Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up). The same run also fills the worker's `launch-campaign-push-<env>` secret with the delivery subset (`DATABASE_URL`, the VAPID triple, `DEBUG`) and recycles the worker.
 
 Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, `OG_IMAGE_PUBLIC_BASE_URL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
 
@@ -65,7 +65,6 @@ Access keys are deliberately not managed here (they would land in TF state). Cre
 
 ```shell
 aws iam create-access-key --user-name launch-campaign-og-writer-<env>
-aws iam create-access-key --user-name launch-campaign-push-<env>
 ```
 
 | Env var                         | Value                                           |
@@ -77,7 +76,5 @@ aws iam create-access-key --user-name launch-campaign-push-<env>
 | `OG_IMAGE_PUBLIC_BASE_URL`      | optional; only to front the bucket (CloudFront) |
 | `PUSH_SQS_QUEUE_URL`            | `push_queue_url` output                         |
 | `PUSH_SQS_REGION`               | `bucket_region` output                          |
-| `PUSH_SQS_ACCESS_KEY_ID`        | from `create-access-key` on `push_user_name`    |
-| `PUSH_SQS_SECRET_ACCESS_KEY`    | from `create-access-key` on `push_user_name`    |
 
-The `PUSH_SQS_*` set feeds the broadcast CLI and worker (`pnpm push:broadcast` / `pnpm push:worker`), wherever those run.
+The `PUSH_SQS_*` pair feeds the broadcast CLI and worker (`pnpm push:broadcast` / `pnpm push:worker`), wherever those run. Their AWS credentials come from the ambient chain: an SSO profile locally, or standard `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` on hosts that need a static key (mint one on the `push_user_name` IAM user with `create-access-key`).

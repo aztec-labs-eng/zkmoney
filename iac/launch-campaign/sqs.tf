@@ -21,10 +21,9 @@ resource "aws_sqs_queue" "push" {
   })
 }
 
-# Both the broadcaster (send) and the worker (receive/delete) run with this user's credentials
-# (PUSH_SQS_ACCESS_KEY_ID / PUSH_SQS_SECRET_ACCESS_KEY). Keys are created out-of-band, like the
-# OG writer's:
-#   aws iam create-access-key --user-name launch-campaign-push-<env>
+# Principal for out-of-AWS broadcasters/drainers that need static credentials (standard AWS env
+# vars; keys created out-of-band like the OG writer's). The CLI otherwise uses whatever the
+# ambient credential chain provides (SSO locally).
 resource "aws_iam_user" "push" {
   name = "launch-campaign-push-${var.environment}"
 }

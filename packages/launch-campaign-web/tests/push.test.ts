@@ -187,8 +187,6 @@ describe("direct dispatch (dev)", () => {
     vapidSubject: "mailto:test@zk.money",
     sqsQueueUrl: undefined,
     sqsRegion: undefined,
-    sqsAccessKeyId: undefined,
-    sqsSecretAccessKey: undefined,
   }
 
   it("sends, marks the row, and is idempotent on a second run", async () => {
@@ -288,8 +286,6 @@ describe("worker queue processing", () => {
     vapidSubject: "mailto:test@zk.money",
     sqsQueueUrl: "https://sqs.example/queue",
     sqsRegion: "eu-west-2",
-    sqsAccessKeyId: undefined,
-    sqsSecretAccessKey: undefined,
   }
 
   it("delivers and deletes settled messages, keeps transient ones for redelivery", async () => {

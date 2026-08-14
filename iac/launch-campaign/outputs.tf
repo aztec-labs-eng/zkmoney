@@ -24,12 +24,12 @@ output "push_queue_url" {
 }
 
 output "push_user_name" {
-  description = "IAM user whose access key feeds PUSH_SQS_ACCESS_KEY_ID / PUSH_SQS_SECRET_ACCESS_KEY (create the key out-of-band)."
+  description = "IAM user for out-of-AWS senders needing static credentials (standard AWS env vars; create the key out-of-band). Local runs use the ambient chain instead."
   value       = aws_iam_user.push.name
 }
 
 output "push_lambda_name" {
-  description = "The serverless queue consumer; set its env (DATABASE_URL, VAPID_*) out-of-band via update-function-configuration."
+  description = "The serverless queue consumer; config comes from the launch-campaign-push-<env> secret (fill it like the API's, or pnpm secrets:push covers both)."
   value       = aws_lambda_function.push_worker.function_name
 }
 

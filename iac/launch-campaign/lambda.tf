@@ -10,6 +10,14 @@ locals {
   push_lambda_zip = "${path.module}/../../packages/launch-campaign-web/dist-lambda/push-lambda.zip"
 }
 
+# The worker's static config as one JSON document, same cold-start merge as the API's secret
+# (api.tf): filled out-of-band so no secret enters TF state. Keys: DATABASE_URL,
+# VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (optionally DEBUG). `pnpm secrets:push`
+# fills it alongside the API's.
+resource "aws_secretsmanager_secret" "push_worker" {
+  name = "launch-campaign-push-${var.environment}"
+}
+
 resource "aws_iam_role" "push_lambda" {
   name = "launch-campaign-push-lambda-${var.environment}"
   assume_role_policy = jsonencode({
@@ -38,6 +46,11 @@ resource "aws_iam_role_policy" "push_lambda" {
         Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "arn:aws:logs:*:*:*"
       },
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = aws_secretsmanager_secret.push_worker.arn
+      },
     ]
   })
 }
@@ -54,12 +67,10 @@ resource "aws_lambda_function" "push_worker" {
   timeout     = 30
   memory_size = 256
 
-  # Secrets (DATABASE_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT) are set
-  # out-of-band and never enter TF state:
-  #   aws lambda update-function-configuration \
-  #     --function-name launch-campaign-push-worker-<env> --environment 'Variables={...}'
-  lifecycle {
-    ignore_changes = [environment]
+  environment {
+    variables = {
+      CAMPAIGN_SECRETS_ARN = aws_secretsmanager_secret.push_worker.arn
+    }
   }
 }
 
