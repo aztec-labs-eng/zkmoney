@@ -3,6 +3,7 @@ import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { ContactRow, Transaction } from "@obsidion/front-core"
 import {
   buildActivityRows,
+  depositAttribution,
   linkFragmentOf,
   mergePaylinkLiveStatus,
 } from "../src/ui/screens/activityView"
@@ -213,5 +214,41 @@ describe("paylink detail helpers", () => {
     expect(mergePaylinkLiveStatus("migrated", "claimed")).toBe("migrated")
     expect(mergePaylinkLiveStatus("expired", "unclaimed")).toBe("expired")
     expect(mergePaylinkLiveStatus("expired", "claimed")).toBe("claimed")
+  })
+})
+
+describe("depositAttribution", () => {
+  const base = {
+    sipaAddress: "0xdead",
+    recipientL2Address: "0xaa",
+    messageSecret: "0x1",
+    recipientHash: "0x2",
+    recoveryAddress: "0x3",
+    l1ChainId: 11155111,
+    amount: "25",
+    tokenSymbol: "BOLD",
+    phase: "claimed" as const,
+    startTime: 1,
+  }
+
+  it("prefers the on-chain Transfer sender over the session wallet", () => {
+    expect(
+      depositAttribution({
+        ...base,
+        fundingFromAddress: "0x1111111111111111111111111111111111111111",
+        fundingTxHash: `0x${"ab".repeat(32)}`,
+        walletAddress: "0x2222222222222222222222222222222222222222",
+      } as never),
+    ).toEqual({
+      funder: "0x1111111111111111111111111111111111111111",
+      fundingTxHash: `0x${"ab".repeat(32)}`,
+    })
+  })
+
+  it("falls back to the session wallet when the Transfer has not been read yet", () => {
+    expect(depositAttribution({ ...base, walletAddress: "0x22" } as never)).toEqual({
+      funder: "0x22",
+      fundingTxHash: undefined,
+    })
   })
 })
