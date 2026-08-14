@@ -1,9 +1,9 @@
 # CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push new Lambda code
-# (deploy-launch-campaign.yml's deploy-backend-dev job). Code-only on purpose: the role can update
-# and invoke the two functions and nothing else, so CI never touches Terraform state; infra
-# changes stay operator-applied through tf.sh. Dev's role trusts pull_request runs (the
-# launch-campaign-deploy-dev label gates the job); staging's trusts only pushes to next and no workflow
-# uses it yet. Prod has no role.
+# (deploy-launch-campaign.yml's deploy-backend-dev / deploy-backend-staging jobs). Code-only on
+# purpose: the role can update and invoke the two functions and nothing else, so CI never touches
+# Terraform state; infra changes stay operator-applied through tf.sh. Dev's role trusts
+# pull_request runs (the launch-campaign-deploy-dev label gates the job); staging's trusts only
+# pushes to next. Prod has no role.
 
 locals {
   ci_deploy_enabled = contains(["dev", "staging"], var.environment)

@@ -137,6 +137,8 @@ cd -
 
 Pulls the staging env, builds, deploys `--prebuilt --target=staging`, and aliases the deployment to `launch.staging.zk.money`.
 
+After the branch is merged, this whole step (plus Lambda code + migrations) runs from CI on every push to `next` that touches the campaign paths (`deploy-launch-campaign.yml`; needs the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret pointed at the `ci_deploy_role_arn` output). The manual command remains the escape hatch.
+
 ## 10. Smoke test
 
 Open https://launch.staging.zk.money (expect the basic-auth gate), complete a Sign in with X round trip, and check the invite card URL points at https://cdn.launch.staging.zk.money. API logs, if anything misbehaves:

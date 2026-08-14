@@ -7,7 +7,10 @@ name: Deploy Launch Campaign (Vercel)
 # triggers deploys without being a Vercel team member.
 #
 #   - push to `main`           -> production slot
-#   - push to `next`           -> `staging` custom environment
+#   - push to `next`           -> `staging` custom environment, preceded by
+#                                 deploy-backend-staging (code-only AWS deploy
+#                                 of the staging Lambdas + migrations) and
+#                                 aliased to launch.staging.zk.money
 #   - PRs touching these paths -> preview slot, from ready_for_review (drafts
 #                                 and fork PRs deploy nothing)
 #   - `vercel-deploy` label    -> opts a draft PR into previews; re-adding the
@@ -87,6 +90,8 @@ env:
   # to DEV_ALIAS_DOMAIN (must be attached to the Vercel project). "" disables.
   DEV_ALIAS_LABEL: launch-campaign-deploy-dev
   DEV_ALIAS_DOMAIN: launch.dev.zk.money
+  # Staging deploys (push to next) are aliased here; "" disables.
+  STAGING_ALIAS_DOMAIN: launch.staging.zk.money
   # Reporting toggles ("true"/"false").
   GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
   PR_DESCRIPTION_ALIAS: "true" # append the stable alias to the PR description once
@@ -168,11 +173,68 @@ jobs:
             echo "::error::lcw.db-migrate failed (see payload above)"; exit 1
           fi
 
+  # The staging twin: code-only AWS deploy of the staging tier's Lambdas on every push to next
+  # that touches the campaign paths. Deliberately a separate job with its environment and secret
+  # literal rather than a ternary over the dev job's, mirroring deploy-infra's convention. The
+  # role's OIDC trust only matches refs/heads/next, so no other ref can assume it.
+  deploy-backend-staging:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC assume of the CI deploy role
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Lambda bundles
+        run: |
+          pnpm --filter "$PKG_NAME" build:api-lambda
+          pnpm --filter "$PKG_NAME" build:push-lambda
+
+      - name: Assume the staging deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING }}
+          aws-region: eu-west-2
+
+      - name: Update Lambda code
+        run: |
+          aws lambda update-function-code --function-name launch-campaign-api-staging \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name launch-campaign-push-worker-staging \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name launch-campaign-api-staging
+          aws lambda wait function-updated --function-name launch-campaign-push-worker-staging
+
+      # The migrate invoke task applies the zip's bundled migration files with the DATABASE_URL
+      # from the campaign secret, so it must run after the code update above.
+      - name: Run database migrations
+        run: |
+          aws lambda invoke --function-name launch-campaign-api-staging \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
+          cat migrate-out.json; echo
+          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
+            echo "::error::lcw.db-migrate failed (see payload above)"; exit 1
+          fi
+
   deploy:
     runs-on: ubuntu-latest
-    # Ordered after the backend deploy when that runs (label present), so the aliased front end
-    # never outruns the dev API; skipped backend (no label, push events) lets this proceed alone.
-    needs: deploy-backend-dev
+    # Ordered after whichever backend deploy runs (dev on labeled PRs, staging on pushes to
+    # next), so the aliased front end never outruns its API; skipped backends let this proceed.
+    needs: [deploy-backend-dev, deploy-backend-staging]
     env:
       # main hits the production slot, next hits the `staging` custom
       # environment; PRs and any other ref preview. The dispatch `production`
@@ -192,6 +254,8 @@ jobs:
     if: >-
       !cancelled() && (needs.deploy-backend-dev.result == 'success' ||
       needs.deploy-backend-dev.result == 'skipped') &&
+      (needs.deploy-backend-staging.result == 'success' ||
+      needs.deploy-backend-staging.result == 'skipped') &&
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name ==
       github.repository && (github.event.action != 'labeled' || github.event.label.name ==
       'vercel-deploy' || github.event.label.name == 'launch-campaign-deploy-dev') &&
@@ -288,6 +352,13 @@ jobs:
              [ "${{ contains(github.event.pull_request.labels.*.name, env.DEV_ALIAS_LABEL) }}" = "true" ]; then
             vercel alias set "$DEPLOY_URL" "$DEV_ALIAS_DOMAIN" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
             echo "dev tier: aliased to https://$DEV_ALIAS_DOMAIN"
+          fi
+
+          # Staging deploys carry the staging domain (custom environments of a Git-less project
+          # get no automatic domain assignment, so the alias is the only pointer).
+          if [ "$SLOT" = "staging" ] && [ -n "$STAGING_ALIAS_DOMAIN" ]; then
+            vercel alias set "$DEPLOY_URL" "$STAGING_ALIAS_DOMAIN" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
+            echo "staging: aliased to https://$STAGING_ALIAS_DOMAIN"
           fi
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates
