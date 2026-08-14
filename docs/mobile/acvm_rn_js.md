@@ -194,7 +194,9 @@ Requires:
 
 ## Version Bump / Migration Guide
 
-When upgrading to a new Aztec SDK version, follow these steps.
+When upgrading to a new Aztec SDK version, follow these steps. This guide targets the current v5
+crate under `native/rust-v5`; `native/rust` is the frozen v4 compatibility tree and must not be
+changed by a v5 bump. See [generations.md](generations.md).
 
 ### 1. Resolve the exact Noir commit
 
@@ -204,7 +206,7 @@ and the submodule can point to different commits with incompatible serialization
 
 ### 2. Update `Cargo.toml`
 
-**File:** `native/rust/Cargo.toml`
+**File:** `native/rust-v5/Cargo.toml`
 
 Update all noir git dependencies to the **commit hash** from step 1:
 
@@ -231,7 +233,7 @@ Typically only `keccak` needs pinning.
 ### 4. Regenerate `Cargo.lock`
 
 ```bash
-cd native/rust
+cd native/rust-v5
 rm Cargo.lock
 cargo generate-lockfile
 cargo check
@@ -270,4 +272,3 @@ pnpm build:native   # builds ios_sim + ios + creates XCFramework
 | Noir commit    | `c57152f91260ecdb9faad4efc20abb14b6d2ece7`  | Submodule at v5.0.1, NOT the tag |
 | Noir label     | 1.0.0-beta.22                              | Informational only             |
 | acvmrn crate   | 5.0.1                                      | Follows SDK version            |
-
