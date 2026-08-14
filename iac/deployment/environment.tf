@@ -47,7 +47,8 @@ module "backend_tier" {
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
   # origin_read_timeout; null = core-backend default (60).
   alb_idle_timeout_seconds = var.environment == "prod" ? 180 : null
-  # No build cache on prod — its images are from-scratch, deterministic.
+  # Staging already owns the mutable buildx cache repository. Prod has no cache resource; its
+  # published fact uses the explicit NONE sentinel instead (see ssm-facts.tf).
   create_buildcache_repo = var.environment == "prod" ? false : true
 
   # Staging trusts the CloudFront prefix list alone; prod additionally locks the ALB to its own
@@ -68,20 +69,17 @@ module "backend_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # jwk-cron deferred from the initial prod launch — re-enable per iac/docs/prod-deploy-runbook.md.
-  # zkmoney-api / paylink not mirrored to prod yet; config-service off on both (staging flipped
-  # to false on next).
-  enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
-  enable_zkmoney_api    = var.environment == "prod" ? false : true
-  enable_paylink        = var.environment == "prod" ? false : true
+  # The application shape is the same in both tiers. Tier differences above tune capacity,
+  # credentials, networking, and existing-resource adoption rather than removing services.
+  enable_oidc_jwk_cron  = true
+  enable_zkmoney_api    = true
+  enable_paylink        = true
   enable_config_service = false
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
-  # Prod tracks; staging pins until the first CI roll registers the renamed (ex-email-registry)
-  # family — flip staging's branch to true after that roll.
-  oidc_jwk_cron_track_deployed_image = coalesce(
-    var.oidc_jwk_cron_track_deployed_image, var.environment == "prod" ? true : false
-  )
+  # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
+  # tiers until the first CI roll registers a revision; an operator can then opt into tracking.
+  oidc_jwk_cron_track_deployed_image = coalesce(var.oidc_jwk_cron_track_deployed_image, false)
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image

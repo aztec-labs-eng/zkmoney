@@ -54,3 +54,14 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "max_session_duration" {
+  description = "Seconds a session from this role lasts. Raise it only where one credential set must outlive a whole sequence — a contracts deploy runs deploy → publish → record and cannot re-authenticate part-way. AWS default 3600, max 43200."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.max_session_duration >= 3600 && var.max_session_duration <= 43200
+    error_message = "max_session_duration must be between 3600 and 43200 seconds."
+  }
+}
