@@ -1,31 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { ContactStorage, type IStorageAdapter } from "@obsidion/front-core"
-
-vi.mock("../../../src/platform/adapters", () => ({
-  asyncStorageAdapter: {},
-}))
+import { ContactStorage } from "@obsidion/front-core"
 
 import { upsertDepositL1WalletContact } from "../../../src/platform/bridge/l1WalletContacts"
-
-class InMemoryStorage implements IStorageAdapter {
-  private store = new Map<string, string>()
-
-  async getItem(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null
-  }
-
-  async setItem(key: string, value: string): Promise<void> {
-    this.store.set(key, value)
-  }
-
-  async removeItem(key: string): Promise<void> {
-    this.store.delete(key)
-  }
-
-  async clear(): Promise<void> {
-    this.store.clear()
-  }
-}
+import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
 

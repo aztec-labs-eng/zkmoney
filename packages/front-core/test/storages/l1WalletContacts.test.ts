@@ -2,37 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   ContactStorage,
+  updateSavedL1WalletContact,
   upsertDepositL1WalletContact,
   upsertSavedL1WalletContact,
-  type IStorageAdapter,
 } from "../../src/index.js"
-
-class InMemoryStorage implements IStorageAdapter {
-  private store = new Map<string, string>()
-
-  async getItem(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null
-  }
-
-  async setItem(key: string, value: string): Promise<void> {
-    this.store.set(key, value)
-  }
-
-  async removeItem(key: string): Promise<void> {
-    this.store.delete(key)
-  }
-
-  async clear(): Promise<void> {
-    this.store.clear()
-  }
-}
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const ADDR = "0xabcdef0123456789abcdef0123456789abcdef01"
 const ZERO = "0x0000000000000000000000000000000000000000"
 
 beforeEach(() => {
   ContactStorage.resetForTests()
-  ContactStorage.get(new InMemoryStorage())
+  ContactStorage.get(new InMemoryStorageAdapter())
 })
 
 describe("upsertDepositL1WalletContact", () => {
@@ -126,6 +107,50 @@ describe("upsertSavedL1WalletContact", () => {
 
   it("skips the zero address", async () => {
     await upsertSavedL1WalletContact({ address: ZERO, name: "Faucet" })
+    expect(await ContactStorage.get().getEntries()).toEqual([])
+  })
+})
+
+describe("updateSavedL1WalletContact", () => {
+  it("rewrites the label in place without changing the address", async () => {
+    await upsertSavedL1WalletContact({ address: ADDR, name: "Old label" })
+
+    const updated = await updateSavedL1WalletContact({
+      originalAddress: ADDR,
+      provider: "manual",
+      address: ADDR,
+      name: "Cold wallet",
+    })
+
+    expect(updated).toMatchObject({ name: "Cold wallet", address: ADDR })
+    const entries = await ContactStorage.get().getEntries()
+    expect(entries).toHaveLength(1)
+    expect(entries[0].name).toBe("Cold wallet")
+  })
+
+  it("clears an empty name back to External Wallet", async () => {
+    await upsertSavedL1WalletContact({ address: ADDR, name: "Cold wallet" })
+
+    const updated = await updateSavedL1WalletContact({
+      originalAddress: ADDR,
+      provider: "manual",
+      address: ADDR,
+      name: "  ",
+    })
+
+    expect(updated.name).toBe("External Wallet")
+    expect(updated.l1Wallet?.userLabeled).toBeUndefined()
+  })
+
+  it("throws for a mint (zero-address) instead of writing", async () => {
+    await expect(
+      updateSavedL1WalletContact({
+        originalAddress: ZERO,
+        provider: "manual",
+        address: ZERO,
+        name: "Faucet",
+      }),
+    ).rejects.toThrow("Invalid address")
     expect(await ContactStorage.get().getEntries()).toEqual([])
   })
 })

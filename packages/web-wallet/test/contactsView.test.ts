@@ -8,7 +8,6 @@ import {
   inlinePanelState,
   l1AliasDraft,
   l1ContactHeader,
-  recipientPickerPath,
   removeIdentityOf,
   shouldResolveInline,
 } from "../src/features/contacts/contactsView"
@@ -150,16 +149,6 @@ describe("findContactEntry / addressKindLabel", () => {
     expect(l1AliasDraft(l1)).toBe("Cold wallet")
     expect(l1AliasDraft({ ...l1, name: "External Wallet" })).toBe("")
     expect(l1AliasDraft({ ...l1, name: "  " })).toBe("")
-  })
-})
-
-describe("recipientPickerPath", () => {
-  it("routes L1 ids to contact detail and L2 ids to the pay rail", () => {
-    expect(recipientPickerPath("l1:rainbow:0xabc", "ethereum-l1", "send")).toBe(
-      "/contacts/l1%3Arainbow%3A0xabc",
-    )
-    expect(recipientPickerPath("alice", "aztec-l2", "send")).toBe("/contacts/alice/send")
-    expect(recipientPickerPath("alice", "aztec-l2", "request")).toBe("/contacts/alice/request")
   })
 })
 

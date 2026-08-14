@@ -7,6 +7,7 @@ import {
   getActiveNetworkId,
   globalEventEmitter,
   resolveAssetConstants,
+  updateSavedL1WalletContact,
   useAssetContext,
   type ChatMessage,
   type Contact,
@@ -47,7 +48,6 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import { renameL1WalletContact } from "./l1WalletContacts"
 import { declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 
@@ -144,9 +144,10 @@ export function ContactDetailScreen() {
     if (!entry || savingAlias) return
     setSavingAlias(true)
     try {
-      const updated = await renameL1WalletContact({
-        address: entry.address,
+      const updated = await updateSavedL1WalletContact({
+        originalAddress: entry.address,
         provider: entry.l1Wallet?.provider ?? "unknown",
+        address: entry.address,
         name: alias,
       })
       setEntry(updated)

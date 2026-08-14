@@ -29,7 +29,6 @@ import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack } from "../../ui/hooks"
-import { withdrawPrefillFromState } from "./withdrawNav"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
@@ -70,11 +69,11 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
-  const prefill = withdrawPrefillFromState(location.state)
-  const [recipient, setRecipient] = useState(prefill?.recipient ?? "")
+  // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
+  const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
+  const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
-  const recipientAlias = prefill?.alias
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -123,12 +122,12 @@ export function WithdrawScreen() {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
+      // Carry the contact's alias through only if the recipient wasn't edited; storage
+      // normalizes empty/placeholder names.
       void upsertSavedL1WalletContact({
         address: getAddress(recipient),
         name:
-          prefill?.recipient && recipient.toLowerCase() === prefill.recipient.toLowerCase()
-            ? recipientAlias
-            : undefined,
+          recipient.toLowerCase() === prefill.recipient?.toLowerCase() ? prefill.alias : undefined,
       })
       setPhase("success")
     } catch (e) {

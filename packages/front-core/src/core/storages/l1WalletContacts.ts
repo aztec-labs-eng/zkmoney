@@ -3,10 +3,9 @@ import { isAddress, type Address } from "viem"
 import { logger } from "src/utils/logger"
 import { isZeroAddress } from "src/utils/validate"
 
-import { ContactStorage } from "./ContactStorage.js"
+import { ContactStorage, L1_PLACEHOLDER_NAME, isUserLabel, type Contact } from "./ContactStorage.js"
 
 const UNKNOWN_PROVIDER = "unknown"
-const L1_PLACEHOLDER_NAME = "External Wallet"
 
 export interface UpsertDepositL1WalletContactParams {
   address: string
@@ -66,7 +65,8 @@ export async function upsertSavedL1WalletContact({
 }: UpsertSavedL1WalletContactParams): Promise<void> {
   if (!isAddress(address) || isZeroAddress(address)) return
 
-  const displayName = name?.trim() ? name.trim() : L1_PLACEHOLDER_NAME
+  const labeled = isUserLabel(name)
+  const displayName = labeled ? name!.trim() : L1_PLACEHOLDER_NAME
 
   try {
     await ContactStorage.get().upsertL1WalletContact({
@@ -75,10 +75,43 @@ export async function upsertSavedL1WalletContact({
       provider: "manual",
       walletName: displayName,
       provenance: "saved-recipient",
-      userLabeled: displayName !== L1_PLACEHOLDER_NAME ? true : undefined,
+      userLabeled: labeled || undefined,
       lastUsedAt: lastUsedAt ?? Date.now(),
     })
   } catch (err) {
     logger.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
   }
+}
+
+export interface UpdateSavedL1WalletContactParams {
+  /** Identity of the row being edited. */
+  originalAddress: string
+  provider: string
+  /** New values. An empty/placeholder name clears back to "External Wallet". */
+  address: string
+  name?: string | null
+}
+
+/**
+ * User edit of an L1 wallet row (label and/or address). ContactStorage records
+ * replaced addresses so the old address stops surfacing under "Recent", and
+ * creates a saved-recipient row when the edited row was deposit-history-only.
+ * Unlike the upsert helpers this THROWS on failure (invalid address, address
+ * collision) so the caller can surface the error.
+ */
+export async function updateSavedL1WalletContact({
+  originalAddress,
+  provider,
+  address,
+  name,
+}: UpdateSavedL1WalletContactParams): Promise<Contact> {
+  if (!isAddress(address) || isZeroAddress(address)) {
+    throw new Error("Invalid address")
+  }
+  return ContactStorage.get().updateL1WalletContact({
+    originalAddress,
+    provider,
+    address,
+    name: name ?? "",
+  })
 }

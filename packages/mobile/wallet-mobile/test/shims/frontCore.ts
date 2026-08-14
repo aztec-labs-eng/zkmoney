@@ -9,10 +9,12 @@ export type { IStorageAdapter } from "../../../../front-core/src/core/storages/a
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
 export {
+  updateSavedL1WalletContact,
   upsertDepositL1WalletContact,
   upsertSavedL1WalletContact,
 } from "../../../../front-core/src/core/storages/l1WalletContacts"
 export type {
+  UpdateSavedL1WalletContactParams,
   UpsertDepositL1WalletContactParams,
   UpsertSavedL1WalletContactParams,
 } from "../../../../front-core/src/core/storages/l1WalletContacts"

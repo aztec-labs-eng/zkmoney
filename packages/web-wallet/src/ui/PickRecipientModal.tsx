@@ -10,7 +10,7 @@ import {
   TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
-import { filterContacts, recipientPickerPath } from "../features/contacts/contactsView"
+import { filterContacts } from "../features/contacts/contactsView"
 import { useInlineContactSearch } from "../features/contacts/useInlineContactSearch"
 
 /** Recipient picker for the Send / Request quick actions; L2 rows route into the contact pay
@@ -31,7 +31,8 @@ export function PickRecipientModal({
 
   const openContact = (id: string, addressKind?: "aztec-l2" | "ethereum-l1") => {
     onClose()
-    navigate(recipientPickerPath(id, addressKind, mode))
+    const base = `/contacts/${encodeURIComponent(id)}`
+    navigate(addressKind === "ethereum-l1" ? base : `${base}/${mode}`)
   }
 
   const addAndOpen = async (tag: string) => {
