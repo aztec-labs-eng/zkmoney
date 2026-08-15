@@ -1,13 +1,10 @@
 # zk.money Wallet — Technical Design
 
-Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), with a small
-set of Express services and oxide-provided L1 contracts.
+Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), with a small set of zk.money Express services and Oxide-provided bridge contracts and infrastructure.
 
 - **Aztec SDK:** `v5.1.0`
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
-- **Repo layout:** strict layered monorepo, six on-tree layers
-  (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
-  `l1-bridge` package is retired; deployed L1 contracts come from oxide manifests.
+- **Repo layout:** strict layered monorepo, six on-tree layers (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services.
 - **This doc reflects branch `next`.** Cross-impl parity vectors and the selector-parity gates
   referenced in some commits are on `mitch/match-oxide-interface` and are not yet on `next`.
 
@@ -20,10 +17,8 @@ set of Express services and oxide-provided L1 contracts.
 A privacy-preserving wallet that lets a user:
 
 1. Store ERC-20 value as **private notes on Aztec L2** (BOLD, EURC, etc.).
-2. **Deposit from L1** by sending tokens to a counterfactual SIPA address resolved for the
-   recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
-   neither L1 gas nor L1 secrets.
-3. **Withdraw to L1** through the same portal.
+2. **Deposit from L1** through a fresh Oxide SIPA address. The wallet persists deposit state, discovers settled funds, and makes them available to spend on L2 (§2.4.1, §3.4.4).
+3. **Withdraw to L1.** The wallet submits the private L2 withdrawal, persists its state, and tracks finalization (§2.4.2).
 4. **Send using human-readable identifiers** such as tags (`alice.zk.money`) or email.
    Recipients claim via a zkJWT proof, or directly from the link itself.
 5. **Pay L2 fees without holding L2 gas** — via either SponsorFPC or the Obsidion FPC,
@@ -31,9 +26,7 @@ A privacy-preserving wallet that lets a user:
    backend) or a zkPassport-cert-chain recursive proof.
 6. **Recover from a lost passkey** using the master secret key stored in iCloud Keychain.
 
-The iOS app is the primary runtime. Backend services perform tasks that are not available on-device
-(L1 sweeping, tag DNS, email JWK
-rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate limiting).
+The iOS app is the primary runtime. zk.money backend services handle contract-address and configuration delivery, onboarding sponsorship, email JWK rotation, and analytics. Oxide operates the production bridge infrastructure; local sandbox wrappers provide development parity.
 
 ### Product exclusions
 
@@ -55,7 +48,7 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 | `@obsidion/sdk`                  | Direct contract callers plus oxide L1 read/ABI helpers used by wallet tests and withdrawal finalization: `ObsidionAccountEntrypoint`, `TokenService`, `PaylinkService`, `ClientFeeService`.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK and mobile UI to update the proving-stage UI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `packages/backend/*`             | Express services (address-registry, account-service — plus `config-service`, the address-registry successor serving per-profile config documents, §5.3) plus deployment scripts and, for local sandbox parity, the vendored `oxide-relayer` + `resolver-service` (the SIPA-deposit sweep + L2→L1 withdrawal finalization runner — production is oxide-hosted — and the CCIP deposit-address gateway; run from source, not workspace members — §3.5) and a sandbox-only mock TEE/enclave (`mock-oxide-tee`, §3.5). The ens-gateway, bridge-relayer, and l1-bridge packages are retired; their development and staging service configuration and CI jobs are removed. |
+| `packages/backend/*`             | Express services (`address-registry`, `config-service`, `account-service`, `oidc-jwk-cron`, and `zkmoney-api`); deployment scripts; local sandbox wrappers for Oxide services; and a sandbox-only mock TEE/enclave (§3.5).                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `packages/web-wallet`            | Launch-campaign browser wallet (React + Vite): full PXE in the browser over an OPFS-sqlite store, passkey-PRF auth, X-gated onboarding, sponsored paylinks, SIPA deposits (§3.8).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -65,8 +58,7 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 
 ## 2. Core Protocol
 
-This section describes every flow end-to-end: who signs what, what is checked, and the trust
-boundaries. It includes edge cases inline.
+This section describes the zk.money side of each protocol flow: user authorization, wallet state, integration checks, and trust boundaries. Oxide protocol and infrastructure details are linked where Oxide maintains them.
 
 ### 2.1 Account model — `ObsidionAccountAlpha`
 
@@ -770,96 +762,19 @@ Ingest is append-only with no unique constraint because `paylink_ph` can be deri
 
 ### 2.4 L1↔L2 token bridge
 
-CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated. The
-current flow is SIPA (§3.4.4); the retired CREATE2 stealth flow is described below for reference.
+zk.money uses Oxide for SIPA deposits and L2→L1 withdrawals. This section covers the wallet's submission, persistence, discovery, and tracking behavior. Oxide maintains the bridge protocol, contracts, proofs, and production processing.
 
-> **Transitional (lazy-deposit migration):** the relayer-side L2 claim is retired — upstream removed
-> the explicit `OxideToken.claim` entrypoint in favor of **wallet-side lazy spending**: the SDK records
-> an L1 deposit as a `Deposit` (via `store_deposit`) and spends it on the
-> recipient's first transfer/withdraw. The relayer sweep/claim flow described below fails closed
-> pending its Track 2 (SIPA) replacement.
+#### 2.4.1 SIPA deposits
 
-> **Removed from this branch.** The Obsidion-side CREATE2 stealth deposit infrastructure — the
-> ens-gateway and bridge-relayer packages, and the client stealth components — is deleted; SIPA (§3.4.4)
-> is the only deposit flow. (The withdrawal feature, also removed with that decommission, has since
-> been **revived on oxide's own relayer** — see §2.4.2.) The sections below describe the retired
-> deposit architecture for reference; the DEPLOYED gateway/relayer instances keep serving
-> legacy-branch builds and their infrastructure is owner-scoped.
+SIPA is the live L1→L2 deposit flow. A sender funds a fresh counterfactual L1 address. The recipient wallet discovers the corresponding private L2 note, stores a `SIPADepositRecord`, watches the deposit until its L1→L2 message settles, and runs `store_deposit` in the recipient PXE. `store_deposit` is a local utility simulation, not a claim transaction; the token contract consumes the stored deposit during a later transfer or withdrawal.
 
-#### 2.4.1 CREATE2 stealth deposit + ENS resolution
+Self-initiated deposits may record `resolved`, `funding`, and `funded` before note discovery. A normal third-party deposit starts at `broadcast`. The wallet requires a fresh non-zero address, retains the note inputs needed for recovery, and retries incomplete funding, sweep, and settlement reads without blocking other deposits.
 
-For maximum L1 privacy: each ENS lookup of `alice.zk.money` resolves to a _fresh_ L1 stealth deposit
-address. Same recipient on L2, unlinkable on L1.
-
-The retired `ens-gateway` implemented ENSIP-10 wildcard + EIP-3668 CCIP-Read on a Sepolia resolver
-(`ObsidionStealthResolver`):
-
-```
-client (viem) → ENS Registry: resolver(namehash("zk.obsidion.test"))
-client → Resolver: resolve(dnsEncode("alice.zk..."), callData)
-  ↳ revert OffchainLookup(gatewayURL, callData)
-client → Gateway: GET /ccip/{sender}/{data}
-gateway:
-  1. decode → ("alice", inner)
-  2. look up alice in UserStore (Postgres)
-  3. StealthAddressService.generate(spendingPubKey, l2Address, "alice", viewingKeyNodeXpriv)
-     ├── nonce = next sequential for user
-     ├── ephemeralKey = derive at path m/.../0'/{nonce}'
-     ├── sharedSecret = ECDH(ephemeralPriv, spendingPub)
-     ├── stealthTag = sha256ToField(sharedSecret || l2Address)
-     ├── recipientHash = sha256ToField(DOMAIN || chain || portal || stealthTag || nonce)
-     ├── refundAddr = derive at path m/.../1'/{nonce}'
-     └── salt + CREATE2 → depositAddress
-  4. sig = sign(resolver || callData || depositAddress || expires) with gateway key
-client → Resolver.resolveWithProof(response, extraData)
-  ├── recover signer, assert == gateway signer, assert !expired
-  └── return abi.encode(depositAddress)
-```
-
-`SweepPoller` (background loop in the gateway) polls each persisted stealth deposit address; on
-funding, POSTs to bridge-relayer `/sweep-stealth`. Relayer calls
-`StealthDepositFactory.deploy(salt, recipientHash, refundAddr, token, portal)`; the constructor
-checks the balance and immediately calls the oxide `OxidePortal.deposit(recipientHash, amount)` (via
-`IOxidePortal`) — a single L1 tx deploys, sweeps, and bridges.
-
-On L2 the relayer claims via
-`bridge.claim_private_stealth_direct(token, portal, ..., recipientHash, stealthTag, nonce, leafIndex)`.
-The Noir contract recomputes `stealthTag` from the user's published viewing parameters, asserts it
-matches, then mints.
-
-**Registration.** Alice POSTs
-`{username, spendingPublicKey, l2Address, viewingKeyNodeXpriv, signature}` to `/register-tag`.
-Gateway:
-
-1. ENSIP-normalizes the username.
-2. Validates secp256k1 point + HDKey xpriv.
-3. Recomputes `messageHash = sha256("OBSIDION_ENS_REGISTER:" || ...)` and verifies the ECDSA
-   signature against `spendingPublicKey`.
-4. Persists in `PgUserStore`.
-
-**Gateway is honest-but-curious.** It has the viewing key node, the spending public key, and the
-L2 address. It can correlate every stealth address back to the user — but it cannot move funds. If
-gateway integrity matters more than liveness for a given user, the user can rotate to a different
-gateway or increment the derivation index manually.
+The [zk.money SIPA guide](docs/bridge/sipa-deposits.md) documents wallet storage, synchronization, recovery, and UI behavior. Oxide defines the address derivation, proof, contract, fee, and bridge mechanics in its [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md).
 
 #### 2.4.2 Withdrawals
 
-**Withdraw to L1 is live, finalized by OXIDE's hosted relayer.** The user burns their private L2
-balance; oxide's own relayer — the same process that sweeps SIPA deposits — finalizes the exit on L1
-through the Atlatl **Pool**. The wallet operates no production relayer for this: finalization is
-oxide-hosted infrastructure the wallet only observes. Withdrawals are **zero-tip today** — the
-recipient receives the full amount and tips are set to `u128` zeros — but oxide is introducing a
-withdrawal-fee arrangement (an indicated fixed base of ~\$0.25), so a wallet-side fee adjustment
-(showing and deducting the fee at withdraw time) is a tracked follow-up, not yet built. The sandbox
-keeps a local runner for parity (§5.6); its `--allow-unprofitable` / unfunded-**SubsidyManager**
-configuration is for sandbox economics, not the production trust model.
-
-**The burn.** `TokenService.exitToL1Private` burns the balance on L2 and emits a public
-per-withdrawal log containing
-`{l1Recipient, amount, processorTip=0, proverTip=0, randomness, signature}`. The token's `withdraw`
-is `#[authorize_once("from", "authwit_nonce")]` (oxide's delegated-operations model): a self-call
-(account entrypoint, `msg_sender == from`) passes `authwit_nonce = 0`, and any other caller consumes
-`from`'s authwit over the fresh-nonce'd call.
+**Submission.** `TokenService.exitToL1Private` authorizes and submits the private L2 burn. The current wallet sets `processorTip` and `proverTip` to zero, so the L1 recipient receives the requested amount. A future withdrawal-fee policy is not implemented.
 
 **The sponsored burn (web).** The web wallet has no fee service, so its exit uses ClaimFPC:
 `TokenService.exitToL1PrivateSponsored` wraps the same withdrawal operation in a `NO_FROM` FPC
@@ -870,119 +785,39 @@ authorizing `{caller: FPC, action: withdraw}` as an intent (one passkey signatur
 immutable, so enabling it was a redeploy). The published log and everything downstream are identical
 to the self-paid path.
 
-**Finalization (headless relayer).** The relayer's withdrawals mode
-(`OxideTippedWithdrawalProcessor`) discovers published withdrawals, batches them, and submits
-`Pool.processWithdrawals*`, which calls `OxidePortal.withdraw` per entry — releasing tokens to the
-recipient. Reward is `processorTip + subsidy`; oxide's hosted relayer covers finalization under its
-own economics (the withdrawal-fee arrangement above). `Pool.processWithdrawals*` is
-**permissionless**: any third party — including the sandbox's local runner, which finalizes zero-tip
-exits under `--allow-unprofitable` with its EOA paying the gas — may finalize a published
-withdrawal, and the recipient receives the full amount regardless of who processes it.
+**Persistence and tracking.** The submitting front end creates a local `WithdrawalRecord` in `WithdrawalStorage` before signing, proving, or submitting. Once the burn is mined, `WithdrawalTrackingService` advances the record through `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. It derives the finalization key from the mined burn effect and the active deployment context, waits for a proven or finalized L2 receipt, and asks an injected SDK `WithdrawalFinalizationReader` whether the L1 release completed. Resolving the L1 transaction hash is best-effort and does not block `done`. Mobile and web construct the reader at startup and use `resolveWithdrawalWiring` for deployment-specific context, so front-core performs no contract calls. The `RecordStorage`-backed record also feeds `BridgeActivityFeed` (§3.3).
 
-**Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status
-endpoint). `WithdrawalTrackingService` (front-core) updates each record from chain data through
-phases `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. `submitting` is pre-mine
-and owned by the submitting front end (mobile's `useWithdrawFlow` hook, web's `withdrawGateway`);
-once the burn is mined the submitter starts the tracker. On its first update, the tracker derives the record's
-**`withdrawalId = sha256(burnTxHash ‖ computeWithdrawMessageHash(portalContext, withdrawal))`** — a
-byte concat binding `l1Portal`/`l2Portal`/`rollupVersion`/`l1ChainId`; the burn's transaction effect can be indexed after
-mining, so a missing effect is retried and is not a failure. The tracker advances on a
-proven-or-finalized L2 receipt, then polls the authoritative
-**`OxidePortal.$isWithdrawalSpent(withdrawalId)`** until true, at which point it stamps `done` and
-best-effort resolves the L1 release tx (matched via the `WithdrawFromAztec` log + Pool calldata) for
-an explorer link. The sdk provides the L1 contract read through a `WithdrawalFinalizationReader` constructed at
-startup (mobile `WithdrawalTrackingBoot`, web `ensureWithdrawalTracker`) and injected into the
-front-core tracker, so front-core originates no contract call and uses only node RPC. Both clients use
-`resolveWithdrawalWiring` (front-core, covered by unit tests) for the tuple-to-portal-context mapping:
-`l2Portal = tuple.l2Token`, not `tuple.portal`. The withdrawal record uses the same
-`RecordStorage`-backed store + `BridgeActivityFeed` projection as SIPA deposits (§3.3).
+**Oxide boundary.** Oxide defines the withdrawal record, proofs, Pool, Portal, production processor, caps, freeze behavior, and refund mechanics. zk.money does not run a production withdrawal relayer and does not restate those upstream rules here. See [Oxide's withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#withdrawal). The local runner exists only for sandbox integration.
 
-**Failure vs delay.** A mined burn is irreversibly finalizable, so a stall (relayer down, dry
-reserve, gas spike, discovery-cursor miss) is not a failure. Terminal `failed` is reachable only
-from a pre-mine local error (validation / signing / burn throw); every post-mine stall appears as a
-derived, non-terminal **`delayed`** state ("taking longer than usual", offering a "Check
-again" retry and no false failure notification). No single operator controls finalization.
-The public burn log and permissionless Pool allow any processor to complete the withdrawal,
-whether Obsidion or a third party operates it. The client only observes the result.
+**Failure vs delay.** Terminal `failed` is used only for a definitive pre-mine local error, such as validation, signing, or burn submission failure. A post-mine stall is a derived, non-terminal `delayed` state. "Check again" polls the existing record; it never submits another burn. Slow proof publication, processing, indexing, or RPC responses change the completion time, not the validity of the mined withdrawal. The [zk.money withdrawal guide](docs/bridge/withdrawals.md) documents the phase machine and retry rules.
 
-**Phase ladder in the UI.** The phases are user-visible on both clients, off one front-core table (`WITHDRAWAL_STEPS` + `withdrawalStepIndex`, `core/services/bridge/withdrawalSteps.ts`) so the rung labels and the phase that advances them can't drift apart. Mobile renders it as the tx-detail step list (`platform/bridge/txDetail.ts`); web renders it in `WithdrawalDetailModal` — opened from the activity row, held by `localId` so the ladder keeps advancing while the sheet is open — over the shared `StageProgress` list, with the derived `delayed` line and its "Check again" re-poll beneath. The ladder shows only while the record is in flight; terminal rows drop it for the burn / release transaction rows. `failed` has no rung of its own and parks inside the ladder — the record keeps no marker of how far it got.
-
-_Retired bespoke path (pre-revival, for reference): the withdrawal was symmetric to deposits but in
-reverse, gated by a `_teeSignature` interface on the L1 portal (passed as `"0x"`, so a future TEE
-attestation could co-sign); the L2 bridge burned and emitted an L2→L1 message, and the L1 portal
-accepted the message + empty signature and released. The oxide-hosted relayer + Atlatl Pool path
-above replaces it._
+**Phase display.** Both clients derive the displayed steps from front-core's `WITHDRAWAL_STEPS` and `withdrawalStepIndex` in `core/services/bridge/withdrawalSteps.ts`. Mobile renders the transaction-detail step list through `platform/bridge/txDetail.ts`. Web renders `WithdrawalDetailModal` with the shared `StageProgress` component and keys the open modal by `localId`, so changes to the record remain visible while the modal is open. Web also shows the derived `delayed` state and a "Check again" action. The step list appears only while the withdrawal is in progress. Terminal rows show the burn and release transactions instead of the step list. A `failed` withdrawal remains at its current step because the record does not store the last completed step.
 
 ### 2.5 Tag resolution (L2 path)
 
-The legacy ens-gateway also ran a flat "tag → L2 address" API. **This branch's wallet no longer
-calls any of it, the package is deleted from this tree, and the staging deployment has now been
-decommissioned**: in-app send resolution reads the oxide Registry (§3.3), the onboarding
-availability check reads `userByNameHash` the same way, onboarding registration is the required a1
-`userSignup` (§3.4.3), tag rename is disabled in the app (the Registry has `updateUserNameHash` but
-the account-service sponsors only `userSignup` and `updateUserL2Address`, not `updateUserNameHash` —
-no gasless rename exists), and own-tag recovery is local-only: the profile store, the synced Keychain
-identity map, and a profile form for restoring a missing tag (enter the remembered
-tag, resolve it through the Registry, confirm that it maps to the user's address, and restore it in storage). The Registry
-stores only the one-way nameHash, so reverse address→tag resolution is impossible and a _forgotten_
-tag string is unrecoverable by design (the on-chain record and funds are unaffected). The table
-documents the legacy API for reference:
+All tag operations use Oxide's on-chain Registry. `validateTag` normalizes the accepted handle, `composeWireNameHash` hashes `<tag>.<ensDomain>` for the active environment, and `RegistryTagResolver` combines that hash with the SDK's `readUserByNameHash` read. A zero account is `notFound`, a rollup-version mismatch is `staleRollup`, and an RPC or transport error remains retryable.
 
-| Route                                           | Purpose                                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------ |
-| `POST /register-tag`                            | Bind a tag to an L2 address (same flow as ENS registration above). |
-| `GET /lookup/:tag`                              | Availability check.                                                |
-| `GET /resolve-l2/:tag`                          | Tag → L2 address.                                                  |
-| `PUT /update-tag`                               | Rename.                                                            |
-| `GET /resolve-owner/:tag`, `/resolve-xmtp/:tag` | Variants used by XMTP and L1-owner UIs.                            |
+In-app sends, contact creation, QR verification, incoming-transfer checks, and onboarding availability checks use this resolver. Onboarding registers the tag through `userSignup` (§3.4.3). A resolved account may also expose its signed XMTP binding; an absent or invalid binding returns no XMTP address without making the tag unresolved (§3.3).
 
-This path is _not_ private from the gateway operator — it directly maps `@alice` to a stable L2
-address.
+Tag rename is disabled because account-service sponsors `userSignup` and `updateUserL2Address`, but not `updateUserNameHash`. Own-tag recovery uses the local profile store, the synced Keychain identity map, and a profile form. The user enters the remembered tag, the wallet resolves it through the Registry, confirms that it maps to the current address, and restores it in local profile storage. The Registry stores only the one-way `nameHash`, so it cannot recover a forgotten plaintext tag or perform reverse address-to-tag lookup. The on-chain account and funds are unaffected.
 
 ### 2.6 Trust model summary
 
-| Operator                         | Honest-but-curious learns                        | If malicious, can                                                                       | Cannot                                                                                      |
-| -------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| oxide resolver + relayer         | SIPA resolution requests, deposit cadence        | Censor / serve wrong SIPA address → user notices (no funds arrive); delay/censor sweeps | Move funds (`recipientHash` binding; funds are recoverable via the on-device recovery key). |
-| email/OIDC registry              | Email proof events, allowed issuers/clients/keys | Censor JWK/AUD refresh → email paylinks become unclaimable                              | Forge JWTs (Google/Apple sign them).                                                        |
-| account-service                  | Tag-claim requests (nameHash, keyId)             | Censor / refuse sponsorship → onboarding blocks                                         | Claim a different name than the user signed (EIP-712 `NameClaim` binds it); sign a browser claim for a name that isn't the session's verified X handle (`/domain/sign` recomputes the handle's nameHash and 403s a mismatch). |
-| Pimlico (L1 paymaster + bundler) | Sponsored UserOps (sender, calldata, gas)        | Censor / refuse to sponsor or bundle → onboarding blocks                                | Redirect an op (the client keeps sender/nonce/callData and the account signs over them).    |
-| ObsidionFPC operator             | FPC accounting                                   | Pause sponsorship, rotate trusted roots/vkeys                                           | Forge UltraHonk proofs.                                                                     |
-| Apple (App Attest root)          | Device attestations                              | Forge device identity (catastrophic)                                                    | Forge Schnorr backend sigs.                                                                 |
+This table covers services that zk.money operates or directly depends on. Oxide owns the upstream resolver, bridge contracts, proof systems, processors, caps, freeze behavior, refunds, and their trust assumptions. See Oxide's [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md) and [withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#withdrawal).
 
-**Cryptographic invariant.** Every flow has at least one on-chain binding (nullifier, recipient
-hash, contentHash, or note ownership) that prevents the relevant operator from redirecting funds,
-even if the operator controls its API.
+| Component | Can learn | Can block or change | Cannot |
+| --- | --- | --- | --- |
+| email/OIDC registry | Email proof events and the configured issuers, clients, and keys. | Delay JWK or audience updates and prevent email paylink claims. | Forge a Google- or Apple-signed JWT. |
+| account-service | Tag-claim requests, including `nameHash` and `keyId`. | Refuse sponsorship and block onboarding. | Change the signed name or sign a browser claim for a name other than the verified X handle. |
+| Pimlico L1 paymaster and bundler | Sponsored UserOps, including sender, calldata, and gas. | Refuse sponsorship or bundling and block onboarding. | Redirect an operation because the client retains the operation fields and the account signs them. |
+| ObsidionFPC operator | FPC accounting and configured trust roots and verification keys. | Pause sponsorship or rotate trusted roots and verification keys. | Forge a proof accepted by the current configuration. |
+| Apple App Attest root | Device attestations. | Forge device identity if Apple's root is compromised. | Forge zk.money's backend signature. |
 
-**XMTP binding is public and permanent.** An account's published XMTP binding (§3.3) emits an
-on-chain `DataChanged` log filterable by the pinned key, so `{xmtpAddress ↔ account}` and its history
-are public. An unsponsored self-call can overwrite the current value but cannot erase the history.
-The Registry already publishes `{tag ↔ account ↔ L2}`. The XMTP binding adds the messaging
-pseudonym to that public data and replaces the retired gateway's operator-controlled directory with
-a permanent public directory. This is an accepted tradeoff. The tag is public by design, and the
-wallet protects transaction privacy rather than handle unlinkability. The wallet publishes each
-account's binding during onboarding (§3.4.3). The binding's signature (§3.3) ensures that the
-account controls the published XMTP inbox.
+**zk.money invariant.** No zk.money backend receives a user's signing keys. A service can observe, delay, or refuse a request, but the client or account signature binds the user-selected operation. ClaimFPC and paylink proofs are checked on-chain. Oxide documents the bridge proofs and rules that prevent fund redirection at the links above.
 
-**Deployment identity.** The oxide manifest overlay (§3.2.1) updates oxide-owned addresses at
-runtime, while the vendored Noir and Solidity artifacts are pinned to one deployed version for
-class-ID and VK parity (§5.5). A deployment whose contract sources differ from the pin would cause
-the two to become inconsistent. A deployment on a different but **interface-identical** version,
-with the same contract sources and class IDs or VKs, does not. One pin can therefore support several
-such deployments, and it can differ from a live deployment's `expectedGitSha`. The wallet reports
-actual drift with a non-blocking **startup `gitSha` warning**. When the active environment profile
-sets `expectedGitSha` (both `dev` and `staging` do), `OxideEnvRegistryClient` logs a warning if the
-applied tuple has a different non-empty `gitSha`. The operator must update the pin before relying on
-a smoke test. `expectedGitSha` tracks the deployment version, not the `vendor/oxide` pin. A contract
-update can advance `vendor/oxide` to a newer interface-identical version shared by other
-deployments, while a profile SHA changes only when its deployment is redeployed (§5.5). The warning
-therefore appears when a deployment no longer matches the SHA in its profile. If a profile SHA is
-updated before an upcoming deployment, the warning remains until that deployment completes. The
-warning does not prevent the tuple from being applied, and no warning is emitted when
-`expectedGitSha` is unset. The deposit flow must also save its derivation inputs at generation and
-fail closed if the live tuple changes before completion. This check is part of the deposit-path
-replacement. The deposit path currently fails closed pending its Track 2 replacement (§2.4), so
-there is no deposit-time identity check today.
+**XMTP binding is public and permanent.** The Registry publishes `{tag ↔ account ↔ L2}`. An account's published XMTP binding (§3.3) adds `{xmtpAddress ↔ account}` and emits an on-chain `DataChanged` log filterable by the pinned key. An unsponsored self-call can replace the current value but cannot erase its history. This is an accepted tradeoff: tags are public, and the wallet protects transaction privacy rather than handle unlinkability. The wallet publishes the binding during onboarding (§3.4.3), and its signature proves control of the published XMTP inbox.
+
+**Deployment identity.** The oxide manifest overlay (§3.2.1) updates oxide-owned addresses at runtime, while the vendored Noir and Solidity artifacts are pinned to one deployed version for class-ID and VK parity (§5.5). A deployment whose contract sources differ from the pin would cause the two to become inconsistent. A deployment on a different but **interface-identical** version, with the same contract sources and class IDs or VKs, does not. One pin can therefore support several such deployments, and it can differ from a live deployment's `expectedGitSha`. The wallet reports actual drift with a non-blocking **startup `gitSha` warning**. When the active environment profile sets `expectedGitSha` (both `dev` and `staging` do), `OxideEnvRegistryClient` logs a warning if the applied tuple has a different non-empty `gitSha`. The operator must update the pin before relying on a smoke test. `expectedGitSha` tracks the deployment version, not the `vendor/oxide` pin. A contract update can advance `vendor/oxide` to a newer interface-identical version shared by other deployments, while a profile SHA changes only when its deployment is redeployed (§5.5). The warning therefore appears when a deployment no longer matches the SHA in its profile. If a profile SHA is updated before an upcoming deployment, the warning remains until that deployment completes. The warning does not prevent the tuple from being applied, and no warning is emitted when `expectedGitSha` is unset.
 
 ### 2.7 QR / link contact handshake (serverless, Mode 1)
 
@@ -1025,21 +860,7 @@ user confirmation. `buildHandshakeLink(host, name, packet)` takes the base host 
 (`HANDSHAKE_LINK_HOST = "zk.money"` for a scannable link). `parseConnectLink` accepts only
 `zk.money`; host validation prevents spoofing.
 
-**Flow.** (1) Alice creates the packet, calls `encodeInline`, renders the QR code, and records the `uuid` locally
-in `IssuedConnectStorage` (the per-uuid ledger, `{ createdAt }`, pruned after 7 days). (2) Bob scans
-→ `decodeInline` (offline) → if the link includes a `name`, cross-check it against the registry
-(`verifyTag`) — a discoverable tag whose claimed address contradicts the registry is rejected as a
-spoof; a name-less link has no such guard (lower-trust, accepted) → add Alice as a `qr-scan` contact
-when an L2 address is known, or as a non-routable `pending-handshake` row keyed by her XMTP handle
-when only XMTP is known, then send a connect-back over XMTP containing the `uuid`. (3) Alice's
-`ConnectBackReceiver` matches the `uuid` against her ledger, attempts to reverse-resolve Bob for
-display — **inactive since the ens-gateway cutover**: the client always resolves null (the tag↔XMTP
-mapping was stored in the gateway and has no on-chain source; the interface is reserved for a future
-Aztec-address-to-inbox mapping). Bob is therefore stored as a `pending-handshake` row, and the receiver removes the `uuid`
-(single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no
-stored server object to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the web
-wallet's leader-tab XMTP mount (§3.8) use the same `ConnectBackReceiver` and process the same
-`PendingConnectBackStorage` outbox.
+**Flow.** (1) Alice creates the packet, calls `encodeInline`, renders the QR code, and records the `uuid` locally in `IssuedConnectStorage` (the per-uuid ledger, `{ createdAt }`, pruned after 7 days). (2) Bob scans → `decodeInline` (offline) → if the link includes a `name`, cross-check it against the registry (`verifyTag`) — a discoverable tag whose claimed address contradicts the registry is rejected as a spoof; a name-less link has no such guard (lower-trust, accepted) → add Alice as a `qr-scan` contact when an L2 address is known, or as a non-routable `pending-handshake` row keyed by her XMTP handle when only XMTP is known, then send a connect-back over XMTP containing the `uuid`. (3) Alice's `ConnectBackReceiver` matches the `uuid` against her ledger. The current protocol has no reverse lookup from an XMTP handle to a Registry account or tag, so Bob is stored as a `pending-handshake` row and the receiver removes the `uuid` (single-use). A later real-L2 add under the same tag/name upgrades the pending row. There is **no stored server object to revoke**. Both platforms run this sharer-side receive path: mobile's driver mount and the web wallet's leader-tab XMTP mount (§3.8) use the same `ConnectBackReceiver` and process the same `PendingConnectBackStorage` outbox.
 
 **Offline robustness.** A recipient being offline is handled by XMTP store-and-forward to their
 mailbox. A _failed send_ (Bob offline at scan) is persisted to a `PendingConnectBackStorage` outbox
