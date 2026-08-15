@@ -4,7 +4,9 @@ title: zk.money Documentation Index
 
 # zk.money documentation index
 
-Read [`DESIGN.md`](../DESIGN.md) first. It is the authoritative system design for the wallet, protocols, package architecture, backend services, CI, infrastructure, and release model. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
+Read [`DESIGN.md`](../DESIGN.md) first for zk.money behavior, trust boundaries, package architecture, backend services, CI, local infrastructure, and releases. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
+
+zk.money documentation describes zk.money behavior, its integration with Oxide, and local operation. Oxide documentation defines upstream protocol and infrastructure specifications. Link to the relevant specification in the committed [`vendor/oxide`](../vendor/oxide) revision instead of reproducing it in zk.money documentation.
 
 This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 

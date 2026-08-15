@@ -30,6 +30,10 @@ The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_
 DESIGN.md did not. Treat that reminder as blocking until you have either updated DESIGN.md or recorded
 why no update is needed.
 
+## Documentation rule: link to upstream Oxide specifications
+
+zk.money documentation describes zk.money behavior, its integration with Oxide, and local operation. Oxide documentation defines upstream protocol and infrastructure specifications. Link to the relevant specification in the committed [`vendor/oxide`](./vendor/oxide) revision instead of reproducing it in zk.money documentation.
+
 ## Workflow rule: always open PRs as drafts
 
 Always raise pull requests as drafts (`gh pr create --draft`). CI deliberately skips draft PRs (job
