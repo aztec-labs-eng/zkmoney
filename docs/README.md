@@ -41,7 +41,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md) | zk.money setup, PXE discovery, persistence, phase tracking, retries, recovery, and local processing for L1→L2 SIPA deposits. |
-| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | zk.money submission, persistence, phase tracking, delay handling, reorg handling, and local finalization for L2→L1 withdrawals. |
+| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | zk.money submission, persistence, phase tracking, delay handling, reorg handling, and permissionless finalization guidance for L2→L1 withdrawals. |
 | `historical` | [`bridge/DECOMMISSIONED.md`](bridge/DECOMMISSIONED.md) | Concise record of the deleted custom zk.money bridge stack and links to its Git history. |
 
 ## Fees and sponsorship
