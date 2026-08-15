@@ -770,7 +770,7 @@ SIPA is the live L1→L2 deposit flow. A sender funds a fresh counterfactual L1 
 
 Self-initiated deposits may record `resolved`, `funding`, and `funded` before note discovery. A normal third-party deposit starts at `broadcast`. The wallet requires a fresh non-zero address, retains the note inputs needed for recovery, and retries incomplete funding, sweep, and settlement reads without blocking other deposits.
 
-The [zk.money SIPA guide](docs/bridge/sipa-deposits.md) documents wallet storage, synchronization, recovery, and UI behavior. Oxide defines the address derivation, proof, contract, fee, and bridge mechanics in its [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md).
+The [zk.money SIPA guide](docs/bridge/sipa-deposits.md) documents wallet storage, synchronization, recovery, and UI behavior. Oxide defines the address derivation, proof, contract, fee, and bridge mechanics in its [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/sipa.md).
 
 #### 2.4.2 Withdrawals
 
@@ -787,7 +787,7 @@ to the self-paid path.
 
 **Persistence and tracking.** The submitting front end creates a local `WithdrawalRecord` in `WithdrawalStorage` before signing, proving, or submitting. Once the burn is mined, `WithdrawalTrackingService` advances the record through `submitting → l2_mined → awaiting_proven → finalizing_l1 → done`. It derives the finalization key from the mined burn effect and the active deployment context, waits for a proven or finalized L2 receipt, and asks an injected SDK `WithdrawalFinalizationReader` whether the L1 release completed. Resolving the L1 transaction hash is best-effort and does not block `done`. Mobile and web construct the reader at startup and use `resolveWithdrawalWiring` for deployment-specific context, so front-core performs no contract calls. The `RecordStorage`-backed record also feeds `BridgeActivityFeed` (§3.3).
 
-**Oxide boundary.** Oxide defines the upstream withdrawal protocol, including its published withdrawal data, proofs, Pool, Portal, production processor, caps, freeze behavior, and refund mechanics. zk.money does not run a production withdrawal relayer and does not restate those upstream rules here. See [Oxide's withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#withdrawal). The local runner exists only for sandbox integration.
+**Oxide boundary.** Oxide defines the upstream withdrawal protocol, including its published withdrawal data, proofs, Pool, Portal, production processor, caps, freeze behavior, and refund mechanics. zk.money does not run a production withdrawal relayer and does not restate those upstream rules here. See [Oxide's withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/oxide.md#withdrawal). The local runner exists only for sandbox integration.
 
 **Failure vs delay.** Terminal `failed` is used only for a definitive pre-mine local error, such as validation, signing, or burn submission failure. A post-mine stall is a derived, non-terminal `delayed` state. "Check again" polls the existing record; it never submits another burn. Slow proof publication, processing, indexing, or RPC responses change the completion time, not the validity of the mined withdrawal. The [zk.money withdrawal guide](docs/bridge/withdrawals.md) documents the phase machine and retry rules.
 
@@ -803,7 +803,7 @@ Tag rename is disabled because account-service sponsors `userSignup` and `update
 
 ### 2.6 Trust model summary
 
-This table covers services that zk.money operates or directly depends on. Oxide owns the upstream resolver, bridge contracts, proof systems, processors, caps, freeze behavior, refunds, and their trust assumptions. See Oxide's [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md) and [withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#withdrawal).
+This table covers services that zk.money operates or directly depends on. Oxide owns the upstream resolver, bridge contracts, proof systems, processors, caps, freeze behavior, refunds, and their trust assumptions. See Oxide's [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/sipa.md) and [withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/oxide.md#withdrawal).
 
 | Component | Can learn | Can block or change | Cannot |
 | --- | --- | --- | --- |
