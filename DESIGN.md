@@ -948,114 +948,24 @@ preimage-parity pin (§3.4.3).
 
 #### 3.2.1 Oxide env-registry manifest overlay
 
-oxide publishes a hosted **env-registry manifest** per environment (`dev.json`, `staging.json`);
-local sandbox uses the same schema via `address-registry`'s `/oxide/sandbox.json`. The current
-schema is v3 (`shared.accountRegistry`, `current.depositSubsidyManager`); the wallet's validator
-also accepts v2 (`shared.registry`, `current.subsidyManager`) so hosted envs that haven't rolled to
-a v3-publishing cut keep resolving, while the vendored relayer accepts v3 only. The wallet resolves
-oxide-owned addresses from the selected manifest at runtime instead of from compiled constants, so
-it follows deployment updates and can use a local oxide deployment without code edits. The
-canonical validator is `extractOxideEnvTuple` in the aztec-free leaf `@obsidion/core/oxide`;
-`OXIDE_ENV_PROFILES` / `resolveOxideEnvProfile` plus the mobile
-`EXPO_PUBLIC_OXIDE_ENV=local|sandbox` override selects which manifest
-URL + pinned version the runtime fetches (the mobile release guards inspect that same URL — §3.4,
-§5.5).
+Oxide publishes an env-registry manifest for each hosted environment (`dev.json`, `staging.json`). Local sandbox exposes the same interface at `address-registry`'s `/oxide/sandbox.json`. zk.money selects a manifest URL and pinned version through `OXIDE_ENV_PROFILES` / `resolveOxideEnvProfile`; mobile can select the local manifest with `EXPO_PUBLIC_OXIDE_ENV=local|sandbox`. The mobile release checks use that same selected URL (§3.4, §5.5). `extractOxideEnvTuple` in the dependency-free `@obsidion/core/oxide` package is the shared parser.
 
-Two blocks contain the values:
+zk.money reads these manifest fields:
 
-```jsonc
-{
-  "schemaVersion": "3",
-  "shared": {
-    "token": "0x…",
-    "certManager": "0x…",
-    "nitroValidator": "0x…",
-    "accountRegistry": "0x…", // "registry" in schema v2
-    "accountFactory": "0x…",
-    "paymaster": "0x…",
-    "entryPoint": "0x…",
-    "ensDomain": "…",
-    "sipaFactory": "0x…",
-    "depositFeeStore": "0x…",
-    "resolverProofVerifier": "0x…",
-    "resolverGatewayUrl": "…"
-  }, // deployment-wide (dev.json)
-  "versions": {
-    "v4": {
-      "current": {
-        "portal": "0x…",
-        "l2Token": "0x…",
-        "enclaveUrl": "…",
-        "pcr0": "…",
-        "pool": "0x…",
-        "depositSubsidyManager": "0x…", // "subsidyManager" in schema v2
-        "withdrawalSubsidyManager": "0x…",
-        "l2SipaBroadcaster": "0x…",
-        "relayerAddress": "0x…"
-      },
-      "history": []
-    }
-  }
-}
-```
+- **Deployment selection and ordering:** `schemaVersion`, the pinned `versions` entry, and its `current.version`, `gitSha`, `timestamp`, and `rollupVersion`. The client uses `timestamp` to reject an older response after a newer tuple has been applied.
+- **Token and TEE connection:** `token`, `portal`, `l2Token`, `enclaveUrl`, and `pcr0`. A consumer takes `enclaveUrl`, `portal`, and `pcr0` from one `current` tuple and never combines values from different responses.
+- **Account setup and tag resolution:** `accountRegistry` (`registry` in schema v2), `accountFactory`, `entryPoint`, and `ensDomain`.
+- **Deposits and withdrawals:** `depositFeeStore`, `resolverGatewayUrl`, `pool`, and `l2SipaBroadcaster`. The local oxide-relayer wrapper also reads `depositSubsidyManager` and `withdrawalSubsidyManager`. Local sandbox startup reads `nitroValidator` to reject a stale deployment manifest.
 
-- **Atomic triple — `enclaveUrl ↔ portal ↔ pcr0`.** Attestation couples the enclave to its on-chain
-  portal binding, so these three are read only from `current` and never mixed across manifest
-  instances; `history[]` entries point at enclaves that die within hours. `enclaveUrl` addresses a
-  fleet, not one host: the router selects any healthy peer, each with its own portal
-  binding under the same approved `pcr0`, and `FleetSigner` verifies whichever one it pins (§5.5).
-- **Shared block.** `dev.json` relocated the deployment-wide `token` (required) / `certManager` /
-  `nitroValidator` (optional) into a top-level `shared` block (sibling of `versions`); they are
-  sourced `shared ?? current`, where the `current` fallback covers `staging.json`'s flat layout.
-  Taking them from `shared` within one fetch is safe — they are not part of the attestation triple.
-  The same block also includes the optional account-abstraction + ENS addresses `accountRegistry`
-  (`registry` in v2) / `accountFactory` / `paymaster` / `entryPoint` / `ensDomain` (present on
-  `dev.json`, absent on `staging.json`), sourced the same `shared ?? current` way and consumed by
-  the a1 gasless-onboarding path (§3.4), plus the optional SIPA stealth-deposit fields
-  `sipaFactory` / `depositFeeStore` / `resolverProofVerifier` / `resolverGatewayUrl` (same
-  sourcing), consumed by the wallet's integration of oxide's SIPA deposit pipeline.
-- **Deployment-coupled SIPA values.** The optional `pool` / `depositSubsidyManager`
-  (`subsidyManager` in v2) / `withdrawalSubsidyManager` (deposit and withdrawal subsidies draw from
-  distinct manager contracts; the sandbox manifest publishes both) / `l2SipaBroadcaster` — plus the
-  additive `relayerAddress` (oxide's hosted-relayer EOA, stored in `current`) — roll with every
-  redeploy, so — like the attestation triple — they are read from `current` only; a `shared`
-  copy is ignored.
-- **Mainnet prod schema (fail-closed).** On `Network.MAINNET`, `extractOxideEnvTuple` requires the
-  manifest fields the live app reads directly — a numeric `rollupVersion`, **non-zero** `registry` /
-  `pool` / `depositFeeStore` / `l2SipaBroadcaster` and the base `token` / `portal` / `l2Token`, an
-  http(s) `resolverGatewayUrl`, and a **matching `gitSha`** — all of which are
-  optional/absent-tolerant on testnet. `accountFactory` / `entryPoint` / `ensDomain` are **not**
-  required: prod.json leaves them zero/empty by design, so the app hardcodes `entryPoint` (the
-  canonical ERC-4337 singleton) and `ensDomain` (`zk.money`) and reads the self-deployed factory
-  from the registry (§5.3). The gate rejects absent, zero, and malformed values for every
-  required address field, so a placeholder cannot pass validation and then fail during the flow. The same
-  non-zero check guards the `ContractService` no-tuple fallback and the account-service operator
-  config. A partial mainnet manifest or one with the wrong SHA fails in the shared parser used by
-  every consumer, before startup completes. Mainnet supplies its profile
-  through environment variables (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4) rather than a predefined `OXIDE_ENV_PROFILES`
-  default; `resolverProofVerifier` stays excluded (no live consumer). See §5.7.
+The parser accepts schema v2 and v3. It accepts the v2 names `registry` and `subsidyManager` as aliases for `accountRegistry` and `depositSubsidyManager`; the vendored relayer accepts v3 only. `token`, the account and tag fields, `depositFeeStore`, and `resolverGatewayUrl` are read from `shared` first and then `current` for manifests that still use the flat layout. Deployment-specific values, including the TEE connection, `pool`, `l2SipaBroadcaster`, and the subsidy managers, come only from the pinned version's `current` block.
 
-Consumers of the canonical parser:
+`OxideEnvRegistryClient` applies the manifest at read time. `ContractService` substitutes `token`, `portal`, and `l2Token` for the registry values while leaving the stored registry document unchanged; the factory and resolver remain registry values. Other callers receive the same validated tuple for account setup, tag resolution, deposits, and withdrawals.
 
-- **`OxideEnvRegistryClient` (`@obsidion/contracts`)** — the runtime read-time overlay. With a
-  profile active and a tuple applied, `ContractService` substitutes manifest
-  `token`/`portal`/`l2Token` over the registry-served values (factory/resolver stay registry-owned);
-  storage keeps the raw registry values and the overlay is derived at read time. Monotonic by tuple
-  timestamp, fail-closed on a malformed/incompatible manifest (serve the cached tuple, else fall
-  back to the raw registry values).
-- **`address-registry` `sync-from-oxide`** — a deliberately narrower `{token, portal, l2Token}`
-  extractor that patches the served `deployed-contracts.json`. It keeps its own copy (importing the
-  contracts barrel would drag `@aztec/*` into a `tsx`-run script); a shared fixture
-  (`contracts/test/oxide/fixtures/manifest.json`) is asserted by both suites so the two extractors
-  cannot silently diverge. Transition-compat — scheduled for deletion once every deployed consumer
-  reads the manifest directly.
-- **`address-registry` `/oxide/sandbox.json`** — local-only schema-v3 manifest endpoint, backed by
-  `packages/backend/address-registry/sandbox.json` (or `OXIDE_SANDBOX_MANIFEST_PATH`).
-  `packages/backend/scripts/deploySandboxOxide.ts` deploys/configures the local oxide sandbox stack
-  when output env vars are absent, writes the manifest, validates it with `extractOxideEnvTuple`,
-  writes generated `.env.sandbox` files for the local services (the account-service one in self-mode
-  shape: paymaster address + raw dev signer/bundler keys), and patches the legacy registry fallback
-  slots for older readers.
+For every network, the parser requires a supported schema, the pinned version's `current` block, a parseable timestamp, well-formed `token`, `portal`, and `l2Token` addresses, and an HTTP or HTTPS `enclaveUrl`. The client restores a valid cached tuple before fetching the live manifest. It applies live tuples in timestamp order and keeps the last valid tuple when a fetch or validation fails. Without a cached tuple, testnet and sandbox use the raw registry values and retry the manifest fetch. A pinned version that is missing or malformed is reported as an incompatible manifest.
+
+Mainnet adds stricter checks. `rollupVersion` must be numeric; `accountRegistry`, `pool`, `depositFeeStore`, `l2SipaBroadcaster`, `token`, `portal`, and `l2Token` must be present, well formed, and non-zero; `resolverGatewayUrl` must use HTTP or HTTPS; and `gitSha` must match the configured value. The same non-zero address checks protect the `ContractService` raw-registry fallback and account-service operator configuration. Cached mainnet tuples pass the same checks before use. If an incompatible mainnet manifest leaves no valid tuple, wallet startup fails. `accountFactory`, `entryPoint`, and `ensDomain` are not required from the mainnet manifest: the app uses the canonical EntryPoint and `zk.money` domain and reads the self-deployed factory from the registry (§5.3). Mainnet receives its profile through `EXPO_PUBLIC_OXIDE_*_MAINNET` instead of a predefined `OXIDE_ENV_PROFILES` entry (§3.4, §5.7). On testnet and staging, a `gitSha` mismatch remains a non-blocking warning (§5.5).
+
+`address-registry` keeps two compatibility paths. `sync-from-oxide` extracts only `token`, `portal`, and `l2Token` into `deployed-contracts.json` for older deployed readers; both parsers share a fixture to detect drift. The local `/oxide/sandbox.json` endpoint reads `packages/backend/address-registry/sandbox.json` or `OXIDE_SANDBOX_MANIFEST_PATH` and serves the v3 manifest written and validated by `deploySandboxOxide.ts`. That script also writes the local service `.env.sandbox` files, including the account-service self-mode paymaster and development signer and bundler keys, and patches legacy registry fallback values.
 
 **Token decimals are 18 on every network, not a manifest field.** The manifest supplies the token
 address. Its decimal base comes from `tokenDecimalsForNetwork` (`@obsidion/core`), which returns 18
