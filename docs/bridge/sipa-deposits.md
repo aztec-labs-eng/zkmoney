@@ -91,11 +91,11 @@ The SIPA address and note secret must remain available for recovery. Failure to 
 
 ### Oxide
 
-- [Pinned Oxide revision `5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184)
-- [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md)
-- [`AccountRegistry.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/AccountRegistry.sol)
-- [`SIPA.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/SIPA.sol)
-- [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol)
-- [`DepositFeeStore.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/DepositFeeStore.sol)
-- [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
-- [`SIPABroadcaster`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/noir-projects/sipa_broadcaster_contract/src/main.nr)
+- [Pinned Oxide revision `f5ddda36dbad5873309ed25e43e486c4999037c6`](https://github.com/aztec-labs-eng/oxide/tree/f5ddda36dbad5873309ed25e43e486c4999037c6)
+- [SIPA design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/sipa.md)
+- [`AccountRegistry.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/periphery/AccountRegistry.sol)
+- [`SIPA.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/periphery/SIPA.sol)
+- [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/periphery/Pool.sol)
+- [`DepositFeeStore.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/periphery/DepositFeeStore.sol)
+- [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/core/OxidePortal.sol)
+- [`SIPABroadcaster`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/noir-projects/sipa_broadcaster_contract/src/main.nr)

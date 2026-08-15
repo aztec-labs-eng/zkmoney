@@ -95,9 +95,9 @@ Freeze refunds and forced migration are separate recovery flows, not retries or 
 
 ### Oxide
 
-- [Pinned Oxide revision `5e839cdbfedb7cba359c20efa0324d52ab3af184`](https://github.com/aztec-labs-eng/oxide/tree/5e839cdbfedb7cba359c20efa0324d52ab3af184)
-- [Withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#withdrawal)
-- [Forced rollup migration design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/oxide.md#forced-rollup-migration)
-- [L1 recovery operations](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/l1_operations.md)
-- [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/periphery/Pool.sol)
-- [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/l1-contracts/src/core/OxidePortal.sol)
+- [Pinned Oxide revision `f5ddda36dbad5873309ed25e43e486c4999037c6`](https://github.com/aztec-labs-eng/oxide/tree/f5ddda36dbad5873309ed25e43e486c4999037c6)
+- [Withdrawal design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/oxide.md#withdrawal)
+- [Forced rollup migration design](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/oxide.md#forced-rollup-migration)
+- [L1 recovery operations](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/engineering-design-docs/l1_operations.md)
+- [`Pool.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/periphery/Pool.sol)
+- [`OxidePortal.sol`](https://github.com/aztec-labs-eng/oxide/blob/f5ddda36dbad5873309ed25e43e486c4999037c6/l1-contracts/src/core/OxidePortal.sol)
