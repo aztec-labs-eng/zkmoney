@@ -1,13 +1,14 @@
 ---
 title: Paylink Ideas
 ---
-# Paylink and tag proposals
+# Paylink proposals
 
-> **Status: unimplemented proposal.** This document collects possible designs for the paylink and
-> tagging system, including universal payment links, auto-portal addresses, UltraTag, and offramp
-> integrations. It also includes a claim-flow UX decision tree. For the current implementation, see
-> [`../paylink/paylinks.md`](../paylink/paylinks.md) and
-> [`../bridge/stealth-bridge.md`](../bridge/stealth-bridge.md).
+> **Status: unimplemented proposal.** This document collects possible designs for universal payment
+> links, payroll, App Clip claims, offramp integrations, and the email-claim UX. For the current
+> implementation, see [`../paylink/paylinks.md`](../paylink/paylinks.md).
+
+Any future L1 funding path described here must request a fresh Oxide SIPA and follow the
+[current zk.money SIPA integration guide](../bridge/sipa-deposits.md).
 
 # Universal Payment Links
 
@@ -62,35 +63,6 @@ employee email such as `niall@zkpassport.id`, and emails the claim instructions 
 `https://zkpay.link/#t=<claim_type_id>&s=<secret>&vkh=<vkey_hash>`
 
 `https://zkpay.link/#t=<claim_type_id>&s=<secret>&vkr=<vkey_hash_resolver_contract>&n=<note_identifier>&b=<block_height>`
-
-# L1 deposit address
-
-- In the wallet, the user selects `Deposit / Add Funds`, then selects Coinbase withdrawal or
-  Onramper.
-- The wallet generates an Ethereum L1 address, such as `eth:0x01234..`.
-- The user sends funds from Coinbase, Onramper, or another supported source to that address. The
-  service then deposits the funds on Aztec L2.
-
-The proposal calls these **auto-portal addresses**.
-
-# UltraTag
-
-- The fixed-address approach resolves UltraTag `@niallinio` to an auto-portal address created in
-  the Ultra mobile app.
-- The service associates the UltraTag or email registry entry with that address. Funds sent to the
-  address are automatically deposited on Aztec L2.
-- The stealth-address approach uses an ENS web endpoint to resolve the tag to a unique Ethereum
-  address for each request, using a derivation similar to Fluidkey (`G * s * index`). See:
-      - https://docs.ens.domains/resolvers/ccip-read/
-      - https://eips.ethereum.org/EIPS/eip-3668
-      - https://docs.ens.domains/registry/dns/
-
-## Email registry reuse
-
-The email registry can use the same per-request stealth-address approach.
-
-- This uses [ENS CCIP](https://docs.ens.domains/resolvers/ccip-read/) for Aztec stealth-address
-  responses, such as `niallinio.obsidion.xyz`.
 
 # App Clip for Mega
 
@@ -152,8 +124,8 @@ Key constraints (current):
   - **Web (laptop/desktop)**: WASM proving is the fallback.
   - **Web (mobile browsers)**: Android mobile browsers can often run WASM proving due to higher RAM.
 - **Gas**: the service can provide **a small amount of ETH** for L1 gas when required.
-- **Onboarding**: even if the user doesn’t have the iOS app installed, after claim we can bridge to
-  a **deterministically-derived Obsidion L2 address**, so balance appears once the app is installed.
+- **Onboarding**: an L1-issued link that funds zk.money must request a fresh Oxide SIPA for the
+  recipient.
 
 ```mermaid
 flowchart TD
@@ -173,15 +145,15 @@ flowchart TD
   ANDROID --> DEST
   DESKTOP --> DEST
 
-  DEST{Where should funds go?} -->|Obsidion L2 - auto onboard| TO_L2
+  DEST{Where should funds go?} -->|zk.money L2| TO_L2
   DEST -->|Ethereum L1 address - exit| TO_L1
 
   %% Outcomes depend on link issuance source.
-  TO_L2 -->|Source is L1 issued| L1_TO_L2[Claim on L1 then bridge to deterministic Obsidion L2 address]
-  TO_L2 -->|Source is L2 issued| L2_TO_L2[Claim on L2 to deterministic Obsidion L2 address]
+  TO_L2 -->|Source is L1 issued| L1_TO_L2[Claim on L1, then fund a fresh Oxide SIPA]
+  TO_L2 -->|Source is L2 issued| L2_TO_L2[Claim on L2 to the recipient's zk.money account]
 
   TO_L1 -->|Source is L1 issued| L1_TO_L1[Claim on L1 to EVM address, optional top-up ETH for gas]
-  TO_L1 -->|Source is L2 issued| L2_TO_L1[Claim on L2 then withdraw or portal to EVM address]
+  TO_L1 -->|Source is L2 issued| L2_TO_L1[Claim on L2, then withdraw to an EVM address]
 
   %% Highlight the hard stop.
   classDef warn fill:#fff5d6,stroke:#caa24a,color:#1b1b1b;
@@ -196,7 +168,7 @@ flowchart TD
     - “Use iOS App Clip” (if iOS)
     - “Claim to L1 address” (if L1-issued; requires user to have a wallet)
 - **Default destination**:
-  - Using **Obsidion L2 (auto-onboard)** as the default allows the user to install the app later and
-    access the balance at the deterministic address.
+  - Using **zk.money L2** as the default keeps the claimed funds in the wallet's private balance.
+    An L1-issued link must fund that destination through a fresh Oxide SIPA.
 - **L2-issued links & non-iOS claimers**:
   - Android and desktop claimants use **WASM proving in the browser**.

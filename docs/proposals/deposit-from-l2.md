@@ -1,17 +1,19 @@
 ---
 title: Deposit From EVM L2s (Arbitrum/Base)
 ---
-# Deposit from EVM L2s (Arbitrum/Base): relayed transfer to L1 and Aztec
+# Deposit from EVM L2s (Arbitrum/Base): relayed transfer to L1
 
 This document proposes an extension to the Obsidion relayer infrastructure that allows users to
-deposit from **EVM L2s**, starting with **Arbitrum** and **Base**, through the same address used for
-exchange withdrawals:
+move assets from **EVM L2s**, starting with **Arbitrum** and **Base**, to the same address on L1:
 
 - **User action**: send tokens to their **Obsidion deposit address** (same address on L1 + EVM L2s)
-- **Relayers**: sponsor gas and automate bridging **L2 → L1 → Aztec**
+- **Relayers**: sponsor gas and automate bridging **EVM L2 → L1**
 
 This design requires **EIP-7702** or an equivalent mechanism. The relayer can execute through the user's deposit EOA
 without the user holding native gas on that chain.
+
+This proposal ends when the assets reach L1. The wallet then requests a fresh Oxide SIPA and
+follows the [current zk.money SIPA integration guide](../bridge/sipa-deposits.md).
 
 ---
 
@@ -21,9 +23,8 @@ without the user holding native gas on that chain.
   - Centralized exchanges (withdraw to the address)
   - On-ramps / wallets
   - Other EVM chains and L2s (send to the same address)
-- **Automatic bridging**: the wallet performs bridging after the user sends funds.
-- **Existing L1-to-Aztec flow**: after funds arrive on L1, the existing Obsidion flow deposits them
-  on Aztec.
+- **Automatic bridging**: the relayer bridges the assets to L1 after the user sends them.
+- **Defined handoff**: the EVM L2 integration ends when the bridge delivers the assets to L1.
 
 ---
 
@@ -49,31 +50,28 @@ EOA address exists on L1 and EVM L2s**.
 
 ## High-level architecture
 
-On each supported EVM L2 we run an L2 relayer + a chain-specific policy contract (conceptually like
-`BridgePolicy` on L1, but with “bridge-to-L1” logic).
+On each supported EVM L2, the proposal uses an L2 relayer and a chain-specific policy contract
+with bridge-to-L1 logic.
 
 ```mermaid
 flowchart LR
-  %% Entities
-  User["User / CEX / On-ramp"] -->|ERC20 transfer| L2EOA["L2 Deposit EOA<br/>same address as L1 EOA"]
+  User["User / CEX / On-ramp"] -->|ERC20 transfer| L2EOA
 
   subgraph L2["EVM L2 (Arbitrum/Base)"]
+    L2EOA["L2 Deposit EOA<br/>same address as L1 EOA"]
     L2Relayer["L2 Relayer<br/>watches transfers"] -->|Type 0x04 / delegated call| L2EOA
     L2EOA -->|delegatecode executes| L2Policy["L2 BridgePolicy<br/>singleton"]
     L2Policy -->|approve + bridge| Router["Bridge Router<br/>Across / LiFi / Bungee / ..."]
-    Router -->|bridged tokens| L1EOA["L1 Deposit EOA<br/>same address"]
   end
 
   subgraph L1["Ethereum L1"]
-    L1Relayer["L1 Relayer<br/>existing"] -->|sweepToAztec| L1EOA
-    L1EOA --> Portal[oxide TEEPortal]
-    Portal --> Inbox[Aztec Inbox]
+    L1EOA["L1 Deposit EOA<br/>same address"]
   end
 
-  subgraph Aztec["Aztec L2"]
-    Inbox --> Bridge["AssertedToken (vendored)"]
-  end
+  Router -->|bridged tokens| L1EOA
 ```
+
+The diagram stops when the bridge delivers the assets to the L1 EOA.
 
 **Required property**: the L2 policy must ensure that **funds can only be bridged to
 `address(this)` on L1** (i.e. the same deposit EOA address), preventing the relayer from redirecting
@@ -110,10 +108,8 @@ reduce this risk:
 
 ## Onboarding / setup on an EVM L2
 
-Unlike the L1→Aztec flow, L2→L1 bridging does **not** require storing a `recipientHash` (because the
-L1 receiver is the same deposit EOA address). The L2 setup therefore requires fewer values.
-
-At minimum, the user needs to authorize EIP-7702 delegation for the deposit EOA on that L2.
+The EVM L2 setup only authorizes EIP-7702 delegation for the deposit EOA on that chain. It does not
+configure the later L1 funding step.
 
 ```mermaid
 sequenceDiagram
@@ -139,9 +135,10 @@ single “all chains” authorization, to limit replay surface.
 
 ---
 
-## Deposit flow (end-to-end): L2 → L1 → Aztec
+## Transfer flow: EVM L2 → L1
 
-The user sends tokens on an EVM L2 to the deposit address. Relayers perform the remaining steps.
+The user sends tokens on an EVM L2 to the deposit address. The L2 relayer and bridge deliver the
+assets to the same address on L1.
 
 ```mermaid
 sequenceDiagram
@@ -151,10 +148,6 @@ sequenceDiagram
     participant L2Policy as L2 BridgePolicy (delegated)
     participant Router as L2→L1 Bridge Router
     participant L1EOA as Deposit EOA (on L1)
-    participant L1Relayer as L1 Relayer (existing)
-    participant Portal as oxide TEEPortal
-    participant Inbox as Aztec Inbox
-    participant Bridge as L2 AssertedToken (vendored)
 
     User->>L2EOA: Transfer tokens (e.g. 100 USDC)
     L2Relayer->>L2Relayer: Detect Transfer event to deposit EOA
@@ -168,11 +161,6 @@ sequenceDiagram
 
     Note over Router: Bridge finalizes asynchronously
     Router-->>L1EOA: Deliver bridged tokens to same address on L1
-
-    L1Relayer->>L1EOA: sweepToAztec(portal)
-    L1EOA->>Portal: deposit(recipientHash, amount, predicateAuth)
-    Portal->>Inbox: sendL2Message(...)
-    L1Relayer->>Bridge: claim(recipient, amount, sharedSecret, leafIndex)
 ```
 
 ---
@@ -199,8 +187,8 @@ Suggested responsibilities:
 ## Operational considerations
 
 - **Economics**:
-  - the relayer pays gas on the L2 and on L1 (for the final sweep), but bridge protocols may also
-    charge fees; enforce minimums to avoid paying fees for deposits below the configured minimum.
+  - the relayer pays gas on the EVM L2, and the bridge protocol may charge fees; enforce minimums
+    to avoid paying fees for deposits below the configured minimum.
 - **Monitoring & retries**:
   - L2 relayer should track a “bridge started → bridge finalized” state machine and retry safely.
 - **Multi-chain**:
@@ -211,4 +199,5 @@ Suggested responsibilities:
 ## Summary
 
 With EIP-7702 or an equivalent mechanism, the relayer moves tokens from the EVM L2 deposit address
-to the same address on L1, then uses the existing L1-to-Aztec deposit flow.
+to the same address on L1. The current zk.money SIPA integration handles L1 funding after this
+handoff.
