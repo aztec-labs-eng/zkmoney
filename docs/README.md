@@ -8,7 +8,7 @@ Read [`DESIGN.md`](../DESIGN.md) first for zk.money behavior, trust boundaries, 
 
 zk.money documentation describes zk.money behavior, its integration with Oxide, and local operation. Oxide documentation defines upstream protocol and infrastructure specifications. Link to the relevant specification in the committed [`vendor/oxide`](../vendor/oxide) revision instead of reproducing it in zk.money documentation.
 
-This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
+This index covers every tracked human-authored document in `docs/`: the 33 Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 
 Lifecycle labels:
 
@@ -36,12 +36,13 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`account/cancel-retry.md`](account/cancel-retry.md) | Same-nonce transaction races, user-facing cancel, retained speed-up primitives, persistence, and lifecycle resolution. |
 | `current` | [`account/private-state-security.md`](account/private-state-security.md) | Private-state analysis of append-only enabled keys and migration-on-compromise; updated from the earlier modular model to the current inline account. |
 
-## Deposits and withdrawals
+## Bridge
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md) | Current L1→L2 SIPA deposits: fresh counterfactual addresses, resolution and proof checks, sweeping, lazy deposit consumption, phase tracking, recovery, and trust boundaries. |
-| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | Current L2→L1 withdrawals: private burn, proven-message lifecycle, Oxide-hosted and permissionless Pool finalization, client tracking, delays, and freeze/refund paths. |
+| `current` | [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md) | zk.money setup, PXE discovery, persistence, phase tracking, retries, recovery, and local processing for L1→L2 SIPA deposits. |
+| `current` | [`bridge/withdrawals.md`](bridge/withdrawals.md) | zk.money submission, persistence, phase tracking, delay handling, reorg handling, and local finalization for L2→L1 withdrawals. |
+| `historical` | [`bridge/DECOMMISSIONED.md`](bridge/DECOMMISSIONED.md) | Concise record of the deleted custom zk.money bridge stack and links to its Git history. |
 
 ## Fees and sponsorship
 
@@ -95,17 +96,6 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
-
-## Historical retired bridge stack
-
-These documents describe the deleted custom CREATE2 stealth, ENS gateway, bridge-relayer, and TEE operations stack. They remain only for historical context and links to recover deleted code. Do not use them to describe or operate the current SIPA deposit and Oxide-hosted withdrawal flows.
-
-| Lifecycle | Document | Scope |
-| --- | --- | --- |
-| `historical` | [`bridge/DECOMMISSIONED.md`](bridge/DECOMMISSIONED.md) | Decommission record, pre-deletion drain gate, remaining legacy deployments, and links for recovering deleted code. |
-| `historical` | [`bridge/stealth-bridge.md`](bridge/stealth-bridge.md) | Retired CREATE2 stealth deposit and custom withdrawal stack specification. |
-| `historical` | [`bridge/ens-resolution.md`](bridge/ens-resolution.md) | Retired Sepolia ENSIP-10 and CCIP-Read integration for the deleted `ens-gateway`. |
-| `historical` | [`bridge/tee-operations.md`](bridge/tee-operations.md) | Stale operator runbook for the deleted custom bridge-relayer TEE stack; it does not apply to current Oxide operations. |
 
 ## Proposals
 
