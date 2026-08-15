@@ -113,8 +113,8 @@ These designs are not implemented. Do not treat them as current product behavior
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
-| `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed transfers from EVM L2s such as Arbitrum and Base to L1. After funds reach L1, the flow uses a fresh Oxide SIPA deposit. |
+| `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, claim strategies, payroll links, App Clips, offramp integrations, and claim UX. |
 
 ## Notion upstream and contribution rule
 
