@@ -2720,79 +2720,15 @@ it for per-phase timings; when absent, it does nothing.
 
 #### 3.4.4 SIPA deposit-note discovery setup
 
-In an oxide environment shaped like `dev.json`, the wallet configures its PXE to discover oxide's resolver-published SIPA
-deposit notes. The Labs resolver broadcasts a `SIPANote` from its L2 account via the
-`SIPABroadcaster` Publisher (the manifest `l2SipaBroadcaster`, §3.2.1), and a PXE only decodes notes
-from registered senders, for contracts whose artifact it has. `setupSipaDiscovery`
-(`@obsidion/front-core`, `src/oxide/`; mobile calls it from `useSIPADepositFlow`) therefore does
-three things: reads the resolver records from the L1 `Registry` and selects the one consistent with the
-live manifest (`fetchSipaResolverRecords` / `selectManifestSipaResolver` in sdk — matching on
-`depositPool` + `depositFeeStore`, because resolver records remain after redeployments and an old
-record points to a retired pool), registers that record's `l2Address` as a PXE sender, and registers
-the Publisher contract (instance from the node, artifact through `getGenerationSipaBroadcasterArtifact`
-in `@obsidion/front-core`, `src/oxide/`). The registration shape is per-generation: a 4.3.0 PXE
-takes the combined `{ instance, artifact }`, a v5 PXE splits it into `registerContractClass` +
-`registerContract(instance)` — the branch keys off `canonicalGenerationStack()`. The setup is
-idempotent (PXE upserts). The Publisher artifact is codegen'd in-repo from `vendor/oxide`'s
-`sipa_broadcaster_contract` under the same class-id-parity discipline as the asserted token —
-compiled with `--inliner-aggressiveness 0` to match oxide's deployment pipeline, with a regression
-test pinning the local-build class id (and, env-gated, the live instance's). Because per-function VK
-sizes differ by generation (v4 4064 / v5 4576 fields), a v4 device must register the v4-compiled
-artifact; the loader resolves it through front-core's generation-artifact registry
-(`registerGenerationArtifact` / `getRegisteredGenerationArtifact`, mirroring
-`registerGenerationStack`), which the mobile platform populates during v4 startup (`v4BootWallet`) with the
-static v4 JSON from its `generations/v4` snapshot, the one artifact source that front-core cannot access
-directly. Unregistered (v5 / web), the loader falls back to the canonical artifact from the
-`@obsidion/sdk` barrel. The sender-side counterpart is `resolveSipaAddress` in sdk — a CCIP-read
-(EIP-3668) resolve of `<label>.<ensDomain>` through the Registry's `resolve` → gateway
-`OffchainLookup` → `resolveWithProof` round-trip, with viem's `ccipRead` driving the HTTP leg,
-returning the recipient's counterfactual SIPA deposit address (zero-address results are rejected —
-funding the zero address is unrecoverable; resolved addresses are single-use and resolved fresh per
-deposit, never cached). The Registry's CREATE2 predictor `predictSIPA` is exported alongside it for
-offline-derivation parity checks. The claim path that consumes discovered notes is the Track 2
-deposit replacement (§2.4).
+In an oxide environment shaped like `dev.json`, the wallet configures its PXE to discover oxide's resolver-published SIPA deposit notes. The Labs resolver broadcasts a `SIPANote` from its L2 account via the `SIPABroadcaster` Publisher (the manifest `l2SipaBroadcaster`, §3.2.1), and a PXE only decodes notes from registered senders, for contracts whose artifact it has. `setupSipaDiscovery` (`@obsidion/front-core`, `src/oxide/`; mobile calls it from `useSIPADepositFlow`) therefore does three things: reads the resolver records from the L1 `Registry` and selects the one consistent with the live manifest (`fetchSipaResolverRecords` / `selectManifestSipaResolver` in sdk — matching on `depositPool` + `depositFeeStore`, because resolver records remain after redeployments and an old record points to a retired pool), registers that record's `l2Address` as a PXE sender, and registers the Publisher contract (instance from the node, artifact through `getGenerationSipaBroadcasterArtifact` in `@obsidion/front-core`, `src/oxide/`). The registration shape is per-generation: a 4.3.0 PXE takes the combined `{ instance, artifact }`, a v5 PXE splits it into `registerContractClass` + `registerContract(instance)` — the branch keys off `canonicalGenerationStack()`. The setup is idempotent (PXE upserts). The Publisher artifact is codegen'd in-repo from `vendor/oxide`'s `sipa_broadcaster_contract` under the same class-id-parity discipline as the asserted token — compiled with `--inliner-aggressiveness 0` to match oxide's deployment pipeline, with a regression test pinning the local-build class id (and, env-gated, the live instance's). Because per-function VK sizes differ by generation (v4 4064 / v5 4576 fields), a v4 device must register the v4-compiled artifact; the loader resolves it through front-core's generation-artifact registry (`registerGenerationArtifact` / `getRegisteredGenerationArtifact`, mirroring `registerGenerationStack`), which the mobile platform populates during v4 startup (`v4BootWallet`) with the static v4 JSON from its `generations/v4` snapshot, the one artifact source that front-core cannot access directly. Unregistered (v5 / web), the loader falls back to the canonical artifact from the `@obsidion/sdk` barrel. The sender path calls `resolveSipaAddress` in sdk with the configured Registry and `<label>.<ensDomain>`; viem performs the CCIP-Read request. The client rejects a zero address and resolves a fresh, single-use address for every deposit. The claim path that consumes discovered notes is the Track 2 deposit replacement (§2.4).
 
-The recipient-side offline stealth cryptography is implemented in front-core (`core/services/deposits/sipa/`, pure
-compute, with no contract call or RPC): pure-JavaScript implementations of oxide's resolver library on `@noble/curves`. The
-upstream library uses native libsecp256k1 bindings, which do not load in React Native. It includes the
-bilinear ECDH `deriveSharedSecret` (needed only for no-note recovery — a discovered note's
-`shared_secret_salt` IS the shared secret), `computeStealthRecipientHash`
-(`poseidon2([salt, l2Address], SECRET_HASH)` — oxide's `computeRecipientCommitment`), the recovery
-key pair (`deriveRecoveryAddress` = `userPub + secret·G`, `deriveRecoveryPrivateKey` =
-`userPriv + secret mod n` — a single scalar add for a discovered note, no search), the EIP-191
-`recoverERC20`/`recoverETH` digest + signing helpers, and the offline CREATE2 mirror
-`computeSIPAAddress`. Each SIPA is an ERC-1167 clone of the Registry's `sipaImplementation` (an
-immutable) with the six per-deposit values (incl. the `resweepable` flag) embedded as immutable
-args, so the address is
-`CREATE2(Registry, salt 0, keccak256(cloneInitCode(sipaImplementation, args)))` — deployer = the
-Registry, since `SIPAFactory` is a delegatecalled library; the recipient reads
-`Registry.sipaImplementation()` once (memoized) to reconstruct the OZ clone init code offline.
-Deriving the SIPA address from a discovered note is required because it locates the L1
-`Sweep(index, netAmount)` log that supplies the lazy-claim inputs. It is pinned in tests to an
-independent viem reconstruction of the clone init code and — env-gated — to a locally-deployed
-Registry's `predictSIPA` on anvil and the deployed `Registry.predictSIPA` on Sepolia.
+zk.money owns the client integration described in this section: PXE registration, React Native compatibility, synchronization, persistence, retries, scanning, configuration, and UI state. Oxide owns SIPA address derivation, cryptography, proofs, contract behavior, fee rules, bridge processing, and recovery semantics. See the [zk.money SIPA integration guide](docs/bridge/sipa-deposits.md) and the pinned [Oxide SIPA design](https://github.com/aztec-labs-eng/oxide/blob/5e839cdbfedb7cba359c20efa0324d52ab3af184/engineering-design-docs/sipa.md).
 
-The claim path composes those pieces in `syncSipaDeposits` (`@obsidion/front-core`, `src/oxide/`):
-page the discovered `SIPANote`s (`shared_secret_salt` + `resweepable`) off the Publisher
-(`fetchSipaNotes`, sdk), derive each note's SIPA address offline, read the SIPA's L1 `Sweep` events
-(`readSweepEvents`, sdk — the only source of the claim's inbox index + net amount; a bounded
-backward scan in 10k-block `getLogs` chunks, since an `earliest → latest` range is refused outright
-by rate-limited RPCs, so a sweep older than the look-back needs an explicit `fromBlock`), extract
-the deposit's L1→L2 message key from the sweep transaction's portal `Deposit` event
-(`readDepositMessageKey` matches on the leaf index — one relayer batch can contain several sweeps),
-wait for settlement (`isL1ToL2MessageReady`; the claim asserts the settled root, so claiming earlier
-fails), then `TokenService.claimSweptDeposit` runs the utility `store_deposit`
-simulation in the recipient's PXE — no tx, no gas, no proving; `balance_of` reflects the net amount
-and the next transfer/withdraw consumes the deposit on-chain (the contract sources its own portal
-binding and dedups by inbox index). Known SIPAs keep being scanned: a re-used/topped-up SIPA is
-re-swept but never re-broadcast, so later `Sweep` events are detected only here, each claiming
-independently (`claimedInboxIndexes` on the record). A funded SIPA at or below the fee floor can
-never be swept and flips to `recoverable`; a sweepable-but-unswept one shows `sweeping` (the
-permissionless self-sweep fallback is built by `buildSipaSweepCall` — deploy+sweep atomically via
-Multicall3 `aggregate3`, or sweep-only when the SIPA is already deployed; its submission channel is
-the deposit UX's external-wallet path). Per-note failures are isolated and retried on the next sync.
+The React Native path uses the mobile-compatible helpers in front-core (`core/services/deposits/sipa/`) with `@noble/curves` because Oxide's native libsecp256k1 bindings do not load in React Native. These helpers perform the client calculations needed for note processing and recovery and are tested against the pinned Oxide behavior.
 
-**Funding attribution.** The sync loop also recovers the funder identity the retired ens-gateway used to report: the funding is a plain ERC-20 `Transfer(to = sipa)`, so `readFundingTransfers` (sdk, sharing `readSweepEvents`' bounded-chunk scan shape) reads it client-side over the SAME per-SIPA window as the sweep scan, and the first observed transfer stamps `fundingTxHash` + `fundingFromAddress` on the record (first transfer only; per-top-up attribution would need an array). The read runs only while a SIPA is unattributed — once stamped it costs nothing, so the scan-rationing budget is untouched at steady state. On third-party deposits the funder backfills the sender-wallet display identity (`walletAddress`), which is what threads them under a contact in `buildChatMessages`; a connected-session identity is never overwritten — when the on-chain funder differs (the user paid from a different wallet than the WC session), both are kept and the on-chain pair is the truth, the legacy rule. Attribution also fires the optional `onFundingWalletDetected` hook (the legacy gateway hook's shape) exactly once per SIPA — mobile wires it to `upsertDepositL1WalletContact`, restoring deposit-attested L1 wallet contacts for the EIP-681/manual/third-party paths the WC send-path upsert cannot see (user renames stay protected by `ContactStorage`'s `existing.name ?? incoming.name` merge). The known ceiling is the token-level sender: a contract-mediated transfer (exchange hot wallet, router) attributes the intermediary — same limitation the gateway had. The tx-detail sheet surfaces the funding tx as its own explorer-linked row beside the sweep/claim hashes.
+`syncSipaDeposits` (`@obsidion/front-core`, `src/oxide/`) pages discovered notes, derives their SIPA addresses through the front-core adapter, and uses the sdk readers `readSweepEvents`, `readDepositMessageKey`, and `isL1ToL2MessageReady` to correlate each note with L1 funding, sweep, and settlement state. L1 log reads use bounded backward windows in 10,000-block chunks because public RPCs reject large ranges; callers can supply `fromBlock` for older deposits. When the associated message is ready, `TokenService.claimSweptDeposit` runs the `store_deposit` utility simulation in the recipient's PXE. This requires no transaction, gas, or proving. `balance_of` then includes the net amount, and a later transfer or withdrawal consumes the stored deposit. Known SIPAs remain under scan so top-ups are found without another broadcast, and `claimedInboxIndexes` deduplicates each stored deposit. A funded SIPA at or below the fee floor moves to `recoverable`; a sweepable but unswept SIPA remains `sweeping`, and the external-wallet path can submit the permissionless `buildSipaSweepCall` fallback. A failure for one note does not block other notes and is retried on the next sync.
+
+**Funding attribution.** `readFundingTransfers` uses the same bounded per-SIPA window as `readSweepEvents` to find ERC-20 transfers to the SIPA. The first observed transfer stamps `fundingTxHash` and `fundingFromAddress` on the record; per-top-up attribution would require an array. Only unattributed records run this read. On a third-party deposit, the funder fills `walletAddress` so `buildChatMessages` can group the deposit under a contact. A connected-session identity is not overwritten; if its address differs from the observed funder, the record keeps both and treats the observed address and transaction as the funding source. Attribution calls the optional `onFundingWalletDetected` hook once per SIPA. Mobile connects it to `upsertDepositL1WalletContact`, which restores deposit-attested L1 wallet contacts for EIP-681, manual, and third-party deposits without overwriting a user rename (`ContactStorage` keeps `existing.name ?? incoming.name`). A contract-mediated transfer attributes the intermediary rather than its user. The transaction-detail sheet shows the funding transaction as its own explorer link beside the sweep and claim entries.
 
 **Scan limits.** Every address the wallet generates is single-use and permanent, so the watched
 set only grows, and a per-tick full scan of all of them is what exhausts a keyless public RPC's
@@ -2831,32 +2767,15 @@ All browser-side public clients use `l1Transport` (`web-wallet/src/config/env.ts
 currently a timeout and later a multi-endpoint `fallback`, therefore applies to onboarding,
 withdrawals, tag resolution, and deposits together.
 
-SIPA is the **only** deposit flow: `useSIPADepositFlow` (which mirrors the retired legacy hook's
-prop contract) owns the four native screens (connect / detail / history / manual) unconditionally —
-the `sipaDepositEnabled` env gate is gone with the cutover, the legacy `useDepositFlow` and the
-whole CREATE2 stealth client implementation is deleted. The current flow has these capabilities from the legacy flow: the wallet
-picker + WalletConnect sends (through the record-free `sendL1Transaction`/`sendErc20Transfer`
-channel), the Coinbase EIP-681 deeplink path, the manual screen's QR/copy/share/refresh (refresh
-re-resolves a fresh single-use address; a `validityNote` frames the resolver's ~1-day retention),
-progress in the wallet-mode thread (SIPA records render beside legacy rows in `buildChatMessages`,
-matched by sender wallet; self-initiated records include the sender-wallet identity; tapping a row
-opens the same transaction-detail tracking sheet, with the SIPA phases projected onto the legacy five-step
-sequence), Activity-tab, home recent-list, and home Pending-tab rows (Activity derives from its
-existing `ActivityFeed` subscription — the union already contains the SIPA store; the Home views
-map the flow hook's records through the same row transform, in-flight-only for the Pending tab — all
-rendered with the legacy deposit rows' shape/copy and tapping through to the same tracking sheet),
-auto-advance from address screen to progress on funding, balance refresh on completion, and
-completion notifications (claimed/recovered/failed collapse onto the bridge producer's done/failed
-vocabulary, keyed per inbox index so a reused SIPA notifies per deposit). Two legacy capabilities
-are implemented differently: funding detection is client-side (a balance poll while the flow
-is open, plus the WC receipt, plus the sync loop's funding attribution above) instead of ens-gateway
-push — for third-party deposits the recipient's first observable signal is the broadcast note by
-design — and the gateway's TTL/expiry model becomes the resolver retention window. New over the legacy flow: the fee-floor pre-check blocks sub-fee
-sends before signing (`amount > depositFee` — the pool hard-reverts at or below it, and a
-third-party sender has no client guard), and `recoverable` records show the `recoverERC20` exit
-(`runSipaRecovery`: recovery key derived on-device from the stealth scalar + note secret,
-fail-closed on an address mismatch, EIP-191 signature, submitted through the connected wallet to the
-user's own L1 address, record flips `recovered` on confirmation).
+SIPA is the **only** deposit flow. `useSIPADepositFlow` always owns the connect, detail, history, and manual native screens; there is no `sipaDepositEnabled` environment gate.
+
+- Funding options are the wallet picker and WalletConnect through the record-free `sendL1Transaction`/`sendErc20Transfer` channel, the Coinbase EIP-681 deep link, and the manual screen's QR, copy, share, and refresh actions. Refresh resolves a fresh single-use address, and `validityNote` explains the resolver's approximate one-day retention.
+- The wallet-mode thread renders SIPA records through `buildChatMessages`, groups them by sender wallet, includes the sender identity for self-initiated deposits, and opens the existing transaction-detail tracking sheet. The sheet maps SIPA phases onto its five-step sequence.
+- Activity reads `SIPADepositStore` through its existing `ActivityFeed` subscription. Home maps the persisted flow records through the same row transform for the recent list and filters it to in-flight records for the Pending tab. These rows use the existing deposit text and shape and open the same tracking sheet.
+- Funding advances the address screen to progress. Completion refreshes the balance and emits a notification. `claimed` and `recovered` map to the bridge producer's `done` state, while `failed` remains failed. Notification keys include the inbox index so each deposit to a reused SIPA can notify separately.
+- Client-side funding detection combines a balance poll while the flow is open, the WalletConnect receipt, and synchronization-time attribution. For a third-party deposit, the broadcast note is the recipient's first signal. Address validity follows the resolver retention window.
+- The fee-floor check requires `amount > depositFee` before signing. A third-party sender does not receive this client check.
+- A `recoverable` record offers the `runSipaRecovery` action. The client validates the recovery address before submission and fails closed on a mismatch, submits through the connected wallet to the user's selected L1 address, and marks the record `recovered` after confirmation.
 
 **Deposit fee display (net vs gross).** The flat deposit fee (`depositFeeFloor`, about \$0.25 at 18 decimal places) is
 both the minimum validation and part of the displayed net amount that a deposit credits. It is persisted on
