@@ -2808,154 +2808,17 @@ entry = gross ("how much do I send"), detail/list = net ("what did I receive").
 
 For account-service bundling, the route-computed `EntryPoint.getUserOpHash` is the only success handle clients may trust. `/bundler/bundle` computes that hash before credential verification, binds the credential preimage to it, rejects any Pimlico/self response that returns a different hash, and answers with the computed hash; clients still poll the locally derived hash and run their own authoritative post-state read where clearing retry state depends on chain state.
 
-The address-registry pattern decouples deploys from code: services read contract addresses at
-startup from `ADDRESS_REGISTRY_URL`, not from hard-coded constants. Local sandbox additionally uses
-`packages/backend/scripts/deploySandboxOxide.ts` (`pnpm oxide:sandbox:deploy`) to deploy/configure
-the local oxide stack, validate/write the local oxide manifest, and generate service env files. It
-relocates a freshly deployed EntryPoint's runtime to the canonical address `OxideAccount` pins, and
-rewrites the same address into its `SenderCreator` — a separate contract that runs `initCode` and
-only accepts calls from the EntryPoint address set during construction, so without that
-rewrite every onboarding op deploying its own account reverts `AA97 should call from EntryPoint`.
-`pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC` then deploys Obsidion's custom
-`sponsorFPC` registry entry using Aztec's canonical sandbox SponsoredFPC only as the temporary
-deployment fee payer. Physical-device smoke testing uses `packages/backend/scripts/fundSipaSandbox.ts`
-(`pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>`; root shortcut
-`pnpm fund:sipa --sipa <address>`, amount defaults to 1000) to mint the local `TestERC20` and
-transfer it to a SIPA deposit address without MetaMask custom-network setup, after checking the
-manifest's deposit-fee floor. `packages/backend/scripts/fundSandboxAssertedDeposit.ts`
-(`pnpm sandbox:fund-asserted`) processes an AssertedToken deposit through the L1 oxide portal
-(asserted-token supply enters only through the bridge, and the script mines the empty blocks
-needed for its own L1→L2 message to become ready before completion), and
-`packages/backend/scripts/driveSandboxBlocks.ts` (`pnpm sandbox:drive-blocks`) advances the chain
-with empty transactions so out-of-band L1→L2 messages and deposits (the SIPA and UI deposit path, which does not
-mine its own blocks) finalize. The ticker advances the chain clock quickly: `aztec start --local-network` advances it
-about 72 seconds per block, or about nine times wall-clock time with a 10-second tick. Leaving it running
-can move the sandbox past UTC midnight within minutes and fail the App Attest FPC day-freshness check
-(§2.2.2). The startup scripts therefore run it by default but provide `--no-ticker`. Flows that
-already mine their own blocks (onboarding/create/claim mine one per transaction; paylink funding mines its own blocks)
-don't need it, and CI's web-wallet-e2e passes `--no-ticker` (§4.3) so its clock stays inside one UTC
-day.
+The address-registry pattern decouples deployments from code: services read contract addresses from `ADDRESS_REGISTRY_URL` instead of hard-coded constants. In sandbox, `packages/backend/scripts/deploySandboxOxide.ts` deploys the local Oxide stack, applies the account-service compatibility setup, validates and writes the local manifest, and generates service environment files. The Obsidion deployment scripts then populate the separate contract registry and fund the sandbox `sponsorFPC` before dependent deployments and wallet transactions use it. The [backend deployment scripts guide](packages/backend/scripts/README.md) documents deployment and funding commands. The [mobile sandbox guide](docs/mobile/sandbox.md) documents startup, device configuration, smoke checks, and recovery.
 
-The sandbox development environment scripts are in `scripts/dev-env/` and are shared by web and mobile:
-`sandbox-up.sh` (headless full-stack startup, with `--no-ticker` as described above), `sandbox-down.sh` (shutdown,
-which stops only listening processes through `lib.sh`, so it does not stop a browser tab connected to the Aztec node or development server;
-the default keeps per-sandbox state, `--wipe` removes PostgreSQL volumes and generated
-state, `--wipe-app` uninstalls the app from the running iOS simulator), `start-servers-sandbox.sh` (the
-backend launcher, moved here from the mobile workspace), and `lib.sh` (shared helpers).
-`pnpm sandbox:{up,down}` in both the web-wallet package and the repository root call these
-shared scripts (no per-package wrapper); the mobile interactive launcher (`dev-up.sh`) keeps its
-per-window Terminal UX but delegates the sandbox backend launch and teardown to them.
+The sandbox scripts in `scripts/dev-env/` are shared by the web and mobile wallets. They start and stop the chain and backend services, preserve or clear generated state as requested, and expose one backend launcher to both clients. The mobile `dev-up.sh` launcher keeps its terminal-window workflow but delegates backend startup and shutdown to these shared scripts.
 
-The scripts depend on five requirements. **One contract-version slot,
-read not hardcoded.** `deployed-contracts.json` is keyed by version, address-registry serves
-`CONTRACT_SERVICE_VERSION` from `/addresses/latest.json`, and every `ContractService` stores that
-same constant as its local version. A sandbox deployed into another slot is unavailable to the
-wallet, which reports no addresses instead of returning a clear error. `sandbox-up.sh`'s `DEPLOY_VERSION`,
-the launcher's `CONTRACT_VERSION`/`OBSIDION_VERSION`, and `dev-up.sh`'s backend-readiness poll
-therefore all default to that constant (read out of `@obsidion/core/constants`), and the sponsorFPC
-funding step is passed the same value. **One aztec version, read not hardcoded.** The node it
-starts, the `aztec-nargo` that compiles the vendored oxide contracts, and the `@aztec/builder` that
-codegens their TS bindings must all be the repo's pinned SDK version — bindings emitted by one
-builder against another's artifacts do not typecheck. `AZTEC_VERSION` (exported by CI, otherwise
-read out of `packages/backend/package.json`'s `@aztec/aztec.js`) selects both the
-`~/.aztec/versions/<v>/bin` toolchain and the builder copy in the pnpm store. The builder needs the
-store path because it is nobody's direct dependency (it arrives under `@aztec/pxe`), so there is no
-hoisted copy to resolve. A hardcoded version there remains after `pnpm bump` as a stale glob that
-resolves to nothing and prevents startup. **The embedded Anvil process gets its own port.**
-`aztec start --local-network` always starts a separate Anvil process (`aztec.sh`), and
-`--l1-rpc-urls` redirects only the node, not that process. If left on 8545, it conflicts with the P256-enabled
-Anvil process started by the script. On Linux it fails to bind, but on macOS a `127.0.0.1` bind takes precedence
-over the script's `0.0.0.0` bind. Later L1 calls then use a chain without
-P256VERIFY at `0x100`. Startup succeeds, but onboarding reverts with `AA23`.
-`ANVIL_PORT=8546` assigns a different port to the temporary Anvil process so the precompile check remains valid for the
-whole run. **A sandbox deployment resolves artifacts locally.** Every `run:deploy` call from the launcher
-exports `USE_HARDCODED_ARTIFACT`. Without it, `ContractService` can only use the empty PXE cache because
-`run:deploy` removes `pxe-*` first, so artifact resolution fails. Its "already
-deployed" check uses `sponsorFPC`, which the deployment persists. A paylink address is never written to the
-registry file, so using one for this check reran the full deployment on every later launch and delayed the health
-checks that follow. **Generated deployment bindings include a vendor SHA stamp.** `deploySandboxOxide.ts` deploys
-`OxideToken`/`SIPABroadcaster` through the generated `@oxide/noir-contracts.js` bindings, whose
-`dest/` is generated by `sandbox-up.sh` through compilation, code generation, and TypeScript compilation and is ignored by Git. A `dest/`
-directory left from an older vendor pin can deploy old contract classes even after a full
-sandbox wipe, and the wallet (whose artifacts track the new pin) then fails with "No artifact
-registered for contract class". The rebuild step therefore checks a `dest/.vendor-sha` stamp,
-not only its existence. A pin update rebuilds the bindings before deployment.
+The shared scripts enforce the repository's contract and SDK versions across the node, generated bindings, registry entries, and deployment checks. They assign a separate port to the Aztec sandbox's embedded Anvil so wallet traffic continues to use the P-256-capable L1 process. They also force local artifact resolution and rebuild generated Oxide bindings when the vendor SHA changes. These are launcher requirements, not separate operator steps.
 
-**SIPA sweeper + withdrawal finalizer (oxide upstream, sandbox tooling).** In production, SIPA
-deposit sweeping and L2→L1 withdrawal finalization run on OXIDE's own hosted relayer — the wallet
-operates no production relayer. For local sandbox parity the repository includes a small runner at
-`packages/backend/oxide-relayer/` (`pnpm start` / `pnpm start:dry`) around oxide's own
-`@oxide/oxide-relayer`, run from source at the `vendor/oxide` pin. This adds configuration but no fork. It
-is not a pnpm workspace member. `run.sh` builds a self-contained copy of the vendored
-yarn workspace under its Git-ignored `runtime/` directory and runs it against the local sandbox. The copy is
-required because the wallet's pnpm installation creates `node_modules` inside the vendored packages. A
-build that shares this directory loads two `@aztec/foundation` module instances, causing cross-package
-`instanceof` checks to fail. Each process must use one module instance. The run requires an explicit sandbox manifest
-through `OXIDE_ENV_REGISTRY_URL`, with no default; a missing value exits with an error. It uses `--resolver-scope all`,
-namespaces its sqlite state DB by manifest name plus a hash of the live `l2Token` address (the relayer
-rejects reuse of one deployment's database for another. A name-only tag triggers that check after
-every same-URL sandbox redeploy, and the portal is no better a key — it is CREATE-deterministic on a
-fresh anvil, so identical across fresh-chain redeploys, while l2Token is the guard's own comparison
-key), and reads the SubsidyManager live from that manifest (passed as `--deposit-subsidy-manager`,
-plus `--withdrawal-subsidy-manager` in withdrawals mode — the relayer CLI split them with no
-cross-fallback. The manager changes with each deployment, so a stale value refers to a retired
-contract). The manifest must also include `current.operationExecutor`: the relayer's environment-registry
-parser requires it at startup, and the L1-operations submitter sends sweep and finalization transactions
-through that contract. `deploySandboxOxide.ts` therefore deploys the stateless `OperationExecutor`
-(vendored `@oxide/l1-contracts` helper) alongside the other L1 contracts and publishes it in the
-manifest. A manifest without one stops the relayer at startup with
-`Invalid address string: undefined`. `--allow-unprofitable true` disables the profitability requirement, so
-it finalizes zero-tip exits by paying gas from a local Anvil key. `--disable-submission true`
-provides a startup and idle check without a signer. Modes default to `--modes deposits` because there is no enclave to support
-withdrawals until one is registered. Override this with `OXIDE_RELAYER_MODES`.
+**Oxide relayer wrapper (sandbox only).** Production SIPA sweeping and withdrawal finalization are Oxide-hosted; zk.money does not run a production relayer. `packages/backend/oxide-relayer/` runs the vendored `@oxide/oxide-relayer` source for local testing and adds configuration without forking the service. It is not a pnpm workspace member. Its `run.sh` builds an isolated Yarn runtime because sharing the wallet's pnpm installation loads two `@aztec/foundation` module instances and breaks cross-package `instanceof` checks. The wrapper requires `OXIDE_ENV_REGISTRY_URL` and uses deployment-scoped state written by the sandbox deployment. It starts in deposit mode; the launcher enables withdrawal mode only when the mock enclave is running.
 
-**Resolver-service (oxide upstream, sandbox).** The CCIP deposit-address gateway + SIPA watcher
-behind `Registry.resolve()`'s ERC-3668 `OffchainLookup` — `packages/backend/resolver-service/`,
-out-of-tree for the same module-realm reason as the relayer (its dependency chain, unlike
-`@oxide/tee-enclave`/`oxide-client`/`l1-contracts`, isn't pnpm-buildable via
-`scripts/build-oxide-tee.mjs`). Proving is unconditional — there is no mock/stub switch — and proves
-against oxide's committed **pinned** `resolver_circuit` (`pinned/{resolver_circuit.json,vk}`, no
-local Noir compile). `scripts/build-oxide-resolver-circuit.sh` (idempotent on the vendor sha) checks
-the pin: it regenerates the Solidity verifier from the pinned vk into a scratch path and diffs it
-against oxide's committed `PinnedResolverVerifier.sol`, since the pinned vk and the on-chain
-verifier are generated independently and can become inconsistent. Otherwise, a mismatch appears
-only as an on-chain revert during an on-device resolve. The check is only meaningful with
-the bb version used to make the pin. Oxide's `repin.sh` takes it from `@oxide/resolver-proof`'s
-`@aztec/bb.js`, the version that proves at runtime, and a different major emits a different verifier
-template. `resolver-proof` is deliberately not a workspace member here, so that bb is usually absent
-and the check is skipped rather than failed: verifying with another available bb version reports a
-false difference, and failing the check would stop the development stack. Oxide's own
-`repin.sh --check` defines the required check. `deploySandboxOxide.ts` registers the resolver
-record with a locally-generated stealth keypair and writes that same private key to the service's
-`OXIDE_RESOLVER_PRIVATE_KEY` — the gateway proves with this key and `Registry.resolveWithProof`
-binds the proof's resolver pubkey to the record, so reusing an unrelated key reverts every resolve.
-It also deploys the service's L2 broadcast Schnorr account (upstream that deploy belongs to oxide's
-resolver-cutover step; the SIPA broadcaster stops with an error while it is undeployed —
-`deployResolverL2Account.ts` is the standalone recovery op). That account's signing key must come
-from oxide's own domain-separated derivation (`deriveSchnorrSigningKey`, the secret under a
-`schnorr_signing_key` separator) and not the wallet's default: the broadcaster derives its sender
-that way, so the two derivations produce different addresses and deploying under the wrong one leaves
-the broadcaster's account undeployed. The deploy asserts the derived address matches before spending
-anything and writes a deployment-scoped `OXIDE_RESOLVER_DATA_DIR` based on a hash of the `l2Token` address. The watcher
-persists an L1 scan cursor there, and a fresh chain's tip is earlier than the old deployment's cursor,
-which the watcher refuses to scan past ("chain tip N is over 64 blocks behind the scan cursor M").
+**Oxide resolver wrapper (sandbox only).** `packages/backend/resolver-service/` runs the vendored resolver gateway and watcher with the same isolated-runtime requirement. The sandbox deployment writes its manifest, environment, and deployment-scoped state. The launcher also checks the committed resolver-circuit pin before starting the service. Address derivation, proof, contract, and watcher behavior belong to Oxide; the [SIPA deposit guide](docs/bridge/sipa-deposits.md) defines the zk.money integration boundary and links the corresponding Oxide specifications.
 
-**Mock TEE/enclave (sandbox).** `packages/backend/mock-oxide-tee/` serves the manifest `enclaveUrl`
-on `:5071/rpc`, speaking the real `FleetSigner` wire protocol against the upstream
-`@oxide/tee-enclave` runtime (`EnclaveSession` + `tee-proxy`'s HTTP↔TCP framing) — no
-vendored-runtime patching. `deploySandboxOxide.ts` deploys `MockNitroValidator` in place of a real
-cert-manager-backed `NitroValidator`; because `MockNitroValidator.validateAttestation` ignores its
-input entirely and returns pointers pre-configured via `setRegistrationPtrs` (called immediately
-before `registerTee`, using the L1 client's own current block timestamp — Anvil time can run ahead
-of wall-clock time in the sandbox harness), the enclave's attestation is a flat, unsigned
-`PCR0(48) || userData(32)` byte concatenation, mirroring oxide's own Foundry registration precedent
-(`OxidePortalBase.t.sol`'s `_registerSigner`) rather than the real COSE_Sign1/CBOR path
-`register_enclave.ts` requires. `EnclaveSession.create()` creates new keys at every startup, so the
-enclave has no persistent identity: `packages/backend/scripts/registerSandboxEnclave.ts`
-re-registers it on-chain on every launch (approving the PCR0 once, idempotently), and portal
-ownership is never renounced on sandbox so that stays possible indefinitely. This is a deliberate
-parity trade-off — real Nitro attestation-signature verification is exercised by oxide's own
-e2e/staging, not here.
+**Mock TEE/enclave (sandbox only).** `packages/backend/mock-oxide-tee/` serves the manifest's `enclaveUrl` at `:5071/rpc`. It uses the real `FleetSigner` wire protocol and the vendored `@oxide/tee-enclave` runtime, but replaces Nitro validation with `MockNitroValidator`. Each launch creates and registers new enclave keys. This service tests zk.money orchestration and TEE-signed wallet operations; it does not test real Nitro attestation. The [withdrawal guide](docs/bridge/withdrawals.md) defines the wallet behavior and links the Oxide protocol and infrastructure documentation.
 
 ### 3.6 L1 contracts
 
@@ -3565,123 +3428,27 @@ Sandbox deploys from the pinned source. `assertedTokenClassId.test.ts` and `sipa
 
 ### 5.6 Local end-to-end
 
-`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` starts the backend services
-pointed at testnet for in-emulator development (production SIPA sweeping + withdrawal finalization
-is oxide-hosted, so no relayer runs there). The complete sandbox setup uses one command:
-`scripts/dev-up.sh --network sandbox [--target device|simulator]`. Root shortcuts are `pnpm launch:ios`
-for a device, `pnpm launch:ios-simulator` for one simulator, and `pnpm launch:ios-simulators` for two
-simulators. Append `--simulators <n>` for more; the last flag takes precedence. `pnpm sandbox:down`
-uses the shared `scripts/dev-env/sandbox-down.sh` for teardown. It stops the launched processes,
-including a tracked Aztec node that never opened its port. It does not stop a browser tab connected to the
-development environment. It keeps per-sandbox state and Docker Postgres by default. Both setup paths recover when
-the manifest remains but its chain has restarted. `--wipe` removes Postgres volumes and the generated
-per-deployment state for a clean start, and `--wipe-app` also uninstalls the simulator app. The startup command applies
-the sandbox `.env` profile (network + oxide-env selectors, local service URLs,
-`EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true`, `EXPO_PUBLIC_USE_SPONSOR_FPC=true`; a non-sandbox
-profile is first backed up to `.env.bak`) plus the device IP, starts a P-256-capable L1
-(`anvil --odyssey --host 127.0.0.1 --port 8545 --chain-id 31337` — the account-service gasless
-preflight needs the EIP-7951 precompile, and the loopback binding is required: the aztec CLI
-wrapper starts its own plain `anvil --silent` for `start --local-network` regardless of
-`--l1-rpc-urls`. It exits on EADDRINUSE when the existing process uses a loopback bind, but it can take precedence over a wildcard bind on
-127.0.0.1 for every localhost client. This can make all services use a chain without the
-precompile; an existing `:8545` listener is reused so a preserved chain keeps working, and
-`--target device` adds a `socat` LAN forward so a physical device reaches the loopback-bound L1),
-launches `aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545` **detached with logs to a
-file** (a node hosted in a Terminal window is subject to App Nap and QoS throttling on macOS and regularly stalls during
-world-state initialization without binding port 8080. Detached, it starts in about 30 seconds; the Terminal window only
-shows the log), runs the sandbox backend launcher with the mock enclave by default (`--no-enclave`
-to opt out, `--force-deploy` passed through), and only starts Metro + the iOS build once the backend
-is ready (manifest fetch from `localhost:8082/oxide/sandbox.json` plus a filled sandbox `sponsorFPC`
-entry at `localhost:8082/addresses/0.0.2.json` — first-run deploys take minutes). Metro is spawned
-with `EXPO_NO_METRO_LAZY=1` (PXE init `import()`s the `@aztec/protocol-contracts` artifacts, and
-with lazy bundling Metro serves those as split bundles whose development-mode registration fails with
-"Expected HMRClient.setup() call at startup"; including them in the main bundle avoids it) and the
-iOS build starts only after Metro serves on 8081 — `pnpm start` typechecks before binding,
-and `expo run:ios` would otherwise start a second Metro that collides with the window's on
-EADDRINUSE. `--simulators <n>` (n ≥ 2; implies the simulator target) builds once against the first
-target simulator and installs the bundle on the rest. It uses running iPhone simulators first, then starts the newest
-available models until it reaches the requested count. It launches each additional simulator with the same Metro server through the dev-client
-deep link, providing n isolated wallet users for multi-user testing, such as peer-to-peer transfers. The
-sandbox backend launcher (`scripts/dev-env/start-servers-sandbox.sh`, shared with the web wallet)
-verifies the committed `resolver_circuit` pin on every run (idempotent on the vendor SHA) and
-deploys its own dependencies. It deploys the oxide contracts first if `sandbox.json` does not exist, is
-stale (predates resolver-service/oxide-relayer/mock-tee support, detected by a missing or zero
-`shared.nitroValidator`), points to an unavailable deployment (the manifest's pinned-version `portal` has no
-code on `localhost:8545`; a restarted chain has no contracts while `sandbox.json` remains), or
-`--force-deploy`; the oxide sandbox deploy writes `sandbox.json`, generated `.env.sandbox` files,
-and a manifest-matching local `Registry` resolver record used by mobile before account-service
-registration. On the same triggers — or an empty sandbox `sponsorFPC` registry slot — it then
-bootstraps the Obsidion contract set in the required order:
-`run:deploy -n sandbox --includes sponsorFPC`, then `sandbox:fund-sponsor-fpc` (the sandbox deploy
-path never bridges fee-juice into a fresh `sponsorFPC`, unlike testnet/mainnet, and every other
-Obsidion contract — `obsidionFPC`, `oidcKeyRegistry` — pays its own deploy through it; once
-`EXPO_PUBLIC_USE_SPONSOR_FPC=true` is set on-device, so does every L2 send), then the full
-`run:deploy` (version from `OBSIDION_CONTRACTS_VERSION`, default `0.0.2`). Only after any deploys
-does it start address-registry/account-service plus resolver-service and oxide-relayer (deposits mode),
-sourcing generated `.env.sandbox` files when present and serving the local oxide manifest via
-`address-registry`; `--with-enclave` additionally starts and registers the mock TEE/enclave (§3.5)
-and changes the relayer mode to `deposits,withdrawals`. The app configures its TEE signer for sandbox the same
-way as testnet/mainnet — from the manifest's `portal`/`enclaveUrl` tuple, with an injected
-`transformEnclaveUrl` hook rewriting `localhost` to the device's LAN IP on a physical device —
-rather than skipping TEE-signed operations on sandbox entirely.
+`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` starts the backend services against testnet for simulator development. Production SIPA sweeping and withdrawal finalization are Oxide-hosted, so this path does not start a zk.money relayer.
 
-`scripts/nuke-and-rebuild.sh` is the documented recovery command when the build outputs for core → contracts
-→ vendored oxide L1 artifacts → sdk → backend are inconsistent.
+The sandbox entry point is `scripts/dev-up.sh --network sandbox`. The root shortcuts select a physical device, one simulator, or several simulators. The launcher delegates backend startup and shutdown to `scripts/dev-env/`, which is shared with the web wallet. It can reuse a healthy deployment or replace stale generated state. The [mobile sandbox guide](docs/mobile/sandbox.md) is the source for prerequisites, exact commands, environment values, funding, cleanup, smoke checks, and troubleshooting.
+
+The launcher applies the sandbox mobile configuration, including `EXPO_PUBLIC_ACCOUNT_SERVICE_TEST_MODE=true` and `EXPO_PUBLIC_USE_SPONSOR_FPC=true`. It then starts a P-256-capable Anvil and a detached Aztec sandbox, deploys the local Oxide environment, deploys and funds the Obsidion contracts in dependency order, and starts address-registry, account-service, resolver-service, and the Oxide relayer wrapper. It starts and registers the mock enclave by default so TEE-signed operations can run locally. It waits for the manifest and funded `sponsorFPC` before starting Metro and the iOS build.
+
+For a physical device, the launcher records the Mac's reachable address and creates a `socat` forward to the loopback-bound P-256 Anvil. Mobile URL adapters replace `localhost` in sandbox L1, resolver, and enclave URLs with that address. Simulator URLs remain unchanged. The Aztec node runs detached because macOS can throttle a terminal-hosted node before it opens port 8080.
+
+Metro runs with `EXPO_NO_METRO_LAZY=1` because PXE initialization dynamically imports protocol-contract artifacts that fail registration when Metro emits development split bundles. The iOS build starts only after Metro is listening, and multi-simulator mode builds once and installs the same bundle on each selected simulator.
+
+`scripts/nuke-and-rebuild.sh` remains the recovery command when outputs from core, contracts, vendored Oxide L1 artifacts, SDK, and backend do not agree.
 
 ### 5.7 Mainnet migration
 
-Mainnet is a recognized network everywhere the code branches on environment, but no released build
-enables it. Enabling mainnet should require publishing a manifest, entering the required values,
-and enabling a flag, without code changes during deployment. The
-[`docs/mainnet-migration-checklist.md`](docs/mainnet-migration-checklist.md) defines every value, its owner, where it is set,
-and what a dry run can and cannot verify. The per-service
-`.env.mainnet.example` templates provide the corresponding empty fields and contain no secrets. This
-section is the design behind that checklist.
+Mainnet is a recognized network, but released testnet builds do not enable it. `Network` remains a three-way choice between `testnet`, `sandbox`, and `mainnet`. Runtime configuration is selected from the active network. Testnet and mainnet use the production prover and timeout, while only sandbox uses development settings. `l1ChainId` is also selected with the same three-way branch: mainnet uses chain 1, testnet uses Sepolia, and sandbox uses the local chain.
 
-**Three-network model.** `Network` is `{ testnet, sandbox, mainnet }`. Runtime config is selected by
-the **active network**, not by an `isProd`/`type===TESTNET` proxy: `isProd` means
-`network !== SANDBOX`, so testnet and mainnet share the production prover and the production
-transaction timeout, and only sandbox uses the faster development mode. The _only_ per-network runtime value is
-`l1ChainId` — `MAINNET → 1`, `TESTNET → Sepolia`, `SANDBOX → local` — selected by a three-way on
-`network.type`. Collapsing any of these into a two-way (the old `isProd === TESTNET` shape) silently
-runs mainnet on the sandbox chain id with the prover off, so they move together.
+The mobile app exposes mainnet only when `EXPO_PUBLIC_ENABLE_MAINNET=true`. Mainnet node, L1 RPC, backend, registry, and Oxide values remain empty or disabled by default, so a shipped testnet build keeps its existing behavior. When mainnet is enabled, Release configuration rejects missing required values.
 
-**Disabled in testnet builds.** A released testnet build includes all mainnet code paths but
-never activates them: the mobile `getDefaultNetworks` adds the mainnet entry only when the
-build-time `EXPO_PUBLIC_ENABLE_MAINNET=true`, and every mainnet path (node/L1-RPC table, oxide
-profile, registry rows) is empty or disabled by default. A new testnet install's persisted `NetworkStorage`
-config is byte-for-byte what it was before mainnet existed.
+Mainnet uses the env-supplied Oxide profile, or Design B, through `EXPO_PUBLIC_OXIDE_*_MAINNET`. It does not bundle a default mainnet manifest URL. `extractOxideEnvTuple` requires the production schema, non-zero required addresses, and the expected `gitSha`. The entry point and domain remain fixed in the app, and the account factory remains registry-supplied. Invalid or incomplete data stops configuration instead of producing partial registry values.
 
-**Value locations.** Values are divided into four classes based on how they change: **build-time** mobile `EXPO_PUBLIC_*`
-reads (need a new App-Store-reviewed binary — `NETWORK`, `ENABLE_MAINNET`, node/L1-RPC, the Design-B
-oxide pointers, backend URLs); **backend runtime env** (`NETWORK=mainnet`, `NODE_URL_MAINNET`,
-`L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`, the account-service domainOwner KMS ARN + Pimlico API
-key/policy id); **runtime-fetched** (the oxide manifest content, plus the
-`token`/`portal`/`assertedToken` registry rows patched by `sync-from-oxide` under a mandatory
-`OXIDE_EXPECTED_GIT_SHA` strict-schema preflight); and **cutover blockers `sync` does not write** —
-`adminAccount` / `obsidionFPC` / `oidcKeyRegistry`, which come from the mainnet L2 deployment (the
-initial launch skips the ungated `sponsorFPC` and the JWK-cron `passwordFPC`; `initFPC()` tolerates
-a missing `sponsorFPC` on mainnet, where `obsidionFPC` is the runtime fee payer), plus the L1
-`OxideAccountFactory` the operator self-deploys and publishes to `l1Addresses.mainnet.factory`
-(sponsorship + bundling are Pimlico-hosted on mainnet), read and reconciled at onboarding (§5.3).
-The required build-time values have a non-empty assertion during Release configuration loading.
-A missing variable stops the build and prevents a misconfigured release.
-
-**Oxide profile — Design B.** Mainnet does not bundle a manifest URL; environment variables supply it
-(`EXPO_PUBLIC_OXIDE_*_MAINNET`; the templates contain the deployed `prod.json` URL and the fixed `c92f24e`
-gitSha). It uses **v4 at the same gitSha** as the deployed version, so no vendor update, pin update, class-ID
-regeneration, or allowlist change is needed. On mainnet, `extractOxideEnvTuple` enforces the production schema:
-every required address present and **non-zero**, with `entryPoint`/`ensDomain` hardcoded app-side
-and the factory read from the registry (§3.2.1) — and a fatal same-sha `gitSha`, so a wrong or
-partial manifest fails closed rather than degrading to empty registry rows with real funds.
-
-**Remaining validation.** Token decimals are 18 on every network (§3.2.1); the
-account-service onboarding gate needs the L1 P256/EIP-7951 precompile live on mainnet; mainnet
-withdrawal finalization is **oxide-hosted**. There is no wallet-operated mainnet relayer; deployment
-only checks that oxide's relayer is running and funded. A testnet-pointed test build validates configuration startup,
-the oxide profile, and tag resolution but is fixed to chain 1. Its L2 send is best effort. Only the
-staged mainnet smoke test can verify the L1 operations, actual fee process, and deployed-token behavior.
-The checklist identifies these remaining checks for each item.
+The [mainnet migration checklist](docs/mainnet-migration-checklist.md) is the source for exact values, owners, environment templates, cutover blockers, dry-run limits, rollout order, and staged-mainnet checks. The [contract deployment runbook](docs/deploy-runbook.md) contains the operator commands. Those operational details are not repeated here.
 
 ---
 
