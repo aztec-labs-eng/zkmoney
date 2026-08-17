@@ -40,10 +40,19 @@ const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
 /**
- * Our own deployment counter, not the aztec generation — that is in the profile id. Leading zeros
- * are refused so the numeric suffix is a total order and `v10` cannot sort below `v9`.
+ * Our own deployment identifier, not the aztec generation — that is in the profile id. Shares the
+ * `x.y.z` spelling with `CONTRACT_SERVICE_VERSION`, whose successor it is, so a device that stored
+ * one before the registry was retired reads the same value afterwards.
+ *
+ * Ids need only be unique — `current` names the live one, so nothing sorts them. Leading zeros stay
+ * refused anyway: `0.0.3` and `0.0.03` would be two keys a reader cannot tell apart, and
+ * indistinguishable keys are precisely what uniqueness is for. No prerelease or build metadata —
+ * this is an identifier, not a semver compatibility claim, and a suffix would invite meaning that
+ * nothing reads.
  */
-const versionId = z.string().regex(/^v[1-9][0-9]{0,3}$/, "version id: v1, v2, … (no leading zeros)")
+const versionId = z
+  .string()
+  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
@@ -112,6 +121,14 @@ const sharedSchema = z.strictObject({
 const versionSchema = z.strictObject({
   /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
+  /**
+   * When this deployment happened, as a reference point rather than a measurement: good enough to
+   * order deployments and anchor an incident timeline, not an audit record. Versions backfilled from
+   * the address registry are approximate by construction — a registry slot was written per contract,
+   * idempotently, so its contracts do not share one instant. Versions cut after the registry was
+   * retired carry an exact value. Pairs with `gitSha`, which already said which commit but not when.
+   */
+  deployedAt: isoInstant,
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
@@ -159,9 +176,19 @@ const baseSchema = z.strictObject({
    * its own `gitSha` for the deployment it describes, which is a different question.
    */
   gitSha: fullGitSha.optional(),
-  // No live pointer: versions accumulate and the highest is the live one, so a cutover is an
-  // appended entry. A consumer that must not move underneath itself pins a version instead.
   shared: sharedSchema,
+  /**
+   * The live version. Named, not inferred: version ids order fine, but under a branching id space
+   * the maximum stops coinciding with the newest publication — a backport to an older line would
+   * be shadowed by a higher id, and nothing in the document would look wrong. Naming it also makes
+   * rollback and prepublication expressible at all: `current` may point anywhere in the map, so a
+   * bad version is left in place and pointed away from rather than deleted or out-numbered.
+   *
+   * A cutover is therefore an appended version plus a moved pointer. The map stays append-only;
+   * the document does not. `current` must name a key of `versions` — see the check below, which is
+   * what keeps the pointer from lying about its own document.
+   */
+  current: versionId,
   versions: z.record(versionId, versionSchema),
 })
 
@@ -174,6 +201,15 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       message: "versions must not be empty",
       input: p.versions,
       path: ["versions"],
+    })
+  }
+  // Object.hasOwn, not `in`: a `current` of "constructor" must not resolve through the prototype.
+  if (!Object.hasOwn(p.versions, p.current)) {
+    ctx.issues.push({
+      code: "custom",
+      message: `current "${p.current}" is not a version in this document (${Object.keys(p.versions).join(", ")})`,
+      input: p.current,
+      path: ["current"],
     })
   }
   const expectedChainId = NETWORK_L1_CHAIN_IDS[p.network]
