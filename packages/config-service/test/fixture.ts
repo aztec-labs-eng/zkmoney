@@ -16,11 +16,13 @@ export function stagingDoc(): any {
       xmtpEnv: "dev",
       rollupVersion: "1821665230",
     },
+    current: "0.0.2",
     versions: {
       // An earlier deployment, predating claimFpc and carrying no oxide pin — key sets and
       // optional fields differ per version by design.
-      v1: {
+      "0.0.1": {
         gitSha: "b".repeat(40),
+        deployedAt: "2026-07-02T00:00:00.000Z",
         nodeUrl: "https://v1-node.example",
         l1RpcUrl: "https://v1-l1.example",
         accountServiceUrl: "https://v1-account.example",
@@ -36,9 +38,10 @@ export function stagingDoc(): any {
         },
         vkeys: { zkJwtVkeyHash: F32(210) },
       },
-      // The live deployment: highest id wins resolution.
-      v2: {
+      // The live deployment: `current` names it.
+      "0.0.2": {
         gitSha: "a".repeat(40),
+        deployedAt: "2026-08-11T00:00:00.000Z",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -70,10 +73,15 @@ export function stagingDoc(): any {
   }
 }
 
-/** The live version's body under caller-chosen ids, for rules about how versions relate. */
+/**
+ * The live version's body under caller-chosen ids, for rules about how versions relate. `current`
+ * follows the first id so the document stays internally valid; pass `current` explicitly to test the
+ * pointer itself.
+ */
 export function withVersions(...ids: string[]): any {
   const doc = stagingDoc()
-  const seed = doc.versions.v2
+  const seed = doc.versions["0.0.2"]
   doc.versions = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(seed))]))
+  doc.current = ids[0]
   return doc
 }

@@ -8,7 +8,7 @@ import { z } from "zod"
  *
  * A migration onto a new rollup is a new document (`staging-v6`), never a new version inside this
  * one — which is why `rollupVersion` sits in `shared`. Within a document versions accumulate and
- * the highest is live, so the only pointer a consumer ever re-aims is at a migration.
+ * `current` names the live one, so the only thing a consumer is ever re-pointed at is a migration.
  */
 
 /**

@@ -1,4 +1,4 @@
-// Wallet-side profile boot: fetch, verify identity, resolve the live (highest) version, compare
+// Wallet-side profile boot: fetch, verify identity, resolve the version `current` names, compare
 // the bundled zkJWT vkey hash.
 //
 // Side-effect-free by design — every input is injected, so both composition roots share one
