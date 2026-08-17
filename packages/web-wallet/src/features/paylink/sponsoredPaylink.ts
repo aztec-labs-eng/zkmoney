@@ -58,6 +58,8 @@ export interface SponsoredPaylinkDeps {
   tokenService: TokenService
   contractService: ContractService
   teeSigner: TeeSigner
+  /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
+  rollupAddress: string
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -278,11 +280,12 @@ export async function creatorRowFor(fragment: string): Promise<PaylinkTransactio
 function emitPaylinkStage(
   stage: "created" | "claimed",
   flavor: LinkFlavor,
-  initHash: { toBuffer(): Uint8Array },
+  deps: SponsoredPaylinkDeps,
+  taggingPublicKey: { toBuffer(): Uint8Array },
   amount: bigint,
   decimals: number,
 ): void {
-  void paylinkPh(initHash)
+  void paylinkPh({ rollupAddress: deps.rollupAddress, flavor, taggingPublicKey })
     .then((ph) =>
       firePaylinkEvent({
         stage,
@@ -384,7 +387,7 @@ export async function createSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("created", flavor, params.initHash, amount, decimals)
+  emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
   return link
 }
 
@@ -439,7 +442,7 @@ export async function claimSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("claimed", flavor, params.initHash, params.amount, decimals)
+  emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
 }
 
 /**

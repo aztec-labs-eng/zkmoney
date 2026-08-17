@@ -69,9 +69,9 @@ export function analyticsEnabled(): boolean {
 
 /**
  * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
- * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the
- * on-chain initHash), so neither may promise that amounts are never sent nor that nothing is
- * chain-derived — "anonymized link identifier" is the honest phrasing.
+ * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the link's
+ * tagging public key), so neither may promise that amounts are never sent — "anonymized link
+ * identifier" is the honest phrasing.
  */
 export const ANALYTICS_CONSENT_COPY =
   "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
@@ -135,27 +135,52 @@ export function amountBucket(amount: bigint, decimals: number): string {
   return ">=1k"
 }
 
-const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v1"
+const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
+
+export type PaylinkFlavor = "direct" | "email" | "zk"
+
+// Wire-fixed: append new flavors, never renumber — a changed byte splits every existing funnel.
+const PAYLINK_FLAVOR_BYTE: Record<PaylinkFlavor, number> = { direct: 0, email: 1, zk: 2 }
+
+const ROLLUP_ADDRESS_BYTES = 20
+const TAGGING_PUBLIC_KEY_BYTES = 64
 
 /**
- * Funnel join key, client stage. Creator and claimant both hold initHash, so both derive the same
- * value — but initHash is on-chain public, so this hash is chain-recomputable on its own. The
- * server's pepper is what actually breaks the join back to the paylink; this stage only keeps the
- * raw field off the wire.
+ * Funnel join key, client stage. Creator and claimant both hold the link's tagging public key (it
+ * rides the bearer fragment and never appears on-chain), so both derive the same value — and only
+ * link holders can. Flavor is an input because deterministic paylink key derivation is
+ * flavor-blind (a direct and an email link can share a tagging key); the rollup address because
+ * the same key material recurs across networks. This stage keeps the raw key off the wire; the
+ * server's pepper breaks the stored pid back to this hash.
  */
-export async function paylinkPh(initHash: { toBuffer(): Uint8Array }): Promise<string> {
+export async function paylinkPh(input: {
+  /** Active network's rollup address, `0x` + 40 hex. */
+  rollupAddress: string
+  flavor: PaylinkFlavor
+  /** The paylink inline codec's 64-byte (x ‖ y) point encoding. */
+  taggingPublicKey: { toBuffer(): Uint8Array }
+}): Promise<string> {
+  const addr = input.rollupAddress.toLowerCase()
+  if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
+  const keyBytes = input.taggingPublicKey.toBuffer()
+  if (keyBytes.length !== TAGGING_PUBLIC_KEY_BYTES) {
+    throw new Error("tagging public key must be the 64-byte inline-codec point")
+  }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = initHash.toBuffer()
-  const input = new Uint8Array(prefix.length + bytes.length)
-  input.set(prefix)
-  input.set(bytes, prefix.length)
-  const digest = await crypto.subtle.digest("SHA-256", input)
+  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + 1 + TAGGING_PUBLIC_KEY_BYTES)
+  bytes.set(prefix)
+  for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
+    bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)
+  }
+  bytes[prefix.length + ROLLUP_ADDRESS_BYTES] = PAYLINK_FLAVOR_BYTE[input.flavor]
+  bytes.set(keyBytes, prefix.length + ROLLUP_ADDRESS_BYTES + 1)
+  const digest = await crypto.subtle.digest("SHA-256", bytes)
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
 export interface PaylinkEvent {
   stage: "created" | "claimed"
-  flavor: "direct" | "email" | "zk"
+  flavor: PaylinkFlavor
   amount_bucket: string
   paylink_ph: string
 }

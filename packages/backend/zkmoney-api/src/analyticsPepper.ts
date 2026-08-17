@@ -4,8 +4,9 @@
  */
 
 /**
- * Fail closed. A missing, sentinel, or guessable pepper makes every stored pid recomputable from
- * the on-chain initHash, which is the one thing the server-side stage exists to prevent.
+ * Fail closed. A missing, sentinel, or guessable pepper lets anyone holding a link fragment
+ * recompute that link's stored pid from its tagging public key — the join the server-side stage
+ * exists to break.
  */
 export function resolveAnalyticsPepper(env: NodeJS.ProcessEnv = process.env): string {
   const pepper = env.ANALYTICS_PEPPER
