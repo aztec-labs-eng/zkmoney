@@ -113,6 +113,9 @@ export function saveDeploymentProgress(
       [options.network]: address,
     },
     // Stamped only by a real deploy — a skip is no evidence the live instance matches.
+    // `artifactHashByNetwork` is the source of truth; nothing in this repo reads the flat
+    // `artifactHash` any more. It is still written because shipped wallet builds do, and a record
+    // without it silently disables their change detection. Drop it once those clients are gone.
     ...(artifactHash
       ? {
           artifactHash,
@@ -168,9 +171,12 @@ export function getSavedArtifactHash(
     const entry = registry[options.version]?.[contractName] as
       | { artifactHash?: string; artifactHashByNetwork?: Partial<Record<NetworkType, string>> }
       | undefined
-    // A legacy record has only the flat hash, which may be another network's. Honoring it keeps
-    // drift detection alive there; that network gets its own stamp on its next real deploy.
-    return entry?.artifactHashByNetwork?.[options.network] || entry?.artifactHash || undefined
+    // This network's stamp only. A legacy record carries just the flat hash, which belongs to
+    // whichever network deployed last — honoring it can match this network's live instance against
+    // another chain's deployment and SKIP a redeploy the artifact actually needs. Absent reads as
+    // drift, so a legacy record redeploys once and earns its own stamp, which is the safe
+    // direction and completes the migration on its own.
+    return entry?.artifactHashByNetwork?.[options.network] || undefined
   } catch {
     return undefined
   }

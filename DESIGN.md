@@ -3236,7 +3236,14 @@ read out of `packages/backend/package.json`'s `@aztec/aztec.js`) selects both th
 `~/.aztec/versions/<v>/bin` toolchain and the builder copy in the pnpm store. The builder needs the
 store path because it is nobody's direct dependency (it arrives under `@aztec/pxe`), so there is no
 hoisted copy to resolve; a hardcoded version there survives a `pnpm bump` as a stale glob that
-resolves to nothing and fails the bring-up. **The embedded anvil gets its own port.**
+resolves to nothing and fails the bring-up. The lookup matches the version EXACTLY, by testing the
+two pnpm layouts (bare, and peer-suffixed) rather than globbing a trailing `*`: the store keeps
+prerelease siblings of the same release, and `5.2.0-nightly.<date>` sorts BEFORE `5.2.0_<peerhash>`
+(`-` < `_`), so a loose glob taking the first hit links the NIGHTLY builder while reporting the
+pinned version — the silent half of the same failure. Test candidates rather than passing both to
+`ls`, too: a literal path that does not exist is not removed the way an unmatched glob is, so `ls`
+exits non-zero over it and `set -e` plus `pipefail` kills the bring-up on what looks like a
+compile failure. **The embedded anvil gets its own port.**
 `aztec start --local-network` always spawns a bare anvil of its own (`aztec.sh`), and
 `--l1-rpc-urls` redirects only the node, not that spawn. Left on 8545 it races the P256-enabled
 anvil the script started: on linux it merely fails to bind, but on macOS a `127.0.0.1` bind wins
@@ -3687,13 +3694,18 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 ```
 
 `artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
-registry recorded, or the deployer refuses. A deploy stamps two things: the flat `artifactHash`,
-which carries whichever network deployed last and is the shape already-released clients read, and
-`artifactHashByNetwork[network]`. Both the deploy-time drift check and `ContractService` prefer this
-network's entry and fall back to the flat hash on records without one, so a second network's deploy
-can no longer make the first look current. Only a real deploy stamps either — a skip has no evidence
-the live instance came from the current artifact, and a record that arrives without a hash stays
-drift-blind until a forced redeploy. Backend services read from `address-registry:8082` on boot and
+registry recorded, or the deployer refuses. A hash describes a DEPLOYMENT, not a contract, so it is
+scoped per network exactly like `address`, `configHash` and `policyManifest`:
+`artifactHashByNetwork[network]` is the source of truth, and every reader — the deploy-time drift
+check, `ContractService`, and the wallet's patch-bump prompt — consults ONLY this network's entry.
+A deploy also stamps the flat `artifactHash`, which carries whichever network deployed last; nothing
+in this repo reads it, and it survives solely because already-released clients do. Retire it once
+they are gone; do not reintroduce it as a fallback. Honoring it lets another chain's deployment
+vouch for this one, which is a wrongly SKIPPED redeploy — the flat value records that *someone*
+deployed the current artifact, not that this network did. A record without this network's stamp is
+therefore no evidence and reads as drift, so a legacy flat-only record redeploys once and earns its
+own stamp. Only a real deploy stamps either — a skip has no evidence the live instance came from the
+current artifact. Backend services read from `address-registry:8082` on boot and
 resolve contracts by network + name.
 
 The top-level version key doubles as the per-generation selector: each generation resolves the slot

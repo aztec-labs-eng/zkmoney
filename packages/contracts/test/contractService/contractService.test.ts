@@ -156,16 +156,40 @@ describe("ContractService", () => {
     }
   })
 
-  it("caches artifact hashes alongside addresses", async () => {
-    const service = buildService({ fetchFunction: fileFetch })
+  // An artifact hash describes a DEPLOYMENT, so only this network's stamp counts. A flat
+  // `artifactHash` is whichever network deployed last; honoring it would let another chain's
+  // deployment vouch for this one.
+  it("caches only the active network's artifact hash", async () => {
+    const registry = {
+      ...registryJson,
+      [CONTRACT_SERVICE_VERSION]: {
+        ...registryJson[CONTRACT_SERVICE_VERSION],
+        [DEFAULT_CONTRACTS.sponsorFPC]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.sponsorFPC] ?? {}),
+          artifactHash: "flat-from-whichever-network-deployed-last",
+          artifactHashByNetwork: { [Network.TESTNET]: "testnet-stamp" },
+        },
+        // Flat-only, the legacy shape: no evidence for ANY network.
+        [DEFAULT_CONTRACTS.passwordFPC]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.passwordFPC] ?? {}),
+          artifactHash: "legacy-flat",
+          artifactHashByNetwork: undefined,
+        },
+      },
+    }
+    const fetchFunction: FetchFunction = async () =>
+      new Response(JSON.stringify(registry), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+
+    const service = buildService({ fetchFunction, network: Network.TESTNET })
     await service.fetchAddressesForRegistry()
 
-    const expectedHash =
-      registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.sponsorFPC]?.artifactHash
-    expect(expectedHash).toBeTruthy()
-
-    const cachedHash = await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)
-    expect(cachedHash).toBe(expectedHash)
+    expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)).toBe(
+      "testnet-stamp",
+    )
+    expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.passwordFPC)).toBeUndefined()
   })
 
   it("selects contract-specific public metadata for the active network", async () => {
