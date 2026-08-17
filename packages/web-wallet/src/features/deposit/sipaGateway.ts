@@ -47,11 +47,9 @@ import {
   computeIntentsOnlySignatureHash,
   fetchSipaResolverRecords,
   getSipaBroadcasterArtifact,
-  predictSIPA,
   readDepositFee,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
-  SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   SIPABroadcasterContract,
   type ClassWitnessInput,
@@ -99,15 +97,15 @@ export type DepositStage =
 
 /** Progress copy for each stage. Screens with their own wording override the keys they differ on. */
 export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
-  resolving: "Deriving your deposit address",
-  proving: "Proving it's yours",
-  broadcasting: "Publishing it to the network",
-  connecting: "Connecting your wallet",
-  minting: "Minting test tokens",
-  sending: "Sending from your wallet",
+  "resolving": "Deriving your deposit address",
+  "proving": "Proving it's yours",
+  "broadcasting": "Publishing it to the network",
+  "connecting": "Connecting your wallet",
+  "minting": "Minting test tokens",
+  "sending": "Sending from your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  confirming: "Waiting for L1 confirmation",
-  done: "Done",
+  "confirming": "Waiting for L1 confirmation",
+  "done": "Done",
 }
 
 export interface DepositAddress {
@@ -401,17 +399,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const resolution = await selfResolver.resolve(user, day, nonce)
-    const address = await predictSIPA(
-      this.publicClient,
-      requireTupleField(tuple, "registry") as Address,
-      resolution.recipientHash.toString() as Hex,
-      resolution.recoveryAddress.toString() as Address,
-      BigInt(requireTupleField(tuple, "rollupVersion")),
-      resolver.depositPool,
-      resolver.depositFeeStore,
-      SELF_BROADCAST_RESWEEPABLE,
-    )
+    const { sipaAddress: address, resolution } = await selfResolver.resolveAddress({
+      user,
+      day,
+      nonce,
+      publicClient: this.publicClient,
+      accountRegistry: requireTupleField(tuple, "registry") as Address,
+      depositPool: resolver.depositPool,
+      depositFeeStore: resolver.depositFeeStore,
+      rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
+    })
     return { address, nonce: resolution.nonce, resolution, resolver, selfResolver, stealth, user }
   }
 

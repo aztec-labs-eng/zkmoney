@@ -1,5 +1,5 @@
 /**
- * Same-rollup portal migration: portal A → portal B.
+ * Same-rollup portal migration: portal A → portal B, via withdraw-to-SIPA.
  *
  * Distinct from the v4→v5 specs beside it. There the ROLLUP changes, which forces a frozen code
  * snapshot, a second PXE and pinned contract class ids. Here only the oxide DEPLOYMENT rolls — same
@@ -11,57 +11,69 @@
  * withdraw, `store_deposit` on deposit-consume). An existing token instance can therefore only ever
  * talk to its original portal. The portal side is symmetric — `initialize(_l2Portal)` is one-shot.
  *
- * The invariants this pins:
- *   1. Two portal stacks coexist on ONE rollup, each bound to its own L2 token, with the pairing
- *      readable from L1 (`L2_PORTAL()`).
- *   2. Both stacks escrow the SAME underlying ERC20 — the precondition that makes exit-then-enter
- *      value-preserving. A future deployment that changed the underlying would break the migration,
- *      so the wallet must check this rather than assume it.
- *   3. One PXE + one account holds independent balances on both token instances, and value moves
- *      A → B without loss.
- *
- * NOT covered: the L1 finalization leg (`OxidePortal.withdraw`). Building its args needs archived
- * tx effects plus outbox membership witnesses, which only oxide's relayer produces — this tree
- * carries the read side alone (`L1WithdrawalFinalizationReader`). Step 4 below therefore stands in
- * for it, and the burn is still asserted to leave portal A's escrow untouched, so a wrong-portal
- * withdrawal cannot pass silently. A relayer-backed variant belongs in a shell harness like
- * `run-migration-tests.sh`, not a vitest.
+ * The migration itself is `IntraRollupMigrationService.migrate` — burn on token A naming a
+ * predicted deployment-B SIPA as the L1 recipient, TEE-signed `withdrawPublished` finalization on
+ * portal A, CREATE2 SIPA deploy, `SIPA.sweep` → `Pool.relayedDeposit` → `portalB.deposit`, private
+ * claim on token B. This spec stands up the two portal stacks, drives the service once, and pins
+ * value continuity end to end. The step-by-step orchestration this file used to inline lives in
+ * the service now.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
+import { createEthereumChain } from "@aztec/ethereum/chain"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { TxHash } from "@aztec/stdlib/tx"
+import { withdrawPublished } from "@oxide/oxide-client/l1_operations.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import {
+  MockV3AggregatorAbi,
+  MockV3AggregatorBytecode,
+  deployDepositFeeStore,
+  deployDepositSubsidyManager,
+  encodeDeploySIPAContract,
+  encodeSweep,
+} from "@oxide/l1-contracts"
 import { parseUnits } from "viem"
-import type { Address } from "viem"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import type { Address, Hex } from "viem"
+import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
+
+import { Fr } from "@aztec/aztec.js/fields"
+import { secp256k1 } from "@noble/curves/secp256k1"
 
 import {
   type AssertedTokenContract,
   type ContractService,
   DEFAULT_CONTRACTS,
+  IntraRollupMigrationService,
+  type SelfResolvedSipa,
+  type SipaK1Point,
+  SipaSelfResolver,
   TokenService,
 } from "../../src/index.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { sendEmptyTxs, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
   initializePortalAndRegisterTeeForAssertedToken,
-  l1DepositAndClaimPrivateBalance,
   setupAssertedTokenSandbox,
   type SandboxTeePortalStack,
 } from "../utils/assertedTokenOxideSandbox.js"
 import { deployHarnessTeePortalStack, erc20BalanceOf } from "./oxideStackHarness.js"
 
-/** The L1 address the exit releases to. Fixed, non-zero — the withdraw circuit rejects zero. */
-const EXIT_RECIPIENT = EthAddress.fromString(`0x${"22".repeat(20)}`)
-
 /** Portal deploy + TEE registration + two proving runs; the sandbox is the slow part. */
 const STEP_TIMEOUT = 3_600_000
+
+/** Mirrors `DEPOSIT_FEE` in oxide's DepositFeeStore.sol (0.25 in an 18-decimal token) — a
+ *  test-side cross-check of the service's on-chain fee read. */
+const DEPOSIT_FEE = 25n * 10n ** 16n
 
 /** `L2_PORTAL()` — the portal's one-shot binding to its L2 counterpart. */
 const l2PortalAbi = [
@@ -82,19 +94,25 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
   let tokenDecimals: number
-
+  let rollupVersion: bigint
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  let extendedClient: ExtendedViemWalletClient
 
   let stackA: SandboxTeePortalStack
   let tokenServiceA: TokenService
   let tokenA: AssertedTokenContract
+  /** Stack A's registered TEE signer — signs the real withdrawal finalization on portal A. */
+  let teeSignerA: LocalTeeSigner
 
   let stackB: SandboxTeePortalStack
   let tokenServiceB: TokenService
   let tokenB: AssertedTokenContract
   let teeSignerB: LocalTeeSigner
+  /** SIPA wiring for deployment B: fee store + a subsidy manager bound to portal B. */
+  let feeStoreB: Address
+  let subsidyManagerB: Address
 
-  /** Funded on token A in `beforeAll`; the full amount must land on token B. */
+  /** Funded on token A in `beforeAll`; must land on token B minus the one sweep fee. */
   let migratedAmount: bigint
 
   beforeAll(async () => {
@@ -111,12 +129,13 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     stackA = sandbox.oxideStack
     tokenServiceA = sandbox.tokenService
     tokenA = sandbox.tokenContract
+    teeSignerA = sandbox.teeSigner
     // `fundPrivateBalance` credits the relayer account (index 0), so that is the migrating holder.
     holder = sandbox.accounts[0]!
     migratedAmount = parseUnits("500", tokenDecimals)
 
     // ---- Deployment B: same rollup, same underlying ERC20, fresh portal + L2 token. ----
-    const rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
+    rollupVersion = BigInt((await node.getNodeInfo()).rollupVersion)
     teeSignerB = await LocalTeeSigner.random({
       l1Portal: TeeEthAddress.ZERO,
       l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
@@ -132,8 +151,32 @@ describe("same-rollup portal migration: portal A → portal B", () => {
       stackA.l1Deployment.testToken as Address,
     )
 
-    // Deployed through a service bound to A's address; the returned instance is what B's own
-    // service is then pinned to, so neither service ever resolves the other's token.
+    // The SIPA sweep wiring the resolver would normally hand out for deployment B:
+    // `Pool.relayedDeposit` rejects zero for either, and the subsidy manager is bound to portal B
+    // at construction. Unfunded manager → subsidy 0, which is fine; the fee leg still runs.
+    extendedClient = createExtendedL1Client(
+      [L1_RPC_URL.LOCAL],
+      OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
+      createEthereumChain([L1_RPC_URL.LOCAL], L1_CHAIN_ID.LOCAL).chainInfo,
+    )
+    feeStoreB = (await deployDepositFeeStore(extendedClient)).toString() as Address
+    const priceFeed = (
+      await deployL1Contract(extendedClient, MockV3AggregatorAbi, MockV3AggregatorBytecode, [
+        8,
+        3000_00000000n,
+      ])
+    ).address
+    subsidyManagerB = (
+      await deployDepositSubsidyManager(
+        extendedClient,
+        TeeEthAddress.fromString(stackB.relayerWallet.account!.address),
+        TeeEthAddress.fromString(stackB.l1Deployment.tokenPortal),
+        priceFeed,
+      )
+    ).toString() as Address
+
+    // NOTE: deployToken re-pins the deploying service to the new token AND writes the registry
+    // slot — after this call tokenServiceA points at B until re-created below.
     tokenB = await tokenServiceA.deployToken(
       EthAddress.fromString(stackB.l1Deployment.tokenPortal),
       "BOLD",
@@ -149,8 +192,8 @@ describe("same-rollup portal migration: portal A → portal B", () => {
       rollupVersion,
     })
 
-    // The registry slot is single-valued, so pointing it at B is what a rolled manifest does. A's
-    // service keeps working because it captured its address at create time — that is invariant 3.
+    // The registry slot is single-valued and deployToken already pointed it at B — what a rolled
+    // manifest does. Restated here so the intent survives a deployToken refactor.
     await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenB.address)
     await initializePortalAndRegisterTeeForAssertedToken({
       teeSigner: teeSignerB,
@@ -163,6 +206,10 @@ describe("same-rollup portal migration: portal A → portal B", () => {
     })
 
     tokenServiceB = await TokenService.create(wallet, holder, tokenB.address, teeSignerB)
+    // Re-pin A's service to token A by explicit address — the wallet's legacy-drain shape: a
+    // service created with an explicit address holds it; one created without captures whatever
+    // the registry had at create time.
+    tokenServiceA = await TokenService.create(wallet, holder, tokenA.address, teeSignerA)
   }, STEP_TIMEOUT)
 
   it("binds each portal to its own L2 token over one shared underlying ERC20", async () => {
@@ -191,60 +238,128 @@ describe("same-rollup portal migration: portal A → portal B", () => {
   })
 
   it(
-    "moves the full balance from portal A to portal B with one account and one PXE",
+    "migrates the full balance A → B through IntraRollupMigrationService",
     async () => {
-      // ---- 1. Opening state: everything on A, nothing on B. ----
+      const underlying = stackA.l1Deployment.testToken as Address
+      const relayerAddr = extendedClient.account!.address as Address
+      const portalA = stackA.l1Deployment.tokenPortal as Address
+
+      // Opening state: everything on A, nothing on B.
       expect(await tokenServiceA.getBalance(holder)).toBe(migratedAmount)
       expect(await tokenServiceB.getBalance(holder)).toBe(0n)
+      const escrowABefore = await erc20BalanceOf(stackA.publicClient, underlying, portalA)
+      const relayerBefore = await erc20BalanceOf(stackB.publicClient, underlying, relayerAddr)
 
-      const portalA = stackA.l1Deployment.tokenPortal as Address
-      const escrowBefore = await erc20BalanceOf(
-        stackA.publicClient,
-        stackA.l1Deployment.testToken as Address,
-        portalA,
-      )
+      // Self-resolution keys, as the receive flow builds them: the account's stealth scalar ×
+      // deployment B's resolver public key (a fresh keypair here — no registry record is needed
+      // for pure derivation, and the spec claims directly rather than via discovery).
+      const resolverPoint = secp256k1.ProjectivePoint.BASE.multiply(
+        Fr.random().toBigInt(),
+      ).toAffine()
+      const resolverPub: SipaK1Point = { x: resolverPoint.x, y: resolverPoint.y }
+      const selfResolver = new SipaSelfResolver(Fr.random().toBigInt(), resolverPub)
 
-      // ---- 2. Exit A. The burn reads token A's own immutable portal, so it can only ever
-      //         message portal A — no client-side portal argument exists to get wrong. ----
-      const exit = await tokenServiceA.exitToL1Private(EXIT_RECIPIENT, migratedAmount.toString(), {
-        userAccount: holder,
-        useRawAmount: true,
+      const migration = new IntraRollupMigrationService({
+        node,
+        fromTokenService: tokenServiceA,
+        toTokenService: tokenServiceB,
+        from: { portal: stackA.l1Deployment.tokenPortal as Hex },
+        selfResolver,
+        to: {
+          portal: stackB.l1Deployment.tokenPortal as Hex,
+          accountRegistry: stackB.l1Deployment.accountRegistry as Hex,
+          pool: stackB.l1Deployment.pool as Hex,
+          depositFeeStore: feeStoreB as Hex,
+        },
+        publicClient: stackA.publicClient,
+      })
+
+      // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none,
+      // so the test submits `withdrawPublished` itself, retrying until the burn's checkpoint
+      // proves. This is the only L1 signing in the flow — the service itself never signs.
+      const finalizeStandIn = async ({ burnTxHash }: { burnTxHash: string }): Promise<void> => {
+        const finalizeCtx = {
+          portal: stackA.l1Deployment.portal,
+          node,
+          signer: teeSignerA,
+          l2Token: tokenA.address,
+        }
+        const standInDeadline = Date.now() + STEP_TIMEOUT
+        for (;;) {
+          try {
+            await withdrawPublished(
+              finalizeCtx,
+              { txHash: TxHash.fromString(burnTxHash), withdrawalIndex: 0 },
+              { waitForReceipt: true },
+            )
+            return
+          } catch (err) {
+            if (Date.now() >= standInDeadline) throw err
+            await sendEmptyTxs(wallet, holder, 1, sponsoredFeePaymentMethod)
+          }
+        }
+      }
+
+      // Relayer stand-in: production broadcasts via proof + ClaimFPC and oxide's relayer sweeps;
+      // here the broadcast hands the address to this local stand-in, which does what the relayer
+      // would — wait for the withdrawal to fund the SIPA, then deploy + sweep it into portal B.
+      const relayerStandIn = async (sipa: SelfResolvedSipa): Promise<void> => {
+        const standInDeadline = Date.now() + STEP_TIMEOUT
+        while ((await erc20BalanceOf(stackB.publicClient, underlying, sipa.sipaAddress)) === 0n) {
+          if (Date.now() >= standInDeadline) throw new Error("stand-in: SIPA never funded")
+          await new Promise((r) => setTimeout(r, 2_000))
+        }
+        const deployHash = await extendedClient.sendTransaction({
+          to: stackB.l1Deployment.accountRegistry as Address,
+          data: encodeDeploySIPAContract(sipa.sipaArgs),
+        })
+        await extendedClient.waitForTransactionReceipt({ hash: deployHash })
+        const sweepHash = await extendedClient.sendTransaction({
+          to: sipa.sipaAddress,
+          data: encodeSweep({
+            token: underlying,
+            relayer: relayerAddr,
+            subsidyManager: subsidyManagerB,
+          }),
+        })
+        await extendedClient.waitForTransactionReceipt({ hash: sweepHash })
+      }
+
+      // `amount` omitted: exercises the full-balance default. The broadcast seam launches the
+      // stand-in WITHOUT awaiting the sweep — the real broadcast returns once the address is
+      // published, long before the relayer acts.
+      let relayerRun: Promise<void> | undefined
+      const result = await migration.migrate({
+        account: holder,
+        broadcastSipa: async (sipa) => {
+          relayerRun = relayerStandIn(sipa)
+        },
+        finalizeWithdrawal: finalizeStandIn,
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
+        waitForL1ToL2Message: (messageHash, timeoutSeconds) =>
+          waitForSandboxL1ToL2Message(wallet, holder, messageHash, {
+            timeoutSeconds,
+            feePaymentMethod: sponsoredFeePaymentMethod,
+          }),
+        timeoutMs: STEP_TIMEOUT,
       })
-      const settled = await exit.txPromise
-      expect(settled.amount).toBe(migratedAmount)
+      await relayerRun
+
+      // Value continuity, end to end.
+      expect(result.grossAmount).toBe(migratedAmount)
+      expect(result.forwardedAmount).toBe(migratedAmount - DEPOSIT_FEE)
+      expect(await tokenServiceB.getBalance(holder)).toBe(result.forwardedAmount)
       expect(await tokenServiceA.getBalance(holder)).toBe(0n)
-
-      // ---- 3. The escrow is untouched until L1 finalization runs. A burn that had messaged the
-      //         WRONG portal would look identical on L2, so pin the escrow rather than the L2 side. ----
-      expect(
-        await erc20BalanceOf(
-          stackA.publicClient,
-          stackA.l1Deployment.testToken as Address,
-          portalA,
-        ),
-      ).toBe(escrowBefore)
-
-      // ---- 4. Stand-in for the relayer's `OxidePortal.withdraw` + the user's re-deposit (see the
-      //         header note). Mints B's escrow rather than routing A's, so this asserts the L2
-      //         entry path on a second deployment, not the L1 release. ----
-      await l1DepositAndClaimPrivateBalance({
-        oxideStack: stackB,
-        wallet,
-        feePaymentMethod: sponsoredFeePaymentMethod,
-        claimSender: holder,
-        recipient: holder.getAddress(),
-        amount: migratedAmount,
-        sharedSecretFr: Fr.random(),
-        l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-        teeSigner: teeSignerB,
-        tokenContract: tokenB,
-      })
-
-      // ---- 5. Full value on B, nothing stranded on A. ----
-      expect(await tokenServiceB.getBalance(holder)).toBe(migratedAmount)
-      expect(await tokenServiceA.getBalance(holder)).toBe(0n)
+      // Escrow physically moved: A released the burn amount, the fee went to the relayer (not
+      // escrow), and the SIPA is drained.
+      expect(await erc20BalanceOf(stackA.publicClient, underlying, portalA)).toBe(
+        escrowABefore - migratedAmount,
+      )
+      expect(await erc20BalanceOf(stackB.publicClient, underlying, relayerAddr)).toBe(
+        relayerBefore + DEPOSIT_FEE,
+      )
+      expect(await erc20BalanceOf(stackB.publicClient, underlying, result.sipaAddress)).toBe(0n)
     },
     STEP_TIMEOUT,
   )

@@ -1,8 +1,9 @@
 /**
  * SIPA self-resolution — the recipient plays resolver against the resolver's registry public
  * key using its own stealth private key (the ECDH is symmetric, so both sides derive the same
- * message secret). Pure derivation: no gateway, no RPC, no contract call. The companion
- * `sipa_user_resolution` circuit proves exactly this derivation for ClaimFPC's
+ * message secret). Pure derivation — no gateway, no RPC — except `resolveAddress`, which adds
+ * the one Registry CREATE2-predict read on top. The
+ * companion `sipa_user_resolution` circuit proves exactly this derivation for ClaimFPC's
  * `broadcast_sipa_with_proof`, so a self-resolved address can be broadcast on L2 with no user
  * signature and no resolver involvement.
  */
@@ -11,6 +12,8 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { predictSIPA, type SipaDeployArgs } from "@oxide/l1-contracts"
+import type { Address, Hex, PublicClient } from "viem"
 import {
   MAX_NONCE,
   computeStealthRecipientHash,
@@ -87,4 +90,50 @@ export class SipaSelfResolver {
     const { xLo, xHi, yLo, yHi } = k1PointLimbs(this.userPublicKey)
     return [xLo, xHi, yLo, yHi]
   }
+
+  /**
+   * {@link resolve} + the Registry's CREATE2 prediction in one step — the standard self-generated
+   * deposit address, shaped exactly as `broadcast_sipa_with_proof` publishes it (resweepable,
+   * derived recovery key). The one method here that reads L1. Deterministic in `(day, nonce)`,
+   * so callers re-derive rather than persisting the secret.
+   */
+  async resolveAddress(args: {
+    user: AztecAddress
+    day: number
+    nonce?: number
+    publicClient: PublicClient
+    accountRegistry: Address
+    depositPool: Address
+    depositFeeStore: Address
+    rollupVersion: bigint
+  }): Promise<SelfResolvedSipa> {
+    const resolution = await this.resolve(args.user, args.day, args.nonce)
+    const sipaArgs: SipaDeployArgs = {
+      recipientCommitment: resolution.recipientHash.toString() as Hex,
+      recoveryAddress: resolution.recoveryAddress.toString() as Address,
+      rollupVersion: args.rollupVersion,
+      depositPool: args.depositPool,
+      depositFeeStore: args.depositFeeStore,
+      resweepable: SELF_BROADCAST_RESWEEPABLE,
+    }
+    const sipaAddress = await predictSIPA(
+      args.publicClient,
+      args.accountRegistry,
+      sipaArgs.recipientCommitment,
+      sipaArgs.recoveryAddress,
+      sipaArgs.rollupVersion,
+      sipaArgs.depositPool,
+      sipaArgs.depositFeeStore,
+      sipaArgs.resweepable,
+    )
+    return { sipaAddress, sipaArgs, resolution }
+  }
+}
+
+/** A self-resolved SIPA with its on-chain CREATE2 prediction. */
+export interface SelfResolvedSipa {
+  sipaAddress: Address
+  /** The address's CREATE2 preimage, in the Registry's deploy-args shape. */
+  sipaArgs: SipaDeployArgs
+  resolution: SipaSelfResolution
 }

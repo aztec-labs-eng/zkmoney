@@ -11,22 +11,14 @@
  * Singleton + IStorageAdapter pattern over the RecordStorage kernel.
  */
 
+import type { SIPADepositPhase } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { Address, Hash } from "viem"
 import { RecordStorage } from "../bridge/RecordStorage"
 import { getActiveNetworkId } from "../../activeNetworkId"
 
-export type SIPADepositPhase =
-  | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
-  | "funding" // self-initiated flow only: the sender's L1 transfer is broadcast, awaiting receipt
-  | "funded" // self-initiated flow only: the sender's L1 transfer landed
-  | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
-  | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
-  | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
-  | "claimed" // store_deposit succeeded — balance-visible. Terminal.
-  | "failed" // Terminal.
-  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
-  | "recovered" // recoverERC20 completed. Terminal.
+// Defined in the DTO leaf so sdk services share the vocabulary.
+export type { SIPADepositPhase }
 
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
