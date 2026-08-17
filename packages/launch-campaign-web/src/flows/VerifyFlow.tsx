@@ -19,7 +19,7 @@ import {
   clearHandoffAddress,
   devLatency,
   devSignOutcome,
-  getChecker,
+  ensureFreshChecker,
   isNullifierClaimed,
   lookupEligibleRoles,
   peekHandoffAddress,
@@ -219,7 +219,8 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     }
 
     try {
-      const checker = await getChecker()
+      // Revalidated against the live root: a tree deployed mid-session would fail the proof.
+      const checker = await ensureFreshChecker()
       const signer = await recoverSignerAddress(signature)
       if (ADDRESS_RE.test(address) && signer.toLowerCase() !== address.toLowerCase()) {
         setStep({

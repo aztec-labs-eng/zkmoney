@@ -135,10 +135,18 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   })
 
   /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
-   * checks. Fresh-ish clients matter more than cache hits: a rotated root strands stale trees. */
+   * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
+   * cached tree can never be paired with a rotated root. */
   app.get("/api/eligibility/tree", (c) => {
     c.header("Cache-Control", "public, max-age=300")
     return c.json(ELIGIBILITY_TREE)
+  })
+
+  /** The current trust-anchor root, never cached: the client compares it on every page load and
+   * again right after the wallet signs, rebuilding its checker when a deploy rotated the tree. */
+  app.get("/api/eligibility/root", (c) => {
+    c.header("Cache-Control", "no-store")
+    return c.json({ root: ELIGIBILITY_ROOT })
   })
 
   /** Categories the signed-in user has already claimed (cross-device verified state). */

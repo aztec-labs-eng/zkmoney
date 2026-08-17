@@ -44,11 +44,29 @@ function buildLayersInWorker(treeJson: EligibleAddressTreeJson): Promise<bigint[
   })
 }
 
-/** The downloaded tree wrapped for local checks; cached for the session, refetched on failure. */
+/** The server's current trust-anchor root, bypassing every cache. */
+async function fetchCurrentRoot(): Promise<string> {
+  const res = await fetch("/api/eligibility/root", {
+    cache: "no-store",
+    headers: { accept: "application/json" },
+  })
+  if (!res.ok) throw new Error(`eligibility root fetch failed: ${res.status}`)
+  const { root } = (await res.json()) as { root: string }
+  return root
+}
+
+/**
+ * The downloaded tree wrapped for local checks; cached for the session, refetched on failure.
+ * The uncacheable root is fetched first and keys the tree URL, so a reload after a root rotation
+ * can never revive a stale cached tree.
+ */
 export function getChecker(): Promise<EligibilityChecker> {
   if (!checkerPromise) {
     checkerPromise = (async () => {
-      const res = await fetch("/api/eligibility/tree", { headers: { accept: "application/json" } })
+      const root = await fetchCurrentRoot()
+      const res = await fetch(`/api/eligibility/tree?root=${encodeURIComponent(root)}`, {
+        headers: { accept: "application/json" },
+      })
       if (!res.ok) throw new Error(`eligibility tree download failed: ${res.status}`)
       const treeJson = (await res.json()) as EligibleAddressTreeJson
       const layers = await buildLayersInWorker(treeJson).catch(() => undefined)
@@ -59,6 +77,20 @@ export function getChecker(): Promise<EligibilityChecker> {
     })
   }
   return checkerPromise
+}
+
+/**
+ * getChecker, revalidated against the server's live root: a page kept open across a tree
+ * deployment would otherwise prove against the old root all session and have every submission
+ * rejected. Called right after the wallet signs (proving is about to spend a minute; make it
+ * count). A failed root fetch keeps the cached checker: the claim endpoint is the backstop.
+ */
+export async function ensureFreshChecker(): Promise<EligibilityChecker> {
+  const checker = await getChecker()
+  const root = await fetchCurrentRoot().catch(() => null)
+  if (root === null || BigInt(checker.root) === BigInt(root)) return checker
+  checkerPromise = null
+  return getChecker()
 }
 
 /**

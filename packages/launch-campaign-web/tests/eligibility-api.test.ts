@@ -60,6 +60,16 @@ describe("GET /api/eligibility/tree", () => {
   })
 })
 
+describe("GET /api/eligibility/root", () => {
+  it("serves the live trust-anchor root, uncached", async () => {
+    const backend = await createTestBackend()
+    const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/root`))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual({ root: checker.root })
+  })
+})
+
 describe("GET /api/eligibility/claimed", () => {
   const claimedUrl = (backend: TestBackend, query: string) =>
     new Request(`${backend.baseURL}/api/eligibility/claimed?${query}`)
