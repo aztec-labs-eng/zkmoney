@@ -3758,6 +3758,12 @@ for every Noir contract pins the same tag.
 
 Pinning our packages to released `5.2.0` while oxide sits on the nightly was tried and produces exactly these two failures. Moving to released `5.2.0` is therefore not a local edit: it happens when oxide's pin moves, and both sides must cross together. Until then a bare-`5.2.0` pin anywhere in the tree is a bug, not a rounding difference.
 
+**What the nargo `1.0.0-beta.25` toolchain cost.** Three consequences outlive the bump itself:
+
+- **`string_search` is vendored** (`packages/contracts/contracts/libs/string_search/`, Apache-2.0). beta.25 removed `as_slice()` on fixed-size arrays, which the released `noir_string_search` `v0.3.3` still calls, so `zkJWT` could not compile against it. Upstream fixed it on `main` but has cut no release since, and nargo git dependencies accept only a `tag` — not a `rev` — so there was nothing taggable to point at. The copy sits at `deef7410`; retire it for a normal git dependency once upstream tags a release containing `6fcc547`. Its sources feed the zkJWT verifying key, so editing them moves `ZKJWT_VKEY_HASH`, `ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id (Checks C/D).
+- **Artifact globals gained a level.** An `#[abi(...)]` global is now `{ name, value: { fields } }` rather than `{ fields }`. Readers must go through `.value` — this is shipped code, not just tests: `claimFpcGas.ts` reads ClaimFPC's declared gas this way, and a stale accessor throws the "rebuild the contracts" error rather than degrading quietly.
+- **A circuit failure is only a WARNING.** `build_contracts.sh` continues past a failed non-SSoT circuit compile, so a broken circuit surfaces far downstream as a missing artifact (`zkJWT.json` → the web-wallet typecheck) rather than at the build. A local `src/artifacts/target/` can also hold a passing artifact from an earlier toolchain and mask the failure entirely; the honest check is a clean `aztec-nargo compile` in the circuit directory, or CI, which starts empty.
+
 `pnpm bump` (in root `package.json`):
 
 ```
