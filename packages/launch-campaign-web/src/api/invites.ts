@@ -190,6 +190,11 @@ export async function ensureOgImageNow(
   const handle = user.handle
   debugLog("generating og card for @%s (user %s)", handle, user.id)
   const key = await og.ensure(handle)
+  if (!key) {
+    // Another instance holds the generation lease; it stamps the links when it finishes.
+    debugLog("og card for @%s is generating elsewhere, skipping", handle)
+    return
+  }
   await setInviteLinksOgKey(db, user.id, key)
   debugLog("og card %s stamped on user %s invite links", key, user.id)
 }

@@ -24,13 +24,31 @@ const OG_ENV: OgImageEnv = {
   localDir: undefined,
 }
 
-function memoryStore(): OgObjectStore & { objects: Map<string, Uint8Array> } {
+function memoryStore(): OgObjectStore & {
+  objects: Map<string, Uint8Array>
+  created: Map<string, number>
+} {
   const objects = new Map<string, Uint8Array>()
+  const created = new Map<string, number>()
   return {
     objects,
+    created,
     exists: async (key) => objects.has(key),
     put: async (key, body) => {
       objects.set(key, body)
+      created.set(key, Date.now())
+    },
+    putIfAbsent: async (key, body) => {
+      if (objects.has(key)) return false
+      objects.set(key, body)
+      created.set(key, Date.now())
+      return true
+    },
+    modifiedAt: async (key) =>
+      objects.has(key) ? new Date(created.get(key) ?? Date.now()) : null,
+    remove: async (key) => {
+      objects.delete(key)
+      created.delete(key)
     },
     publicUrl: (key) => `https://cards.example/${key}`,
   }
@@ -60,7 +78,8 @@ describe("createOgImageService", () => {
     const service = createOgImageService({ ...OG_ENV, localDir: dir }, { generate })!
     expect(service).not.toBeNull()
 
-    const key = await service.ensure("goosetavo")
+    const key = (await service.ensure("goosetavo"))!
+    expect(key).not.toBeNull()
     expect(new Uint8Array(await readFile(join(dir, key)))).toEqual(new Uint8Array([9, 9, 9]))
     expect(service.publicUrl(key)).toBe(`/api/og-images/${key}`)
 
@@ -91,12 +110,54 @@ describe("createOgImageService", () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
+  it("the generation lease stops a second instance from paying for the same card", async () => {
+    const store = memoryStore()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const generateA = vi.fn(async () => {
+      await gate
+      return new Uint8Array([1])
+    })
+    const generateB = vi.fn(async () => new Uint8Array([2]))
+    // Two services over one store = two Lambda instances sharing the S3 bucket.
+    const a = createOgImageService(OG_ENV, { store, generate: generateA })!
+    const b = createOgImageService(OG_ENV, { store, generate: generateB })!
+
+    const aTask = a.ensure("goosetavo")
+    await vi.waitFor(() => expect(store.objects.has("og/goosetavo.png.lock")).toBe(true))
+
+    // B loses the lease: no generation, null result.
+    expect(await b.ensure("goosetavo")).toBeNull()
+    expect(generateB).not.toHaveBeenCalled()
+
+    release()
+    expect(await aTask).toBe("og/goosetavo.png")
+    // The lock is released and B now reuses the stored card.
+    expect(store.objects.has("og/goosetavo.png.lock")).toBe(false)
+    expect(await b.ensure("goosetavo")).toBe("og/goosetavo.png")
+    expect(generateB).not.toHaveBeenCalled()
+  })
+
+  it("steals a lease whose holder died", async () => {
+    const store = memoryStore()
+    store.objects.set("og/goosetavo.png.lock", new Uint8Array(0))
+    store.created.set("og/goosetavo.png.lock", Date.now() - 10 * 60_000)
+    const generate = vi.fn(async () => new Uint8Array([5]))
+    const service = createOgImageService(OG_ENV, { store, generate })!
+
+    expect(await service.ensure("goosetavo")).toBe("og/goosetavo.png")
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(store.objects.has("og/goosetavo.png.lock")).toBe(false)
+  })
+
   it("generates once per handle and reuses the stored card afterwards", async () => {
     const store = memoryStore()
     const generate = vi.fn(async () => new Uint8Array([1, 2, 3]))
     const service = createOgImageService(OG_ENV, { store, generate })!
 
-    const key = await service.ensure("HonkTheG00se")
+    const key = (await service.ensure("HonkTheG00se"))!
     expect(key).toBe(ogImageKey("HonkTheG00se"))
     expect(key).toBe("og/honktheg00se.png")
     expect(store.objects.get(key)).toEqual(new Uint8Array([1, 2, 3]))
