@@ -19,14 +19,16 @@ jobs:
     # Disposable Postgres so tests/migrations.test.ts runs the checked-in Postgres migrations
     # from a completely fresh database on every CI run (the deployed dialect; a broken
     # migration fails here before `pnpm db:migrate` can meet it). The SQLite variant runs
-    # in-suite regardless. Port matches the TEST_DATABASE_URL example in that test file.
+    # in-suite regardless. The host port is Docker-assigned: a fixed one sits in the
+    # kernel's ephemeral range, and the runner agent's own outbound sockets can hold it
+    # at bind time, killing the job before its first step.
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
         ports:
-          - 55432:5432
+          - 5432
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -63,5 +65,5 @@ jobs:
 
       - name: Test (SQLite in-suite + fresh-start Postgres migrations)
         env:
-          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55432/postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
         run: pnpm --filter @obsidion/launch-campaign-web test
