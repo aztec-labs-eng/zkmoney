@@ -33,6 +33,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { parseEscrowAmount } from "../utils/escrowAmount"
+import { selectWalletAsset } from "../utils/tokenIdentity"
 import { logger } from "src/utils/logger"
 
 export interface EmailPaymentResult {
@@ -71,6 +72,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
+  const activeTokenAddress = tokenService?.tokenAddressOrNull?.toString() ?? null
   const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -498,8 +500,9 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: boldAsset?.symbol ?? "BOLD",
           name: boldAsset?.name ?? "BOLD",
@@ -656,8 +659,9 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: boldAsset?.symbol ?? "BOLD",
           name: boldAsset?.name ?? "BOLD",
@@ -834,8 +838,9 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: boldAsset?.symbol ?? "BOLD",
           name: boldAsset?.name ?? "BOLD",

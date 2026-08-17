@@ -44,9 +44,7 @@ const mocks = vi.hoisted(() => {
   const emitTerminalState = vi.fn()
   const getCurrentOperationContext = vi.fn(() => undefined as unknown)
   const completeTransaction = vi.fn(() => Promise.resolve())
-  const startTrackingTxImpl = vi.fn<(...args: unknown[]) => Promise<string>>(
-    async () => "queue-1",
-  )
+  const startTrackingTxImpl = vi.fn<(...args: unknown[]) => Promise<string>>(async () => "queue-1")
   type ResultFn = (...args: unknown[]) => Promise<{
     success: boolean
     txHash?: string
@@ -121,8 +119,13 @@ vi.mock("@obsidion/front-core", () => ({
       }),
     },
   }),
+  // Selection itself is covered by tokenIdentity's own specs; here it only has
+  // to resolve the single fixture asset so the component under test gets one.
+  selectWalletAsset: (assets: { symbol: string; address: string }[] | null) =>
+    assets?.find((a) => a.symbol === "BOLD") ?? null,
   useAssetContext: () => ({
     assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
+    tokenService: { tokenAddressOrNull: { toString: () => "0xBOLD" } },
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },

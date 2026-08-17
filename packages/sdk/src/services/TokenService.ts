@@ -182,6 +182,15 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
+  /**
+   * The token address, or null before it resolves. For render-path callers: `tokenAddress`
+   * throws, and optional chaining does not guard a throwing getter, so reading it during the
+   * window where balances hydrate from cache ahead of deployment lookup would crash.
+   */
+  public get tokenAddressOrNull(): AztecAddress | null {
+    return this.contractAddress ?? null
+  }
+
   public async setAccount(account: Account) {
     const holderAccount = (await this.wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),

@@ -162,8 +162,13 @@ vi.mock("@obsidion/front-core", () => ({
     refundPaylink: mocks.refundDirectPaylink,
     paylinkService: mocks.paylinkServiceStub,
   }),
+  // Selection itself is covered by tokenIdentity's own specs; here it only has
+  // to resolve the single fixture asset so the component under test gets one.
+  selectWalletAsset: (assets: { symbol: string; address: string }[] | null) =>
+    assets?.find((a) => a.symbol === "BOLD") ?? null,
   useAssetContext: () => ({
     assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
+    tokenService: { tokenAddressOrNull: { toString: () => "0xBOLD" } },
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },
@@ -254,9 +259,9 @@ interface PaylinkDraftNativeEvent {
 
 type DraftHandler = (e: { nativeEvent: PaylinkDraftNativeEvent }) => void
 
-function draftEvent(
-  overrides?: Partial<PaylinkDraftNativeEvent>,
-): { nativeEvent: PaylinkDraftNativeEvent } {
+function draftEvent(overrides?: Partial<PaylinkDraftNativeEvent>): {
+  nativeEvent: PaylinkDraftNativeEvent
+} {
   return {
     nativeEvent: {
       amount: "10",
@@ -286,7 +291,9 @@ function installGateHonoringCreates(): void {
       // positional arg, so locate the lazy-start seam object by shape rather
       // than by position.
       const opts = args.find(
-        (a): a is {
+        (
+          a,
+        ): a is {
           confirmGate?: Promise<unknown>
           isCancelled?: () => boolean
           onRowPersisted?: () => void

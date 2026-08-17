@@ -13,6 +13,7 @@ import {
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
 import { reconcilePostSubmitFailure } from "./reconcilePostSubmitFailure"
+import { selectWalletAsset } from "../utils/tokenIdentity"
 import {
   TxLifecycleService,
   TransactionStorage,
@@ -23,7 +24,12 @@ import {
   PAYLINK_ALREADY_SPENT_MESSAGE,
   getPaylinkServiceFactory,
 } from "src/core"
-import { useAccountContext, useAssetContext, useAztecContext, useOidcKeyRegistryContext } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  useOidcKeyRegistryContext,
+} from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -71,6 +77,7 @@ export const usePaylink = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
+  const activeTokenAddress = tokenService?.tokenAddressOrNull?.toString() ?? null
   const paylinkRegistry = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -438,10 +445,7 @@ export const usePaylink = () => {
           try {
             await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
-            logger.error(
-              "[usePaylink] patchTxHashForQueue failed in persist-error path:",
-              patchErr,
-            )
+            logger.error("[usePaylink] patchTxHashForQueue failed in persist-error path:", patchErr)
           }
           return {
             success: false,
@@ -479,7 +483,14 @@ export const usePaylink = () => {
         setIsProcessing(false)
       }
     },
-    [paylinkService, obsidionWallet, obsidionAccount, tokenService, paylinkRegistry, txLifecycleService],
+    [
+      paylinkService,
+      obsidionWallet,
+      obsidionAccount,
+      tokenService,
+      paylinkRegistry,
+      txLifecycleService,
+    ],
   )
 
   /**
@@ -522,8 +533,9 @@ export const usePaylink = () => {
         // Falls back to a minimal placeholder if assets aren't loaded yet
         // (the row's token field is presentation-layer; the cancel/terminalize
         // routing only needs the row to exist).
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: boldAsset?.symbol ?? "BOLD",
           name: boldAsset?.name ?? "BOLD",
@@ -729,8 +741,9 @@ export const usePaylink = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const boldAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
           symbol: boldAsset?.symbol ?? "BOLD",
           name: boldAsset?.name ?? "BOLD",
