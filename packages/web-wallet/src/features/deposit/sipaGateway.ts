@@ -12,8 +12,8 @@
  * ECDH is symmetric, so `SipaSelfResolver` reproduces exactly what the resolver would have derived
  * from the user's registry stealth key and the resolver's — no gateway, no CCIP read, no CORS. The
  * relayer still has to learn the address exists, which is what the sponsored
- * `broadcast_sipa_with_proof` does: an in-browser proof of the derivation buys a SIPANote on L2 with
- * no user signature. It rides a ClaimFPC batch like every other sponsored call, so a first-ever
+ * `broadcast_sipa` does: it mints a SIPANote on L2 with no user signature — eligibility is the
+ * entrypoint's subscription. It rides a ClaimFPC batch like every other sponsored call, so a first-ever
  * Receive folds the deferred subscription (and account setup, when the account is still
  * uninitialized) into that same tx. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
@@ -80,7 +80,6 @@ import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
-import { generateSipaResolutionProof } from "./sipaResolutionProver"
 
 /** TestERC20 mint is minter-gated (sandbox faucet convenience; a real sender already holds funds). */
 const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)"])
@@ -88,7 +87,6 @@ const TEST_ERC20_MINT_ABI = parseAbi(["function mint(address to, uint256 amount)
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =
   | "resolving"
-  | "proving"
   | "broadcasting"
   | "connecting"
   | "minting"
@@ -100,7 +98,6 @@ export type DepositStage =
 /** Progress copy for each stage. Screens with their own wording override the keys they differ on. */
 export const DEPOSIT_STAGE_LABEL: Record<DepositStage, string> = {
   resolving: "Deriving your deposit address",
-  proving: "Proving it's yours",
   broadcasting: "Publishing it to the network",
   connecting: "Connecting your wallet",
   minting: "Minting test tokens",
@@ -462,11 +459,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   }
 
   /**
-   * Prove a derived resolution and sponsor the L2 broadcast that tells the relayer the address
-   * exists, folding the deferred first-tx subscription in when one is pending. Re-derives from the
-   * cached `(day, nonce)` rather than being handed the first derivation's result: the second
-   * derivation is INDEPENDENT, which is what makes the equality check below a real check rather
-   * than a tautology. It costs one extra Registry read against a multi-second proof.
+   * Sponsor the L2 broadcast that tells the relayer the address exists, folding the deferred
+   * first-tx subscription in when one is pending. Re-derives from the cached `(day, nonce)` rather
+   * than being handed the first derivation's result: the second derivation is INDEPENDENT, which
+   * is what makes the equality check below a real check rather than a tautology.
    */
   private async broadcastSipa(
     wallet: ObsidionWallet,
@@ -477,7 +473,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, resolver, selfResolver, stealth, user } = await this.deriveSipa(
+    const { address, resolution, resolver, user } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -492,10 +488,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
     // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
-    // registered it (`register`). The subscribe leg is collected BEFORE the proof, though it is
-    // only used after it: the setup call's WebAuthn assertion has to happen while the click that
-    // started this is still recent, and browsers only honour `credentials.get()` inside a live
-    // user-activation window. A multi-second proof in between spends that window.
+    // registered it (`register`). The setup call's WebAuthn assertion has to happen while the
+    // click that started this is still recent — browsers only honour `credentials.get()` inside a
+    // live user-activation window — so the subscribe leg is collected before anything slow.
     const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext(
       { wallet, account: keys.account, contractService },
       { register: true },
@@ -503,16 +498,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
-
-    onStage?.("proving")
-    const { proof, vkey } = await generateSipaResolutionProof({
-      day,
-      nonce: resolution.nonce,
-      userPrivateKey: stealth.scalar,
-      userPublicKey: selfResolver.userPublicKey,
-      resolverPublicKey: resolver.resolverPublicKey,
-      userL2Address: user,
-    })
 
     onStage?.("broadcasting")
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
@@ -524,10 +509,6 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       recoveryAddress: resolution.recoveryAddress,
       depositPool: EthAddress.fromString(resolver.depositPool),
       depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
-      userPubKey: selfResolver.userPubKeyLimbs(),
-      day,
-      proof,
-      vkey,
     })
 
     // A first-ever broadcast folds the deferred subscription — and the account setup when the
@@ -548,8 +529,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
       : await buildClaimSponsorPayload(common)
 
-    // NO_FROM: the proof plus the entrypoint's eligibility — no user account signature beyond the
-    // setup assertion above. The SIPANote is self-tagged so this PXE discovers what it just minted.
+    // NO_FROM: the entrypoint's subscription is the eligibility — no user account signature beyond
+    // the setup assertion above. The SIPANote is self-tagged so this PXE discovers what it just
+    // minted.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,

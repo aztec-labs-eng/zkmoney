@@ -189,16 +189,8 @@ export async function makeNameClaimWitness(
   }
 }
 
-/** SIPA self-broadcast config knobs; zeroed (every proof rejected) unless a test opts in. */
-export type ClaimFpcSipaConfig = Pick<
-  ClaimFpcConfig,
-  | "sipa_broadcaster"
-  | "sipa_resolver_pub_key_x_lo"
-  | "sipa_resolver_pub_key_x_hi"
-  | "sipa_resolver_pub_key_y_lo"
-  | "sipa_resolver_pub_key_y_hi"
-  | "sipa_vkey_hash"
->
+/** SIPA self-broadcast config knob; zero broadcaster (dispatch fails) unless a test opts in. */
+export type ClaimFpcSipaConfig = Pick<ClaimFpcConfig, "sipa_broadcaster">
 
 export interface TestClaimFpcConfig {
   config: ClaimFpcConfig
@@ -236,11 +228,6 @@ export async function makeTestClaimFpcConfig(
     implementation_address: new Fr(BigInt(IMPLEMENTATION_ADDRESS)),
     max_daily_tx: opts?.maxDailyTx ?? 10,
     sipa_broadcaster: AztecAddress.ZERO,
-    sipa_resolver_pub_key_x_lo: Fr.ZERO,
-    sipa_resolver_pub_key_x_hi: Fr.ZERO,
-    sipa_resolver_pub_key_y_lo: Fr.ZERO,
-    sipa_resolver_pub_key_y_hi: Fr.ZERO,
-    sipa_vkey_hash: Fr.ZERO,
     ...opts?.sipa,
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,

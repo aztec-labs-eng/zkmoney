@@ -109,11 +109,11 @@ function verifiedOverheadGas(declared: ClaimFpcMeasuredTx): ClaimFpcMeasuredTx {
     )
   }
   const mSipa = gasSub(
-    measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
+    measuredTx("subscribe[account_setup,fpc.broadcast_sipa]"),
     measuredTx("subscribe[account_setup]"),
     "sipa (subscribe pair)",
   )
-  const observed = gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), mSipa, "base")
+  const observed = gasSub(measuredTx("sponsor[fpc.broadcast_sipa]"), mSipa, "base")
   if (observed.daGas !== base.daGas || observed.l2Gas !== base.l2Gas) {
     throw new Error(
       `ClaimFPC overhead gas mismatch: the contract charges da=${base.daGas} l2=${base.l2Gas}, ` +
@@ -144,9 +144,9 @@ export function deriveClaimFpcGasBudgets(
   )
   const mSipa = privateSideEffectGas(sipaBroadcastEffects())
   assertModelExact(
-    "broadcast_sipa_with_proof",
+    "broadcast_sipa",
     mSipa,
-    gasSub(measuredTx("sponsor[fpc.broadcast_sipa_with_proof]"), base, "sipa"),
+    gasSub(measuredTx("sponsor[fpc.broadcast_sipa]"), base, "sipa"),
   )
   const mSetup = privateSideEffectGas(accountSetupEffects())
   assertModelExact(
@@ -159,7 +159,7 @@ export function deriveClaimFpcGasBudgets(
     mSetup,
     gasSub(
       gasSub(
-        measuredTx("subscribe[account_setup,fpc.broadcast_sipa_with_proof]"),
+        measuredTx("subscribe[account_setup,fpc.broadcast_sipa]"),
         base,
         "setup+sipa",
       ),

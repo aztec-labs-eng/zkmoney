@@ -45,7 +45,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `current` | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC App-Attest sponsorship and ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers proof-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
+| `current` | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC App-Attest sponsorship and ClaimFPC NameClaim subscriptions, quotas, and immutable Merkle policies. Also covers subscription-gated SIPA self-broadcast sponsorship and distinguishes the L1 onboarding paymaster from the development-only SponsorFPC. |
 
 ## Paylinks and messaging
 

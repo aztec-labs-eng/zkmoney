@@ -2142,7 +2142,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ])
 
       return await buildClaimFpcConfig({
-        sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
+        sipa: resolveClaimFpcSipaPins(tuple),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
         factory: tuple.accountFactory as Hex,

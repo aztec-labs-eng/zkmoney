@@ -1,10 +1,9 @@
 /**
  * SIPA self-resolution — the recipient plays resolver against the resolver's registry public
  * key using its own stealth private key (the ECDH is symmetric, so both sides derive the same
- * message secret). Pure derivation: no gateway, no RPC, no contract call. The companion
- * `sipa_user_resolution` circuit proves exactly this derivation for ClaimFPC's
- * `broadcast_sipa_with_proof`, so a self-resolved address can be broadcast on L2 with no user
- * signature and no resolver involvement.
+ * message secret). Pure derivation: no gateway, no RPC, no contract call. A self-resolved
+ * address is broadcast on L2 via ClaimFPC's `broadcast_sipa`, with no user signature and no
+ * resolver involvement — eligibility is the sponsoring entrypoint's subscription.
  */
 
 import { Fr } from "@aztec/foundation/curves/bn254"
@@ -20,9 +19,9 @@ import {
 } from "./sipaStealth.js"
 
 /**
- * The `resweepable` flag ClaimFPC's `broadcast_sipa_with_proof` hardcodes. Part of the SIPA's
- * CREATE2 commitment, so an address predicted with a different value is not the address the
- * broadcast publishes.
+ * The `resweepable` flag ClaimFPC's `broadcast_sipa` hardcodes. Part of the SIPA's CREATE2
+ * commitment, so an address predicted with a different value is not the address the broadcast
+ * publishes.
  */
 export const SELF_BROADCAST_RESWEEPABLE = true
 
@@ -33,17 +32,6 @@ export interface SipaSelfResolution {
   messageSecret: Fr
   recipientHash: Fr
   recoveryAddress: EthAddress
-}
-
-/** The circuit's K1Point limb serialization: (lo, hi) 16-byte halves per coordinate. */
-export function k1PointLimbs(point: SipaK1Point): { xLo: Fr; xHi: Fr; yLo: Fr; yHi: Fr } {
-  const mask = (1n << 128n) - 1n
-  return {
-    xLo: new Fr(point.x & mask),
-    xHi: new Fr(point.x >> 128n),
-    yLo: new Fr(point.y & mask),
-    yHi: new Fr(point.y >> 128n),
-  }
 }
 
 /** A resolver-independent nonce. Random keeps collisions with resolver-issued nonces negligible
@@ -80,11 +68,5 @@ export class SipaSelfResolver {
       recipientHash: await computeStealthRecipientHash(messageSecret, user),
       recoveryAddress: deriveRecoveryAddress(this.userPublicKey, messageSecret),
     }
-  }
-
-  /** The user key in the circuit's public-input limb order: xlo, xhi, ylo, yhi. */
-  userPubKeyLimbs(): [Fr, Fr, Fr, Fr] {
-    const { xLo, xHi, yLo, yHi } = k1PointLimbs(this.userPublicKey)
-    return [xLo, xHi, yLo, yHi]
   }
 }
