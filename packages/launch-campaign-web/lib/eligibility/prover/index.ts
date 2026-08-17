@@ -27,6 +27,16 @@ let worker: Worker | null = null
 let nextId = 0
 const pending = new Map<number, Pending>()
 
+/** A dead worker (failed WASM load, OOM, crash) never answers: reject everything pending and
+ * drop the worker so the next generateProof spins up a fresh one (that is the retry path). */
+function failAllPending(message: string): void {
+  const jobs = [...pending.values()]
+  pending.clear()
+  worker?.terminate()
+  worker = null
+  for (const job of jobs) job.reject(new Error(message))
+}
+
 function getWorker(): Worker {
   if (!worker) {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
@@ -37,6 +47,12 @@ function getWorker(): Worker {
       pending.delete(id)
       if (ok) job.resolve(proof as Hex)
       else job.reject(new Error(error ?? "proving failed"))
+    }
+    worker.onerror = (event: ErrorEvent) => {
+      failAllPending(event.message ? `proving worker error: ${event.message}` : "proving worker crashed")
+    }
+    worker.onmessageerror = () => {
+      failAllPending("proving worker message error")
     }
   }
   return worker
