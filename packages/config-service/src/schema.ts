@@ -153,9 +153,21 @@ const versionSchema = z.strictObject({
    * Key sets differ per version by design — a version predating a contract simply omits it.
    */
   contracts: z.record(contractName, contractEntry),
-  // Hashes, never full vkeys: the circuit is compiled into each app, so served bytes could only
-  // match-or-fail against the bundled copy. A hash gives the same cross-app skew detection, and both
-  // apps check their bundled vkey against it at boot.
+  /**
+   * Hashes, never full vkeys: the circuit is compiled into each app, so served bytes could only
+   * match-or-fail against the bundled copy anyway.
+   *
+   * Reported, never bound. `PaylinkEmail` takes `vkey_hash` as a parameter and stores it in the
+   * escrow note, so what a deposit commits to is the depositor's own bundled hash — which means the
+   * skew that breaks a claim is between two clients, not between a client and the chain, and no
+   * client can see it alone. This is the only place a client learns what the rest of the fleet
+   * compiled. A client that bound the served value instead of its own would let a bad document mint
+   * notes nobody can claim, so consumers compare and warn; they never adopt.
+   *
+   * Omit the block rather than serving a zero hash. Absent means "no claim made" and skips the
+   * comparison; a present zero is a claim that nothing hashes to, and reports skew against every
+   * client that reads it.
+   */
   vkeys: z
     .strictObject({
       zkJwtVkeyHash: field32,

@@ -56,9 +56,6 @@
         "alphaAccount": {
           "classId": "0x1a292ff22477bff6c8b83f30c0ea210681e3f1a0367a51c2d4bfb117eeaf4fdb"
         }
-      },
-      "vkeys": {
-        "zkJwtVkeyHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
       }
     }
   }
