@@ -239,6 +239,14 @@ export function checkOxideEntryHash(args: {
         "requires it (the all-zero sentinel marks an unrecorded one)",
     )
   }
+  // The script reads raw JSON, so a hand-edited value can be malformed — and malformed input is
+  // its own loud failure, never a comparison input (the assertHexAddress rule).
+  if (!/^0x[0-9a-fA-F]{64}$/.test(expected)) {
+    throw new DriftError(
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryHash is not a 0x-prefixed ` +
+        `64-nibble hash (got ${JSON.stringify(expected)})`,
+    )
+  }
   if (expected.toLowerCase() === ENTRY_HASH_SENTINEL) {
     console.log(
       `ℹ️  versions["${args.liveId}"].oxide.expectedEntryHash is the unrecorded sentinel — ` +

@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi } from "vitest"
 import { ConfigProfileError } from "@obsidion/config-service"
-import { resolveProfileBoot, type ProfileBootEnv } from "../src/profileBoot.js"
+import { profileBootEnv, resolveProfileBoot, type ProfileBootEnv } from "../src/profileBoot.js"
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
@@ -59,6 +59,26 @@ const ENV: ProfileBootEnv = {
   CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
   NETWORK: "testnet",
 }
+
+describe("profileBootEnv", () => {
+  it("forwards every key the boot reads, so a composition root cannot drop the pin", () => {
+    const built = profileBootEnv(
+      {
+        CONFIG_PROFILE_URL: PROFILE_URL,
+        CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+        CONFIG_VERSION: "0.0.1",
+        UNRELATED: "x",
+      },
+      "testnet",
+    )
+    expect(built).toEqual({
+      CONFIG_PROFILE_URL: PROFILE_URL,
+      CONFIG_EXPECTED_PROFILE_ID: "staging-v5",
+      CONFIG_VERSION: "0.0.1",
+      NETWORK: "testnet",
+    })
+  })
+})
 
 describe("resolveProfileBoot", () => {
   it("resolves the live version's node URL and contract snapshot", async () => {

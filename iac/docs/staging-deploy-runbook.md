@@ -651,8 +651,8 @@ since the three SSM addresses were last set by hand, so their freshness is unkno
 Then:
 
 1. iac applies on merge. Harmless — old and new variables are both present.
-2. Confirm the staging profile is published and its canonical version's oxide pointer resolves to the
-   manifest the mobile client uses.
+2. Confirm the staging profile is published and the oxide pointer of the version its `current` names
+   resolves to the manifest the mobile client uses.
 3. Roll the account-service image.
 4. Check the boot event against **both** sources, which are not interchangeable:
    - against the fetched profile: `profileId`, `versionId`, `network`

@@ -284,6 +284,22 @@ describe("oxideEntryHash canonical form", () => {
       OxideEntryShapeError,
     )
   })
+
+  it("refuses values JSON.stringify cannot represent one-to-one", () => {
+    // Each of these is a pair of DISTINCT entries a lossy serialization would collapse — for a
+    // drift fingerprint, a collision is missed drift.
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 9007199254740993 })).toThrow(
+      OxideEntryShapeError,
+    )
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 1e400 })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: -0 })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: undefined })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 10n })).toThrow(OxideEntryShapeError)
+  })
+
+  it("accepts the JSON-faithful primitives: strings, booleans, null", () => {
+    expect(() => canonicalizeOxideEntry({ ...entry, flag: true, absent: null })).not.toThrow()
+  })
 })
 
 describe("checkOxideEntryHash (Check E)", () => {
@@ -324,6 +340,12 @@ describe("checkOxideEntryHash (Check E)", () => {
     expect(() =>
       checkOxideEntryHash({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
     ).toThrow(DriftError)
+  })
+
+  it("a malformed fingerprint is malformed input, not drift", () => {
+    expect(() =>
+      checkOxideEntryHash({ manifest, stream: "v5", expected: "0xnothex", liveId: "0.0.3" }),
+    ).toThrow(/not a 0x-prefixed/)
   })
 
   it("a manifest with no current entry for the stream is a loud error", () => {

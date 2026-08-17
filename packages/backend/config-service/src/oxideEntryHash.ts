@@ -8,8 +8,13 @@ import { createHash } from "crypto"
  * Canonical form: the entry's key/value pairs, keys sorted, `timestamp` excluded — a republish
  * differs only there and is not a change anyone reads, so hashing it would turn every no-op
  * republish into reported drift. Sorting removes the serializer's key order from the identity.
- * Nested values are refused: entries are flat today, and a nested one would smuggle order
- * dependence back in, so the canonical form is extended deliberately or not at all.
+ *
+ * Values are limited to strings, booleans, and null — the types JSON.stringify maps one-to-one.
+ * Everything else is refused rather than hashed: an object would smuggle order dependence back in,
+ * and a number would let distinct entries collide (9007199254740993 rounds to ...992, 1e400
+ * serializes as null, -0 as 0), which for a drift fingerprint means missed drift. Oxide's entries
+ * are all-string today, so a refused value is a manifest shape change to canonicalize
+ * deliberately, not silently.
  */
 export const ENTRY_HASH_SENTINEL = "0x" + "0".repeat(64)
 
@@ -21,10 +26,10 @@ export function canonicalizeOxideEntry(entry: Record<string, unknown>): string {
     .sort()
   for (const k of keys) {
     const v = entry[k]
-    if (v !== null && typeof v === "object") {
+    if (v !== null && typeof v !== "string" && typeof v !== "boolean") {
       throw new OxideEntryShapeError(
-        `oxide manifest entry field "${k}" is not a primitive — extend the canonical form ` +
-          "deliberately before hashing nested entries",
+        `oxide manifest entry field "${k}" is not a string, boolean, or null — extend the ` +
+          "canonical form deliberately before hashing it",
       )
     }
   }

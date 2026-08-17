@@ -18,7 +18,7 @@ import {
   PasswordFPCPaymentMethod,
 } from "@obsidion/sdk"
 import { NETWORK } from "../utils/constants.js"
-import { resolveProfileBoot } from "../profileBoot.js"
+import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
 import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
 
@@ -37,11 +37,7 @@ export async function placeholder(): Promise<Placeholder> {
     throw new Error("ADMIN_SECRET_KEY environment variable is required")
   }
 
-  const boot = await resolveProfileBoot({
-    CONFIG_PROFILE_URL: process.env.CONFIG_PROFILE_URL,
-    CONFIG_EXPECTED_PROFILE_ID: process.env.CONFIG_EXPECTED_PROFILE_ID,
-    NETWORK,
-  })
+  const boot = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
   const network = NETWORK as Network
   const nodeUrl = boot.nodeUrl
   console.log(`Network: ${network}, node: ${nodeUrl}`)

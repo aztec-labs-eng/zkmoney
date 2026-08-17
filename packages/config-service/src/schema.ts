@@ -149,9 +149,10 @@ const versionSchema = z.strictObject({
      * another unchanged, so a sha neither implies nor rules out the same deployment. sha256 over
      * the entry's sorted key/value pairs, `timestamp` excluded (a republish is not a change).
      *
-     * Read by CI's drift guard, never by clients — no wallet computes a digest. Required so a
-     * document cannot silently opt out; all-zero is the defined sentinel for "no producer has
-     * computed this yet", which the guard reports informationally rather than as drift.
+     * Read by CI's drift guard and by the sandbox host, which refuses to serve a manifest the
+     * profile's fingerprint no longer describes — never by wallets, so no client computes a
+     * digest. Required so a document cannot silently opt out; all-zero is the defined sentinel for
+     * "no producer has computed this yet", which both readers skip rather than compare.
      */
     expectedEntryHash: field32,
   }),

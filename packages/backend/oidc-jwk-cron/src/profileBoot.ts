@@ -22,6 +22,19 @@ export interface ProfileBootEnv {
   NETWORK?: string
 }
 
+/**
+ * The env keys this boot reads, gathered in one place so a composition root cannot forward some
+ * and silently drop the rest. Roots pass their own NETWORK, which they resolve with a default.
+ */
+export function profileBootEnv(env: NodeJS.ProcessEnv, network: string): ProfileBootEnv {
+  return {
+    CONFIG_PROFILE_URL: env.CONFIG_PROFILE_URL,
+    CONFIG_EXPECTED_PROFILE_ID: env.CONFIG_EXPECTED_PROFILE_ID,
+    CONFIG_VERSION: env.CONFIG_VERSION,
+    NETWORK: network,
+  }
+}
+
 export interface ProfileBootConfig {
   nodeUrl: string
   network: string

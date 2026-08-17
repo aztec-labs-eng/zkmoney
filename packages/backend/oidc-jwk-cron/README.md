@@ -15,7 +15,10 @@ The cron boots from a config profile: `CONFIG_PROFILE_URL` names the document, a
 `CONFIG_EXPECTED_PROFILE_ID` is the id that document must declare. Both are required — there is no
 default, because a default would be some tier's config, and writing JWKs into the wrong tier's
 registry is the failure this exists to prevent. The node URL and every contract address come from
-the profile's live (highest) version, so they cannot disagree with each other or with `NETWORK`.
+the version the document's `current` names, so they cannot disagree with each other or with
+`NETWORK`. `CONFIG_VERSION` optionally pins a different version — for a cron that must not move
+mid-incident — and the pin covers the node URL and the contract snapshot together, never one
+without the other.
 
 The two variables only catch a mixup if they have independent sources. In `iac`, the URL comes from
 `config_profile_id` (an operator knob: which document to fetch) while the expected id comes from the

@@ -84,4 +84,22 @@ describe("resolveBenchConfig", () => {
 
     await expect(resolveBenchConfig(DEFAULT_PROFILE_URL, missing)).rejects.toThrow()
   })
+
+  it("pins a version for both the node URL and the snapshot, while current points elsewhere", async () => {
+    const doc = sandboxProfile()
+    doc.versions["0.0.2"] = {
+      ...doc.versions["0.0.1"],
+      nodeUrl: "http://localhost:7777",
+      contracts: {
+        ...doc.versions["0.0.1"].contracts,
+        sponsorFPC: { classId: L2("d") },
+      },
+    }
+    doc.current = "0.0.2"
+
+    const boot = await resolveBenchConfig(DEFAULT_PROFILE_URL, serving(doc), "0.0.1")
+    // One version answers both questions — a pinned bench must not mix deployments.
+    expect(boot.nodeUrl).toBe("http://localhost:9999")
+    expect(boot.snapshot.contracts.sponsorFPC?.classId).toBe(L2("b"))
+  })
 })
