@@ -1,8 +1,9 @@
 // Boot config from the config profile: fetch, verify identity, resolve the version `current` names
 // (or the one CONFIG_VERSION pins).
 //
-// Side-effect-free by design — leaf + core imports only, env and fetch injected. The cron's heavy
-// composition (wallet, PXE, secrets) stays in jwk-cron.ts so this logic is testable without it.
+// Leaf + core imports only, env and fetch injected; the one side effect is the leaf's advisory
+// oxide-pin probe (identity-gated, bounded, swallowed, warn-only). The cron's heavy composition
+// (wallet, PXE, secrets) stays in jwk-cron.ts so this logic is testable without it.
 
 import {
   ConfigProfileError,
@@ -56,7 +57,13 @@ export async function resolveProfileBoot(
   const profileUrl = required(env, "CONFIG_PROFILE_URL")
   const expectedProfileId = required(env, "CONFIG_EXPECTED_PROFILE_ID")
 
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  // The leaf's advisory pin probe fires only when this identity pair matches the document — the
+  // same pair the checks below enforce fatally.
+  const profile = await fetchConfigProfile(profileUrl, {
+    fetchImpl,
+    expectedProfileId,
+    ...(env.NETWORK === undefined ? {} : { expectedNetwork: env.NETWORK }),
+  })
 
   // Two mixup axes, two checks: `network` catches the wrong chain, `profileId` catches the wrong
   // profile on the right chain. The URL is untrusted config and cannot vouch for itself; the

@@ -316,7 +316,17 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
         expected: "yesterday-ish",
         liveId: "0.0.3",
       }),
-    ).toThrow(/not a parseable instant/)
+    ).toThrow(/not a zone-explicit ISO instant/)
+    // Zoneless parses differently per machine timezone — the sentinel must not depend on where CI
+    // runs, so the grammar refuses it outright.
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "1970-01-01T00:00:00",
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/not a zone-explicit ISO instant/)
   })
 
   it("a live entry without a parseable timestamp is a loud error", () => {

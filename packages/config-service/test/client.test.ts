@@ -206,9 +206,8 @@ describe("checkOxideEntryPin — every consumer's free advisory", () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it("runs from fetchConfigProfile without being awaited, and can be disabled", async () => {
-    const calls: string[] = []
-    const serving = (async (url: RequestInfo | URL) => {
+  function recordingFetch(calls: string[]): typeof fetch {
+    return (async (url: RequestInfo | URL) => {
       calls.push(String(url))
       return String(url) === MANIFEST_URL
         ? new Response(JSON.stringify(manifestWith(PINNED)), { status: 200 })
@@ -217,17 +216,53 @@ describe("checkOxideEntryPin — every consumer's free advisory", () => {
             headers: { "content-type": "application/json" },
           })
     }) as unknown as typeof fetch
+  }
 
-    await fetchConfigProfile(PROFILE_URL, { fetchImpl: serving })
+  it("runs from fetchConfigProfile, unawaited, when the expected identity matches", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "staging-v5",
+      expectedNetwork: "testnet",
+    })
     await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
+  })
 
-    const withoutCheck: string[] = []
-    const servingQuiet = (async (url: RequestInfo | URL) => {
-      withoutCheck.push(String(url))
-      return new Response(JSON.stringify(stagingDoc()), { status: 200 })
-    }) as unknown as typeof fetch
-    await fetchConfigProfile(PROFILE_URL, { fetchImpl: servingQuiet, oxideEntryPinCheck: false })
-    expect(withoutCheck).toEqual([PROFILE_URL])
+  it("runs when a caller with no identity expectation vouches for the URL", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      oxideEntryPinCheck: true,
+    })
+    await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
+  })
+
+  it("never fetches the document-named URL without an expectation or an explicit vouch", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, { fetchImpl: recordingFetch(calls) })
+    expect(calls).toEqual([PROFILE_URL])
+  })
+
+  it("never fetches the document-named URL for a document the caller is about to reject", async () => {
+    // The advisory is I/O to a URL the DOCUMENT chose; a wrong document must not get it. The
+    // identity FAILURE stays the caller's to raise — the gate only withholds the probe.
+    const calls: string[] = []
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "some-other-tier",
+    })
+    expect(profile.profileId).toBe("staging-v5")
+    expect(calls).toEqual([PROFILE_URL])
+  })
+
+  it("can be disabled outright", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "staging-v5",
+      oxideEntryPinCheck: false,
+    })
+    expect(calls).toEqual([PROFILE_URL])
   })
 })
 

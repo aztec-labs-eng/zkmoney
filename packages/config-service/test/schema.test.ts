@@ -163,6 +163,12 @@ describe("versions", () => {
     malformed.versions["0.0.2"].oxide.expectedEntryTimestamp = "yesterday-ish"
     expect(() => parseConfigProfile(malformed)).toThrow(/expectedEntryTimestamp/)
 
+    // The comparison is millisecond-exact, so the schema admits only what it can distinguish —
+    // two sub-millisecond spellings must not be able to compare equal.
+    const tooPrecise = stagingDoc()
+    tooPrecise.versions["0.0.2"].oxide.expectedEntryTimestamp = "2026-08-14T10:53:38.53612Z"
+    expect(() => parseConfigProfile(tooPrecise)).toThrow(/millisecond/)
+
     // The sentinel is a defined value, not an accident: a document whose producer has not recorded
     // the pin yet still validates, and the readers treat it as unrecorded.
     const sentinel = stagingDoc()

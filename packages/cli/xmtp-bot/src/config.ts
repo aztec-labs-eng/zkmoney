@@ -121,8 +121,13 @@ async function resolveFromProfile(
   profileUrl: string,
   fetchImpl?: typeof fetch,
 ): Promise<ProfileLayer> {
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   const expected = process.env.XMTP_BOT_CONFIG_EXPECTED_PROFILE_ID
+  // With an expected id set, the leaf's advisory pin probe gates on it; without one, pointing the
+  // CLI at a document by URL is itself the intent, so the caller vouches explicitly.
+  const profile = await fetchConfigProfile(profileUrl, {
+    fetchImpl,
+    ...(expected ? { expectedProfileId: expected } : { oxideEntryPinCheck: true }),
+  })
   if (expected && profile.profileId !== expected) {
     throw new Error(
       `Profile at ${profileUrl} identifies as "${profile.profileId}" but ` +

@@ -2,8 +2,9 @@
  * Boot config from the config profile: fetch, verify identity, resolve the version `current` names
  * (or the one CONFIG_VERSION pins), then follow its oxide pointer for the a1 L1 surface.
  *
- * Side-effect-free by design — leaf + core imports only, env and fetch injected — so the whole thing
- * is testable without the service's database, signers or Express app.
+ * Leaf + core imports only, env and fetch injected — so the whole thing is testable without the
+ * service's database, signers or Express app. The one side effect is the leaf's advisory oxide-pin
+ * probe: identity-gated, bounded, swallowed, and warn-only.
  *
  * Resolution happens ONCE, at boot. Every consumer copies these values at construction (the L1
  * client, DomainService, the op allowlist, XAuth's boot-fixed ensDomain), so a value that changed
@@ -126,7 +127,15 @@ export async function resolveProfileConfig(
   }
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  // The leaf's advisory pin probe is gated on the same identity this boot enforces fatally below;
+  // it also rides the retrying fetch, so the manifest is probed once more than loadOxideManifest's
+  // own load — accepted: the probe is bounded and swallowed, and sharing the wrapper keeps one
+  // fetch seam.
+  const profile = await fetchConfigProfile(profileUrl, {
+    fetchImpl,
+    expectedProfileId: env.CONFIG_EXPECTED_PROFILE_ID,
+    expectedNetwork: network,
+  })
   assertIdentity(profile, env, profileUrl)
 
   const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)
