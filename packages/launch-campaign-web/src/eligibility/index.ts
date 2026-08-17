@@ -114,10 +114,11 @@ export async function submitClaim(result: ProofResult): Promise<{ awarded: boole
   return { awarded: data.awarded }
 }
 
-/** Roles the signed-in user already claimed (server-side, survives devices); [] when signed out. */
+/** Roles the signed-in user already claimed (server-side, survives devices). Throws on failure so
+ * the caller can tell "no claims" (replace local state) from "couldn't ask" (keep local state). */
 export async function fetchClaimedRoles(): Promise<RoleId[]> {
   const res = await fetch("/api/eligibility/claims", { headers: { accept: "application/json" } })
-  if (!res.ok) return []
+  if (!res.ok) throw new Error(`claims fetch failed: ${res.status}`)
   const { categories } = (await res.json()) as { categories: number[] }
   return categories
     .filter((c): c is EligibleAddressCategoryId => c === 1 || c === 2)

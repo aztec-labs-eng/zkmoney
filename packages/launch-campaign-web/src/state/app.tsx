@@ -11,6 +11,8 @@ import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks } from "../invites"
 import {
+  clearCompletionState,
+  getLastUserHandle,
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
@@ -18,6 +20,7 @@ import {
   isTagShared,
   mockUser,
   setJoined,
+  setLastUserHandle,
   setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
@@ -137,19 +140,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const sessionUser = await fetchSessionUser()
         if (cancelled) return
         if (sessionUser) {
+          // Completion state persisted by a DIFFERENT account on this browser must not leak into
+          // this one (eligibility badges would expose the prior account's status and hide the CTA).
+          if (getLastUserHandle() !== sessionUser.handle) {
+            clearCompletionState()
+            setVerified([])
+            setShared(false)
+          }
+          setLastUserHandle(sessionUser.handle)
           if (isJoined()) setUser(sessionUser)
           else join(sessionUser)
           // Warm the invite-link cache so share buttons have the real link on first click.
           void prefetchInviteLinks()
-          // Server-recorded eligibility claims are the durable verified state; merge them so a
-          // new device or cleared cache still shows claimed roles.
+          // Server-recorded eligibility claims are the durable verified state; REPLACE the local
+          // roles with them (an empty answer is an answer), keeping local only when the request
+          // itself failed.
           void fetchClaimedRoles()
             .then((roles) => {
-              if (!cancelled && roles.length > 0) markRolesVerified(roles)
+              if (!cancelled) replaceRoles(roles)
             })
             .catch(() => {})
         } else if (isJoined()) {
           setJoined(false)
+          clearCompletionState()
           setUser(null)
           setScreen("landing")
         }
@@ -178,6 +191,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setVerifiedRoles(merged)
       return merged
     })
+  }, [])
+
+  // Server truth on sign-in: replaces (never merges into) whatever localStorage held.
+  const replaceRoles = useCallback((roles: RoleId[]) => {
+    setVerified(roles)
+    setVerifiedRoles(roles)
   }, [])
 
   const markTagShared = useCallback(() => {

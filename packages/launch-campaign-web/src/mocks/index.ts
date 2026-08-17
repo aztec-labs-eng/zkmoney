@@ -85,6 +85,7 @@ const KEYS = {
   NOTIF_SEEN: "lcw.notifications-seen",
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
+  LAST_USER: "lcw.last-user",
 }
 
 const params = new URLSearchParams(window.location.search)
@@ -214,6 +215,23 @@ export function isNotificationsModalSeen(): boolean {
 
 export function setNotificationsModalSeen(seen: boolean): void {
   localStorage.setItem(KEYS.NOTIF_SEEN, JSON.stringify(seen))
+}
+
+/** Handle of the account the persisted completion state below belongs to. */
+export function getLastUserHandle(): string | null {
+  return readJson<string | null>(KEYS.LAST_USER, null)
+}
+
+export function setLastUserHandle(handle: string): void {
+  localStorage.setItem(KEYS.LAST_USER, JSON.stringify(handle))
+}
+
+/** Wipes everything scoped to one account: verified roles, tag-shared, notifications-seen. A
+ * different X account on the same browser must never inherit these. */
+export function clearCompletionState(): void {
+  for (const key of [KEYS.VERIFIED_ROLES, KEYS.TAG_SHARED, KEYS.NOTIF_SEEN, KEYS.LAST_USER]) {
+    localStorage.removeItem(key)
+  }
 }
 
 export function resetAllPersistence(): void {
