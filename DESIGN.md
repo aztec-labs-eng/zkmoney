@@ -3834,7 +3834,7 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin is `07d0ef60` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
+The current pin is `ded0b354` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
 in the same change rather than in the usual two steps, because the deploy of that cut is imminent.
 Until oxide actually rolls it, the sha runs *ahead* of the live manifest, so the boot-time drift WARN
 fires against the deployed staging/testnet v5 band and the class-id sentinels' on-chain leg
