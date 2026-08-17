@@ -22,11 +22,9 @@ import {
   type ClaimFpcMeasuredTx,
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
-  KIND_BY_SELF,
   buildClaimFpcPolicy,
   bytes32ToFieldPair,
   serializeClaimFpcPolicy,
-  sipaBroadcastSelector,
   type ClaimFpcConfig,
 } from "@obsidion/sdk"
 import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
@@ -133,15 +131,15 @@ export interface ClaimFpcConfigInputs {
     paylinkDirect: ContractArtifact
     paylinkEmail: ContractArtifact
     account: ContractArtifact
-    /** The FPC's own artifact — `broadcast_sipa` is whitelisted BY_SELF. */
-    claimFpc: ContractArtifact
+    /** The vendored SIPABroadcaster — its `broadcast_sipa` is whitelisted BY_ADDRESS. */
+    sipaBroadcaster: ContractArtifact
   }
   /**
-   * SIPA self-broadcast: the broadcaster the sponsored call dispatches into. Every deployment pins
+   * SIPA self-broadcast: the broadcaster the whitelisted call targets. Every deployment pins
    * this — self-generated deposit addresses are part of the product surface.
    */
   sipa: {
-    /** L2 SIPABroadcaster the sponsored call dispatches into. */
+    /** L2 SIPABroadcaster the whitelisted broadcast call targets. */
     broadcaster: AztecAddress
   }
 }
@@ -273,9 +271,9 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       max_fee: pricedFee(mAuth),
     },
     {
-      kind: KIND_BY_SELF,
-      target: Fr.ZERO,
-      selector: await sipaBroadcastSelector(artifacts.claimFpc),
+      kind: KIND_BY_ADDRESS,
+      target: sipa.broadcaster.toField(),
+      selector: await selectorField(artifacts.sipaBroadcaster, "broadcast_sipa"),
       max_fee: pricedFee(mSipa),
     },
   ]
@@ -290,7 +288,6 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     factory_address: new Fr(BigInt(factory)),
     implementation_address: new Fr(BigInt(implementation)),
     max_daily_tx: MAX_DAILY_TX,
-    sipa_broadcaster: sipa.broadcaster,
     refill_period: REFILL_PERIOD_SECONDS,
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,

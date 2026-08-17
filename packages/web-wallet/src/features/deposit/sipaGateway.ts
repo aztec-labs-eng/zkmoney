@@ -11,11 +11,11 @@
  * Receiving: the recipient derives its own deposit address rather than asking the resolver for one.
  * ECDH is symmetric, so `SipaSelfResolver` reproduces exactly what the resolver would have derived
  * from the user's registry stealth key and the resolver's — no gateway, no CCIP read, no CORS. The
- * relayer still has to learn the address exists, which is what the sponsored
- * `broadcast_sipa` does: it mints a SIPANote on L2 with no user signature — eligibility is the
- * entrypoint's subscription. It rides a ClaimFPC batch like every other sponsored call, so a first-ever
- * Receive folds the deferred subscription (and account setup, when the account is still
- * uninitialized) into that same tx. From there the rail is unchanged — a sender does a plain
+ * relayer still has to learn the address exists, which is what `SIPABroadcaster.broadcast_sipa`
+ * does: it mints a SIPANote on L2 with no user signature. The call is a whitelisted member of a
+ * ClaimFPC batch like every other sponsored call — the FPC only pays, and eligibility is the
+ * entrypoint's subscription — so a first-ever Receive folds the deferred subscription (and account
+ * setup, when the account is still uninitialized) into that same tx. From there the rail is unchanged — a sender does a plain
  * ERC-20 transfer, the relayer sweeps into the portal, this wallet discovers the note, reads the L1
  * `Sweep` for the claim inputs, and lazy-claims via `TokenService.claimSweptDeposit` (the free
  * `store_deposit` utility sim) — after which the shared asset layer's balance reflects
@@ -41,7 +41,6 @@ import {
   buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  buildSipaBroadcastCall,
   chainEpochDay,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
@@ -169,18 +168,13 @@ export type SipaCacheDecision = "republish" | "derive"
  * Each address is handed out once: a published entry has been shown to someone, so the next view
  * derives a new one rather than linking a second sender to the first.
  *
- * `republish` is the one case worth keeping an entry for — an address derived earlier today whose
- * broadcast never landed. Abandoning it would strand anything already sent to it, so the next view
- * finishes publishing it instead. An entry from an earlier day cannot be rescued (the FPC rejects a
- * proof whose day isn't the anchor day), so it is replaced.
+ * `republish` is the one case worth keeping an entry for — an address whose broadcast never
+ * landed. Abandoning it would strand anything already sent to it, so the next view finishes
+ * publishing it instead; `(day, nonce)` regenerate the derivation exactly, whatever day it is now.
  */
-export function decideSipaCache(
-  cached: CachedSipa | null,
-  day: number,
-  fresh: boolean,
-): SipaCacheDecision {
+export function decideSipaCache(cached: CachedSipa | null, fresh: boolean): SipaCacheDecision {
   if (fresh || !cached || cached.published) return "derive"
-  return cached.day === day ? "republish" : "derive"
+  return "republish"
 }
 
 export interface SipaDepositGateway {
@@ -356,7 +350,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const cached = readCachedSipa(cacheKey)
     const day = await chainEpochDay(wallet)
 
-    if (cached && decideSipaCache(cached, day, opts?.fresh ?? false) === "republish") {
+    if (cached && decideSipaCache(cached, opts?.fresh ?? false) === "republish") {
       return {
         address: cached.address,
         name,
@@ -501,15 +495,23 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
     onStage?.("broadcasting")
     const broadcaster = AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster"))
-    const broadcastCall = await buildSipaBroadcastCall({
-      fpcAddress,
-      fpcArtifact,
-      user,
-      messageSecret: resolution.messageSecret,
-      recoveryAddress: resolution.recoveryAddress,
-      depositPool: EthAddress.fromString(resolver.depositPool),
-      depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
-    })
+    const broadcasterContract = SIPABroadcasterContract.at(
+      broadcaster,
+      await getSipaBroadcasterArtifact(),
+      wallet as never,
+    )
+    const broadcastCall = (
+      await broadcasterContract.methods
+        .broadcast_sipa(
+          user,
+          resolution.messageSecret,
+          resolution.recoveryAddress,
+          EthAddress.fromString(resolver.depositPool),
+          EthAddress.fromString(resolver.depositFeeStore),
+          SELF_BROADCAST_RESWEEPABLE,
+        )
+        .request()
+    ).calls[0]!
 
     // A first-ever broadcast folds the deferred subscription — and the account setup when the
     // account is still uninitialized — into this very tx, so the SIPA rail needs no standalone
@@ -520,8 +522,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       policy,
       user,
       innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
-      // The broadcast matches BY_SELF, which takes no witness; only the account call needs one, and
-      // it leads the batch when present.
+      // The broadcast matches BY_ADDRESS, which takes no witness; only the account call needs one,
+      // and it leads the batch when present.
       classWitnesses: batch ? [batch.classWitness] : [],
       combinedAuthWitness: batch?.authWitness,
     }

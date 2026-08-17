@@ -163,9 +163,9 @@ export const accountSetupEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** broadcast_sipa: resolution nullifier, SIPANote + delivery log, broadcast tag log. Fixed shape. */
+/** SIPABroadcaster.broadcast_sipa: SIPANote + delivery log, broadcast tag log. Fixed shape. */
 export const sipaBroadcastEffects = (): SideEffects => ({
-  nullifiers: 1,
+  nullifiers: 0,
   noteHashes: 1,
   privateLogEmittedLengths: [DELIVERY_LOG_LENGTH, SIPA_BROADCAST_LOG_LENGTH],
   l2ToL1Msgs: 0,

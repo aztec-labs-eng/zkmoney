@@ -77,7 +77,7 @@ config: {
       slot: new Fr(3n),
     },
 subscriptions: {
-      slot: new Fr(19n),
+      slot: new Fr(18n),
     }
       } as ContractStorageLayout<'password_hash' | 'config' | 'subscriptions'>;
     }
@@ -87,7 +87,7 @@ subscriptions: {
   public declare methods: {
     
     /** configure(password: string, config: struct) */
-    configure: ((password: string, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), sipa_broadcaster: AztecAddressLike, refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), policy_root: FieldLike, claim_secret: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    configure: ((password: string, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), policy_root: FieldLike, claim_secret: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(password_hash: field) */
     constructor: ((password_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

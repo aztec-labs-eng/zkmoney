@@ -19,9 +19,9 @@ import {
 } from "./sipaStealth.js"
 
 /**
- * The `resweepable` flag ClaimFPC's `broadcast_sipa` hardcodes. Part of the SIPA's CREATE2
- * commitment, so an address predicted with a different value is not the address the broadcast
- * publishes.
+ * The `resweepable` flag self-broadcast clients pass to `SIPABroadcaster.broadcast_sipa` and
+ * predict the address with. Part of the SIPA's CREATE2 commitment, so an address predicted with a
+ * different value is not the address the broadcast publishes.
  */
 export const SELF_BROADCAST_RESWEEPABLE = true
 

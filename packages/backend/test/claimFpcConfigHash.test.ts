@@ -13,7 +13,6 @@
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
@@ -51,7 +50,6 @@ async function baseConfig(
     factory_address: new Fr(0xfac0n),
     implementation_address: new Fr(0x11e0n),
     max_daily_tx: 20,
-    sipa_broadcaster: AztecAddress.fromFieldUnsafe(new Fr(0xb0adn)),
     refill_period: 86_400n,
     policy_root: policy.root,
     claim_secret: new Fr(0x5ecn),
@@ -79,13 +77,6 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the SIPA broadcaster moves", async () => {
-    const rolled = await baseConfig({
-      sipa_broadcaster: AztecAddress.fromFieldUnsafe(new Fr(0xb0aen)),
-    })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
-  })
-
   it("moves when the registry EIP-712 domain separator moves (registry redeploy)", async () => {
     const rolled = await baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
@@ -108,7 +99,7 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the SIPA broadcast entry is dropped (a deployment with SIPA unpinned)", async () => {
+  it("moves when a policy entry is dropped (a capability unpinned)", async () => {
     const rolled = await baseConfig(
       {},
       entries().filter((e) => e.kind !== KIND_BY_SELF),

@@ -43,6 +43,7 @@ import {
   getBlockBaseMaxFees,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
+  getSipaBroadcasterArtifact,
   Network,
   L1_RPC_URL,
 } from "@obsidion/sdk"
@@ -2132,13 +2133,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         paylinkArtifact,
         paylinkEmailArtifact,
         accountArtifact,
-        claimFpcArtifact,
+        sipaBroadcasterArtifact,
       ] = await Promise.all([
         contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
         contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
         contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
         contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-        contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+        getSipaBroadcasterArtifact(),
       ])
 
       return await buildClaimFpcConfig({
@@ -2157,7 +2158,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           paylinkDirect: paylinkArtifact,
           paylinkEmail: paylinkEmailArtifact,
           account: accountArtifact,
-          claimFpc: claimFpcArtifact,
+          sipaBroadcaster: sipaBroadcasterArtifact,
         },
       })
     })()

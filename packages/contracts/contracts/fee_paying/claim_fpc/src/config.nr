@@ -56,10 +56,6 @@ pub struct Config {
     /// remaining uses and refills to this cap once `refill_period` seconds of chain time have
     /// passed since its last refill (see notes.nr).
     pub max_daily_tx: u32,
-    /// SIPA self-broadcast (`broadcast_sipa`): the SIPABroadcaster to dispatch to. A zero address
-    /// disables the broadcast (dispatch fails); the fee ceiling is the BY_SELF whitelist entry's,
-    /// and volume is gated by the shared SubscriptionNote (`max_daily_tx`).
-    pub sipa_broadcaster: AztecAddress,
     /// Refill window in seconds (86400 in production; short in test deployments).
     pub refill_period: u64,
     /// The price this FPC sponsors at, per gas dimension -- the single fee decision a deploy makes.
@@ -355,7 +351,6 @@ fn test_config(policy_witness: PolicyMerkleProof) -> Config {
         factory_address: 0,
         implementation_address: 0,
         max_daily_tx: 0,
-        sipa_broadcaster: AztecAddress::from_field(0),
         refill_period: 0,
         max_fee_per_da_gas: 0,
         max_fee_per_l2_gas: 0,
