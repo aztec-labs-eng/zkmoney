@@ -6,17 +6,12 @@ import {
   DriftError,
   assertHexAddress,
   checkManifestToken,
-  checkOxideEntryHash,
+  checkOxideEntryTimestamp,
   checkVkeyHash,
   resolveStagingOxidePointer,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
-import {
-  ENTRY_HASH_SENTINEL,
-  OxideEntryShapeError,
-  canonicalizeOxideEntry,
-  oxideEntryHash,
-} from "../config-service/src/oxideEntryHash.js"
+import { ENTRY_TIMESTAMP_SENTINEL } from "../config-service/src/oxideEntryPin.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
 // Full-width (64-nibble) variant — assertHexAddress enforces full-width
@@ -85,8 +80,8 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     ).toBe("https://manifests.test/nine.json")
   })
 
-  it("carries the recorded entry fingerprint when the pinned version has one", () => {
-    const hash = "0x" + "ab".repeat(32)
+  it("carries the recorded entry publish-stamp when the pinned version has one", () => {
+    const stamp = "2026-08-14T09:28:27.461Z"
     expect(
       resolveStagingOxidePointer({
         current: "0.0.1",
@@ -95,12 +90,12 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
             oxide: {
               manifestUrl: "https://manifests.test/m.json",
               stack: "v5",
-              expectedEntryHash: hash,
+              expectedEntryTimestamp: stamp,
             },
           },
         },
-      }).expectedEntryHash,
-    ).toBe(hash)
+      }).expectedEntryTimestamp,
+    ).toBe(stamp)
   })
 
   it("rejects version ids the schema would reject, rather than resolving through them", () => {
@@ -255,105 +250,93 @@ describe("checkManifestToken (Check B)", () => {
   })
 })
 
-describe("oxideEntryHash canonical form", () => {
-  const entry = {
-    version: "v5",
-    gitSha: "f".repeat(40),
-    timestamp: "2026-08-14T10:53:38.536Z",
-    portal: "0x11bC0be27f169651D0e0D8D1aa4fBC6d2E3b6cB5",
-    rollupVersion: "1821665230",
-  }
-
-  it("ignores timestamp, so a republish is not a change", () => {
-    const republished = { ...entry, timestamp: "2026-08-15T00:00:00.000Z" }
-    expect(oxideEntryHash(republished)).toBe(oxideEntryHash(entry))
-  })
-
-  it("ignores key order, so the identity is the content rather than the serializer", () => {
-    const reordered = Object.fromEntries(Object.entries(entry).reverse())
-    expect(oxideEntryHash(reordered)).toBe(oxideEntryHash(entry))
-  })
-
-  it("moves when any value moves", () => {
-    const redeployed = { ...entry, portal: "0x8faD65E95547A52720470Fc5dA66B0C7881b7e7c" }
-    expect(oxideEntryHash(redeployed)).not.toBe(oxideEntryHash(entry))
-  })
-
-  it("refuses a nested value rather than hashing an order-dependent form", () => {
-    expect(() => canonicalizeOxideEntry({ ...entry, nested: { a: 1 } })).toThrow(
-      OxideEntryShapeError,
-    )
-  })
-
-  it("refuses values JSON.stringify cannot represent one-to-one", () => {
-    // Each of these is a pair of DISTINCT entries a lossy serialization would collapse — for a
-    // drift fingerprint, a collision is missed drift.
-    expect(() => canonicalizeOxideEntry({ ...entry, n: 9007199254740993 })).toThrow(
-      OxideEntryShapeError,
-    )
-    expect(() => canonicalizeOxideEntry({ ...entry, n: 1e400 })).toThrow(OxideEntryShapeError)
-    expect(() => canonicalizeOxideEntry({ ...entry, n: -0 })).toThrow(OxideEntryShapeError)
-    expect(() => canonicalizeOxideEntry({ ...entry, n: undefined })).toThrow(OxideEntryShapeError)
-    expect(() => canonicalizeOxideEntry({ ...entry, n: 10n })).toThrow(OxideEntryShapeError)
-  })
-
-  it("accepts the JSON-faithful primitives: strings, booleans, null", () => {
-    expect(() => canonicalizeOxideEntry({ ...entry, flag: true, absent: null })).not.toThrow()
-  })
-})
-
-describe("checkOxideEntryHash (Check E)", () => {
+describe("checkOxideEntryTimestamp (Check E)", () => {
   const current = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T10:53:38.536Z" }
   const manifest = { schemaVersion: "3", versions: { v5: { current } } }
 
-  it("passes when the recorded fingerprint matches the live entry", () => {
+  it("passes when the recorded publish-stamp matches the live entry's", () => {
     expect(
-      checkOxideEntryHash({
+      checkOxideEntryTimestamp({
         manifest,
         stream: "v5",
-        expected: oxideEntryHash(current),
+        expected: current.timestamp,
         liveId: "0.0.3",
       }),
     ).toEqual([])
   })
 
-  it("reports Check E drift when the live entry has moved off the recorded fingerprint", () => {
-    const drifts = checkOxideEntryHash({
+  it("compares instants, not spellings — an equivalent form is not drift", () => {
+    expect(
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "2026-08-14T10:53:38.536+00:00",
+        liveId: "0.0.3",
+      }),
+    ).toEqual([])
+  })
+
+  it("reports Check E drift when the entry has been published since the pin", () => {
+    const drifts = checkOxideEntryTimestamp({
       manifest,
       stream: "v5",
-      expected: "0x" + "ab".repeat(32),
+      expected: "2026-08-14T09:28:27.461Z",
       liveId: "0.0.3",
     })
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("E")
-    expect(drifts[0].message).toContain("deployed again")
+    expect(drifts[0].message).toContain("published since")
     expect(drifts[0].message).toContain("0.0.3")
+    // The fix text carries the triage: a stamp cannot say whether the publish changed anything.
+    expect(drifts[0].fix).toContain("republish")
   })
 
-  it("treats the all-zero sentinel as unrecorded — informational, never drift", () => {
+  it("treats the epoch sentinel as unrecorded — informational, never drift", () => {
     expect(
-      checkOxideEntryHash({ manifest, stream: "v5", expected: ENTRY_HASH_SENTINEL, liveId: "0.0.3" }),
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: ENTRY_TIMESTAMP_SENTINEL,
+        liveId: "0.0.3",
+      }),
     ).toEqual([])
   })
 
-  it("a missing fingerprint is a loud error — the schema requires the field", () => {
+  it("a missing pin is a loud error — the schema requires the field", () => {
     expect(() =>
-      checkOxideEntryHash({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
+      checkOxideEntryTimestamp({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
     ).toThrow(DriftError)
   })
 
-  it("a malformed fingerprint is malformed input, not drift", () => {
+  it("a malformed pin is malformed input, not drift", () => {
     expect(() =>
-      checkOxideEntryHash({ manifest, stream: "v5", expected: "0xnothex", liveId: "0.0.3" }),
-    ).toThrow(/not a 0x-prefixed/)
+      checkOxideEntryTimestamp({
+        manifest,
+        stream: "v5",
+        expected: "yesterday-ish",
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/not a parseable instant/)
+  })
+
+  it("a live entry without a parseable timestamp is a loud error", () => {
+    const stampless = { schemaVersion: "3", versions: { v5: { current: { portal: "0xabc" } } } }
+    expect(() =>
+      checkOxideEntryTimestamp({
+        manifest: stampless,
+        stream: "v5",
+        expected: current.timestamp,
+        liveId: "0.0.3",
+      }),
+    ).toThrow(/no parseable timestamp/)
   })
 
   it("a manifest with no current entry for the stream is a loud error", () => {
     expect(() =>
-      checkOxideEntryHash({
+      checkOxideEntryTimestamp({
         manifest: { schemaVersion: "3", versions: {} },
         stream: "v5",
-        expected: ENTRY_HASH_SENTINEL,
+        expected: ENTRY_TIMESTAMP_SENTINEL,
         liveId: "0.0.3",
       }),
     ).toThrow(DriftError)

@@ -3,7 +3,6 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { afterEach, describe, expect, it } from "vitest"
 import { createConfigServiceApp } from "../src/serve.ts"
-import { oxideEntryHash } from "../src/oxideEntryHash.ts"
 import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir, listen, type RunningApp } from "./helpers.ts"
 
 const PROFILE_FILE = `${STAGING_PROFILE_ID}.json`
@@ -73,11 +72,11 @@ describe("config-service dev server", () => {
     expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)
   })
 
-  it("refuses to serve a manifest the sandbox profile's fingerprint no longer describes", async () => {
+  it("refuses to serve a manifest published since the sandbox profile pinned it", async () => {
     const entry = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T00:00:00Z" }
     const manifest = { schemaVersion: "3", versions: { v5: { current: entry } } }
 
-    // The generated sandbox pair: the profile fingerprints the entry the manifest serves.
+    // The generated sandbox pair: the profile pins the entry's publish-stamp.
     const profile = stagingDoc()
     profile.profileId = "sandbox"
     profile.network = "sandbox"
@@ -89,7 +88,7 @@ describe("config-service dev server", () => {
     version.oxide = {
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       stack: "v5",
-      expectedEntryHash: oxideEntryHash(entry),
+      expectedEntryTimestamp: entry.timestamp,
     }
 
     const dir = writeProfilesDir([profile])
@@ -100,15 +99,15 @@ describe("config-service dev server", () => {
       createConfigServiceApp({ profilesDir: dir, oxideSandboxManifestPath: manifestPath }),
     )
 
-    // Coherent pair serves; a republish (timestamp only) is not a change.
+    // Coherent pair serves; an equivalent spelling of the same instant is not a mismatch.
     expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
-    manifest.versions.v5.current = { ...entry, timestamp: "2026-08-15T00:00:00Z" }
+    manifest.versions.v5.current = { ...entry, timestamp: "2026-08-14T00:00:00.000+00:00" }
     writeFileSync(manifestPath, JSON.stringify(manifest))
     expect((await fetch(`${running.baseUrl}/oxide/sandbox.json`)).status).toBe(200)
 
-    // An oxide redeploy moves an address: the pair now spans two stacks, so the route refuses
-    // rather than serving a profile whose contracts belong to the old one.
-    manifest.versions.v5.current = { ...entry, portal: "0xdef" }
+    // A sandbox redeploy restamps the entry, so the pair now spans two bring-ups — refused rather
+    // than serving a profile whose contracts belong to the old one.
+    manifest.versions.v5.current = { ...entry, portal: "0xdef", timestamp: "2026-08-15T00:00:00Z" }
     writeFileSync(manifestPath, JSON.stringify(manifest))
     const stale = await fetch(`${running.baseUrl}/oxide/sandbox.json`)
     expect(stale.status).toBe(500)

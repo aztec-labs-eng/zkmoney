@@ -9,10 +9,12 @@
  *      matches `l2Token` for the pinned stream in the live oxide manifest.
  *      The manifest pointer (URL + stack key) is resolved from the committed
  *      staging profile's live version — the one its `current` names.
- *   E. (--oxide-manifest) The live oxide entry still matches the fingerprint
- *      the pinned version recorded as `oxide.expectedEntryHash` — the
- *      redeploy-under-the-same-stack change a git sha cannot see. The all-zero
- *      sentinel (no producer has recorded one) is informational, not drift.
+ *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp
+ *      the pinned version recorded as `oxide.expectedEntryTimestamp` — the
+ *      redeploy-under-the-same-stack change a git sha cannot see. A mismatch
+ *      means "published since pinned"; whether that publish was a no-op
+ *      republish or a new deployment is the operator's comparison to make.
+ *      The epoch sentinel (no producer has recorded one) is informational.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
@@ -38,7 +40,7 @@ import {
   ZKJWT_VKEY_HASH,
   ZKJWT_VK_BASE64,
 } from "../../core/src/constants/index.js"
-import { ENTRY_HASH_SENTINEL, oxideEntryHash } from "../config-service/src/oxideEntryHash.js"
+import { isEntryTimestampSentinel } from "../config-service/src/oxideEntryPin.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
@@ -57,9 +59,10 @@ export class DriftError extends Error {}
 /** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
 const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
-const ENTRY_HASH_FIX =
-  "Confirm the live entry is the deployment this build is pinned to, then record the printed\n" +
-  "  hash as the live version's `oxide.expectedEntryHash` in the committed staging profile."
+const ENTRY_PIN_FIX =
+  "Compare the live entry's content against the deployment this build was validated for. A\n" +
+  "  content-identical republish: record the live timestamp as the version's\n" +
+  "  `oxide.expectedEntryTimestamp`. A changed deployment: revalidate before re-pinning."
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
@@ -171,7 +174,7 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   liveId: string
   manifestUrl: string
   stack: string
-  expectedEntryHash?: string
+  expectedEntryTimestamp?: string
 } {
   const versions = profileDoc?.versions
   if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
@@ -199,7 +202,7 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   if (!version || typeof version !== "object") {
     throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
   }
-  const { manifestUrl, stack, expectedEntryHash } = version.oxide ?? {}
+  const { manifestUrl, stack, expectedEntryTimestamp } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
     throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
   }
@@ -210,18 +213,18 @@ export function resolveStagingOxidePointer(profileDoc: any): {
     liveId,
     manifestUrl,
     stack,
-    ...(typeof expectedEntryHash === "string" && expectedEntryHash.length > 0
-      ? { expectedEntryHash }
+    ...(typeof expectedEntryTimestamp === "string" && expectedEntryTimestamp.length > 0
+      ? { expectedEntryTimestamp }
       : {}),
   }
 }
 
-/** Check E: the live oxide entry vs the fingerprint the pinned version recorded. A real recorded
- *  hash that no longer matches means oxide deployed again under this stack — the change a git sha
- *  cannot see. The all-zero sentinel means no producer has recorded one; there is nothing to
- *  compare, so the computed hash is printed for an operator to adopt rather than turned into a
- *  red. */
-export function checkOxideEntryHash(args: {
+/** Check E: the live oxide entry's publish-stamp vs the one the pinned version recorded. Stamps
+ *  are unique per publish and entries are immutable, so a mismatch means oxide has published under
+ *  this stack since the pin — a new deployment or a content-identical republish, which the fix
+ *  text tells the operator to distinguish. The epoch sentinel means no producer has recorded one;
+ *  the live stamp is printed for an operator to adopt rather than turned into a red. */
+export function checkOxideEntryTimestamp(args: {
   manifest: any
   stream: string
   expected: string | undefined
@@ -231,38 +234,43 @@ export function checkOxideEntryHash(args: {
   if (!current || typeof current !== "object") {
     throw new DriftError(`Oxide manifest has no versions["${args.stream}"].current entry`)
   }
-  const computed = oxideEntryHash(current as Record<string, unknown>)
+  const live = (current as Record<string, unknown>).timestamp
+  if (typeof live !== "string" || Number.isNaN(Date.parse(live))) {
+    throw new DriftError(
+      `Oxide manifest versions["${args.stream}"].current carries no parseable timestamp ` +
+        `(got ${JSON.stringify(live)})`,
+    )
+  }
   const expected = args.expected
   if (typeof expected !== "string" || expected.length === 0) {
     throw new DriftError(
-      `staging profile versions["${args.liveId}"].oxide.expectedEntryHash is missing — the schema ` +
-        "requires it (the all-zero sentinel marks an unrecorded one)",
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is missing — the ` +
+        "schema requires it (the epoch sentinel marks an unrecorded one)",
     )
   }
   // The script reads raw JSON, so a hand-edited value can be malformed — and malformed input is
   // its own loud failure, never a comparison input (the assertHexAddress rule).
-  if (!/^0x[0-9a-fA-F]{64}$/.test(expected)) {
+  if (Number.isNaN(Date.parse(expected))) {
     throw new DriftError(
-      `staging profile versions["${args.liveId}"].oxide.expectedEntryHash is not a 0x-prefixed ` +
-        `64-nibble hash (got ${JSON.stringify(expected)})`,
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is not a parseable ` +
+        `instant (got ${JSON.stringify(expected)})`,
     )
   }
-  if (expected.toLowerCase() === ENTRY_HASH_SENTINEL) {
+  if (isEntryTimestampSentinel(expected)) {
     console.log(
-      `ℹ️  versions["${args.liveId}"].oxide.expectedEntryHash is the unrecorded sentinel — ` +
-        `the live ${args.stream}.current entry hashes to ${computed}`,
+      `ℹ️  versions["${args.liveId}"].oxide.expectedEntryTimestamp is the unrecorded sentinel — ` +
+        `the live ${args.stream}.current entry was published ${live}`,
     )
     return []
   }
-  if (expected.toLowerCase() === computed.toLowerCase()) return []
+  if (Date.parse(expected) === Date.parse(live)) return []
   return [
     {
       check: "E",
       message:
-        `oxide ${args.stream}.current no longer matches the entry version "${args.liveId}" was ` +
-        `pinned against: recorded ${expected}, live ${computed} — oxide has deployed again under ` +
-        "this stack",
-      fix: ENTRY_HASH_FIX,
+        `oxide ${args.stream}.current has been published since version "${args.liveId}" pinned ` +
+        `it: recorded ${expected}, live ${live}`,
+      fix: ENTRY_PIN_FIX,
     },
   ]
 }
@@ -385,10 +393,10 @@ async function main(): Promise<void> {
     const manifest = await fetchManifestWithRetry(pointer.manifestUrl)
     report([
       ...checkManifestToken({ manifest, stream: pointer.stack, registry }),
-      ...checkOxideEntryHash({
+      ...checkOxideEntryTimestamp({
         manifest,
         stream: pointer.stack,
-        expected: pointer.expectedEntryHash,
+        expected: pointer.expectedEntryTimestamp,
         liveId: pointer.liveId,
       }),
     ])

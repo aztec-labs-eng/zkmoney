@@ -60,7 +60,7 @@ function sandboxProfile(overrides: Json = {}): Json {
         oxide: {
           manifestUrl: "http://localhost:8083/oxide/sandbox.json",
           stack: "v5",
-          expectedEntryHash: `0x${"0".repeat(64)}`,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },
@@ -96,7 +96,7 @@ function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
         oxide: {
           manifestUrl: "https://oxide.example/staging.json",
           stack: "v5",
-          expectedEntryHash: `0x${"0".repeat(64)}`,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },
@@ -332,7 +332,7 @@ describe("mobile profile boot", () => {
       oxide: {
         manifestUrl: "https://oxide.example/dev.json",
         stack: "v5",
-        expectedEntryHash: `0x${"0".repeat(64)}`,
+        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
       },
     })
 
@@ -350,7 +350,7 @@ describe("mobile profile boot", () => {
       oxide: {
         manifestUrl: "https://oxide.example/staging.json",
         stack: "vtest",
-        expectedEntryHash: `0x${"0".repeat(64)}`,
+        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
       },
     })
 
@@ -379,7 +379,7 @@ describe("mobile profile boot", () => {
           manifestUrl: "https://oxide.example/attacker.json",
           stack: "v5",
           expectedGitSha: `${"b".repeat(40)}`,
-          expectedEntryHash: `0x${"0".repeat(64)}`,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
       },
       {
@@ -415,7 +415,7 @@ describe("mobile profile boot", () => {
           manifestUrl: "https://oxide.example/frozen.json",
           stack: "v5",
           expectedGitSha: GIT_SHA,
-          expectedEntryHash: `0x${"0".repeat(64)}`,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
       },
       {

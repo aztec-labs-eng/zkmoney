@@ -42,7 +42,7 @@ function sandboxProfile() {
         oxide: {
           manifestUrl: "http://profile-oxide.test/sandbox.json",
           stack: "v5",
-          expectedEntryHash: F32(300),
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },

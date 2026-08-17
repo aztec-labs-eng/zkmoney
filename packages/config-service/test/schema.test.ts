@@ -154,15 +154,19 @@ describe("versions", () => {
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
-  it("requires an oxide entry fingerprint, with all-zero as the not-yet-computed sentinel", () => {
+  it("requires an oxide entry publish-stamp pin, with the epoch as the not-yet-recorded sentinel", () => {
     const missing = stagingDoc()
-    delete missing.versions["0.0.2"].oxide.expectedEntryHash
-    expect(() => parseConfigProfile(missing)).toThrow(/expectedEntryHash/)
+    delete missing.versions["0.0.2"].oxide.expectedEntryTimestamp
+    expect(() => parseConfigProfile(missing)).toThrow(/expectedEntryTimestamp/)
 
-    // The sentinel is a defined value, not an accident: a document whose producer has not computed
-    // the fingerprint yet still validates, and the drift guard treats it as unrecorded.
+    const malformed = stagingDoc()
+    malformed.versions["0.0.2"].oxide.expectedEntryTimestamp = "yesterday-ish"
+    expect(() => parseConfigProfile(malformed)).toThrow(/expectedEntryTimestamp/)
+
+    // The sentinel is a defined value, not an accident: a document whose producer has not recorded
+    // the pin yet still validates, and the readers treat it as unrecorded.
     const sentinel = stagingDoc()
-    sentinel.versions["0.0.2"].oxide.expectedEntryHash = "0x" + "0".repeat(64)
+    sentinel.versions["0.0.2"].oxide.expectedEntryTimestamp = "1970-01-01T00:00:00Z"
     expect(() => parseConfigProfile(sentinel)).not.toThrow()
   })
 

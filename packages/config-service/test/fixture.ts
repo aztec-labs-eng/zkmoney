@@ -31,7 +31,7 @@ export function stagingDoc(): any {
         oxide: {
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
-          expectedEntryHash: F32(301),
+          expectedEntryTimestamp: "2026-07-01T08:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" },
@@ -55,7 +55,7 @@ export function stagingDoc(): any {
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          expectedEntryHash: F32(302),
+          expectedEntryTimestamp: "2026-08-10T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
