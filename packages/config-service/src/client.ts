@@ -34,6 +34,8 @@ export interface FetchProfileOptions {
   now?: () => Date
   /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
+  /** The advisory oxide-entry pin check runs on every fetch; `false` disables it. */
+  oxideEntryPinCheck?: boolean
 }
 
 /**
@@ -144,7 +146,51 @@ export async function fetchConfigProfile(
       `profile "${profile.profileId}" expired at ${profile.expiresAt}`,
     )
   }
+
+  // Fire-and-forget: the advisory must add no boot latency and no failure mode, so it is
+  // deliberately not awaited. checkOxideEntryPin never rejects.
+  if (options.oxideEntryPinCheck !== false) void checkOxideEntryPin(profile, fetchImpl)
+
   return profile
+}
+
+/**
+ * Advisory oxide-entry pin check, run on every profile fetch so each consumer learns locally when
+ * oxide has published since its live version was pinned — the scheduled drift guard alerts, this
+ * puts the same fact in the consumer's own log. Warn-only by construction: a publish is not proof
+ * anything this consumer relies on moved (a content-identical republish also restamps), and an
+ * unreachable or malformed manifest is someone else's loud failure, so every non-comparable state
+ * is silence rather than noise. Checks the version `current` names — the advisory is about the
+ * live world, not about a consumer's explicit pin.
+ */
+export async function checkOxideEntryPin(
+  profile: ConfigProfile,
+  fetchImpl: typeof fetch = fetch,
+  warn: (message: string) => void = console.warn,
+): Promise<void> {
+  try {
+    const oxide = profile.versions[profile.current]?.oxide
+    if (!oxide) return
+    const recorded = oxide.expectedEntryTimestamp
+    // The epoch instant is the not-yet-recorded sentinel.
+    if (Date.parse(recorded) === 0) return
+    const response = await fetchImpl(oxide.manifestUrl, { headers: { accept: "application/json" } })
+    if (!response.ok) return
+    const manifest = (await response.json()) as {
+      versions?: Record<string, { current?: { timestamp?: unknown } }>
+    }
+    const live = manifest?.versions?.[oxide.stack]?.current?.timestamp
+    if (typeof live !== "string" || Number.isNaN(Date.parse(live))) return
+    if (Date.parse(live) !== Date.parse(recorded)) {
+      warn(
+        `[config-service] oxide ${oxide.stack}.current was published ${live}, after profile ` +
+          `"${profile.profileId}" version "${profile.current}" pinned ${recorded} — compare the ` +
+          "live entry against the pinned deployment before trusting it",
+      )
+    }
+  } catch {
+    // Advisory: never surface a failure of the check itself.
+  }
 }
 
 export interface ResolvedVersion {

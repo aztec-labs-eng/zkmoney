@@ -42,7 +42,9 @@ export function configProfile(
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
+          // Matches the oxide manifest fixture's current.timestamp: a coherent pair is silent, so
+          // the fetch-time advisory stays out of every unrelated test's stderr.
+          expectedEntryTimestamp: "2026-08-01T10:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: PROFILE_ACCOUNT_FACTORY },

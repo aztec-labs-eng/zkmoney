@@ -152,10 +152,12 @@ const versionSchema = z.strictObject({
      * deployment is the operator's comparison to make. Chosen as the pin because oxide already
      * emits it — there is no canonical form for us to maintain.
      *
-     * Read by CI's drift guard and by the sandbox host, which refuses to serve a manifest the
-     * profile's pin no longer matches — never by wallets. Required so a document cannot silently
-     * opt out; the epoch instant is the defined sentinel for "no producer has recorded this yet",
-     * which both readers report informationally rather than compare.
+     * Three readers, none load-bearing for a boot: CI's drift guard alerts on a mismatch; the
+     * sandbox host refuses to serve a manifest the profile's pin no longer matches; and every
+     * consumer's profile fetch runs a fire-and-forget advisory that warns locally and never fails
+     * or delays anything. Required so a document cannot silently opt out; the epoch instant is the
+     * defined sentinel for "no producer has recorded this yet", which readers skip or report
+     * informationally rather than compare.
      */
     expectedEntryTimestamp: isoInstant,
   }),
