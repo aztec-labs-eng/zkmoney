@@ -502,7 +502,7 @@ export const GENERATIONS = [
     portalAddress: "0x63106a40897B33Ae00F7b315B1c8D6469AF505f6",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
-    expectedGitSha: "53a6b38402cd3ab672db2b3fd90510974da18ae7",
+    expectedGitSha: "07d0ef6022a569b894bd60b6979f546001b0e067",
     // Non-canonical v5 runs its own backend stack on an offset band (+100) so it coexists with the
     // canonical v4 stack on base ports. The v5 launcher must start these on the same ports.
     services: {

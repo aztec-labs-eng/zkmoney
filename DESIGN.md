@@ -3,7 +3,7 @@
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and oxide-provided L1 contracts.
 
-- **Aztec SDK:** `v5.2.0-nightly.20260814` — the tag `vendor/oxide` pins, mirrored exactly (§5.5)
+- **Aztec SDK:** `v5.2.0` — the tag `vendor/oxide` pins, mirrored exactly (§5.5)
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers
   (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
@@ -3751,16 +3751,18 @@ its recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is n
 The Aztec SDK version is the centralized pinned value: every package references it, and `Nargo.toml`
 for every Noir contract pins the same tag.
 
-**That value is dictated by `vendor/oxide`, not chosen independently.** We track whatever Aztec tag the oxide pin carries — currently `v5.2.0-nightly.20260814`, which is why the repo sits on a nightly rather than the released `5.2.0`. Both layers force this, and neither tolerates a near-miss:
+**That value is dictated by `vendor/oxide`, not chosen independently.** We track whatever Aztec tag the oxide pin carries — currently `v5.2.0`. This is a lockstep constraint, not a preference: both layers reject a near-miss, so the two sides cross together or not at all.
 
-- **Noir.** Crate identity is derived from the git tag string, not from content. Our contracts import `oxide_lib` and `oxide_token_contract`, so if our `Nargo.toml` tag differs from oxide's by even a suffix, the compiler sees two distinct `aztec` crates and rejects every crossing value — `Expected type AztecAddress, found type AztecAddress`. The `noir-projects/` trees of `v5.2.0` and `v5.2.0-nightly.20260814` are byte-identical, and it still fails.
+- **Noir.** Crate identity is derived from the git tag string, not from content. Our contracts import `oxide_lib` and `oxide_token_contract`, so if our `Nargo.toml` tag differs from oxide's by even a suffix, the compiler sees two distinct `aztec` crates and rejects every crossing value — `Expected type AztecAddress, found type AztecAddress`.
 - **TypeScript.** `AztecAddress`, `Fr`, and `Capsule` carry a private `_branding` field, so two copies of `@aztec/stdlib` in the pnpm graph are nominally incompatible. Our code hands capsules and addresses to `@oxide/oxide-client`, so a version skew there fails at the boundary (`teeOperation.ts`) — and would be an `instanceof` hazard at runtime even if it compiled.
 
-Pinning our packages to released `5.2.0` while oxide sits on the nightly was tried and produces exactly these two failures. Moving to released `5.2.0` is therefore not a local edit: it happens when oxide's pin moves, and both sides must cross together. Until then a bare-`5.2.0` pin anywhere in the tree is a bug, not a rounding difference.
+Both failure modes were observed while oxide sat on `v5.2.0-nightly.20260814` and this tree tried to pin released `v5.2.0` — the `noir-projects/` trees of those two tags are byte-identical and it still failed on both counts. So an Aztec bump is never a local edit: it is a `vendor/oxide` bump that happens to carry one, and any Aztec version in the tree that disagrees with the pin's is a bug, not a rounding difference.
+
+Crossing from that nightly to stable `v5.2.0` moved no contract: their `noir-projects/` diff was tag-only, so every class id, the zkJWT vk, and the ClaimFPC address pins came back byte-identical. A version-only Aztec bump is expected to leave every snapshot untouched; one that moves a class id means something other than the version changed with it.
 
 **What the nargo `1.0.0-beta.25` toolchain cost.** Three consequences outlive the bump itself:
 
-- **`string_search` is vendored** (`packages/contracts/contracts/libs/string_search/`, Apache-2.0). beta.25 removed `as_slice()` on fixed-size arrays, which the released `noir_string_search` `v0.3.3` still calls, so `zkJWT` could not compile against it. Upstream fixed it on `main` but has cut no release since, and nargo git dependencies accept only a `tag` — not a `rev` — so there was nothing taggable to point at. The copy sits at `deef7410`; retire it for a normal git dependency once upstream tags a release containing `6fcc547`. Its sources feed the zkJWT verifying key, so editing them moves `ZKJWT_VKEY_HASH`, `ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id (Checks C/D).
+- **`string_search` is vendored** (`packages/contracts/contracts/libs/string_search/`, Apache-2.0). The nargo `1.0.0-beta.25` that ships with the `v5.2.0` toolchain removed `as_slice()` on fixed-size arrays, which the released `noir_string_search` `v0.3.3` still calls, so `zkJWT` could not compile against it. Upstream fixed it on `main` but has cut no release since, and nargo git dependencies accept only a `tag` — not a `rev` — so there was nothing taggable to point at. The copy sits at `deef7410`; retire it for a normal git dependency once upstream tags a release containing `6fcc547`. Its sources feed the zkJWT verifying key, so editing them moves `ZKJWT_VKEY_HASH`, `ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id (Checks C/D).
 - **Artifact globals gained a level.** An `#[abi(...)]` global is now `{ name, value: { fields } }` rather than `{ fields }`. Readers must go through `.value` — this is shipped code, not just tests: `claimFpcGas.ts` reads ClaimFPC's declared gas this way, and a stale accessor throws the "rebuild the contracts" error rather than degrading quietly.
 - **A circuit failure is only a WARNING.** `build_contracts.sh` continues past a failed non-SSoT circuit compile, so a broken circuit surfaces far downstream as a missing artifact (`zkJWT.json` → the web-wallet typecheck) rather than at the build. A local `src/artifacts/target/` can also hold a passing artifact from an earlier toolchain and mask the failure entirely; the honest check is a clean `aztec-nargo compile` in the circuit directory, or CI, which starts empty.
 
@@ -3832,20 +3834,25 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin is `53a6b384` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
+The current pin is `07d0ef60` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
 in the same change rather than in the usual two steps, because the deploy of that cut is imminent.
 Until oxide actually rolls it, the sha runs *ahead* of the live manifest, so the boot-time drift WARN
 fires against the deployed staging/testnet v5 band and the class-id sentinels' on-chain leg
-(`VERIFY_ONCHAIN_CLASS_ID=1`) mismatches for the token — `53a6b384` changes `oxide_token_contract`
-Noir, moving its class id off the currently-deployed bytecode. Both are expected and non-blocking,
-and both go quiet once the deploy lands. Only the v5 entry moves: the two v4 shas
-(`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay put.
+(`VERIFY_ONCHAIN_CLASS_ID=1`) mismatches for the token — the pin's lineage changed
+`oxide_token_contract` Noir, moving its class id off the currently-deployed bytecode. Both are
+expected and non-blocking, and both go quiet once the deploy lands. Only the v5 entry moves: the two
+v4 shas (`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay
+put.
 
-This pin was taken to follow oxide onto Aztec `v5.2.0-nightly.20260814` (§5.5), so it carries an Aztec
-bump alongside the usual contract drift. Two oxide API changes crossed into our tree with it: oxide
-moved the refund second-authorization factor from the master tagging key to the master fallback key
-(`SpendMetadata.masterTaggingSecretKey` → `masterFallbackSecretKey`), and the client's L1/L2 context
-now takes a `ChainDataSource` (`node` → `chain`) so a static snapshot can stand in for a live node.
+This pin's lineage carried the Aztec `v5.2.0` bump (§5.5) alongside the usual contract drift. Two
+oxide API changes crossed into our tree with it: oxide moved the refund second-authorization factor
+from the master tagging key to the master fallback key (`SpendMetadata.masterTaggingSecretKey` →
+`masterFallbackSecretKey`), and the client's L1/L2 context now takes a `ChainDataSource` (`node` →
+`chain`) so a static snapshot can stand in for a live node. `OxideAccount` additionally gained
+ERC-1271 (`isValidSignature`, delegating to the UserOp path's `_rawSignatureValidation`): additive to
+the ABI we consume, but it changes the implementation bytecode, and accounts are ERC-1167 clones —
+already-deployed accounts are unaffected, while a counterfactual address computed against the prior
+implementation and not yet deployed resolves elsewhere.
 
 That roll was a **per-version upgrade, not a full redeploy** — the opposite shape from its
 predecessor, and the distinction is what sizes the cutover. Only `versions.v5.current` moved

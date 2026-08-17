@@ -3,7 +3,7 @@
 # carries it. A version mismatch warns rather than fails: an AZTEC_VERSION bump has
 # to be able to deploy before the AMI is rebaked.
 #
-# Usage: AZTEC_VERSION=5.2.0-nightly.20260814 install-aztec.sh
+# Usage: AZTEC_VERSION=5.2.0 install-aztec.sh
 
 set -euo pipefail
 
