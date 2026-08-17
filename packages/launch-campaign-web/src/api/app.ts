@@ -30,6 +30,7 @@ import type { Auth, CampaignContext } from "./auth"
 import type { Db } from "./db"
 import {
   claimedCategories,
+  claimExists,
   ELIGIBILITY_ROOT,
   ELIGIBILITY_TREE,
   insertClaim,
@@ -146,6 +147,21 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json({ categories: await claimedCategories(db, userId) })
   })
 
+  /** Whether a (category, nullifier) pair is already burned. The client computes the nullifier
+   * right after the wallet signs and asks here BEFORE spending ~a minute proving; the claim
+   * endpoint re-checks regardless. Signed-in only, and nullifiers are unguessable (Poseidon of
+   * the signature), so this is not an existence oracle. */
+  app.get("/api/eligibility/claimed", async (c) => {
+    await requireUserId(c)
+    const category = Number(c.req.query("category"))
+    const nullifier = c.req.query("nullifier") ?? ""
+    if (!ELIGIBILITY_CATEGORIES.includes(category) || !/^0x[0-9a-fA-F]+$/.test(nullifier)) {
+      throw apiError(400, "Expected category (1 or 2) and nullifier (hex)")
+    }
+    const canonical = toHex(BigInt(nullifier), { size: 32 })
+    return c.json({ claimed: await claimExists(db, category, canonical) })
+  })
+
   /**
    * Records a client-side eligibility proof. The browser sends only the proof, the Merkle root,
    * the nullifier, and the claimed category, never the ETH address. The proof is verified against
@@ -183,6 +199,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
     // Canonical 32-byte form so the dedupe key is unique per field value.
     const canonicalNullifier = toHex(BigInt(nullifier), { size: 32 })
+
+    // A burned pair only exists because an identical proof once verified; replaying it must not
+    // consume a full bb.js verification (a 1 GB Lambda invocation an attacker could loop on).
+    if (await claimExists(db, category, canonicalNullifier)) {
+      return c.json({ verified: true, awarded: false, category: category as EligibleAddressCategoryId })
+    }
+
     const publicInputs = eligibilityPublicInputs({
       merkleRoot: ELIGIBILITY_ROOT,
       category,

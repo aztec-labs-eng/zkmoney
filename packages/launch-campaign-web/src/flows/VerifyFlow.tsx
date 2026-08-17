@@ -13,12 +13,14 @@ import { Modal, PrivacyBanner, Spinner } from "../components/Modal"
 import { SIGN_MESSAGE } from "../../lib/eligibility/constants"
 import { generateProof } from "../../lib/eligibility/prover"
 import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
+import { eligibilityNullifier } from "../../lib/eligibility/prover/nullifier"
 import {
   ROLE_CATEGORY,
   clearHandoffAddress,
   devLatency,
   devSignOutcome,
   getChecker,
+  isNullifierClaimed,
   lookupEligibleRoles,
   peekHandoffAddress,
   setHandoffAddress,
@@ -233,6 +235,13 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           id: "error",
           message: `The wallet that signed isn't eligible as a ${f.title}.`,
         })
+        return
+      }
+
+      // The nullifier is signature-derived, so a burned pair is knowable right here: skip the
+      // expensive proving for a wallet that already claimed this category.
+      if (await isNullifierClaimed(category, eligibilityNullifier(signature))) {
+        setStep({ id: "claimed" })
         return
       }
 

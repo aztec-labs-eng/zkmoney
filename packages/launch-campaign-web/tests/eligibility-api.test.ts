@@ -11,6 +11,7 @@ import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
 import { proveEligibility } from "../lib/eligibility/prover/prove"
 import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
 import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
+import { insertClaim } from "../src/api/eligibility"
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -56,6 +57,58 @@ describe("GET /api/eligibility/tree", () => {
     expect(rebuilt.root.toString()).toBe(served.root)
     expect(served.root).toBe(tree.root)
     expect(toHex(BigInt(served.root), { size: 32 })).toBe(checker.root)
+  })
+})
+
+describe("GET /api/eligibility/claimed", () => {
+  const claimedUrl = (backend: TestBackend, query: string) =>
+    new Request(`${backend.baseURL}/api/eligibility/claimed?${query}`)
+
+  it("answers the burned state of a pair without running the verifier", async () => {
+    const { backend, cookie } = await signedInBackend()
+    const nullifier = toHex(42n, { size: 32 })
+    const ask = async (query: string) => {
+      const res = await backend.handler(
+        new Request(`${backend.baseURL}/api/eligibility/claimed?${query}`, {
+          headers: { cookie },
+        }),
+      )
+      expect(res.status).toBe(200)
+      return (await res.json()) as { claimed: boolean }
+    }
+
+    expect(await ask(`category=1&nullifier=${nullifier}`)).toEqual({ claimed: false })
+
+    const { id: userId } = backend.db.database.prepare('SELECT id FROM "user"').get() as {
+      id: string
+    }
+    await insertClaim(backend.db, {
+      userId,
+      category: 1,
+      nullifier,
+      merkleRoot: checker.root,
+      proof: "0x00",
+    })
+
+    expect(await ask(`category=1&nullifier=${nullifier}`)).toEqual({ claimed: true })
+    // Non-canonical hex resolves to the same field value.
+    expect(await ask(`category=1&nullifier=0x2a`)).toEqual({ claimed: true })
+    // The pair is category-scoped.
+    expect(await ask(`category=2&nullifier=${nullifier}`)).toEqual({ claimed: false })
+  })
+
+  it("rejects without a session and on malformed params", async () => {
+    const backend = await createTestBackend()
+    expect((await backend.handler(claimedUrl(backend, "category=1&nullifier=0x01"))).status).toBe(
+      401,
+    )
+    const { backend: signedIn, cookie } = await signedInBackend()
+    const bad = await signedIn.handler(
+      new Request(`${signedIn.baseURL}/api/eligibility/claimed?category=9&nullifier=0x01`, {
+        headers: { cookie },
+      }),
+    )
+    expect(bad.status).toBe(400)
   })
 })
 

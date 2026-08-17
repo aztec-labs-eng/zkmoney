@@ -13,7 +13,7 @@ import {
 } from "../../lib/eligibility/constants"
 import type { EligibleAddressTreeJson } from "../../lib/eligibility/tree"
 import treeJson from "../../lib/eligibility/data/eligible-addresses-tree.json"
-import type { Db } from "./db"
+import { dbGet, type Db } from "./db"
 
 export const ELIGIBILITY_TREE = treeJson as EligibleAddressTreeJson
 
@@ -49,6 +49,16 @@ export async function insertClaim(
     [id, claim.userId, claim.category, claim.nullifier, claim.merkleRoot, claim.proof],
   )
   return (res.rowCount ?? 0) > 0
+}
+
+/** True when this (category, nullifier) pair is already burned. */
+export async function claimExists(db: Db, category: number, nullifier: string): Promise<boolean> {
+  const row = await dbGet<{ one: number }>(
+    db,
+    `select 1 as "one" from "eligibility_claim" where "category" = ? and "nullifier" = ?`,
+    [category, nullifier],
+  )
+  return row !== null
 }
 
 // Per-category boolean flag on the user row, set when a verified proof awards the category.

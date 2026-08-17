@@ -97,6 +97,28 @@ export function devLatency(): Promise<void> {
   return delay(devKnobs.latencyMs * 2)
 }
 
+/**
+ * Whether a (category, nullifier) pair is already burned, asked right after signing so an
+ * already-claimed wallet skips the expensive proving step. Fails open: the claim endpoint
+ * re-checks server-side either way.
+ */
+export async function isNullifierClaimed(
+  category: EligibleAddressCategoryId,
+  nullifier: string,
+): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `/api/eligibility/claimed?category=${category}&nullifier=${nullifier}`,
+      { headers: { accept: "application/json" } },
+    )
+    if (!res.ok) return false
+    const { claimed } = (await res.json()) as { claimed: boolean }
+    return claimed
+  } catch {
+    return false
+  }
+}
+
 /** Submit a generated proof; awarded=false means this (category, nullifier) was already claimed. */
 export async function submitClaim(result: ProofResult): Promise<{ awarded: boolean }> {
   const res = await fetch("/api/eligibility/claim", {
