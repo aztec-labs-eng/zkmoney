@@ -44,6 +44,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { MigrationDetectionMount } from "./features/migration/MigrationDetectionMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -195,6 +196,8 @@ function WalletGate() {
     <UnlockGate>
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. */}
       <XmtpMount />
+      {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value. */}
+      <MigrationDetectionMount />
       <Outlet />
     </UnlockGate>
   )
