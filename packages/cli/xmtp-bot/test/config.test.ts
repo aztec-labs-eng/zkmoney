@@ -27,7 +27,7 @@ const FACTORY = `0x${"ab".repeat(20)}`
 
 type Json = Record<string, unknown>
 
-/** A sandbox-shaped document: localhost everywhere, one canonical version. */
+/** A sandbox-shaped document: localhost everywhere, one version named by `current`. */
 function sandboxProfile(overrides: Json = {}): Json {
   return {
     schemaVersion: "1",

@@ -305,7 +305,7 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
     const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
     if (!mainnetManifestUrl) {
       // Required in profile mode too, and the frozen v4 exit is why: `frozenManifestUrl` reads this
-      // baked pointer, no version can ever supply it (a profile moves the canonical version alone), and
+      // baked pointer, no version can ever supply it (a profile moves its `current` version alone), and
       // its absence does not fail loudly — the exit falls back to the frozen generation's
       // `services.addressRegistry`, a staging host, and would resolve some other deployment's
       // enclave on a funds-recovery path.
@@ -313,7 +313,7 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
           "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
           "manifest pointer — the frozen v4 exit reads it even when a config profile supplies " +
-          "the canonical version.",
+          "the live version.",
       )
     }
     // The same-sha pin is a real-funds safety input, not an optional hint: the
