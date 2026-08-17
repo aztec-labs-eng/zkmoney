@@ -140,6 +140,19 @@ describe("sandbox profile document", () => {
     expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
   })
 
+  it("names its sole version as current", async () => {
+    const profile = await build()
+    expect(profile.current).toBe(SANDBOX_VERSION_ID)
+    expect(profile.versions[profile.current]).toBeDefined()
+  })
+
+  it("stamps deployedAt from the injected clock, not wall time", async () => {
+    // A regenerated sandbox was deployed moments before it was described, so the two coincide here
+    // and nowhere else — asserting the injected value is what keeps that deliberate rather than luck.
+    const profile = await build()
+    expect(profile.versions[SANDBOX_VERSION_ID].deployedAt).toBe("2026-08-12T09:00:00.000Z")
+  })
+
   it("carries the registry's sandbox addresses", async () => {
     const { contracts } = (await build()).versions[SANDBOX_VERSION_ID]
     expect(contracts.sponsorFPC.address).toBe(SPONSOR_FPC)

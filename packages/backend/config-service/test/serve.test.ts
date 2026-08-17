@@ -42,12 +42,25 @@ describe("config-service dev server", () => {
     const dir = writeProfilesDir([doc])
     running = await listen(createConfigServiceApp({ profilesDir: dir }))
 
-    // An appended version is how a cutover reaches consumers, so it must survive a live edit.
-    doc.versions.v2 = JSON.parse(JSON.stringify(doc.versions.v1))
+    // A cutover is an appended version plus a moved pointer, and it reaches consumers through a
+    // live edit — so both halves have to survive one.
+    const live = doc.current
+    const next = "9.9.9"
+    expect(doc.versions[next]).toBeUndefined()
+    doc.versions[next] = JSON.parse(JSON.stringify(doc.versions[live]))
+    doc.current = next
     writeFileSync(join(dir, PROFILE_FILE), JSON.stringify(doc))
     const fetched = await (await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).json()
-    expect(Object.keys(fetched.versions)).toEqual(["v1", "v2"])
+    expect(Object.keys(fetched.versions)).toEqual([live, next])
+    expect(fetched.current).toBe(next)
 
+    // A pointer left naming a version an edit removed is exactly the state the membership check
+    // exists to catch, and per-request validation is what catches it after boot.
+    delete doc.versions[next]
+    writeFileSync(join(dir, PROFILE_FILE), JSON.stringify(doc))
+    expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)
+
+    doc.current = live
     doc.shared.l2 = {}
     writeFileSync(join(dir, PROFILE_FILE), JSON.stringify(doc))
     expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)

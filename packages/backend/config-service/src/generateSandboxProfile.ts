@@ -39,8 +39,8 @@ export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
 export const DEFAULT_ARTIFACT_DIR = join(REPO_ROOT, "packages/contracts/src/artifacts/target")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
-/** Our deployment counter; a regenerated sandbox always starts over, so it is always v1. */
-export const SANDBOX_VERSION_ID = "v1"
+/** A regenerated sandbox always starts over, so its one deployment is always the first. */
+export const SANDBOX_VERSION_ID = "0.0.1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
 interface ContractSpec {
@@ -273,8 +273,12 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
     },
+    current: SANDBOX_VERSION_ID,
     versions: {
       [SANDBOX_VERSION_ID]: {
+        // Generation time is the deploy time here: the stack the document describes was brought up
+        // moments ago, which is the one case where the two genuinely coincide.
+        deployedAt: new Date(publishedAt).toISOString(),
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
         accountServiceUrl: input.endpoints.accountServiceUrl,
