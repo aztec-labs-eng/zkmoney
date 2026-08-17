@@ -12,7 +12,7 @@ import {
   INVITE_LINK_SOURCE_TYPES,
   type InviteLinkSourceType,
 } from "../../lib/invite/constants"
-import { dbGet, dbAll, dbRun, type Db } from "./db"
+import { dbGet, dbAll, dbRun, dbTransaction, type Db } from "./db"
 import { debugLog } from "./log"
 import type { OgImageService } from "./og-image"
 import { awardReward } from "./rewards"
@@ -129,8 +129,10 @@ const INVITE_COUNT_COLUMN: Record<InviteLinkSourceType, string> = {
 /**
  * Referral attribution for a brand-new user: resolve the invite cookie to a link, stamp the code
  * on the user row, record the referral, and credit the inviter (their per-source-type counter
- * plus the invite-signup reward). The invited-user unique key makes a user attributable exactly
- * once, and self-referral is impossible (a new user owns no links yet) but guarded anyway.
+ * plus the invite-signup reward). All four writes commit atomically: the sign-up hook never
+ * re-runs, so a referral row without its counter or reward would under-credit the inviter
+ * forever. The invited-user unique key makes a user attributable exactly once, and self-referral
+ * is impossible (a new user owns no links yet) but guarded anyway.
  */
 export async function attributeSignUp(
   db: Db,
@@ -140,31 +142,33 @@ export async function attributeSignUp(
   if (!inviteCode) return
   const link = await findInviteByCode(db, inviteCode)
   if (!link || link.userId === user.id) return
-  await dbRun(db, `update "user" set "referred_by_invite_code" = ? where "id" = ?`, [
-    link.code,
-    user.id,
-  ])
-  const recorded = await dbRun(
-    db,
-    `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
-     values (?, ?, ?, ?, ?) on conflict do nothing`,
-    [randomUUID(), link.id, link.userId, user.id, new Date().toISOString()],
-  )
-  if (recorded > 0 && link.userId) {
-    // Undefined for source types the DB may grow that have no tally column yet.
-    const column = INVITE_COUNT_COLUMN[link.sourceType] as string | undefined
-    if (column) {
-      await dbRun(db, `update "user" set "${column}" = "${column}" + 1 where "id" = ?`, [
-        link.userId,
-      ])
+  await dbTransaction(db, async (tx) => {
+    await dbRun(tx, `update "user" set "referred_by_invite_code" = ? where "id" = ?`, [
+      link.code,
+      user.id,
+    ])
+    const recorded = await dbRun(
+      tx,
+      `insert into "invite_referral" ("id", "invite_link_id", "inviter_user_id", "invited_user_id", "created_at")
+       values (?, ?, ?, ?, ?) on conflict do nothing`,
+      [randomUUID(), link.id, link.userId, user.id, new Date().toISOString()],
+    )
+    if (recorded > 0 && link.userId) {
+      // Undefined for source types the DB may grow that have no tally column yet.
+      const column = INVITE_COUNT_COLUMN[link.sourceType] as string | undefined
+      if (column) {
+        await dbRun(tx, `update "user" set "${column}" = "${column}" + 1 where "id" = ?`, [
+          link.userId,
+        ])
+      }
+      await awardReward(tx, {
+        userId: link.userId,
+        typeId: "invite-signup",
+        invitedUserId: user.id,
+        invitedUserHandle: user.handle ?? undefined,
+      })
     }
-    await awardReward(db, {
-      userId: link.userId,
-      typeId: "invite-signup",
-      invitedUserId: user.id,
-      invitedUserHandle: user.handle ?? undefined,
-    })
-  }
+  })
 }
 
 /** Off-request work kicked off during a request. Resolves once the work is HANDED OFF (not

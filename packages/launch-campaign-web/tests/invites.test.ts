@@ -9,7 +9,7 @@ import {
   INVITE_LINK_SOURCE_TYPE,
 } from "../lib/invite/constants"
 import { inviteDomainRewrite } from "../middleware"
-import { generateInviteCode } from "../src/api/invites"
+import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import {
   createTestBackend,
@@ -246,6 +246,29 @@ describe("sign-up attribution", () => {
       .prepare('SELECT count(*) AS n FROM "invite_referral"')
       .get() as { n: number }
     expect(referrals.n).toBe(0)
+  })
+
+  it("rolls the whole attribution back when a write inside it fails", async () => {
+    const backend = await createTestBackend()
+    const inviterCookie = await signIn(backend)
+    const general = (await myLinks(backend, inviterCookie)).find(
+      (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
+    )!
+
+    // Break the last write of the transaction (the inviter's reward insert).
+    backend.db.database.exec('DROP TABLE "reward_action"')
+    await expect(
+      attributeSignUp(backend.db, { id: "u-partial", handle: "friendo" }, general.code),
+    ).rejects.toThrow()
+
+    // Nothing partial survives: no referral row, no counter bump.
+    const state = backend.db.database
+      .prepare(
+        `SELECT (SELECT count(*) FROM "invite_referral") AS referrals,
+                (SELECT max("invite_count_general") FROM "user") AS tallied`,
+      )
+      .get() as { referrals: number; tallied: number }
+    expect(state).toEqual({ referrals: 0, tallied: 0 })
   })
 })
 

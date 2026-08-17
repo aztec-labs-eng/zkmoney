@@ -83,3 +83,37 @@ export async function dbGet<T>(db: Db, sql: string, params: SqlParam[] = []): Pr
   const rows = await dbAll<T>(db, sql, params)
   return rows[0] ?? null
 }
+
+/**
+ * Runs `fn` atomically: every statement issued through the passed handle commits or rolls back as
+ * one. Postgres pins a dedicated connection (a pool's statements would interleave with other
+ * requests); the PoolClient cast is safe because the helpers above only call `pool.query`.
+ * SQLite uses a savepoint, which works standalone and nests inside any transaction an adapter
+ * (better-auth) may already hold on the shared connection.
+ */
+export async function dbTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
+  if (db.kind === "sqlite") {
+    db.database.exec("savepoint db_transaction")
+    try {
+      const result = await fn(db)
+      db.database.exec("release db_transaction")
+      return result
+    } catch (error) {
+      db.database.exec("rollback to db_transaction; release db_transaction")
+      throw error
+    }
+  }
+  const client = await db.pool.connect()
+  const tx: Db = { kind: "postgres", pool: client as unknown as pg.Pool }
+  try {
+    await client.query("begin")
+    const result = await fn(tx)
+    await client.query("commit")
+    return result
+  } catch (error) {
+    await client.query("rollback").catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
