@@ -10,7 +10,7 @@ import {
   INVITE_COOKIE_NAME,
   type InviteLinkSourceType,
 } from "../lib/invite/constants"
-import { referralLink, type WaitlistUser } from "./mocks"
+import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
 
 export interface InviteLinkInfo {
   code: string
@@ -84,19 +84,51 @@ export function useOgCardUrl(): string | null {
   return url
 }
 
-/** Cached share URL for a source type, falling back to the mock link. */
-export function inviteUrlFor(sourceType: InviteLinkSourceType, user: WaitlistUser | null): string {
-  const real = cached?.find((link) => link.sourceType === sourceType)?.url
-  return real ?? (user ? `https://${referralLink(user)}` : "")
+export interface InviteUrlState {
+  /** The share URL; "" until one is available. */
+  url: string
+  /** True only once url attributes sign-ups (or is the explicit front-end-only dev fallback). */
+  ready: boolean
 }
 
-/** inviteUrlFor as a hook: kicks the fetch on mount and re-renders when the links arrive. */
-export function useInviteUrl(sourceType: InviteLinkSourceType, user: WaitlistUser | null): string {
+/**
+ * The user's share URL for a source type. Share and copy controls MUST stay disabled while
+ * !ready: a made-up fallback link carries no invite code, so a sign-up through it would never
+ * credit the inviter. Only front-end-only dev (dev tools on, backend unreachable) falls back to
+ * the mock link; a reachable backend that hasn't answered yet keeps retrying while mounted.
+ */
+export function useInviteUrl(
+  sourceType: InviteLinkSourceType,
+  user: WaitlistUser | null,
+): InviteUrlState {
   const [, bump] = useReducer((n: number) => n + 1, 0)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
-    void prefetchInviteLinks().then((links) => links && bump())
+    let cancelled = false
+    let timer: number | undefined
+    const attempt = () => {
+      void prefetchInviteLinks().then((links) => {
+        if (cancelled) return
+        if (links) bump()
+        else {
+          setFailed(true)
+          if (!DEV_TOOLS_ENABLED) timer = window.setTimeout(attempt, 4000)
+        }
+      })
+    }
+    attempt()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  return inviteUrlFor(sourceType, user)
+  const real = cached?.find((link) => link.sourceType === sourceType)?.url
+  if (real) return { url: real, ready: true }
+  if (failed && DEV_TOOLS_ENABLED && user) {
+    return { url: `https://${referralLink(user)}`, ready: true }
+  }
+  return { url: "", ready: false }
 }
 
 /** Link form shown to the user (the copy still uses the full URL). */

@@ -16,11 +16,12 @@ import { useQueueStats } from "../state/useQueueStats"
 export function Verified() {
   const { user, arriveAtQueue } = useApp()
   const stats = useQueueStats()
-  const shareUrl = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
+  const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCardUrl = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
+    if (!ready) return
     openXCompose(shareUrl)
     postRewardAction("share-tag-on-x")
     arriveAtQueue(true)
@@ -42,11 +43,15 @@ export function Verified() {
           </p>
         </div>
         <div className="lcw-verified__card">
-          <ShareCard user={user} link={displayInviteUrl(shareUrl)} ogImageUrl={ogCardUrl} />
+          <ShareCard
+            user={user}
+            link={ready ? displayInviteUrl(shareUrl) : "preparing your link…"}
+            ogImageUrl={ogCardUrl}
+          />
           <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
         </div>
         <div className="lcw-verified__actions">
-          <GradientButton className="lcw-verified__share" onClick={onShare}>
+          <GradientButton className="lcw-verified__share" onClick={onShare} disabled={!ready}>
             Share on <XGlyph />
           </GradientButton>
           <button className="lcw-verified__skip" onClick={() => arriveAtQueue(false)}>
