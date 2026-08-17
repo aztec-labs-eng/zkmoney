@@ -643,16 +643,16 @@ since the three SSM addresses were last set by hand, so their freshness is unkno
 1. Read the live values:
    `aws ssm get-parameter --region eu-west-2 --with-decryption --name /obsidion/staging/account-service/OXIDE_ACCOUNT_REGISTRY`
    (and `…/OXIDE_ACCOUNT_FACTORY`).
-2. Read the manifest the wallet uses — the `oxide.manifestUrl` of the profile's canonical version —
-   and take `shared.accountRegistry` and `shared.accountFactory`.
+2. Read the manifest the wallet uses — the `oxide.manifestUrl` of the profile version its `current`
+   names — and take `shared.accountRegistry` and `shared.accountFactory`.
 3. If they differ, staging onboarding is **already** broken or about to be, independently of this
    change. Record that now, so profile mode is not blamed for an outage it fixes.
 
 Then:
 
 1. iac applies on merge. Harmless — old and new variables are both present.
-2. Confirm the staging profile is published and its canonical version's oxide pointer resolves to the
-   manifest the mobile client uses.
+2. Confirm the staging profile is published and the oxide pointer of the version its `current` names
+   resolves to the manifest the mobile client uses.
 3. Roll the account-service image.
 4. Check the boot event against **both** sources, which are not interchangeable:
    - against the fetched profile: `profileId`, `versionId`, `network`

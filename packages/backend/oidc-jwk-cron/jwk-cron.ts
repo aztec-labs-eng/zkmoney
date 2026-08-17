@@ -7,7 +7,7 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { NETWORK } from "./src/utils/constants.js"
-import { resolveProfileBoot } from "./src/profileBoot.js"
+import { profileBootEnv, resolveProfileBoot } from "./src/profileBoot.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -53,11 +53,7 @@ async function main() {
   // Node URL and every contract address come from one profile document, so the cron cannot end up
   // syncing a tier's JWKs into another tier's registry. A typed failure here crashes the boot: the
   // retry loop below wraps sync runs, not config.
-  const { nodeUrl, snapshot } = await resolveProfileBoot({
-    CONFIG_PROFILE_URL: process.env.CONFIG_PROFILE_URL,
-    CONFIG_EXPECTED_PROFILE_ID: process.env.CONFIG_EXPECTED_PROFILE_ID,
-    NETWORK,
-  })
+  const { nodeUrl, snapshot } = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
   logger.log(`Node: ${nodeUrl}`)
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments

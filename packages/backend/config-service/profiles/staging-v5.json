@@ -8,9 +8,11 @@
     "xmtpEnv": "dev",
     "rollupVersion": "1821665230"
   },
+  "current": "0.0.3",
   "versions": {
-    "v1": {
+    "0.0.3": {
       "gitSha": "0000000000000000000000000000000000000000",
+      "deployedAt": "2026-08-14T14:56:11Z",
       "nodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
@@ -19,7 +21,8 @@
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
         "stack": "v5",
-        "expectedGitSha": "5e839cdbfedb7cba359c20efa0324d52ab3af184"
+        "expectedGitSha": "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+        "expectedEntryHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
       },
       "contracts": {
         "accountFactory": {

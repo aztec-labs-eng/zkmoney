@@ -44,7 +44,7 @@ describe("resolveWalletProfile", () => {
   it("resolves the live version into a snapshot", async () => {
     const boot = await resolveWalletProfile(input({ expectedZkJwtVkeyHash: VKEY_HASH }))
 
-    expect(boot.versionId).toBe("v2")
+    expect(boot.versionId).toBe("0.0.2")
     expect(boot.nodeUrl).toBe("https://node.example")
     expect(boot.profile.profileId).toBe("staging-v5")
     expect(boot.snapshot.network).toBe("testnet")
@@ -57,7 +57,7 @@ describe("resolveWalletProfile", () => {
 
   it("reports no skew when the version carries no vkeys", async () => {
     const doc = stagingDoc()
-    delete doc.versions.v2.vkeys
+    delete doc.versions["0.0.2"].vkeys
 
     const boot = await resolveWalletProfile(
       input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
@@ -73,7 +73,7 @@ describe("resolveWalletProfile", () => {
 
   it("compares vkey hashes case-insensitively", async () => {
     const doc = stagingDoc()
-    doc.versions.v2.vkeys.zkJwtVkeyHash = VKEY_HASH.toUpperCase().replace("0X", "0x")
+    doc.versions["0.0.2"].vkeys.zkJwtVkeyHash = VKEY_HASH.toUpperCase().replace("0X", "0x")
 
     const boot = await resolveWalletProfile(
       input({ fetchImpl: fetchDoc(doc), expectedZkJwtVkeyHash: VKEY_HASH }),
@@ -97,7 +97,7 @@ describe("resolveWalletProfile", () => {
 
   it("adopts the profile when the expected rollup matches", async () => {
     const boot = await resolveWalletProfile(input({ expectedRollupVersion: "1821665230" }))
-    expect(boot.versionId).toBe("v2")
+    expect(boot.versionId).toBe("0.0.2")
   })
 
   it("names both ids when the document is not the expected profile", async () => {

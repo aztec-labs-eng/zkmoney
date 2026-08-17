@@ -32,7 +32,7 @@ describe("resolveProfileConfig", () => {
 
     expect(config.provenance).toEqual({
       profileId: "staging-v5",
-      versionId: "v2",
+      versionId: "0.0.2",
       network: "testnet",
       profileUrl: PROFILE_URL,
       manifestUrl: "https://manifest.example/staging.json",
@@ -40,19 +40,19 @@ describe("resolveProfileConfig", () => {
     })
   })
 
-  it("pins a version through CONFIG_VERSION while the document grows past it", async () => {
+  it("pins a version through CONFIG_VERSION while current points elsewhere", async () => {
     const profile = configProfile()
-    profile.versions.v1 = {
-      ...profile.versions.v2,
-      l1RpcUrl: "https://v1.staging.example/rpc",
-    } as (typeof profile.versions)["v2"]
+    profile.versions["0.0.1"] = {
+      ...profile.versions["0.0.2"],
+      l1RpcUrl: "https://pinned.staging.example/rpc",
+    } as (typeof profile.versions)["0.0.2"]
 
-    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "v1" }), {
+    const config = await resolveProfileConfig(env({ CONFIG_VERSION: "0.0.1" }), {
       fetchImpl: bothDocuments(profile),
     })
 
-    expect(config.provenance.versionId).toBe("v1")
-    expect(config.l1RpcUrl).toBe("https://v1.staging.example/rpc")
+    expect(config.provenance.versionId).toBe("0.0.1")
+    expect(config.l1RpcUrl).toBe("https://pinned.staging.example/rpc")
   })
 })
 
@@ -128,13 +128,13 @@ describe("resolveProfileConfig — refusals", () => {
 
   it("reports VERSION_NOT_FOUND only for an explicit override", async () => {
     await expect(
-      resolveProfileConfig(env({ CONFIG_VERSION: "v9" }), { fetchImpl: bothDocuments() }),
-    ).rejects.toThrow(/version "v9" is not in profile/)
+      resolveProfileConfig(env({ CONFIG_VERSION: "0.0.9" }), { fetchImpl: bothDocuments() }),
+    ).rejects.toThrow(/version "0.0.9" is not in profile/)
   })
 })
 
 describe("selectAccountFactory", () => {
-  const version = configProfile().versions.v2
+  const version = configProfile().versions["0.0.2"]
   const tuple = { accountFactory: MANIFEST_SHARED.accountFactory } as never
 
   it("takes oxide's factory off mainnet", () => {

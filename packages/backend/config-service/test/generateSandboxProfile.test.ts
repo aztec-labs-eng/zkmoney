@@ -11,6 +11,7 @@ import {
   buildSandboxProfile,
   sandboxEndpoints,
 } from "../src/generateSandboxProfile.ts"
+import { oxideEntryHash } from "../src/oxideEntryHash.ts"
 
 /**
  * Inputs are injected — registry, manifest and class ids — so the suite never needs a deployed
@@ -138,6 +139,32 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(profile.publishedAt).toBe("2026-08-12T09:00:00.000Z")
     expect(profile.expiresAt).toBe("2026-08-13T09:00:00.000Z")
+  })
+
+  it("names its sole version as current", async () => {
+    const profile = await build()
+    expect(profile.current).toBe(SANDBOX_VERSION_ID)
+    expect(profile.versions[profile.current]).toBeDefined()
+  })
+
+  it("records the real fingerprint of the manifest entry it was generated from", async () => {
+    const profile = await build()
+    const recorded = profile.versions[SANDBOX_VERSION_ID].oxide.expectedEntryHash
+    expect(recorded).toBe(oxideEntryHash(manifestDoc().versions.v4.current))
+    expect(recorded).not.toBe("0x" + "0".repeat(64))
+  })
+
+  it("refuses a manifest with no current entry, so nothing unfingerprintable is emitted", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current
+    await expect(build({ manifest })).rejects.toThrow(/current/)
+  })
+
+  it("stamps deployedAt from the injected clock, not wall time", async () => {
+    // A regenerated sandbox was deployed moments before it was described, so the two coincide here
+    // and nowhere else — asserting the injected value is what keeps that deliberate rather than luck.
+    const profile = await build()
+    expect(profile.versions[SANDBOX_VERSION_ID].deployedAt).toBe("2026-08-12T09:00:00.000Z")
   })
 
   it("carries the registry's sandbox addresses", async () => {

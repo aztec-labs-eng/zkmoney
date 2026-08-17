@@ -1,6 +1,6 @@
 /**
- * Boot config from the config profile: fetch, verify identity, resolve the live (highest) version,
- * then follow its oxide pointer for the a1 L1 surface.
+ * Boot config from the config profile: fetch, verify identity, resolve the version `current` names
+ * (or the one CONFIG_VERSION pins), then follow its oxide pointer for the a1 L1 surface.
  *
  * Side-effect-free by design — leaf + core imports only, env and fetch injected — so the whole thing
  * is testable without the service's database, signers or Express app.
@@ -31,7 +31,7 @@ export interface ProfileBootEnv {
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
   NETWORK?: string
-  /** Optional: pin a version instead of following the highest. */
+  /** Optional: pin a version instead of following `current`. */
   CONFIG_VERSION?: string
 }
 

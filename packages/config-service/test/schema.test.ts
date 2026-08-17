@@ -10,12 +10,41 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(empty)).toThrow(/versions/)
   })
 
-  it("admits only v<n> version ids, so the numeric suffix is a total order", () => {
-    expect(() => parseConfigProfile(withVersions("v1", "v2", "v10"))).not.toThrow()
-    // A leading zero would make v01 and v1 distinct keys that compare equal by suffix.
-    for (const id of ["v01", "v0", "canonical", "5", "v1.2"]) {
+  it("admits only x.y.z version ids", () => {
+    expect(() => parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30"))).not.toThrow()
+    // Leading zeros would make 0.0.3 and 0.0.03 two keys a reader cannot tell apart, and a
+    // prerelease or build suffix would invite compatibility meaning that nothing reads.
+    for (const id of ["v1", "1", "0.0", "0.0.03", "00.1.0", "0.0.3-rc.1", "0.0.3+build", "current"]) {
       expect(() => parseConfigProfile(withVersions(id)), `${id} must be rejected`).toThrow()
     }
+  })
+
+  it("refuses a current that names no version, and the error names the dangling id", () => {
+    const doc = stagingDoc()
+    doc.current = "0.9.9"
+    expect(() => parseConfigProfile(doc)).toThrow(/current.*0\.9\.9.*is not a version/)
+  })
+
+  it("refuses a current that would resolve through the prototype chain", () => {
+    const doc = stagingDoc()
+    doc.current = "constructor"
+    expect(() => parseConfigProfile(doc)).toThrow()
+  })
+
+  it("requires current", () => {
+    const doc = stagingDoc()
+    delete doc.current
+    expect(() => parseConfigProfile(doc)).toThrow(/current/)
+  })
+
+  it("requires a well-formed deployedAt on every version", () => {
+    const doc = stagingDoc()
+    delete doc.versions["0.0.2"].deployedAt
+    expect(() => parseConfigProfile(doc)).toThrow(/deployedAt/)
+
+    const malformed = stagingDoc()
+    malformed.versions["0.0.2"].deployedAt = "2026-08-11"
+    expect(() => parseConfigProfile(malformed)).toThrow(/deployedAt/)
   })
 
   it("pins l1ChainId to the network enum", () => {
@@ -41,12 +70,12 @@ describe("document rules", () => {
     const urlFields = ["nodeUrl", "l1RpcUrl", "accountServiceUrl", "zkmoneyApiUrl", "paylinkDomain"]
     for (const field of urlFields) {
       const doc = stagingDoc()
-      doc.versions.v2[field] = "http://insecure.test"
+      doc.versions["0.0.2"][field] = "http://insecure.test"
       expect(() => parseConfigProfile(doc), `${field} must be rejected`).toThrow(/https/)
     }
 
     const nested = stagingDoc()
-    nested.versions.v2.oxide.manifestUrl = "http://insecure.test"
+    nested.versions["0.0.2"].oxide.manifestUrl = "http://insecure.test"
     expect(() => parseConfigProfile(nested)).toThrow(/https/)
 
     // Every httpUrl-typed field in the version schema is covered above.
@@ -82,7 +111,7 @@ describe("document rules", () => {
 describe("versions", () => {
   it("carries every deploy-varying endpoint, so a version stands alone", () => {
     const doc = stagingDoc()
-    const version = doc.versions.v2
+    const version = doc.versions["0.0.2"]
 
     for (const field of [
       "nodeUrl",
@@ -112,7 +141,7 @@ describe("versions", () => {
 
     // A version claiming its own rollup would mean a migration hiding inside one document.
     const perVersion = stagingDoc()
-    perVersion.versions.v2.rollupVersion = "1821665230"
+    perVersion.versions["0.0.2"].rollupVersion = "1821665230"
     expect(() => parseConfigProfile(perVersion)).toThrow()
   })
 
@@ -122,21 +151,39 @@ describe("versions", () => {
       expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
     }
     // Oxide's pin qualifies their manifest pointer and is unrelated to ours.
-    expect(doc.versions.v2.oxide.expectedGitSha).not.toBe(doc.versions.v2.gitSha)
+    expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
-  it("carries a vkey hash on every version", () => {
+  it("requires an oxide entry fingerprint, with all-zero as the not-yet-computed sentinel", () => {
+    const missing = stagingDoc()
+    delete missing.versions["0.0.2"].oxide.expectedEntryHash
+    expect(() => parseConfigProfile(missing)).toThrow(/expectedEntryHash/)
+
+    // The sentinel is a defined value, not an accident: a document whose producer has not computed
+    // the fingerprint yet still validates, and the drift guard treats it as unrecorded.
+    const sentinel = stagingDoc()
+    sentinel.versions["0.0.2"].oxide.expectedEntryHash = "0x" + "0".repeat(64)
+    expect(() => parseConfigProfile(sentinel)).not.toThrow()
+  })
+
+  it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {
       expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
     }
+
+    // A version with no meaningful circuit omits `vkeys` rather than serving a zero hash, which
+    // would read as a claim and report skew against every client.
+    const omitted = stagingDoc()
+    delete omitted.versions["0.0.2"].vkeys
+    expect(() => parseConfigProfile(omitted)).not.toThrow()
   })
 })
 
 describe("contracts map", () => {
   it("requires classId but not address on L2, so a class-only contract is representable", () => {
     const doc = stagingDoc()
-    const version = doc.versions.v2
+    const version = doc.versions["0.0.2"]
 
     // paylinks have no single deployed instance — class-only is the normal case.
     expect(version.contracts.paylinkDirect.address).toBeUndefined()
@@ -148,7 +195,7 @@ describe("contracts map", () => {
 
   it("holds L1 contracts by address alone, with no class to verify", () => {
     const doc = stagingDoc()
-    const version = doc.versions.v2
+    const version = doc.versions["0.0.2"]
 
     expect(version.contracts.accountFactory).toEqual({
       address: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
@@ -164,40 +211,40 @@ describe("contracts map", () => {
     // The map does not bind names to layers, so the document rule does. Without it a deployment
     // could omit the factory, or supply it class-shaped, and still publish.
     const missing = stagingDoc()
-    delete missing.versions.v2.contracts.accountFactory
+    delete missing.versions["0.0.2"].contracts.accountFactory
     expect(() => parseConfigProfile(missing)).toThrow(/accountFactory/)
 
     const wrongLayer = stagingDoc()
-    wrongLayer.versions.v2.contracts.accountFactory = { classId: `0x${"2".repeat(64)}` }
+    wrongLayer.versions["0.0.2"].contracts.accountFactory = { classId: `0x${"2".repeat(64)}` }
     expect(() => parseConfigProfile(wrongLayer)).toThrow(/accountFactory/)
 
     const zero = stagingDoc()
-    zero.versions.v2.contracts.accountFactory = { address: `0x${"0".repeat(40)}` }
+    zero.versions["0.0.2"].contracts.accountFactory = { address: `0x${"0".repeat(40)}` }
     expect(() => parseConfigProfile(zero)).toThrow(/zero address/)
   })
 
   it("rejects a version with no contracts", () => {
     const doc = stagingDoc()
-    doc.versions.v2.contracts = {}
+    doc.versions["0.0.2"].contracts = {}
     expect(() => parseConfigProfile(doc)).toThrow(/no contracts/)
   })
 
   it("lets key sets differ per version, so a later deployment can add a contract", () => {
     const doc = stagingDoc()
-    // v1 predates claimFpc; the v2 deployment added it.
-    expect(doc.versions.v1.contracts.claimFpc).toBeUndefined()
-    expect(doc.versions.v2.contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
+    // 0.0.1 predates claimFpc; the 0.0.2 deployment added it.
+    expect(doc.versions["0.0.1"].contracts.claimFpc).toBeUndefined()
+    expect(doc.versions["0.0.2"].contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
   it("carries opaque per-contract meta through validation unchanged", () => {
     const doc = stagingDoc()
-    const shipped = doc.versions.v2.contracts.claimFpc.meta.policyManifest
+    const shipped = doc.versions["0.0.2"].contracts.claimFpc.meta.policyManifest
     // Nested, non-string payload: the schema must not flatten or reject it.
     expect(Array.isArray(shipped.entries)).toBe(true)
 
     const parsed = parseConfigProfile(doc)
-    const claimFpc = parsed.versions.v2!.contracts.claimFpc!
+    const claimFpc = parsed.versions["0.0.2"]!.contracts.claimFpc!
     expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
   })
 })

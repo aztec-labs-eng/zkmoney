@@ -9,23 +9,23 @@ import { stagingDoc } from "./fixture.js"
 const parsed = () => parseConfigProfile(stagingDoc())
 
 describe("toContractServiceConfig", () => {
-  it("maps the highest version onto the snapshot shape", () => {
+  it("maps the live version onto the snapshot shape", () => {
     const doc = parsed()
     // Assigning to the core type is the alignment guarantee; typecheck:test is what enforces it.
     const config: ContractServiceConfig = toContractServiceConfig(doc)
 
     expect(config.network).toBe(Network.TESTNET)
-    expect(config.l1.factory).toBe(doc.versions.v2!.contracts.accountFactory!.address)
+    expect(config.l1.factory).toBe(doc.versions["0.0.2"]!.contracts.accountFactory!.address)
     expect(config.contracts.oidcKeyRegistry?.address).toBe(
-      doc.versions.v2!.contracts.oidcKeyRegistry!.address,
+      doc.versions["0.0.2"]!.contracts.oidcKeyRegistry!.address,
     )
   })
 
   it("renames the oxide stack key to the version the overlay expects", () => {
     const doc = parsed()
     const config = toContractServiceConfig(doc)
-    expect(config.oxide?.version).toBe(doc.versions.v2!.oxide.stack)
-    expect(config.oxide?.manifestUrl).toBe(doc.versions.v2!.oxide.manifestUrl)
+    expect(config.oxide?.version).toBe(doc.versions["0.0.2"]!.oxide.stack)
+    expect(config.oxide?.manifestUrl).toBe(doc.versions["0.0.2"]!.oxide.manifestUrl)
   })
 
   it("translates alphaAccount to its ContractName and drops keys the wallet has none for", () => {
@@ -38,7 +38,7 @@ describe("toContractServiceConfig", () => {
 
   it("drops a contract key no ContractName covers", () => {
     const doc = stagingDoc()
-    doc.versions.v2.contracts.somethingLater = { classId: "0x" + "7".repeat(64) }
+    doc.versions["0.0.2"].contracts.somethingLater = { classId: "0x" + "7".repeat(64) }
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("somethingLater" in config.contracts).toBe(false)
     // The rest of the version still maps.
@@ -49,7 +49,7 @@ describe("toContractServiceConfig", () => {
     // Two ways an L1 entry could reach the loop: an unmapped name (stealthPortal, from the
     // fixture) and a KNOWN name carrying an L1 shape — only the shape check catches the latter.
     const doc = stagingDoc()
-    doc.versions.v2.contracts.sponsorFPC = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    doc.versions["0.0.2"].contracts.sponsorFPC = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("stealthPortal" in config.contracts).toBe(false)
     expect("sponsorFPC" in config.contracts).toBe(false)
@@ -69,12 +69,12 @@ describe("toContractServiceConfig", () => {
     }
 
     const missing = stagingDoc()
-    delete missing.versions.v2.contracts.accountFactory
+    delete missing.versions["0.0.2"].contracts.accountFactory
     expect(() => toContractServiceConfig(missing)).toThrow(/accountFactory/)
     expect(codeOf(() => toContractServiceConfig(missing))).toBe("INVALID_PROFILE")
 
     const wrongLayer = stagingDoc()
-    wrongLayer.versions.v2.contracts.accountFactory = { classId: "0x" + "2".repeat(64) }
+    wrongLayer.versions["0.0.2"].contracts.accountFactory = { classId: "0x" + "2".repeat(64) }
     expect(() => toContractServiceConfig(wrongLayer)).toThrow(/accountFactory/)
     expect(codeOf(() => toContractServiceConfig(wrongLayer))).toBe("INVALID_PROFILE")
   })
@@ -83,7 +83,7 @@ describe("toContractServiceConfig", () => {
     const raw = stagingDoc()
     const config = toContractServiceConfig(parseConfigProfile(raw))
     expect(config.contracts.claimFpc?.meta?.policyManifest).toEqual(
-      raw.versions.v2.contracts.claimFpc.meta.policyManifest,
+      raw.versions["0.0.2"].contracts.claimFpc.meta.policyManifest,
     )
   })
 
@@ -94,13 +94,13 @@ describe("toContractServiceConfig", () => {
   })
 
   it("omits expectedGitSha when the version's pointer carries none", () => {
-    const config = toContractServiceConfig(parsed(), "v1")
+    const config = toContractServiceConfig(parsed(), "0.0.1")
     expect(config.oxide?.version).toBe("v5")
     expect("expectedGitSha" in config.oxide!).toBe(false)
   })
 
   it("maps a requested version, and rejects one the profile has no entry for", () => {
-    const config = toContractServiceConfig(parsed(), "v1")
+    const config = toContractServiceConfig(parsed(), "0.0.1")
     expect(config.contracts.claimFpc).toBeUndefined()
     expect(() => toContractServiceConfig(parsed(), "no-such-version")).toThrow(ConfigProfileError)
   })

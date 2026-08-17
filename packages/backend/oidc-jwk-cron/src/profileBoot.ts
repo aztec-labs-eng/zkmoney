@@ -1,4 +1,5 @@
-// Boot config from the config profile: fetch, verify identity, resolve the live (highest) version.
+// Boot config from the config profile: fetch, verify identity, resolve the version `current` names
+// (or the one CONFIG_VERSION pins).
 //
 // Side-effect-free by design — leaf + core imports only, env and fetch injected. The cron's heavy
 // composition (wallet, PXE, secrets) stays in jwk-cron.ts so this logic is testable without it.
@@ -16,7 +17,22 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 export interface ProfileBootEnv {
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
+  /** Pins a version instead of following `current` — for a cron that must not move mid-incident. */
+  CONFIG_VERSION?: string
   NETWORK?: string
+}
+
+/**
+ * The env keys this boot reads, gathered in one place so a composition root cannot forward some
+ * and silently drop the rest. Roots pass their own NETWORK, which they resolve with a default.
+ */
+export function profileBootEnv(env: NodeJS.ProcessEnv, network: string): ProfileBootEnv {
+  return {
+    CONFIG_PROFILE_URL: env.CONFIG_PROFILE_URL,
+    CONFIG_EXPECTED_PROFILE_ID: env.CONFIG_EXPECTED_PROFILE_ID,
+    CONFIG_VERSION: env.CONFIG_VERSION,
+    NETWORK: network,
+  }
 }
 
 export interface ProfileBootConfig {
@@ -58,7 +74,7 @@ export async function resolveProfileBoot(
     )
   }
 
-  const { versionId, version } = resolveVersion(profile)
+  const { versionId, version } = resolveVersion(profile, env.CONFIG_VERSION)
 
   // The cron's whole job is writing to this contract, and a class-only entry is schema-valid — so
   // check for a deployed L2 address here rather than discovering it missing after a wallet boot.
@@ -71,5 +87,11 @@ export async function resolveProfileBoot(
     )
   }
 
-  return { nodeUrl: version.nodeUrl, network: profile.network, snapshot: toContractServiceConfig(profile) }
+  // Same override on both resolutions: a pinned boot must not read one version's nodeUrl and
+  // another version's contracts.
+  return {
+    nodeUrl: version.nodeUrl,
+    network: profile.network,
+    snapshot: toContractServiceConfig(profile, env.CONFIG_VERSION),
+  }
 }

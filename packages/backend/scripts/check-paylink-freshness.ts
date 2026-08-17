@@ -8,7 +8,11 @@
  *   B. (--oxide-manifest) The registry's assertedToken testnet address
  *      matches `l2Token` for the pinned stream in the live oxide manifest.
  *      The manifest pointer (URL + stack key) is resolved from the committed
- *      staging profile's live version.
+ *      staging profile's live version — the one its `current` names.
+ *   E. (--oxide-manifest) The live oxide entry still matches the fingerprint
+ *      the pinned version recorded as `oxide.expectedEntryHash` — the
+ *      redeploy-under-the-same-stack change a git sha cannot see. The all-zero
+ *      sentinel (no producer has recorded one) is informational, not drift.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
@@ -34,6 +38,7 @@ import {
   ZKJWT_VKEY_HASH,
   ZKJWT_VK_BASE64,
 } from "../../core/src/constants/index.js"
+import { ENTRY_HASH_SENTINEL, oxideEntryHash } from "../config-service/src/oxideEntryHash.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
@@ -50,7 +55,11 @@ const MANIFEST_FIX =
 export class DriftError extends Error {}
 
 /** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
-const VERSION_ID = /^v[1-9][0-9]{0,3}$/
+const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+
+const ENTRY_HASH_FIX =
+  "Confirm the live entry is the deployment this build is pinned to, then record the printed\n" +
+  "  hash as the live version's `oxide.expectedEntryHash` in the committed staging profile."
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
@@ -155,12 +164,14 @@ export async function checkVkeyHash(args: {
  *  staging profile. Read as plain JSON (this script does not depend on
  *  @obsidion/config-service), so both the live-version rule and the shape are
  *  reimplemented here — a malformed committed profile is a loud DriftError, not
- *  an incidental TypeError. Ids are `v<n>` and the highest is live, ordered by
- *  the numeric suffix like the leaf's own resolver (lexicographic would rank
- *  `v9` above `v10`). */
+ *  an incidental TypeError. The document names its live version in `current`;
+ *  every id is still grammar-checked, because a malformed id reaching a
+ *  comparison silently is what this guard exists to prevent. */
 export function resolveStagingOxidePointer(profileDoc: any): {
+  liveId: string
   manifestUrl: string
   stack: string
+  expectedEntryHash?: string
 } {
   const versions = profileDoc?.versions
   if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
@@ -170,28 +181,90 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   if (ids.length === 0) {
     throw new DriftError("staging profile carries no versions")
   }
-  // Same id grammar the schema enforces. Leading zeros are refused there so the numeric suffix is
-  // a total order; accepting `v01` here would rank it against `v1` as an equal.
+  // Same id grammar the schema enforces.
   const malformed = ids.filter((id) => !VERSION_ID.test(id))
   if (malformed.length > 0) {
     throw new DriftError(`staging profile has malformed version ids: ${malformed.join(", ")}`)
   }
-  let liveId = ids[0]!
-  for (const id of ids) {
-    if (Number(id.slice(1)) > Number(liveId.slice(1))) liveId = id
+  const liveId = profileDoc?.current
+  if (typeof liveId !== "string" || liveId.length === 0) {
+    throw new DriftError("staging profile carries no `current` naming its live version")
+  }
+  if (!Object.hasOwn(versions, liveId)) {
+    throw new DriftError(
+      `staging profile current "${liveId}" names no version in the document (${ids.join(", ")})`,
+    )
   }
   const version = versions[liveId]
   if (!version || typeof version !== "object") {
     throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
   }
-  const { manifestUrl, stack } = version.oxide ?? {}
+  const { manifestUrl, stack, expectedEntryHash } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
     throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)
   }
   if (typeof stack !== "string" || stack.length === 0) {
     throw new DriftError(`staging profile versions["${liveId}"].oxide.stack is missing or empty`)
   }
-  return { manifestUrl, stack }
+  return {
+    liveId,
+    manifestUrl,
+    stack,
+    ...(typeof expectedEntryHash === "string" && expectedEntryHash.length > 0
+      ? { expectedEntryHash }
+      : {}),
+  }
+}
+
+/** Check E: the live oxide entry vs the fingerprint the pinned version recorded. A real recorded
+ *  hash that no longer matches means oxide deployed again under this stack — the change a git sha
+ *  cannot see. The all-zero sentinel means no producer has recorded one; there is nothing to
+ *  compare, so the computed hash is printed for an operator to adopt rather than turned into a
+ *  red. */
+export function checkOxideEntryHash(args: {
+  manifest: any
+  stream: string
+  expected: string | undefined
+  liveId: string
+}): Drift[] {
+  const current = args.manifest?.versions?.[args.stream]?.current
+  if (!current || typeof current !== "object") {
+    throw new DriftError(`Oxide manifest has no versions["${args.stream}"].current entry`)
+  }
+  const computed = oxideEntryHash(current as Record<string, unknown>)
+  const expected = args.expected
+  if (typeof expected !== "string" || expected.length === 0) {
+    throw new DriftError(
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryHash is missing — the schema ` +
+        "requires it (the all-zero sentinel marks an unrecorded one)",
+    )
+  }
+  // The script reads raw JSON, so a hand-edited value can be malformed — and malformed input is
+  // its own loud failure, never a comparison input (the assertHexAddress rule).
+  if (!/^0x[0-9a-fA-F]{64}$/.test(expected)) {
+    throw new DriftError(
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryHash is not a 0x-prefixed ` +
+        `64-nibble hash (got ${JSON.stringify(expected)})`,
+    )
+  }
+  if (expected.toLowerCase() === ENTRY_HASH_SENTINEL) {
+    console.log(
+      `ℹ️  versions["${args.liveId}"].oxide.expectedEntryHash is the unrecorded sentinel — ` +
+        `the live ${args.stream}.current entry hashes to ${computed}`,
+    )
+    return []
+  }
+  if (expected.toLowerCase() === computed.toLowerCase()) return []
+  return [
+    {
+      check: "E",
+      message:
+        `oxide ${args.stream}.current no longer matches the entry version "${args.liveId}" was ` +
+        `pinned against: recorded ${expected}, live ${computed} — oxide has deployed again under ` +
+        "this stack",
+      fix: ENTRY_HASH_FIX,
+    },
+  ]
 }
 
 /** Check B: registry assertedToken vs the live oxide manifest's `l2Token`
@@ -310,7 +383,15 @@ async function main(): Promise<void> {
     // Retry transient fetch failures so an infra blip reads as "manifest
     // unreachable", not a drift-shaped red that trains people to ignore B.
     const manifest = await fetchManifestWithRetry(pointer.manifestUrl)
-    report(checkManifestToken({ manifest, stream: pointer.stack, registry }))
+    report([
+      ...checkManifestToken({ manifest, stream: pointer.stack, registry }),
+      ...checkOxideEntryHash({
+        manifest,
+        stream: pointer.stack,
+        expected: pointer.expectedEntryHash,
+        liveId: pointer.liveId,
+      }),
+    ])
     return
   }
 

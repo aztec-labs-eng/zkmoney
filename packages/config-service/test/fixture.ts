@@ -16,17 +16,23 @@ export function stagingDoc(): any {
       xmtpEnv: "dev",
       rollupVersion: "1821665230",
     },
+    current: "0.0.2",
     versions: {
       // An earlier deployment, predating claimFpc and carrying no oxide pin — key sets and
       // optional fields differ per version by design.
-      v1: {
+      "0.0.1": {
         gitSha: "b".repeat(40),
+        deployedAt: "2026-07-02T00:00:00.000Z",
         nodeUrl: "https://v1-node.example",
         l1RpcUrl: "https://v1-l1.example",
         accountServiceUrl: "https://v1-account.example",
         zkmoneyApiUrl: "https://v1-api.example",
         paylinkDomain: "https://v1-paylink.example",
-        oxide: { manifestUrl: "https://manifest.example/staging.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "https://manifest.example/staging.json",
+          stack: "v5",
+          expectedEntryHash: F32(301),
+        },
         contracts: {
           accountFactory: { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" },
           adminAccount: { address: F32(11), classId: F32(111) },
@@ -36,9 +42,10 @@ export function stagingDoc(): any {
         },
         vkeys: { zkJwtVkeyHash: F32(210) },
       },
-      // The live deployment: highest id wins resolution.
-      v2: {
+      // The live deployment: `current` names it.
+      "0.0.2": {
         gitSha: "a".repeat(40),
+        deployedAt: "2026-08-11T00:00:00.000Z",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -48,6 +55,7 @@ export function stagingDoc(): any {
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+          expectedEntryHash: F32(302),
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
@@ -70,10 +78,15 @@ export function stagingDoc(): any {
   }
 }
 
-/** The live version's body under caller-chosen ids, for rules about how versions relate. */
+/**
+ * The live version's body under caller-chosen ids, for rules about how versions relate. `current`
+ * follows the first id so the document stays internally valid; pass `current` explicitly to test the
+ * pointer itself.
+ */
 export function withVersions(...ids: string[]): any {
   const doc = stagingDoc()
-  const seed = doc.versions.v2
+  const seed = doc.versions["0.0.2"]
   doc.versions = Object.fromEntries(ids.map((id) => [id, JSON.parse(JSON.stringify(seed))]))
+  doc.current = ids[0]
   return doc
 }

@@ -8,7 +8,8 @@ import { z } from "zod"
  *
  * A migration onto a new rollup is a new document (`staging-v6`), never a new version inside this
  * one — which is why `rollupVersion` sits in `shared`. Within a document versions accumulate and
- * the highest is live, so the only pointer a consumer ever re-aims is at a migration.
+ * `current` names the live one, so a consumer keeps the same document URL across deployment
+ * cutovers; only a rollup migration selects a different document.
  */
 
 /**
@@ -40,10 +41,17 @@ const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
 /**
- * Our own deployment counter, not the aztec generation — that is in the profile id. Leading zeros
- * are refused so the numeric suffix is a total order and `v10` cannot sort below `v9`.
+ * Our own deployment identifier, not the aztec generation — that is in the profile id. Spelled like
+ * `CONTRACT_SERVICE_VERSION`, which it succeeds (the continuity rationale lives in DESIGN.md §5.3).
+ *
+ * Ids need only be unique — `current` names the live one, so nothing sorts them. Leading zeros are
+ * refused: `0.0.3` and `0.0.03` would be two keys a reader cannot tell apart, and indistinguishable
+ * keys are precisely what uniqueness is for. No prerelease or build metadata — this is an
+ * identifier, not a semver compatibility claim, and a suffix would invite meaning nothing reads.
  */
-const versionId = z.string().regex(/^v[1-9][0-9]{0,3}$/, "version id: v1, v2, … (no leading zeros)")
+const versionId = z
+  .string()
+  .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
 const contractName = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9]{0,63}$/, "contract name: camelCase identifier")
@@ -112,6 +120,14 @@ const sharedSchema = z.strictObject({
 const versionSchema = z.strictObject({
   /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
+  /**
+   * When this deployment happened, as a reference point rather than a measurement: good enough to
+   * order deployments and anchor an incident timeline, not an audit record. A version backfilled
+   * from an address-registry slot is approximate by construction — the slot was written per
+   * contract, idempotently, so its contracts share no single instant. Pairs with `gitSha`: the
+   * commit and the when.
+   */
+  deployedAt: isoInstant,
   nodeUrl: httpUrl,
   l1RpcUrl: httpUrl,
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
@@ -127,6 +143,18 @@ const versionSchema = z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,
     expectedGitSha: fullGitSha.optional(),
+    /**
+     * Fingerprint of the manifest entry this deployment was pinned against — what a git sha cannot
+     * be: oxide has redeployed one commit with an entirely different address set, and republished
+     * another unchanged, so a sha neither implies nor rules out the same deployment. sha256 over
+     * the entry's sorted key/value pairs, `timestamp` excluded (a republish is not a change).
+     *
+     * Read by CI's drift guard and by the sandbox host, which refuses to serve a manifest the
+     * profile's fingerprint no longer describes — never by wallets, so no client computes a
+     * digest. Required so a document cannot silently opt out; all-zero is the defined sentinel for
+     * "no producer has computed this yet", which both readers skip rather than compare.
+     */
+    expectedEntryHash: field32,
   }),
   /**
    * Both layers, one map. Obsidion deploys and owns the 4337 `accountFactory` on L1; the rest of
@@ -136,9 +164,21 @@ const versionSchema = z.strictObject({
    * Key sets differ per version by design — a version predating a contract simply omits it.
    */
   contracts: z.record(contractName, contractEntry),
-  // Hashes, never full vkeys: the circuit is compiled into each app, so served bytes could only
-  // match-or-fail against the bundled copy. A hash gives the same cross-app skew detection, and both
-  // apps check their bundled vkey against it at boot.
+  /**
+   * Hashes, never full vkeys: the circuit is compiled into each app, so served bytes could only
+   * match-or-fail against the bundled copy anyway.
+   *
+   * Reported, never bound. `PaylinkEmail` takes `vkey_hash` as a parameter and stores it in the
+   * escrow note, so what a deposit commits to is the depositor's own bundled hash — which means the
+   * skew that breaks a claim is between two clients, not between a client and the chain, and no
+   * client can see it alone. This is the only place a client learns what the rest of the fleet
+   * compiled. A client that bound the served value instead of its own would let a bad document mint
+   * notes nobody can claim, so consumers compare and warn; they never adopt.
+   *
+   * Omit the block rather than serving a zero hash. Absent means "no claim made" and skips the
+   * comparison; a present zero is a claim that nothing hashes to, and reports skew against every
+   * client that reads it.
+   */
   vkeys: z
     .strictObject({
       zkJwtVkeyHash: field32,
@@ -159,9 +199,22 @@ const baseSchema = z.strictObject({
    * its own `gitSha` for the deployment it describes, which is a different question.
    */
   gitSha: fullGitSha.optional(),
-  // No live pointer: versions accumulate and the highest is the live one, so a cutover is an
-  // appended entry. A consumer that must not move underneath itself pins a version instead.
   shared: sharedSchema,
+  /**
+   * The live version. Named, not inferred: version ids order fine, but under a branching id space
+   * the maximum stops coinciding with the newest publication — a backport to an older line would
+   * be shadowed by a higher id, and nothing in the document would look wrong. Naming it also makes
+   * rollback and prepublication expressible at all: `current` may point anywhere in the map, so a
+   * bad version is left in place and pointed away from rather than deleted or out-numbered.
+   *
+   * A cutover is therefore an appended version plus a moved pointer. The map is append-only by
+   * operator policy, not by enforcement: nothing here or in the publisher compares a candidate
+   * against the previously published document, so removing or rewriting an old version validates.
+   * A consumer pinning an explicit version relies on that policy holding. `current` must name a
+   * key of `versions` — see the check below, which keeps the pointer from lying about its own
+   * document.
+   */
+  current: versionId,
   versions: z.record(versionId, versionSchema),
 })
 
@@ -174,6 +227,15 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       message: "versions must not be empty",
       input: p.versions,
       path: ["versions"],
+    })
+  }
+  // Object.hasOwn, not `in`: a `current` of "constructor" must not resolve through the prototype.
+  if (!Object.hasOwn(p.versions, p.current)) {
+    ctx.issues.push({
+      code: "custom",
+      message: `current "${p.current}" is not a version in this document (${Object.keys(p.versions).join(", ")})`,
+      input: p.current,
+      path: ["current"],
     })
   }
   const expectedChainId = NETWORK_L1_CHAIN_IDS[p.network]

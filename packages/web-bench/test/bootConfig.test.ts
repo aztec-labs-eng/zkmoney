@@ -10,8 +10,10 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
     network: "sandbox",
     publishedAt: "2026-08-01T10:00:00.000Z",
     shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-01T10:00:00.000Z",
         // Deliberately NOT the @obsidion/core default, so a probe still pointed at the hardcoded
         // URL fails this fixture rather than passing by coincidence.
         nodeUrl: "http://localhost:9999",
@@ -19,7 +21,11 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
         accountServiceUrl: "http://localhost:5060",
         zkmoneyApiUrl: "http://localhost:5070",
         paylinkDomain: "http://localhost:3000",
-        oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+          stack: "v5",
+          expectedEntryHash: L2("c"),
+        },
         contracts: { accountFactory: { address: `0x${"a".repeat(40)}` }, sponsorFPC: { classId: L2("b") } },
       },
     },
@@ -52,14 +58,18 @@ describe("resolveBenchConfig", () => {
       network: "testnet",
       shared: { l1ChainId: 11155111, xmtpEnv: "dev", rollupVersion: "1" },
       versions: {
-        v1: {
-          ...sandboxProfile().versions.v1,
+        "0.0.1": {
+          ...sandboxProfile().versions["0.0.1"],
           nodeUrl: "https://node.staging.example",
           l1RpcUrl: "https://rpc.staging.example",
           accountServiceUrl: "https://account.staging.example",
           zkmoneyApiUrl: "https://api.staging.example",
           paylinkDomain: "https://paylink.staging.example",
-          oxide: { manifestUrl: "https://manifest.staging.example/x.json", stack: "v5" },
+          oxide: {
+            manifestUrl: "https://manifest.staging.example/x.json",
+            stack: "v5",
+            expectedEntryHash: L2("c"),
+          },
         },
       },
     })
@@ -73,5 +83,23 @@ describe("resolveBenchConfig", () => {
     const missing = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
 
     await expect(resolveBenchConfig(DEFAULT_PROFILE_URL, missing)).rejects.toThrow()
+  })
+
+  it("pins a version for both the node URL and the snapshot, while current points elsewhere", async () => {
+    const doc = sandboxProfile()
+    doc.versions["0.0.2"] = {
+      ...doc.versions["0.0.1"],
+      nodeUrl: "http://localhost:7777",
+      contracts: {
+        ...doc.versions["0.0.1"].contracts,
+        sponsorFPC: { classId: L2("d") },
+      },
+    }
+    doc.current = "0.0.2"
+
+    const boot = await resolveBenchConfig(DEFAULT_PROFILE_URL, serving(doc), "0.0.1")
+    // One version answers both questions — a pinned bench must not mix deployments.
+    expect(boot.nodeUrl).toBe("http://localhost:9999")
+    expect(boot.snapshot.contracts.sponsorFPC?.classId).toBe(L2("b"))
   })
 })

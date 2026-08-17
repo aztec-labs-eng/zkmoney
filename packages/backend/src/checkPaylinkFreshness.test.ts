@@ -6,10 +6,17 @@ import {
   DriftError,
   assertHexAddress,
   checkManifestToken,
+  checkOxideEntryHash,
   checkVkeyHash,
   resolveStagingOxidePointer,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
+import {
+  ENTRY_HASH_SENTINEL,
+  OxideEntryShapeError,
+  canonicalizeOxideEntry,
+  oxideEntryHash,
+} from "../config-service/src/oxideEntryHash.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
 // Full-width (64-nibble) variant — assertHexAddress enforces full-width
@@ -51,34 +58,56 @@ describe("sameAddress / assertHexAddress", () => {
 
 describe("resolveStagingOxidePointer (Check B pointer source)", () => {
   const doc = {
+    current: "0.0.2",
     versions: {
-      v1: { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
-      v2: { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+      "0.0.1": { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      "0.0.2": { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
     },
   }
 
-  it("resolves manifestUrl + stack from the live (highest) version", () => {
+  it("resolves manifestUrl + stack from the version `current` names", () => {
     expect(resolveStagingOxidePointer(doc)).toEqual({
+      liveId: "0.0.2",
       manifestUrl: "https://manifests.test/staging.json",
       stack: "v5",
     })
   })
 
-  it("orders version ids numerically, so v10 outranks v9", () => {
+  it("follows current, not the greatest id", () => {
     expect(
       resolveStagingOxidePointer({
+        current: "0.0.9",
         versions: {
-          v9: { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
-          v10: { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+          "0.0.9": { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          "0.1.0": { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
         },
       }).manifestUrl,
-    ).toBe("https://manifests.test/ten.json")
+    ).toBe("https://manifests.test/nine.json")
   })
 
-  it("rejects version ids the schema would reject, rather than ranking them", () => {
-    for (const bad of ["v0", "v01", "v10000", "garbage", "V1", "v"]) {
+  it("carries the recorded entry fingerprint when the pinned version has one", () => {
+    const hash = "0x" + "ab".repeat(32)
+    expect(
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: {
+          "0.0.1": {
+            oxide: {
+              manifestUrl: "https://manifests.test/m.json",
+              stack: "v5",
+              expectedEntryHash: hash,
+            },
+          },
+        },
+      }).expectedEntryHash,
+    ).toBe(hash)
+  })
+
+  it("rejects version ids the schema would reject, rather than resolving through them", () => {
+    for (const bad of ["v1", "0.0.03", "00.1.0", "0.0.3-rc.1", "garbage", "0.0"]) {
       expect(() =>
         resolveStagingOxidePointer({
+          current: bad,
           versions: { [bad]: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
         }),
       ).toThrow(DriftError)
@@ -86,26 +115,43 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     // One malformed key alongside valid ones is still malformed — it may be the live one.
     expect(() =>
       resolveStagingOxidePointer({
+        current: "0.0.1",
         versions: {
-          v1: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
-          v01: { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+          "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          "0.0.01": { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
         },
       }),
     ).toThrow(DriftError)
-    expect(() => resolveStagingOxidePointer({ versions: [] })).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: [] })).toThrow(DriftError)
   })
 
   it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
     expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
-    expect(() => resolveStagingOxidePointer({ versions: {} })).toThrow(DriftError)
+    expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: {} })).toThrow(DriftError)
+    // No current, and a current naming a version the document does not carry.
     expect(() =>
       resolveStagingOxidePointer({
-        versions: { v1: { oxide: { manifestUrl: "", stack: "v5" } } },
+        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(/current/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.9",
+        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(/0\.0\.9/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.1",
+        versions: { "0.0.1": { oxide: { manifestUrl: "", stack: "v5" } } },
       }),
     ).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
-        versions: { v1: { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } } },
+        current: "0.0.1",
+        versions: {
+          "0.0.1": { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
+        },
       }),
     ).toThrow(DriftError)
   })
@@ -117,6 +163,7 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     const pointer = resolveStagingOxidePointer(committed)
     expect(pointer.manifestUrl).toMatch(/^https:\/\//)
     expect(pointer.stack.length).toBeGreaterThan(0)
+    expect(pointer.liveId).toBe(committed.current)
   })
 })
 
@@ -205,5 +252,110 @@ describe("checkManifestToken (Check B)", () => {
     expect(() => checkManifestToken({ manifest: malformed, stream: "v4", registry })).toThrow(
       DriftError,
     )
+  })
+})
+
+describe("oxideEntryHash canonical form", () => {
+  const entry = {
+    version: "v5",
+    gitSha: "f".repeat(40),
+    timestamp: "2026-08-14T10:53:38.536Z",
+    portal: "0x11bC0be27f169651D0e0D8D1aa4fBC6d2E3b6cB5",
+    rollupVersion: "1821665230",
+  }
+
+  it("ignores timestamp, so a republish is not a change", () => {
+    const republished = { ...entry, timestamp: "2026-08-15T00:00:00.000Z" }
+    expect(oxideEntryHash(republished)).toBe(oxideEntryHash(entry))
+  })
+
+  it("ignores key order, so the identity is the content rather than the serializer", () => {
+    const reordered = Object.fromEntries(Object.entries(entry).reverse())
+    expect(oxideEntryHash(reordered)).toBe(oxideEntryHash(entry))
+  })
+
+  it("moves when any value moves", () => {
+    const redeployed = { ...entry, portal: "0x8faD65E95547A52720470Fc5dA66B0C7881b7e7c" }
+    expect(oxideEntryHash(redeployed)).not.toBe(oxideEntryHash(entry))
+  })
+
+  it("refuses a nested value rather than hashing an order-dependent form", () => {
+    expect(() => canonicalizeOxideEntry({ ...entry, nested: { a: 1 } })).toThrow(
+      OxideEntryShapeError,
+    )
+  })
+
+  it("refuses values JSON.stringify cannot represent one-to-one", () => {
+    // Each of these is a pair of DISTINCT entries a lossy serialization would collapse — for a
+    // drift fingerprint, a collision is missed drift.
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 9007199254740993 })).toThrow(
+      OxideEntryShapeError,
+    )
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 1e400 })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: -0 })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: undefined })).toThrow(OxideEntryShapeError)
+    expect(() => canonicalizeOxideEntry({ ...entry, n: 10n })).toThrow(OxideEntryShapeError)
+  })
+
+  it("accepts the JSON-faithful primitives: strings, booleans, null", () => {
+    expect(() => canonicalizeOxideEntry({ ...entry, flag: true, absent: null })).not.toThrow()
+  })
+})
+
+describe("checkOxideEntryHash (Check E)", () => {
+  const current = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T10:53:38.536Z" }
+  const manifest = { schemaVersion: "3", versions: { v5: { current } } }
+
+  it("passes when the recorded fingerprint matches the live entry", () => {
+    expect(
+      checkOxideEntryHash({
+        manifest,
+        stream: "v5",
+        expected: oxideEntryHash(current),
+        liveId: "0.0.3",
+      }),
+    ).toEqual([])
+  })
+
+  it("reports Check E drift when the live entry has moved off the recorded fingerprint", () => {
+    const drifts = checkOxideEntryHash({
+      manifest,
+      stream: "v5",
+      expected: "0x" + "ab".repeat(32),
+      liveId: "0.0.3",
+    })
+    expect(drifts).toHaveLength(1)
+    expect(drifts[0].check).toBe("E")
+    expect(drifts[0].message).toContain("deployed again")
+    expect(drifts[0].message).toContain("0.0.3")
+  })
+
+  it("treats the all-zero sentinel as unrecorded — informational, never drift", () => {
+    expect(
+      checkOxideEntryHash({ manifest, stream: "v5", expected: ENTRY_HASH_SENTINEL, liveId: "0.0.3" }),
+    ).toEqual([])
+  })
+
+  it("a missing fingerprint is a loud error — the schema requires the field", () => {
+    expect(() =>
+      checkOxideEntryHash({ manifest, stream: "v5", expected: undefined, liveId: "0.0.3" }),
+    ).toThrow(DriftError)
+  })
+
+  it("a malformed fingerprint is malformed input, not drift", () => {
+    expect(() =>
+      checkOxideEntryHash({ manifest, stream: "v5", expected: "0xnothex", liveId: "0.0.3" }),
+    ).toThrow(/not a 0x-prefixed/)
+  })
+
+  it("a manifest with no current entry for the stream is a loud error", () => {
+    expect(() =>
+      checkOxideEntryHash({
+        manifest: { schemaVersion: "3", versions: {} },
+        stream: "v5",
+        expected: ENTRY_HASH_SENTINEL,
+        liveId: "0.0.3",
+      }),
+    ).toThrow(DriftError)
   })
 })

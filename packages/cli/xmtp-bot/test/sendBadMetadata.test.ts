@@ -24,14 +24,20 @@ const PROFILE_DOC = {
   network: "sandbox",
   publishedAt: "2026-08-01T10:00:00.000Z",
   shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
+  current: "0.0.1",
   versions: {
-    v1: {
+    "0.0.1": {
+      deployedAt: "2026-08-01T10:00:00.000Z",
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5060",
       zkmoneyApiUrl: "http://localhost:5070",
       paylinkDomain: "http://localhost:3000",
-      oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
+      oxide: {
+        manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+        stack: "v5",
+        expectedEntryHash: `0x${"0".repeat(64)}`,
+      },
       contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
     },
   },

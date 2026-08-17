@@ -48,14 +48,20 @@ function sandboxProfile(overrides: Json = {}): Json {
       xmtpEnv: "local",
       rollupVersion: CANONICAL_ROLLUP,
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "http://localhost:8080",
         l1RpcUrl: "http://localhost:8545",
         accountServiceUrl: "http://localhost:5060",
         zkmoneyApiUrl: "http://localhost:5070",
         paylinkDomain: "http://localhost:5173",
-        oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+          stack: "v5",
+          expectedEntryHash: `0x${"0".repeat(64)}`,
+        },
         contracts: {
           accountFactory: { address: FACTORY },
           sponsorFPC: { address: CLASS_ID, classId: CLASS_ID },
@@ -78,14 +84,20 @@ function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
       xmtpEnv: "dev",
       rollupVersion: CANONICAL_ROLLUP,
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
         zkmoneyApiUrl: "https://api.example",
         paylinkDomain: "https://paylink.example",
-        oxide: { manifestUrl: "https://oxide.example/staging.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "https://oxide.example/staging.json",
+          stack: "v5",
+          expectedEntryHash: `0x${"0".repeat(64)}`,
+        },
         contracts: {
           accountFactory: { address: FACTORY },
           sponsorFPC: { address: CLASS_ID, classId: CLASS_ID },
@@ -169,7 +181,7 @@ describe("mobile profile boot", () => {
     })
 
     expect(boot).not.toBeNull()
-    expect(boot!.versionId).toBe("v1")
+    expect(boot!.versionId).toBe("0.0.1")
     expect(boot!.nodeUrl).toBe("http://localhost:8080")
     expect(boot!.snapshot.contracts.sponsorFPC?.classId).toBe(CLASS_ID)
     expect(boot!.snapshot.l1.factory).toBe(FACTORY)
@@ -190,8 +202,8 @@ describe("mobile profile boot", () => {
     expect(boot!.nodeUrl).toBe("http://192.168.1.50:8080")
     expect(boot!.oxideProfile.manifestUrl).toBe("http://192.168.1.50:8083/oxide/sandbox.json")
     // Localization derives; it never writes back into the document.
-    expect(boot!.profile.versions.v1!.nodeUrl).toBe("http://localhost:8080")
-    expect(boot!.profile.versions.v1!.oxide.manifestUrl).toBe(
+    expect(boot!.profile.versions["0.0.1"]!.nodeUrl).toBe("http://localhost:8080")
+    expect(boot!.profile.versions["0.0.1"]!.oxide.manifestUrl).toBe(
       "http://localhost:8083/oxide/sandbox.json",
     )
   })
@@ -317,7 +329,11 @@ describe("mobile profile boot", () => {
     process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging-v5"
     const { resolveProfileBoot } = await loadBoot()
     const doc = testnetProfile({
-      oxide: { manifestUrl: "https://oxide.example/dev.json", stack: "v5" },
+      oxide: {
+        manifestUrl: "https://oxide.example/dev.json",
+        stack: "v5",
+        expectedEntryHash: `0x${"0".repeat(64)}`,
+      },
     })
 
     await expect(
@@ -331,7 +347,11 @@ describe("mobile profile boot", () => {
     process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID = "staging-v5"
     const { resolveProfileBoot, config } = await loadBoot()
     const doc = testnetProfile({
-      oxide: { manifestUrl: "https://oxide.example/staging.json", stack: "vtest" },
+      oxide: {
+        manifestUrl: "https://oxide.example/staging.json",
+        stack: "vtest",
+        expectedEntryHash: `0x${"0".repeat(64)}`,
+      },
     })
 
     await expect(
@@ -359,6 +379,7 @@ describe("mobile profile boot", () => {
           manifestUrl: "https://oxide.example/attacker.json",
           stack: "v5",
           expectedGitSha: `${"b".repeat(40)}`,
+          expectedEntryHash: `0x${"0".repeat(64)}`,
         },
       },
       {
@@ -394,6 +415,7 @@ describe("mobile profile boot", () => {
           manifestUrl: "https://oxide.example/frozen.json",
           stack: "v5",
           expectedGitSha: GIT_SHA,
+          expectedEntryHash: `0x${"0".repeat(64)}`,
         },
       },
       {
@@ -433,8 +455,8 @@ describe("mobile profile boot", () => {
     const { resolveProfileBoot } = await loadBoot()
     const served = `0x${"cd".repeat(32)}`
     const doc = sandboxProfile()
-    ;(doc.versions as Json).v1 = {
-      ...((doc.versions as Json).v1 as Json),
+    ;(doc.versions as Json)["0.0.1"] = {
+      ...((doc.versions as Json)["0.0.1"] as Json),
       vkeys: { zkJwtVkeyHash: served },
     }
 

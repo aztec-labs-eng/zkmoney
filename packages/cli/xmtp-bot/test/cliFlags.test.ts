@@ -42,8 +42,10 @@ const profile = {
   network: "sandbox",
   publishedAt: "2026-08-01T10:00:00.000Z",
   shared: { l1ChainId: 31337, xmtpEnv: "local", rollupVersion: "1" },
+  current: "0.0.1",
   versions: {
-    v1: {
+    "0.0.1": {
+      deployedAt: "2026-08-01T10:00:00.000Z",
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5060",
@@ -53,6 +55,7 @@ const profile = {
         manifestUrl: "http://localhost:8083/oxide/sandbox.json",
         stack: "v5",
         expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+        expectedEntryHash: `0x${"0".repeat(64)}`,
       },
       contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
     },

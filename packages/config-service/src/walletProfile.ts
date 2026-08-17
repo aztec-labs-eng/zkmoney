@@ -1,4 +1,4 @@
-// Wallet-side profile boot: fetch, verify identity, resolve the live (highest) version, compare
+// Wallet-side profile boot: fetch, verify identity, resolve the version `current` names, compare
 // the bundled zkJWT vkey hash.
 //
 // Side-effect-free by design — every input is injected, so both composition roots share one
@@ -52,7 +52,7 @@ export interface ResolveWalletProfileInput {
   /** The bundled `ZKJWT_VKEY_HASH`. Omit to skip skew detection. */
   expectedZkJwtVkeyHash?: string
   /**
-   * The rollup this build's runtime speaks, as a decimal string. An appended version moves every
+   * The rollup this build's runtime speaks, as a decimal string. Moving `current` moves every
    * client at once, so a document scoped to a different rollup must not be adopted by a binary
    * compiled against another one.
    */

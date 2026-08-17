@@ -33,8 +33,8 @@ export interface PublishPlan {
   invalidationPaths: string[]
 }
 
-// Short but shared TTL: an appended version must land within a minute; must-revalidate stops
-// stale-if-error extensions from resurrecting a torn-down profile.
+// Short but shared TTL: a moved `current` must reach consumers within a minute; must-revalidate
+// stops stale-if-error extensions from resurrecting a torn-down profile.
 const CACHE_CONTROL = "public, max-age=60, must-revalidate"
 
 function resolveGitSha(explicit?: string): string {

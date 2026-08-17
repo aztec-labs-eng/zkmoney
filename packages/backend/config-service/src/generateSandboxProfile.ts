@@ -17,6 +17,7 @@ import {
   formatProfileIssues,
   parseConfigProfile,
 } from "@obsidion/config-service"
+import { oxideEntryHash } from "./oxideEntryHash.js"
 
 /**
  * The sandbox profile: a schema-valid document built from what the local stack just deployed —
@@ -39,8 +40,8 @@ export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
 export const DEFAULT_ARTIFACT_DIR = join(REPO_ROOT, "packages/contracts/src/artifacts/target")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
-/** Our deployment counter; a regenerated sandbox always starts over, so it is always v1. */
-export const SANDBOX_VERSION_ID = "v1"
+/** A regenerated sandbox always starts over, so its one deployment is always the first. */
+export const SANDBOX_VERSION_ID = "0.0.1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
 interface ContractSpec {
@@ -204,6 +205,15 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   const warn = input.warn ?? ((message: string) => console.warn(message))
   const stack = manifestStack(input.manifest)
   const { tuple } = extractOxideEnvTuple(input.manifest, stack)
+  // The generator holds the manifest and the document in one run, so it records the real
+  // fingerprint rather than the sentinel a hand-authored document has to carry.
+  const manifestVersions = isRecord(input.manifest) ? input.manifest.versions : undefined
+  const stackEntry = isRecord(manifestVersions) ? manifestVersions[stack] : undefined
+  const currentEntry = isRecord(stackEntry) ? stackEntry.current : undefined
+  if (!isRecord(currentEntry)) {
+    throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to fingerprint`)
+  }
+  const expectedEntryHash = oxideEntryHash(currentEntry)
   // The registry's own L1 block carries token/portal only; the factory is oxide's to publish.
   if (!tuple.accountFactory) {
     throw new Error(`sandbox oxide manifest has no shared.accountFactory (stack "${stack}")`)
@@ -273,14 +283,18 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
     },
+    current: SANDBOX_VERSION_ID,
     versions: {
       [SANDBOX_VERSION_ID]: {
+        // Generation time is the deploy time here: the stack the document describes was brought up
+        // moments ago, which is the one case where the two genuinely coincide.
+        deployedAt: new Date(publishedAt).toISOString(),
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,
         accountServiceUrl: input.endpoints.accountServiceUrl,
         zkmoneyApiUrl: input.endpoints.zkmoneyApiUrl,
         paylinkDomain: input.endpoints.paylinkDomain,
-        oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack },
+        oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack, expectedEntryHash },
         contracts,
       },
     },

@@ -20,6 +20,8 @@ export interface BenchBootConfig {
 export async function resolveBenchConfig(
   profileUrl: string = import.meta.env?.VITE_CONFIG_PROFILE_URL ?? DEFAULT_PROFILE_URL,
   fetchImpl?: typeof fetch,
+  // Pins a version instead of following `current` — comparing two deployments is bench work.
+  versionId: string | undefined = import.meta.env?.VITE_CONFIG_VERSION,
 ): Promise<BenchBootConfig> {
   const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
   if (profile.network !== "sandbox") {
@@ -28,6 +30,6 @@ export async function resolveBenchConfig(
         "and this is a sandbox-only benchmarking tool",
     )
   }
-  const { version } = resolveVersion(profile)
-  return { nodeUrl: version.nodeUrl, snapshot: toContractServiceConfig(profile) }
+  const { version } = resolveVersion(profile, versionId)
+  return { nodeUrl: version.nodeUrl, snapshot: toContractServiceConfig(profile, versionId) }
 }

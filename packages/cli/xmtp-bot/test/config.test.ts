@@ -27,7 +27,7 @@ const FACTORY = `0x${"ab".repeat(20)}`
 
 type Json = Record<string, unknown>
 
-/** A sandbox-shaped document: localhost everywhere, one canonical version. */
+/** A sandbox-shaped document: localhost everywhere, one version named by `current`. */
 function sandboxProfile(overrides: Json = {}): Json {
   return {
     schemaVersion: "1",
@@ -40,14 +40,20 @@ function sandboxProfile(overrides: Json = {}): Json {
       xmtpEnv: "local",
       rollupVersion: "1",
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "http://profile-node.test",
         l1RpcUrl: "http://profile-l1.test",
         accountServiceUrl: "http://localhost:5060",
         zkmoneyApiUrl: "http://localhost:5090",
         paylinkDomain: "http://localhost:5173",
-        oxide: { manifestUrl: "http://localhost:8083/oxide/sandbox.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+          stack: "v5",
+          expectedEntryHash: CLASS_ID,
+        },
         contracts: {
           accountFactory: { address: FACTORY },
           sponsorFPC: { address: CLASS_ID, classId: CLASS_ID },
@@ -70,8 +76,10 @@ function testnetProfile(): Json {
       xmtpEnv: "dev",
       rollupVersion: "1",
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
@@ -81,6 +89,7 @@ function testnetProfile(): Json {
           manifestUrl: "https://oxide.example/staging.json",
           stack: "v5",
           expectedGitSha: "a".repeat(40),
+          expectedEntryHash: CLASS_ID,
         },
         contracts: {
           accountFactory: { address: FACTORY },
