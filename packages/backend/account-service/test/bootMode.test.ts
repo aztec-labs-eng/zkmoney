@@ -102,7 +102,7 @@ describe("configResolvedEvent", () => {
     expect(event).toEqual({
       event: "account-service.config.resolved",
       profileId: "staging-v5",
-      versionId: "v2",
+      versionId: "0.0.2",
       network: "testnet",
       profileUrl: PROFILE_URL,
       manifestUrl: "https://manifest.example/staging.json",

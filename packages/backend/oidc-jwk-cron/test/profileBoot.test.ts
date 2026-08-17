@@ -24,14 +24,20 @@ function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unk
       xmtpEnv: "dev",
       rollupVersion: "1821665230",
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-10T00:00:00.000Z",
         nodeUrl: NODE_URL,
         l1RpcUrl: "https://l1.example",
         accountServiceUrl: "https://account.example",
         zkmoneyApiUrl: "https://api.example",
         paylinkDomain: "https://paylink.example",
-        oxide: { manifestUrl: "https://manifest.example/staging.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "https://manifest.example/staging.json",
+          stack: "v5",
+          expectedEntryHash: F32(300),
+        },
         contracts: {
           accountFactory: { address: FACTORY },
           alphaAccount: { address: F32(2), classId: F32(102) },
@@ -64,6 +70,28 @@ describe("resolveProfileBoot", () => {
     expect(boot.network).toBe("testnet")
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(F32(3))
     expect(boot.snapshot.l1.factory).toBe(FACTORY)
+  })
+
+  it("pins a version through CONFIG_VERSION, for both the node URL and the snapshot", async () => {
+    const doc = profileDoc()
+    const versions = doc.versions as Record<string, any>
+    versions["0.0.2"] = {
+      ...versions["0.0.1"],
+      nodeUrl: "https://newer-node.example",
+      contracts: {
+        ...versions["0.0.1"].contracts,
+        oidcKeyRegistry: { address: F32(9), classId: F32(103) },
+      },
+    }
+    doc.current = "0.0.2"
+
+    const boot = await resolveProfileBoot(
+      { ...ENV, CONFIG_VERSION: "0.0.1" },
+      serving(doc) as never,
+    )
+    // One version answers both questions — a pinned boot must not mix versions.
+    expect(boot.nodeUrl).toBe(NODE_URL)
+    expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(F32(3))
   })
 
   it("refuses to start without a profile URL, before reaching for one", async () => {
@@ -99,7 +127,7 @@ describe("resolveProfileBoot", () => {
   it("rejects a version whose oidcKeyRegistry is class-only, not deployed", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    versions.v1.contracts.oidcKeyRegistry = { classId: F32(103) }
+    versions["0.0.1"].contracts.oidcKeyRegistry = { classId: F32(103) }
 
     const failure = resolveProfileBoot(ENV, serving(doc) as never)
     await expect(failure).rejects.toBeInstanceOf(ConfigProfileError)
@@ -109,7 +137,7 @@ describe("resolveProfileBoot", () => {
   it("rejects a version whose oidcKeyRegistry is an L1 entry, not this chain's registry", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    versions.v1.contracts.oidcKeyRegistry = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
+    versions["0.0.1"].contracts.oidcKeyRegistry = { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" }
 
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /no deployed oidcKeyRegistry address/,
@@ -119,7 +147,7 @@ describe("resolveProfileBoot", () => {
   it("rejects a version that omits oidcKeyRegistry entirely", async () => {
     const doc = profileDoc()
     const versions = doc.versions as Record<string, { contracts: Record<string, unknown> }>
-    delete versions.v1.contracts.oidcKeyRegistry
+    delete versions["0.0.1"].contracts.oidcKeyRegistry
 
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /no deployed oidcKeyRegistry address/,

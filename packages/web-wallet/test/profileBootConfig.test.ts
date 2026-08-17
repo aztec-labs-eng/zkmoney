@@ -30,14 +30,20 @@ function sandboxProfile() {
       xmtpEnv: "local",
       rollupVersion: "1821665230",
     },
+    current: "0.0.1",
     versions: {
-      v1: {
+      "0.0.1": {
+        deployedAt: "2026-08-12T00:00:00.000Z",
         nodeUrl: "http://profile-node.test",
         l1RpcUrl: "http://profile-l1.test",
         accountServiceUrl: "http://profile-account.test",
         zkmoneyApiUrl: "http://profile-analytics.test",
         paylinkDomain: "http://profile-paylink.test",
-        oxide: { manifestUrl: "http://profile-oxide.test/sandbox.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "http://profile-oxide.test/sandbox.json",
+          stack: "v5",
+          expectedEntryHash: F32(300),
+        },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
           alphaAccount: { address: F32(2), classId: F32(102) },
@@ -56,17 +62,17 @@ function mainnetProfile() {
   profile.network = "mainnet"
   delete profile.expiresAt
   // Mainnet refuses a pointer with no same-sha pin, so the fixture has to carry one.
-  profile.versions.v1.oxide = { ...profile.versions.v1.oxide, expectedGitSha: "a".repeat(40) }
+  profile.versions["0.0.1"].oxide = { ...profile.versions["0.0.1"].oxide, expectedGitSha: "a".repeat(40) }
   profile.shared = { ...profile.shared, l1ChainId: 1 }
-  profile.versions.v1 = {
-    ...profile.versions.v1,
+  profile.versions["0.0.1"] = {
+    ...profile.versions["0.0.1"],
     nodeUrl: "https://node.example",
     l1RpcUrl: "https://l1.example",
     accountServiceUrl: "https://account.example",
     zkmoneyApiUrl: "https://api.example",
     paylinkDomain: "https://paylink.example",
   }
-  profile.versions.v1.oxide.manifestUrl = "https://manifest.example/prod.json"
+  profile.versions["0.0.1"].oxide.manifestUrl = "https://manifest.example/prod.json"
   return profile
 }
 
@@ -197,7 +203,7 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
   it("a mainnet pointer with no same-sha pin", async () => {
     const env = { ...MAINNET_ENV, ...PROFILE_ENV, VITE_CONFIG_EXPECTED_PROFILE_ID: "mainnet" }
     const doc = mainnetProfile() as Record<string, any>
-    delete doc.versions.v1.oxide.expectedGitSha
+    delete doc.versions["0.0.1"].oxide.expectedGitSha
 
     await expect(boot(env, serve(doc))).rejects.toThrow(/no expectedGitSha/)
   })
@@ -285,14 +291,14 @@ describe("degradations", () => {
     profile.network = "testnet"
     profile.shared.l1ChainId = 11155111
     // Every network but sandbox demands https, and this document must still parse.
-    profile.versions.v1 = {
-      ...profile.versions.v1,
+    profile.versions["0.0.1"] = {
+      ...profile.versions["0.0.1"],
       nodeUrl: "https://node.example",
       l1RpcUrl: "https://l1.example",
       accountServiceUrl: "https://account.example",
       zkmoneyApiUrl: "https://api.example",
       paylinkDomain: "https://paylink.example",
-      oxide: { ...profile.versions.v1.oxide, manifestUrl: "https://manifest.example/staging.json" },
+      oxide: { ...profile.versions["0.0.1"].oxide, manifestUrl: "https://manifest.example/staging.json" },
     }
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
@@ -322,7 +328,7 @@ describe("degradations", () => {
   it("vkey skew is reported and boot proceeds", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     const profile = sandboxProfile()
-    profile.versions.v1.vkeys.zkJwtVkeyHash = F32(7)
+    profile.versions["0.0.1"].vkeys.zkJwtVkeyHash = F32(7)
 
     const result = await boot(PROFILE_ENV, serve(profile))
 
