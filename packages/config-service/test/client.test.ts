@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest"
-import { ConfigProfileError, fetchConfigProfile, resolveVersion } from "../src/client.js"
+import { describe, expect, it, vi } from "vitest"
+import {
+  ConfigProfileError,
+  checkOxideEntryPin,
+  fetchConfigProfile,
+  resolveVersion,
+} from "../src/client.js"
+import { parseConfigProfile } from "../src/schema.js"
 import { stagingDoc, withVersions } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
@@ -139,6 +145,124 @@ describe("fetch tolerates keys a build predates", () => {
     expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
       "INVALID_PROFILE",
     )
+  })
+})
+
+describe("checkOxideEntryPin — every consumer's free advisory", () => {
+  const PINNED = "2026-08-10T09:00:00.000Z" // the live version's pin in the shared fixture
+  const MANIFEST_URL = "https://manifest.example/staging.json"
+
+  function manifestWith(timestamp: unknown) {
+    return { schemaVersion: "3", versions: { v5: { current: { portal: "0xabc", timestamp } } } }
+  }
+
+  function routed(manifest: unknown): typeof fetch {
+    return (async (url: RequestInfo | URL) =>
+      String(url) === MANIFEST_URL
+        ? new Response(JSON.stringify(manifest), { status: 200 })
+        : new Response("not found", { status: 404 })) as unknown as typeof fetch
+  }
+
+  it("warns when the live entry was published after the pin", async () => {
+    const warn = vi.fn()
+    await checkOxideEntryPin(
+      parseConfigProfile(stagingDoc()),
+      routed(manifestWith("2026-08-14T10:53:38.536Z")),
+      warn,
+    )
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn.mock.calls[0]?.[0]).toContain("published 2026-08-14T10:53:38.536Z")
+    expect(warn.mock.calls[0]?.[0]).toContain(PINNED)
+  })
+
+  it("stays silent on the same instant, even respelled", async () => {
+    const warn = vi.fn()
+    await checkOxideEntryPin(
+      parseConfigProfile(stagingDoc()),
+      routed(manifestWith("2026-08-10T09:00:00.000+00:00")),
+      warn,
+    )
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("stays silent on the sentinel — CI reports unrecorded pins, boots do not", async () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.2"].oxide.expectedEntryTimestamp = "1970-01-01T00:00:00Z"
+    const fetchImpl = vi.fn(routed(manifestWith("2026-08-14T10:53:38.536Z")))
+    const warn = vi.fn()
+    await checkOxideEntryPin(parseConfigProfile(doc), fetchImpl as never, warn)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("never warns and never rejects on an unreachable or malformed manifest", async () => {
+    const warn = vi.fn()
+    const down = (async () => {
+      throw new Error("connection refused")
+    }) as unknown as typeof fetch
+    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), down, warn)
+    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed({ nonsense: true }), warn)
+    await checkOxideEntryPin(parseConfigProfile(stagingDoc()), routed(manifestWith(undefined)), warn)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  function recordingFetch(calls: string[]): typeof fetch {
+    return (async (url: RequestInfo | URL) => {
+      calls.push(String(url))
+      return String(url) === MANIFEST_URL
+        ? new Response(JSON.stringify(manifestWith(PINNED)), { status: 200 })
+        : new Response(JSON.stringify(stagingDoc()), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
+    }) as unknown as typeof fetch
+  }
+
+  it("runs from fetchConfigProfile, unawaited, when the expected identity matches", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "staging-v5",
+      expectedNetwork: "testnet",
+    })
+    await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
+  })
+
+  it("runs when a caller with no identity expectation vouches for the URL", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      oxideEntryPinCheck: true,
+    })
+    await vi.waitFor(() => expect(calls).toContain(MANIFEST_URL))
+  })
+
+  it("never fetches the document-named URL without an expectation or an explicit vouch", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, { fetchImpl: recordingFetch(calls) })
+    expect(calls).toEqual([PROFILE_URL])
+  })
+
+  it("never fetches the document-named URL for a document the caller is about to reject", async () => {
+    // The advisory is I/O to a URL the DOCUMENT chose; a wrong document must not get it. The
+    // identity FAILURE stays the caller's to raise — the gate only withholds the probe.
+    const calls: string[] = []
+    const profile = await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "some-other-tier",
+    })
+    expect(profile.profileId).toBe("staging-v5")
+    expect(calls).toEqual([PROFILE_URL])
+  })
+
+  it("can be disabled outright", async () => {
+    const calls: string[] = []
+    await fetchConfigProfile(PROFILE_URL, {
+      fetchImpl: recordingFetch(calls),
+      expectedProfileId: "staging-v5",
+      oxideEntryPinCheck: false,
+    })
+    expect(calls).toEqual([PROFILE_URL])
   })
 })
 

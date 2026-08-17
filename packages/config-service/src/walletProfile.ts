@@ -1,8 +1,9 @@
 // Wallet-side profile boot: fetch, verify identity, resolve the version `current` names, compare
 // the bundled zkJWT vkey hash.
 //
-// Side-effect-free by design — every input is injected, so both composition roots share one
-// implementation of the checks and neither reaches into the leaf's internals.
+// Every input is injected, so both composition roots share one implementation of the checks and
+// neither reaches into the leaf's internals. The one side effect is the leaf's advisory oxide-pin
+// probe, identity-gated and swallowed — it can warn, never fail or delay this resolution.
 
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import { fetchConfigProfile, resolveVersion } from "./client.js"
@@ -97,6 +98,10 @@ export async function resolveWalletProfile(
     fetchImpl: input.fetchImpl,
     now: input.now,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+    // Gates the leaf's advisory pin probe on the same identity pair the fatal checks below
+    // enforce — document-named I/O must not fire for a document this boot is about to reject.
+    expectedProfileId,
+    expectedNetwork: input.network,
   })
 
   // Two mixup axes, two checks, both fatal. `profileId` asks "is this the document this build

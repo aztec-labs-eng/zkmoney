@@ -23,7 +23,13 @@ export async function resolveBenchConfig(
   // Pins a version instead of following `current` — comparing two deployments is bench work.
   versionId: string | undefined = import.meta.env?.VITE_CONFIG_VERSION,
 ): Promise<BenchBootConfig> {
-  const profile = await fetchConfigProfile(profileUrl, { fetchImpl })
+  // The bench points at a document by URL on purpose (see above), so it vouches for the leaf's
+  // advisory pin probe explicitly; the network refusal below still rejects a non-sandbox document.
+  const profile = await fetchConfigProfile(profileUrl, {
+    fetchImpl,
+    expectedNetwork: "sandbox",
+    oxideEntryPinCheck: true,
+  })
   if (profile.network !== "sandbox") {
     throw new Error(
       `web-bench refuses profile "${profile.profileId}": it is for network "${profile.network}", ` +

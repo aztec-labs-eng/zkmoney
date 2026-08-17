@@ -35,6 +35,14 @@ const l1Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "expected 20-byte 0x-h
 const field32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "expected 32-byte 0x-hex value")
 const fullGitSha = z.string().regex(/^[0-9a-f]{40}$/, "expected full 40-char lowercase git sha")
 const isoInstant = z.iso.datetime({ offset: true })
+/**
+ * For fields compared by instant equality (Date.parse, millisecond-resolution): admit only what
+ * the comparator can distinguish, or two admitted values could compare equal while differing.
+ */
+const isoInstantMs = isoInstant.refine(
+  (v) => !/\.\d{4,}/.test(v),
+  "at most millisecond precision",
+)
 const httpUrl = z.url({ protocol: /^https?$/ })
 
 const profileId = z
@@ -152,12 +160,16 @@ const versionSchema = z.strictObject({
      * deployment is the operator's comparison to make. Chosen as the pin because oxide already
      * emits it — there is no canonical form for us to maintain.
      *
-     * Read by CI's drift guard and by the sandbox host, which refuses to serve a manifest the
-     * profile's pin no longer matches — never by wallets. Required so a document cannot silently
-     * opt out; the epoch instant is the defined sentinel for "no producer has recorded this yet",
-     * which both readers report informationally rather than compare.
+     * Three readers. CI's drift guard alerts on a mismatch. The sandbox host refuses to serve a
+     * manifest the profile's pin no longer matches — the one reader that can block anything, and
+     * only the local manifest route, with regeneration as the remedy. Every consumer's profile
+     * fetch runs a fire-and-forget advisory that warns locally and never fails or delays a boot;
+     * it is identity-gated (see FetchProfileOptions) so the document-named URL is never fetched
+     * for a document the caller is about to reject. Required so a document cannot silently opt
+     * out; the epoch instant is the defined sentinel for "no producer has recorded this yet",
+     * which readers skip or report informationally rather than compare.
      */
-    expectedEntryTimestamp: isoInstant,
+    expectedEntryTimestamp: isoInstantMs,
   }),
   /**
    * Both layers, one map. Obsidion deploys and owns the 4337 `accountFactory` on L1; the rest of
