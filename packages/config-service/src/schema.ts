@@ -8,7 +8,8 @@ import { z } from "zod"
  *
  * A migration onto a new rollup is a new document (`staging-v6`), never a new version inside this
  * one — which is why `rollupVersion` sits in `shared`. Within a document versions accumulate and
- * `current` names the live one, so the only thing a consumer is ever re-pointed at is a migration.
+ * `current` names the live one, so a consumer keeps the same document URL across deployment
+ * cutovers; only a rollup migration selects a different document.
  */
 
 /**
@@ -40,15 +41,13 @@ const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
 /**
- * Our own deployment identifier, not the aztec generation — that is in the profile id. Shares the
- * `x.y.z` spelling with `CONTRACT_SERVICE_VERSION`, whose successor it is, so a device that stored
- * one before the registry was retired reads the same value afterwards.
+ * Our own deployment identifier, not the aztec generation — that is in the profile id. Spelled like
+ * `CONTRACT_SERVICE_VERSION`, which it succeeds (the continuity rationale lives in DESIGN.md §5.3).
  *
- * Ids need only be unique — `current` names the live one, so nothing sorts them. Leading zeros stay
- * refused anyway: `0.0.3` and `0.0.03` would be two keys a reader cannot tell apart, and
- * indistinguishable keys are precisely what uniqueness is for. No prerelease or build metadata —
- * this is an identifier, not a semver compatibility claim, and a suffix would invite meaning that
- * nothing reads.
+ * Ids need only be unique — `current` names the live one, so nothing sorts them. Leading zeros are
+ * refused: `0.0.3` and `0.0.03` would be two keys a reader cannot tell apart, and indistinguishable
+ * keys are precisely what uniqueness is for. No prerelease or build metadata — this is an
+ * identifier, not a semver compatibility claim, and a suffix would invite meaning nothing reads.
  */
 const versionId = z
   .string()
@@ -123,10 +122,10 @@ const versionSchema = z.strictObject({
   gitSha: fullGitSha.optional(),
   /**
    * When this deployment happened, as a reference point rather than a measurement: good enough to
-   * order deployments and anchor an incident timeline, not an audit record. Versions backfilled from
-   * the address registry are approximate by construction — a registry slot was written per contract,
-   * idempotently, so its contracts do not share one instant. Versions cut after the registry was
-   * retired carry an exact value. Pairs with `gitSha`, which already said which commit but not when.
+   * order deployments and anchor an incident timeline, not an audit record. A version backfilled
+   * from an address-registry slot is approximate by construction — the slot was written per
+   * contract, idempotently, so its contracts share no single instant. Pairs with `gitSha`: the
+   * commit and the when.
    */
   deployedAt: isoInstant,
   nodeUrl: httpUrl,
@@ -196,9 +195,12 @@ const baseSchema = z.strictObject({
    * rollback and prepublication expressible at all: `current` may point anywhere in the map, so a
    * bad version is left in place and pointed away from rather than deleted or out-numbered.
    *
-   * A cutover is therefore an appended version plus a moved pointer. The map stays append-only;
-   * the document does not. `current` must name a key of `versions` — see the check below, which is
-   * what keeps the pointer from lying about its own document.
+   * A cutover is therefore an appended version plus a moved pointer. The map is append-only by
+   * operator policy, not by enforcement: nothing here or in the publisher compares a candidate
+   * against the previously published document, so removing or rewriting an old version validates.
+   * A consumer pinning an explicit version relies on that policy holding. `current` must name a
+   * key of `versions` — see the check below, which keeps the pointer from lying about its own
+   * document.
    */
   current: versionId,
   versions: z.record(versionId, versionSchema),

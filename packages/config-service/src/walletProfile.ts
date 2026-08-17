@@ -52,7 +52,7 @@ export interface ResolveWalletProfileInput {
   /** The bundled `ZKJWT_VKEY_HASH`. Omit to skip skew detection. */
   expectedZkJwtVkeyHash?: string
   /**
-   * The rollup this build's runtime speaks, as a decimal string. An appended version moves every
+   * The rollup this build's runtime speaks, as a decimal string. Moving `current` moves every
    * client at once, so a document scoped to a different rollup must not be adopted by a binary
    * compiled against another one.
    */

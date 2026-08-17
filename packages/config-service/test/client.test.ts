@@ -45,6 +45,14 @@ describe("fetchConfigProfile", () => {
     expect(resolveVersion(profile, "0.1.0").versionId).toBe("0.1.0")
   })
 
+  it("guards the default path against a hand-built object with a dangling current", () => {
+    // Parse-time validation makes this unreachable for a fetched document; the resolver's own
+    // guard covers callers that assemble the object themselves.
+    const doc = withVersions("0.0.2")
+    doc.current = "9.9.9"
+    expect(() => resolveVersion(doc)).toThrow(ConfigProfileError)
+  })
+
   it("a malformed document is fatal, not degraded", async () => {
     const doc = stagingDoc()
     delete doc.versions["0.0.2"].l1RpcUrl
@@ -101,14 +109,27 @@ describe("fetch tolerates keys a build predates", () => {
     )
   })
 
-  it("a retired field is an unknown key, not a violation — an old document still boots", async () => {
+  it("prunes a field this build does not know from an otherwise current-shape document", async () => {
     // `canonical` shipped in no published document, but the shape it represents — a field this
     // build no longer knows — is exactly what an already-published profile may grow.
     const doc = stagingDoc()
-    doc.canonical = "v2"
+    doc.canonical = "0.0.2"
 
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect("canonical" in profile).toBe(false)
+  })
+
+  it("a document missing required fields is fatal — pruning tolerates additions, not omissions", async () => {
+    // A document predating `current`/`deployedAt` fails as INVALID_PROFILE rather than resolving
+    // with an invented default, and unknown keys alongside must not mask the omission.
+    const doc = stagingDoc()
+    delete doc.current
+    for (const version of Object.values<any>(doc.versions)) delete version.deployedAt
+    doc.somethingLater = true
+
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
+      "INVALID_PROFILE",
+    )
   })
 
   it("a field added inside a contract entry stays fatal — entries extend through meta", async () => {

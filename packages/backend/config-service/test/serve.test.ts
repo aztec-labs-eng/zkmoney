@@ -55,10 +55,15 @@ describe("config-service dev server", () => {
     expect(fetched.current).toBe(next)
 
     // A pointer left naming a version an edit removed is exactly the state the membership check
-    // exists to catch, and per-request validation is what catches it after boot.
+    // exists to catch, and per-request validation is what catches it after boot. The error must
+    // name the field and the dangling id, or the operator is left diffing the document by hand.
     delete doc.versions[next]
     writeFileSync(join(dir, PROFILE_FILE), JSON.stringify(doc))
-    expect((await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)).status).toBe(500)
+    const dangling = await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)
+    expect(dangling.status).toBe(500)
+    const body = (await dangling.json()) as { error: string }
+    expect(body.error).toContain("current")
+    expect(body.error).toContain(next)
 
     doc.current = live
     doc.shared.l2 = {}

@@ -19,10 +19,10 @@ describe("document rules", () => {
     }
   })
 
-  it("refuses a current that names no version in the document", () => {
+  it("refuses a current that names no version, and the error names the dangling id", () => {
     const doc = stagingDoc()
     doc.current = "0.9.9"
-    expect(() => parseConfigProfile(doc)).toThrow(/current/)
+    expect(() => parseConfigProfile(doc)).toThrow(/current.*0\.9\.9.*is not a version/)
   })
 
   it("refuses a current that would resolve through the prototype chain", () => {
@@ -37,10 +37,14 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(doc)).toThrow(/current/)
   })
 
-  it("requires a deployedAt on every version", () => {
+  it("requires a well-formed deployedAt on every version", () => {
     const doc = stagingDoc()
     delete doc.versions["0.0.2"].deployedAt
     expect(() => parseConfigProfile(doc)).toThrow(/deployedAt/)
+
+    const malformed = stagingDoc()
+    malformed.versions["0.0.2"].deployedAt = "2026-08-11"
+    expect(() => parseConfigProfile(malformed)).toThrow(/deployedAt/)
   })
 
   it("pins l1ChainId to the network enum", () => {
@@ -150,11 +154,17 @@ describe("versions", () => {
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
-  it("carries a vkey hash on every version", () => {
+  it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {
       expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
     }
+
+    // A version with no meaningful circuit omits `vkeys` rather than serving a zero hash, which
+    // would read as a claim and report skew against every client.
+    const omitted = stagingDoc()
+    delete omitted.versions["0.0.2"].vkeys
+    expect(() => parseConfigProfile(omitted)).not.toThrow()
   })
 })
 
@@ -209,7 +219,7 @@ describe("contracts map", () => {
 
   it("lets key sets differ per version, so a later deployment can add a contract", () => {
     const doc = stagingDoc()
-    // v1 predates claimFpc; the v2 deployment added it.
+    // 0.0.1 predates claimFpc; the 0.0.2 deployment added it.
     expect(doc.versions["0.0.1"].contracts.claimFpc).toBeUndefined()
     expect(doc.versions["0.0.2"].contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(() => parseConfigProfile(doc)).not.toThrow()
