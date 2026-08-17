@@ -11,6 +11,7 @@ import {
   truncateMiddle,
   withdrawalStepIndex,
   type WithdrawalRecord,
+  canonicalTokenSymbol,
 } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow, StatusBadge, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
@@ -63,7 +64,7 @@ export function WithdrawalDetailModal({
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
           <div style={{ fontSize: 36, fontWeight: 700 }}>
-            {`-${record.amount} ${record.tokenSymbol}`}
+            {`-${record.amount} ${canonicalTokenSymbol(record.tokenSymbol)}`}
           </div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
             <StatusBadge

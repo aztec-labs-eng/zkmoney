@@ -27,7 +27,7 @@
  * `buildTxDetailDTO` functions in the tab layouts.
  */
 
-import { globalEventEmitter, isZeroAddress } from "@obsidion/front-core"
+import { canonicalTokenSymbol, globalEventEmitter, isZeroAddress } from "@obsidion/front-core"
 import type { TokenTransaction, Transaction } from "@obsidion/front-core"
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { truncateMiddle } from "../../utils/helpers"
@@ -94,7 +94,9 @@ function notificationInputForReceive(tx: TokenTransaction): CreateAppNotificatio
     domain: "transfer",
     sourceId: tx.txHash.toLowerCase(),
     title: "Transfer received",
-    description: `+${tx.token.amount} ${tx.token.symbol} from ${displayFrom(tx)}`,
+    description: `+${tx.token.amount} ${canonicalTokenSymbol(tx.token.symbol)} from ${displayFrom(
+      tx,
+    )}`,
     timestampMs: tx.timestamp,
     systemIcon: "arrow.down.left",
     severity: "success",
@@ -115,8 +117,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     opts: TransferReceiveNotificationProducerOptions,
   ): TransferReceiveNotificationProducer {
     if (!TransferReceiveNotificationProducer.instance) {
-      TransferReceiveNotificationProducer.instance =
-        new TransferReceiveNotificationProducer(opts)
+      TransferReceiveNotificationProducer.instance = new TransferReceiveNotificationProducer(opts)
     }
     return TransferReceiveNotificationProducer.instance
   }

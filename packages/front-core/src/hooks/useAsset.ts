@@ -558,37 +558,32 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
   }, [tokenService])
 
-  // Correct a stale persisted row for the ACTIVE token before it is read into
+  // Correct stale persisted DECIMALS for the ACTIVE token before it is read into
   // the asset set. An upgraded install can carry a pre-cutover row against the
-  // current token address: 6-dp decimals (it touched staging on a 6-dp build;
-  // left alone it wins in createAssetWithBalance and mis-scales paylink escrow
-  // amounts by 10^12) or the pre-BOLD "USDC" display identity. Scoped to the
-  // active assertedToken address ONLY — a symbol/name match would wrongly
-  // rewrite a legitimately different old-address record. Best-effort: any
-  // failure (address unresolved, storage error) is swallowed so a refresh can
-  // never block asset loading.
-  const refreshStalePersistedTokenRow = async () => {
+  // current token address with 6-dp decimals (it touched staging on a 6-dp
+  // build); left alone that wins in createAssetWithBalance and mis-scales
+  // paylink escrow amounts by 10^12. Scoped to the active assertedToken address
+  // ONLY — a symbol/name match would wrongly rewrite a legitimately different
+  // old-address record. Best-effort: any failure (address unresolved, storage
+  // error) is swallowed so a refresh can never block asset loading.
+  //
+  // Display identity is deliberately NOT repaired here. createAssetWithBalance
+  // takes name/symbol/logo from the asset constant, so a row naming an older
+  // token already renders correctly, and rewriting it would turn a display
+  // change into a silent migration of stored records. Decimals are different:
+  // they are arithmetic, not presentation, and the row's value legitimately
+  // wins downstream, so a wrong one has to be corrected at the source.
+  const refreshStalePersistedTokenDecimals = async () => {
     const network = currentNetwork?.type
     if (!network) return
     try {
       const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
       if (!activeAddress) return
       const addressStr = activeAddress.toString()
-      const live = assetConstants.BOLD
       const liveDecimals = tokenDecimalsForNetwork(network)
       const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
-      if (
-        persisted &&
-        (persisted.decimals !== liveDecimals ||
-          persisted.symbol !== live.symbol ||
-          persisted.name !== live.name)
-      ) {
-        await TokenStorage.get().addToken({
-          ...persisted,
-          decimals: liveDecimals,
-          symbol: live.symbol,
-          name: live.name,
-        })
+      if (persisted && persisted.decimals !== liveDecimals) {
+        await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
       }
     } catch (error) {
       logger.warn("[useAsset] persisted token-row refresh skipped:", error)
@@ -624,9 +619,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
     }
 
-    // Rewrite a stale persisted token row before it is read below (and by
-    // getAssets' additionalTokens) — see refreshStalePersistedTokenRow.
-    await refreshStalePersistedTokenRow()
+    // Correct stale persisted decimals before the row is read below (and by
+    // getAssets' additionalTokens) — see refreshStalePersistedTokenDecimals.
+    await refreshStalePersistedTokenDecimals()
 
     // Get all tokens, not just current account tokens
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
@@ -745,7 +740,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
     // refreshed to the live resolver value in loadAssets (see
-    // refreshStalePersistedDecimals) before this runs, so an upgraded install's
+    // refreshStalePersistedTokenDecimals) before this runs, so an upgraded install's
     // stale 6-dp row can't shadow the 18-dp source here.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const rawBalance =
@@ -757,6 +752,14 @@ export const useAsset = (options?: UseAssetOptions) => {
     return {
       ...constAssetParams,
       ...token,
+      // Display identity comes from the constant, never from the row. A row
+      // written under an older token name would otherwise keep that name — and
+      // its logo — on screen. Address, decimals and balances stay the row's:
+      // they identify and scale it, and the spread order above is what lets a
+      // token's own decimals win.
+      name: constAssetParams.name,
+      symbol: constAssetParams.symbol,
+      logo: constAssetParams.logo,
       balance,
       publicBalance: 0,
       privateBalance: balance,

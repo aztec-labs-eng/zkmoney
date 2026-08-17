@@ -82,3 +82,25 @@ export function canonicalTokenSymbol<T extends string | undefined | null>(
 
   return symbol
 }
+
+/**
+ * Rewrite legacy token symbols inside already-assembled prose.
+ *
+ * Notification descriptions are stored as finished strings ("4 BOLD sent to L1") and the
+ * store will not replace an existing entry, so a record written under an older name would
+ * otherwise keep it for the life of the install. Canonicalizing at projection time fixes
+ * those without rewriting what is stored.
+ *
+ * Whole-word matches only — a symbol is a standalone token in the sentence, and substring
+ * matching would corrupt unrelated words that happen to contain it.
+ */
+export function canonicalizeTokenSymbolsInText(
+  text: string,
+  identity: TokenIdentity = SHIPPED_IDENTITY,
+): string {
+  if (!text) return text
+  return identity.legacy.reduce(
+    (out, alias) => out.replace(new RegExp(`\\b${alias}\\b`, "g"), identity.current),
+    text,
+  )
+}

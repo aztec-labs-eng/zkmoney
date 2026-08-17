@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  canonicalizeTokenSymbolsInText,
   canonicalTokenSymbol,
   isWalletTokenSymbol,
   selectWalletAsset,
@@ -126,5 +127,30 @@ describe("canonicalTokenSymbol", () => {
   it("passes through undefined and empty input unchanged", () => {
     expect(canonicalTokenSymbol(undefined)).toBeUndefined()
     expect(canonicalTokenSymbol("")).toBe("")
+  })
+})
+
+describe("canonicalizeTokenSymbolsInText", () => {
+  const identity = { current: "DAI", legacy: ["BOLD", "USDC"] }
+
+  it("rewrites a legacy symbol inside stored prose", () => {
+    // Notification descriptions are persisted already-assembled and never
+    // replaced, so this is the only point they can be corrected.
+    expect(canonicalizeTokenSymbolsInText("4 BOLD sent to L1", identity)).toBe("4 DAI sent to L1")
+  })
+
+  it("rewrites every occurrence and every alias", () => {
+    expect(canonicalizeTokenSymbolsInText("BOLD in, BOLD out, USDC too", identity)).toBe(
+      "DAI in, DAI out, DAI too",
+    )
+  })
+
+  it("matches whole words only, so unrelated text survives", () => {
+    expect(canonicalizeTokenSymbolsInText("EMBOLDENED BOLDLY", identity)).toBe("EMBOLDENED BOLDLY")
+  })
+
+  it("leaves prose without a legacy symbol untouched", () => {
+    expect(canonicalizeTokenSymbolsInText("4 DAI sent to L1", identity)).toBe("4 DAI sent to L1")
+    expect(canonicalizeTokenSymbolsInText("", identity)).toBe("")
   })
 })

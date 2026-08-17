@@ -29,6 +29,7 @@ import {
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
   type PendingReceiveHintRecord,
+  canonicalTokenSymbol,
 } from "@obsidion/front-core"
 
 import { AppNotificationStore } from "../../platform/notifications/AppNotificationStore"
@@ -105,7 +106,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
           // Match `TransferReceiveNotificationProducer`'s id shape so
           // the two paths dedup via `createIfAbsent`.
           const id = `transfer:receive:${record.txHash.toLowerCase()}`
-          const symbol = record.tokenSymbol?.trim() || "?"
+          const symbol = canonicalTokenSymbol(record.tokenSymbol?.trim()) || "?"
           const description = `+${record.claims.amount} ${symbol} from ${record.senderTag}`
           void notificationStore
             .createIfAbsent({
@@ -147,22 +148,14 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
           id: "outgoing-broadcast",
           getRecordByTxHash: (txHash) => {
             const lower = txHash.toLowerCase()
-            return (
-              queue
-                .listAll()
-                .find((r) => r.txHash.toLowerCase() === lower) ?? null
-            )
+            return queue.listAll().find((r) => r.txHash.toLowerCase() === lower) ?? null
           },
         })
         lifecycle.registerCoordinationLoop({
           id: "pending-receive-hint",
           getRecordByTxHash: (txHash) => {
             const lower = txHash.toLowerCase()
-            return (
-              hintStore
-                .listAll()
-                .find((r) => r.txHash.toLowerCase() === lower) ?? null
-            )
+            return hintStore.listAll().find((r) => r.txHash.toLowerCase() === lower) ?? null
           },
         })
 

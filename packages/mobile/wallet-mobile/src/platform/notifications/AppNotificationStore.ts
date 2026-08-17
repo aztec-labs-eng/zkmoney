@@ -1,3 +1,4 @@
+import { canonicalizeTokenSymbolsInText } from "@obsidion/front-core"
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { RecordStore } from "../storage"
 
@@ -90,13 +91,14 @@ function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry
   }
 }
 
-export function toNativeNotificationDTO(
-  entry: AppNotificationEntry,
-): NativeNotificationProjection {
+export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNotificationProjection {
   return {
     id: entry.id,
     title: entry.title,
-    description: entry.description,
+    // Descriptions are stored as finished prose and entries are never replaced
+    // once written, so an entry created under an older token name is corrected
+    // here on the way out rather than by rewriting the stored record.
+    description: canonicalizeTokenSymbolsInText(entry.description),
     timestampMs: entry.timestampMs,
     systemIcon: entry.systemIcon,
     isUnread: !entry.read,
@@ -148,9 +150,7 @@ export class AppNotificationStore {
     return this.unreadCount() > 0
   }
 
-  async createIfAbsent(
-    input: CreateAppNotificationInput,
-  ): Promise<CreateAppNotificationResult> {
+  async createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
     await this.load()
     const existing = this.store.getByKey(input.id)
     if (existing) {

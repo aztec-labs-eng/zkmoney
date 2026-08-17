@@ -15,7 +15,11 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type Address, type PublicClient } from "viem"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
+import {
+  canonicalTokenSymbol,
+  decodeRequestInline,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import {
   AuroraBackground,
   Card,
@@ -158,7 +162,7 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const inFlight = useRef(false)
 
   const decimals = packet.tokenDecimals ?? 6
-  const symbol = packet.tokenSymbol ?? "zkUSD"
+  const symbol = canonicalTokenSymbol(packet.tokenSymbol) ?? "zkUSD"
   const amountDisplay = requestAmountDisplay(packet)
   const sipaAddress = state.kind === "resolved" ? state.result.sipaAddress : embeddedSipa
   const tagWarning = state.kind === "resolved" ? state.result.tagWarning : undefined

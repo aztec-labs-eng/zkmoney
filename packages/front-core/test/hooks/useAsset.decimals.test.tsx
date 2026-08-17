@@ -141,18 +141,27 @@ describe("useAsset persisted token-row refresh", () => {
     vi.restoreAllMocks()
   })
 
-  it("rewrites the active token's stale persisted row to 18-dp BOLD before setAssets", async () => {
+  it("repairs the active token's stale decimals without rewriting its stored identity", async () => {
     tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
     )
-    const migrated = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
-    expect(migrated?.symbol).toBe("BOLD")
-    expect(migrated?.name).toBe("BOLD")
+    // Decimals are arithmetic and the row's value wins downstream, so a wrong
+    // one is corrected at the source. Identity is presentation — it is resolved
+    // on read, so the stored row keeps the name it was written with rather than
+    // a display change turning into a silent migration of persisted records.
+    const repaired = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
+    expect(repaired?.symbol).toBe("USDC")
+    expect(repaired?.name).toBe("USD Coin")
+
     await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
-    expect(result.current.assets?.find((a) => a.address === ACTIVE_ADDR)?.decimals).toBe(18)
+    const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
+    expect(asset?.decimals).toBe(18)
+    // ...and it still reaches the screen under the current identity.
+    expect(asset?.symbol).toBe("BOLD")
+    expect(asset?.name).toBe("BOLD")
     unmount()
   })
 
