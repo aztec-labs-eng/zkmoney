@@ -22,7 +22,7 @@
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
         "stack": "v5",
         "expectedGitSha": "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-        "expectedEntryHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        "expectedEntryTimestamp": "1970-01-01T00:00:00Z"
       },
       "contracts": {
         "accountFactory": {

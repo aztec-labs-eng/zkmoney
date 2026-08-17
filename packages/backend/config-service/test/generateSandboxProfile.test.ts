@@ -11,7 +11,6 @@ import {
   buildSandboxProfile,
   sandboxEndpoints,
 } from "../src/generateSandboxProfile.ts"
-import { oxideEntryHash } from "../src/oxideEntryHash.ts"
 
 /**
  * Inputs are injected — registry, manifest and class ids — so the suite never needs a deployed
@@ -147,17 +146,23 @@ describe("sandbox profile document", () => {
     expect(profile.versions[profile.current]).toBeDefined()
   })
 
-  it("records the real fingerprint of the manifest entry it was generated from", async () => {
+  it("records the publish-stamp of the manifest entry it was generated from", async () => {
     const profile = await build()
-    const recorded = profile.versions[SANDBOX_VERSION_ID].oxide.expectedEntryHash
-    expect(recorded).toBe(oxideEntryHash(manifestDoc().versions.v4.current))
-    expect(recorded).not.toBe("0x" + "0".repeat(64))
+    const recorded = profile.versions[SANDBOX_VERSION_ID].oxide.expectedEntryTimestamp
+    expect(recorded).toBe(manifestDoc().versions.v4.current.timestamp)
+    expect(Date.parse(recorded)).not.toBe(0)
   })
 
-  it("refuses a manifest with no current entry, so nothing unfingerprintable is emitted", async () => {
+  it("refuses a manifest with no current entry, so nothing unpinnable is emitted", async () => {
     const manifest = manifestDoc()
     delete manifest.versions.v4.current
     await expect(build({ manifest })).rejects.toThrow(/current/)
+  })
+
+  it("refuses a current entry without a parseable timestamp", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current.timestamp
+    await expect(build({ manifest })).rejects.toThrow(/timestamp/)
   })
 
   it("stamps deployedAt from the injected clock, not wall time", async () => {

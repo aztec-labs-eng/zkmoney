@@ -144,17 +144,20 @@ const versionSchema = z.strictObject({
     stack: nonEmpty,
     expectedGitSha: fullGitSha.optional(),
     /**
-     * Fingerprint of the manifest entry this deployment was pinned against — what a git sha cannot
-     * be: oxide has redeployed one commit with an entirely different address set, and republished
-     * another unchanged, so a sha neither implies nor rules out the same deployment. sha256 over
-     * the entry's sorted key/value pairs, `timestamp` excluded (a republish is not a change).
+     * The `timestamp` of the manifest entry this deployment was pinned against — the entry
+     * identity a git sha cannot be, since oxide has redeployed one commit with an entirely
+     * different address set. Publish-stamps are unique per publish and entries are immutable, so
+     * any change to the live entry moves this value. It moves on a content-identical republish
+     * too: a mismatch means "published since pinned", and telling a republish from a new
+     * deployment is the operator's comparison to make. Chosen as the pin because oxide already
+     * emits it — there is no canonical form for us to maintain.
      *
      * Read by CI's drift guard and by the sandbox host, which refuses to serve a manifest the
-     * profile's fingerprint no longer describes — never by wallets, so no client computes a
-     * digest. Required so a document cannot silently opt out; all-zero is the defined sentinel for
-     * "no producer has computed this yet", which both readers skip rather than compare.
+     * profile's pin no longer matches — never by wallets. Required so a document cannot silently
+     * opt out; the epoch instant is the defined sentinel for "no producer has recorded this yet",
+     * which both readers report informationally rather than compare.
      */
-    expectedEntryHash: field32,
+    expectedEntryTimestamp: isoInstant,
   }),
   /**
    * Both layers, one map. Obsidion deploys and owns the 4337 `accountFactory` on L1; the rest of

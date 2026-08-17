@@ -36,7 +36,7 @@ function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unk
         oxide: {
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
-          expectedEntryHash: F32(300),
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },

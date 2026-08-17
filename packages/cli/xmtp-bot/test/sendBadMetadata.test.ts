@@ -36,7 +36,7 @@ const PROFILE_DOC = {
       oxide: {
         manifestUrl: "http://localhost:8083/oxide/sandbox.json",
         stack: "v5",
-        expectedEntryHash: `0x${"0".repeat(64)}`,
+        expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
       },
       contracts: { accountFactory: { address: `0x${"a".repeat(40)}` } },
     },

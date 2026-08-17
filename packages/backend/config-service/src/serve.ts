@@ -5,7 +5,7 @@ import { join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
-import { ENTRY_HASH_SENTINEL, oxideEntryHash } from "./oxideEntryHash.ts"
+import { isEntryTimestampSentinel } from "./oxideEntryPin.ts"
 
 /**
  * Dev/sandbox server; staging/prod serve the same documents from S3 + CloudFront and clients cannot
@@ -62,34 +62,33 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
       return
     }
     const raw = readFileSync(manifestPath, "utf8")
-    // A profile that fingerprints this manifest must still describe it: an oxide redeploy after
-    // profile generation would otherwise serve a coherent-looking pair whose contracts belong to
-    // the old stack. Checked here, where both sides are in hand; the sentinel and any state this
-    // route cannot read skip the check — each side already fails loudly on its own surface.
+    // A profile that pins this manifest must still match it: a redeploy after profile generation
+    // would otherwise serve a coherent-looking pair whose contracts belong to the old stack. The
+    // launcher regenerates manifest and profile in one run, so their stamps agree; anything
+    // published since is a mismatch. Checked here, where both sides are in hand; the sentinel and
+    // any state this route cannot read skip the check — each side already fails loudly on its own
+    // surface.
     const sandboxProfilePath = join(profilesDir, "sandbox.json")
     if (existsSync(sandboxProfilePath)) {
       try {
         const { profile } = loadProfileFile(sandboxProfilePath)
         const oxide = profile.versions[profile.current]?.oxide
-        const recorded = oxide?.expectedEntryHash
+        const recorded = oxide?.expectedEntryTimestamp
         if (
           oxide &&
           recorded &&
-          recorded.toLowerCase() !== ENTRY_HASH_SENTINEL &&
+          !isEntryTimestampSentinel(recorded) &&
           oxide.manifestUrl.endsWith("/oxide/sandbox.json")
         ) {
-          const current = JSON.parse(raw)?.versions?.[oxide.stack]?.current
-          if (current && typeof current === "object") {
-            const live = oxideEntryHash(current as Record<string, unknown>)
-            if (live.toLowerCase() !== recorded.toLowerCase()) {
-              res.status(500).json({
-                ok: false,
-                error:
-                  `the sandbox profile fingerprints oxide entry ${recorded} but the served ` +
-                  `manifest hashes to ${live} — regenerate the sandbox profile`,
-              })
-              return
-            }
+          const live = JSON.parse(raw)?.versions?.[oxide.stack]?.current?.timestamp
+          if (typeof live === "string" && Date.parse(live) !== Date.parse(recorded)) {
+            res.status(500).json({
+              ok: false,
+              error:
+                `the sandbox profile pins the oxide entry published ${recorded} but the served ` +
+                `manifest carries ${live} — regenerate the sandbox profile`,
+            })
+            return
           }
         }
       } catch {

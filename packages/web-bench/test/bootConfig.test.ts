@@ -24,7 +24,7 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
         oxide: {
           manifestUrl: "http://localhost:8083/oxide/sandbox.json",
           stack: "v5",
-          expectedEntryHash: L2("c"),
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: { accountFactory: { address: `0x${"a".repeat(40)}` }, sponsorFPC: { classId: L2("b") } },
       },
@@ -68,7 +68,7 @@ describe("resolveBenchConfig", () => {
           oxide: {
             manifestUrl: "https://manifest.staging.example/x.json",
             stack: "v5",
-            expectedEntryHash: L2("c"),
+            expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
           },
         },
       },

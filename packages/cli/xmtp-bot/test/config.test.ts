@@ -52,7 +52,7 @@ function sandboxProfile(overrides: Json = {}): Json {
         oxide: {
           manifestUrl: "http://localhost:8083/oxide/sandbox.json",
           stack: "v5",
-          expectedEntryHash: CLASS_ID,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },
@@ -89,7 +89,7 @@ function testnetProfile(): Json {
           manifestUrl: "https://oxide.example/staging.json",
           stack: "v5",
           expectedGitSha: "a".repeat(40),
-          expectedEntryHash: CLASS_ID,
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: FACTORY },

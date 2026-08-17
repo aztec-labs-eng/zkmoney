@@ -42,7 +42,7 @@ export function configProfile(
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-          expectedEntryHash: "0x" + "0".repeat(64),
+          expectedEntryTimestamp: "2026-08-01T09:00:00.000Z",
         },
         contracts: {
           accountFactory: { address: PROFILE_ACCOUNT_FACTORY },

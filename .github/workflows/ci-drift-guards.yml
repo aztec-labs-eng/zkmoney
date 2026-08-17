@@ -182,7 +182,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prod=false
 
-      - name: Check registry token (B) and pinned entry fingerprint (E) vs live oxide manifest
+      - name: Check registry token (B) and pinned entry timestamp (E) vs live oxide manifest
         # The staging document is per-rollup: a migration publishes staging-v6.json and this
         # follows the id the deployed wallets are built against, so the guard moves with them.
         # Unset is a loud failure, not a fallback — see the script's own refusal.

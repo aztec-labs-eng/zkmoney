@@ -17,7 +17,6 @@ import {
   formatProfileIssues,
   parseConfigProfile,
 } from "@obsidion/config-service"
-import { oxideEntryHash } from "./oxideEntryHash.js"
 
 /**
  * The sandbox profile: a schema-valid document built from what the local stack just deployed —
@@ -205,15 +204,21 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   const warn = input.warn ?? ((message: string) => console.warn(message))
   const stack = manifestStack(input.manifest)
   const { tuple } = extractOxideEnvTuple(input.manifest, stack)
-  // The generator holds the manifest and the document in one run, so it records the real
-  // fingerprint rather than the sentinel a hand-authored document has to carry.
+  // The generator holds the manifest and the document in one run, so it records the entry's real
+  // publish-stamp rather than the sentinel a hand-authored document has to carry.
   const manifestVersions = isRecord(input.manifest) ? input.manifest.versions : undefined
   const stackEntry = isRecord(manifestVersions) ? manifestVersions[stack] : undefined
   const currentEntry = isRecord(stackEntry) ? stackEntry.current : undefined
   if (!isRecord(currentEntry)) {
-    throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to fingerprint`)
+    throw new Error(`sandbox oxide manifest has no versions["${stack}"].current entry to pin`)
   }
-  const expectedEntryHash = oxideEntryHash(currentEntry)
+  const expectedEntryTimestamp = currentEntry.timestamp
+  if (typeof expectedEntryTimestamp !== "string" || Number.isNaN(Date.parse(expectedEntryTimestamp))) {
+    throw new Error(
+      `sandbox oxide manifest versions["${stack}"].current carries no parseable timestamp to pin ` +
+        `(got ${JSON.stringify(expectedEntryTimestamp)})`,
+    )
+  }
   // The registry's own L1 block carries token/portal only; the factory is oxide's to publish.
   if (!tuple.accountFactory) {
     throw new Error(`sandbox oxide manifest has no shared.accountFactory (stack "${stack}")`)
@@ -294,7 +299,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         accountServiceUrl: input.endpoints.accountServiceUrl,
         zkmoneyApiUrl: input.endpoints.zkmoneyApiUrl,
         paylinkDomain: input.endpoints.paylinkDomain,
-        oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack, expectedEntryHash },
+        oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack, expectedEntryTimestamp },
         contracts,
       },
     },
