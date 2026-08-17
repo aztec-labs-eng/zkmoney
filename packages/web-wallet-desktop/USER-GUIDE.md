@@ -74,7 +74,7 @@ installer. Checking the fingerprint proves the file on your disk is byte-for-byt
 published, and wasn't corrupted or tampered with on the way.
 
 Download `SHA256SUMS` from the
-[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download),
+[official GitHub releases page](https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download/SHA256SUMS),
 separate from the websites the installers come from. Put it into the same folder as the installer
 (usually Downloads), then:
 

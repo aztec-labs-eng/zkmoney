@@ -76,6 +76,16 @@ function parseRegQueryValue(output) {
   return undefined
 }
 
+// A REG_EXPAND_SZ value stores %VAR% tokens verbatim and reg.exe prints them unexpanded, so the
+// path has to be resolved before it can be probed. Windows env names are case-insensitive; an
+// unset token is left alone so the probe fails rather than collapsing to a shorter valid path.
+function expandWindowsEnv(value, env = process.env) {
+  return String(value).replace(/%([^%]+)%/g, (token, name) => {
+    const key = Object.keys(env).find((candidate) => candidate.toLowerCase() === name.toLowerCase())
+    return key === undefined ? token : env[key]
+  })
+}
+
 function appPathsLookup(platform = process.platform) {
   if (platform !== "win32") {
     return undefined
@@ -88,7 +98,8 @@ function appPathsLookup(platform = process.platform) {
         timeout: 3000,
         windowsHide: true,
       })
-      const value = parseRegQueryValue(output)
+      const raw = parseRegQueryValue(output)
+      const value = raw && expandWindowsEnv(raw)
       if (value && fs.existsSync(value)) {
         return value
       }
@@ -191,6 +202,7 @@ module.exports = {
   appPathsLookup,
   buildChromeArguments,
   chromeNotFoundMessage,
+  expandWindowsEnv,
   findChrome,
   launchChrome,
   parseRegQueryValue,

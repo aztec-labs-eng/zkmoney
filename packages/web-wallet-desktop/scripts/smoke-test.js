@@ -9,6 +9,7 @@ const path = require("node:path")
 const {
   appPathsLookup,
   buildChromeArguments,
+  expandWindowsEnv,
   findChrome,
   parseRegQueryValue,
 } = require("../src/chrome")
@@ -540,6 +541,22 @@ async function main() {
     if (process.platform !== "win32") {
       assert.equal(appPathsLookup(), undefined)
     }
+
+    // a real REG_EXPAND_SZ value keeps its %VAR% tokens; the path is unprobeable until expanded
+    const expandOut =
+      "    (Default)    REG_EXPAND_SZ    %ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"
+    const expandEnv = { ProgramFiles: "C:\\Program Files" }
+    assert.equal(
+      expandWindowsEnv(parseRegQueryValue(expandOut), expandEnv),
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    )
+    // env names are case-insensitive on Windows, and an unset token stays put so the probe misses
+    assert.equal(expandWindowsEnv("%PROGRAMFILES%\\x", expandEnv), "C:\\Program Files\\x")
+    assert.equal(expandWindowsEnv("%NoSuchVar%\\x", expandEnv), "%NoSuchVar%\\x")
+    assert.equal(
+      expandWindowsEnv("C:\\No Tokens\\chrome.exe", expandEnv),
+      "C:\\No Tokens\\chrome.exe",
+    )
 
     // localhost (sandbox dev) mode: no resolver mapping, explicit port in the URL,
     // and cert generation accepts the single-label name

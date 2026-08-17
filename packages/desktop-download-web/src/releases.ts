@@ -5,6 +5,8 @@ export type PlatformKey = (typeof PLATFORM_KEYS)[number]
 
 const REPO = "https://github.com/aztec-labs-eng/obsidion-wallet"
 
+export type Asset = { name: string; kind: string; label?: string }
+
 /**
  * Installers are distributed as GitHub release assets.
  * `releases/latest/download/<name>` is GitHub's stable permalink to the newest FULL release's
@@ -12,15 +14,31 @@ const REPO = "https://github.com/aztec-labs-eng/obsidion-wallet"
  * names carry no version (package.json `build.*.artifactName`). Every link on the page is one of
  * these hard-coded permalinks — nothing on the page depends on a fetch (`useLatestVersion` is
  * display-only garnish), so there is no loading or error state.
+ *
+ * The `${arch}` half of the mac and linux names is fixed by the explicit `--arm64`/`--x64` flags
+ * the release workflow passes to electron-builder, not by the runner image's own architecture.
  */
-export const ASSETS: Record<PlatformKey, { name: string; kind: string }> = {
-  mac: { name: "zkmoney-desktop-mac-arm64.dmg", kind: ".dmg" },
+export const ASSETS: Record<PlatformKey, Asset> = {
+  mac: { name: "zkmoney-desktop-mac-arm64.dmg", kind: ".dmg", label: "Apple Silicon" },
   windows: { name: "zkmoney-desktop-windows-setup.exe", kind: ".exe installer" },
   linux: { name: "zkmoney-desktop-linux-x64.AppImage", kind: ".AppImage" },
 }
 
+/**
+ * A second build offered beside the platform's default. Only macOS has one: the release ships
+ * Apple Silicon and Intel installers separately, and the browser cannot tell the two apart
+ * (Safari reports "MacIntel" on both), so the page links both instead of guessing.
+ */
+export const ALT_ASSETS: Partial<Record<PlatformKey, Asset & { label: string }>> = {
+  mac: { name: "zkmoney-desktop-mac-x64.dmg", kind: ".dmg", label: "Intel" },
+}
+
+export function assetUrl(asset: Asset): string {
+  return `${REPO}/releases/latest/download/${asset.name}`
+}
+
 export function downloadUrl(platform: PlatformKey): string {
-  return `${REPO}/releases/latest/download/${ASSETS[platform].name}`
+  return assetUrl(ASSETS[platform])
 }
 
 export const SHA256SUMS_URL = `${REPO}/releases/latest/download/SHA256SUMS`

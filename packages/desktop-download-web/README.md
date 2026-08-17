@@ -21,13 +21,17 @@ https://github.com/aztec-labs-eng/obsidion-wallet/releases/latest/download/<asse
 `releases/latest` always resolves to the newest FULL release — GitHub excludes pre-releases (the
 staging channel) and drafts — so publishing a release updates every link with no redeploy here. This
 works because the artifact names carry no version (`zkmoney-desktop-mac-arm64.dmg`,
-`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x64.AppImage` — see the desktop
-package.json's `build.*.artifactName`). Renaming an artifact is a breaking change to this page:
-update `src/releases.ts` in the same PR. One display-only fetch decorates the buttons: the latest
-version number from GitHub's `releases/latest` API (`useLatestVersion`), which resolves exactly like
-the permalinks. It is garnish, not plumbing — offline, rate-limited (60/hr per visitor IP,
-unauthenticated) or blocked, the label falls back to "latest release" and every link still works.
-File sizes aren't shown; the "all versions" link hands off to GitHub's releases page for that.
+`zkmoney-desktop-mac-x64.dmg`, `zkmoney-desktop-windows-setup.exe`,
+`zkmoney-desktop-linux-x64.AppImage` — see the desktop package.json's `build.*.artifactName`, and
+the explicit `--arm64`/`--x64` flags in the release workflow's matrix that pin the `${arch}` half).
+Renaming an artifact is a breaking change to this page: update `src/releases.ts` in the same PR.
+macOS ships two installers and the browser cannot tell Apple Silicon from Intel (Safari reports
+"MacIntel" on both), so the page leads with Apple Silicon and links the Intel build beside it. One
+display-only fetch decorates the buttons: the latest version number from GitHub's `releases/latest`
+API (`useLatestVersion`), which resolves exactly like the permalinks. It is garnish, not plumbing —
+offline, rate-limited (60/hr per visitor IP, unauthenticated) or blocked, the label falls back to
+"latest release" and every link still works. File sizes aren't shown; the "all versions" link hands
+off to GitHub's releases page for that.
 
 The primary button is chosen from `navigator.userAgentData?.platform ?? navigator.platform`
 (`src/platform.ts`). Mobile and unrecognised platforms deliberately resolve to "unknown", which
@@ -51,22 +55,38 @@ member. A push to `main` hits the project's production slot; a push to `next` de
 `staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
 and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
 and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
-settings are pinned in `vercel.json`. Until the one-time setup below is done, a preflight job skips
-PR previews with a notice (instead of failing every page PR on the missing project id) — branch
-deploys still fail loudly.
+settings are pinned in `vercel.json`. Until the one-time setup below is done, the gate job's
+provisioning preflight skips PR previews with a notice (instead of failing every page PR on the
+missing project id) — branch deploys still fail loudly.
+
+Previews take two workflows, and the split is a security boundary rather than a convenience.
+`.github/workflows/ci-vercel-pages.yml` builds the bundle from PR code holding no secrets and
+uploads it as an artifact; the deploy workflow picks that artifact up over `workflow_run`, which
+always runs the default branch's copy of the file. A `pull_request`-triggered deploy would instead
+run the PR's own copy of the workflow with the Vercel token in scope, and a `pnpm install` lifecycle
+script could hijack any later step even without editing the file. So the deploy job checks out the
+PR's **base** commit, never its head, and rewrites `vercel.json`'s `buildCommand` — executable code
+in its own right — to a no-op before `vercel build`, which then runs only to turn the trusted
+rewrites and headers into the deployment's route config. Branch and dispatch deploys have no build
+run and build in-job from already-merged code.
 
 One-time setup:
 
 - Vercel dashboard: create the `desktop-download-web` project with Root Directory empty (the CLI
   runs with `--cwd packages/desktop-download-web`) and no connected Git repository (deploys come
   only from the workflow).
-- Vercel dashboard: attach the `download.zk.money` domain to the production slot.
+- Vercel dashboard: attach the `download.zk.money` domain to the production slot, then copy the
+  CNAME target it shows (shape `<hash>.vercel-dns-0NN.com.`) into the commented-out `download` entry
+  in `iac/accounts/prod/dns.tf` and apply. The record is deliberately absent until then: a
+  placeholder target applies cleanly and would leave the official download domain resolving to a
+  host that does not exist.
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
   `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
-  `VERCEL_ORG_ID`. Optional: a `VERCEL_TOKEN_<GITHUB_USERNAME>` secret (username uppercased,
-  non-alphanumerics as `_`) holding that teammate's own Vercel token gets their deploys attributed
-  to them on Vercel; actors without one fall back to the shared token.
+  `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
+  `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
+  the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
+  Deployment record and the run link already identify who deployed.
 
 ## Bundled docs (/guide, /how-it-works)
 

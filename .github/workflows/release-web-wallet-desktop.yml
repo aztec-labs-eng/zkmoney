@@ -198,16 +198,22 @@ jobs:
 
   installers:
     needs: [gate, bundle]
+    # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
+    # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
+    # function of whichever image the `*-latest` label points at, and the download page's
+    # permalinks are hard-coded against those names. macOS ships both arches as separate
+    # installers rather than a universal binary — the wallet bundle is already large and a
+    # universal app roughly doubles it.
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
-            eb_args: --mac dmg zip
+            eb_args: --mac dmg zip --arm64 --x64
           - os: windows-latest
-            eb_args: --win nsis
+            eb_args: --win nsis --x64
           - os: ubuntu-latest
-            eb_args: --linux AppImage
+            eb_args: --linux AppImage --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -266,17 +272,19 @@ jobs:
           EOF
           node "$RUNNER_TEMP/compose-config.cjs"
 
-      # Code signing activates when the secrets exist and degrades to unsigned
-      # builds when they don't, so releases never block on credential procurement.
+      # Code signing activates when a credential set is complete and degrades to unsigned builds
+      # when it is entirely absent, so releases never block on credential procurement. Every set
+      # is all-or-nothing: a partial one fails the build, because the alternative is publishing
+      # an unsigned installer and reporting success.
       #   macOS: DESKTOP_MAC_CSC_LINK (base64 Developer ID Application .p12) +
       #          DESKTOP_MAC_CSC_KEY_PASSWORD sign; APPLE_ID +
-      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize.
+      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize, and are
+      #          rejected without a signing cert since there would be nothing to notarize.
       #   Windows: the six DESKTOP_WIN_AZURE_* secrets sign via Azure Trusted
       #          Signing (electron-builder's native azureSignOptions; service-
-      #          principal auth through the AZURE_* env vars). All-or-nothing:
-      #          a partial set fails the build rather than shipping unsigned by
-      #          accident. Blocked on procurement — an Azure subscription with a
-      #          Trusted Signing account and Microsoft identity validation.
+      #          principal auth through the AZURE_* env vars). Blocked on
+      #          procurement — an Azure subscription with a Trusted Signing
+      #          account and Microsoft identity validation.
       #   Linux: no OS-level signing; the release ships SHA256SUMS instead.
       - name: Build installers
         env:
@@ -299,28 +307,54 @@ jobs:
           fi
           echo "installer version: $VERSION"
           EB_ARGS=(${{ matrix.eb_args }} --publish never -c.extraMetadata.version="$VERSION")
+
+          # Each credential set is all-or-nothing. No single variable may act as the sentinel:
+          # if that one were the omitted value, the rest would go unchecked and the run would
+          # publish an unsigned installer without saying so. Echoes "none", "all", or the names
+          # still unset.
+          credential_state() {
+            local unset_names=() populated=0 name
+            for name in "$@"; do
+              if [[ -n "${!name}" ]]; then populated=$((populated + 1)); else unset_names+=("$name"); fi
+            done
+            if (( populated == 0 )); then echo none
+            elif (( ${#unset_names[@]} == 0 )); then echo all
+            else echo "${unset_names[*]}"
+            fi
+          }
+
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            if [[ -z "$CSC_LINK" ]]; then
+            CERT_STATE="$(credential_state CSC_LINK CSC_KEY_PASSWORD)"
+            NOTARY_STATE="$(credential_state APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID)"
+            if [[ "$CERT_STATE" != none && "$CERT_STATE" != all ]]; then
+              echo "::error::partial macOS signing config — unset: $CERT_STATE"
+              exit 1
+            fi
+            if [[ "$NOTARY_STATE" != none && "$NOTARY_STATE" != all ]]; then
+              echo "::error::partial macOS notarization config — unset: $NOTARY_STATE"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none && "$NOTARY_STATE" == all ]]; then
+              echo "::error::macOS notarization credentials are set but DESKTOP_MAC_CSC_LINK / DESKTOP_MAC_CSC_KEY_PASSWORD are not — notarization requires a signed build"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none ]]; then
               # No cert → deterministic unsigned build (never auto-pick a keychain identity).
               export CSC_IDENTITY_AUTO_DISCOVERY=false
               echo "macOS signing secrets absent — building unsigned"
-            elif [[ -n "$APPLE_ID" ]]; then
+            elif [[ "$NOTARY_STATE" == all ]]; then
               EB_ARGS+=(-c.mac.notarize=true)
               echo "macOS: signing + notarizing"
             else
               echo "macOS: signing (no notarization credentials)"
             fi
           fi
+
           if [[ "$RUNNER_OS" == "Windows" ]]; then
-            if [[ -n "$DESKTOP_WIN_AZURE_TENANT_ID" ]]; then
-              for required in DESKTOP_WIN_AZURE_CLIENT_ID DESKTOP_WIN_AZURE_CLIENT_SECRET \
-                  DESKTOP_WIN_AZURE_ENDPOINT DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT \
-                  DESKTOP_WIN_AZURE_CERT_PROFILE; do
-                if [[ -z "${!required}" ]]; then
-                  echo "::error::$required is unset but DESKTOP_WIN_AZURE_TENANT_ID is set — partial Azure Trusted Signing config"
-                  exit 1
-                fi
-              done
+            AZURE_STATE="$(credential_state DESKTOP_WIN_AZURE_TENANT_ID DESKTOP_WIN_AZURE_CLIENT_ID \
+              DESKTOP_WIN_AZURE_CLIENT_SECRET DESKTOP_WIN_AZURE_ENDPOINT \
+              DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT DESKTOP_WIN_AZURE_CERT_PROFILE)"
+            if [[ "$AZURE_STATE" == all ]]; then
               export AZURE_TENANT_ID="$DESKTOP_WIN_AZURE_TENANT_ID"
               export AZURE_CLIENT_ID="$DESKTOP_WIN_AZURE_CLIENT_ID"
               export AZURE_CLIENT_SECRET="$DESKTOP_WIN_AZURE_CLIENT_SECRET"
@@ -330,10 +364,14 @@ jobs:
                 -c.win.azureSignOptions.certificateProfileName="$DESKTOP_WIN_AZURE_CERT_PROFILE"
               )
               echo "Windows: signing via Azure Trusted Signing"
-            else
+            elif [[ "$AZURE_STATE" == none ]]; then
               echo "Windows signing secrets absent — building unsigned"
+            else
+              echo "::error::partial Azure Trusted Signing config — unset: $AZURE_STATE"
+              exit 1
             fi
           fi
+
           npx electron-builder "${EB_ARGS[@]}"
 
       - name: Upload installers

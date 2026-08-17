@@ -21,6 +21,17 @@ and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into pre
 and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
 settings are pinned in `vercel.json`.
 
+Previews take two workflows, and the split is a security boundary rather than a convenience.
+`.github/workflows/ci-vercel-pages.yml` builds the bundle from PR code holding no secrets and
+uploads it as an artifact; the deploy workflow picks that artifact up over `workflow_run`, which
+always runs the default branch's copy of the file. A `pull_request`-triggered deploy would instead
+run the PR's own copy of the workflow with the Vercel token in scope, and a `pnpm install` lifecycle
+script could hijack any later step even without editing the file. So the deploy job checks out the
+PR's **base** commit, never its head, and rewrites `vercel.json`'s `buildCommand` — executable code
+in its own right — to a no-op before `vercel build`, which then runs only to turn the trusted
+rewrites and headers into the deployment's route config. Branch and dispatch deploys have no build
+run and build in-job from already-merged code.
+
 One-time setup:
 
 - Vercel dashboard: Root Directory empty (the CLI runs with `--cwd packages/launch-campaign-web`),
@@ -28,10 +39,10 @@ One-time setup:
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
   `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
-  `VERCEL_ORG_ID`. Optional: a `VERCEL_TOKEN_<GITHUB_USERNAME>` secret (username uppercased,
-  non-alphanumerics as `_`, e.g. `VERCEL_TOKEN_MICHAELELLIOT`) holding that teammate's own Vercel
-  token gets their deploys attributed to them on Vercel; actors without one fall back to the shared
-  token.
+  `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
+  `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
+  the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
+  Deployment record and the run link already identify who deployed.
 
 ## Screens and flows
 

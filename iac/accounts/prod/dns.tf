@@ -140,10 +140,12 @@ locals {
     # WebAuthn RP origin — serves the passkey AASA and .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
     # Wallet download page (Vercel); the installers it links to are served by GitHub releases, so
-    # this record is the whole of its infrastructure. PLACEHOLDER: Vercel only reveals the
-    # project-specific target once the project exists, so an operator must replace this with the
-    # value from that project's Domains tab (shape <hash>.vercel-dns-0NN.com.) before it resolves.
-    "download" = { ttl = 300, records = ["REPLACE-WITH-VERCEL-TARGET.vercel-dns-016.com."] }
+    # this record is the whole of its infrastructure. Commented out rather than carrying a
+    # placeholder target — a syntactically valid placeholder applies cleanly and leaves the
+    # official download domain resolving to a nonexistent host. Vercel reveals the
+    # project-specific target only once the project exists; paste it from that project's Domains
+    # tab (shape <hash>.vercel-dns-0NN.com.) and uncomment.
+    # "download" = { ttl = 300, records = ["<hash>.vercel-dns-016.com."] }
   }
 }
 

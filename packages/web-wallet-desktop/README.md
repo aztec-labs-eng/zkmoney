@@ -204,10 +204,13 @@ repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks
 (`releases/latest/download/<asset>`), which work because the artifact names carry no version:
-`zkmoney-desktop-mac-arm64.dmg`/`.zip`, `zkmoney-desktop-windows-setup.exe`,
-`zkmoney-desktop-linux-x64.AppImage` (package.json `build.*.artifactName`). Those names and the repo
-slug are the permanent public contract — the download page embeds them, and once auto-update ships
-every installed app polls them — so treat renaming either like changing the passkey RP ID.
+`zkmoney-desktop-mac-arm64.dmg`/`.zip` and `zkmoney-desktop-mac-x64.dmg`/`.zip`,
+`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x64.AppImage` (package.json
+`build.*.artifactName`). Those names and the repo slug are the permanent public contract — the
+download page embeds them, and once auto-update ships every installed app polls them — so treat
+renaming either like changing the passkey RP ID. The `${arch}` half of a name is pinned by the
+explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot drift when a
+`*-latest` runner label moves to a different architecture.
 
 **Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
 `releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
