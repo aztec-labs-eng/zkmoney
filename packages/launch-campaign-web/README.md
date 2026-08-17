@@ -29,8 +29,10 @@ run the PR's own copy of the workflow with the Vercel token in scope, and a `pnp
 script could hijack any later step even without editing the file. So the deploy job checks out the
 PR's **base** commit, never its head, and rewrites `vercel.json`'s `buildCommand` — executable code
 in its own right — to a no-op before `vercel build`, which then runs only to turn the trusted
-rewrites and headers into the deployment's route config. Branch and dispatch deploys have no build
-run and build in-job from already-merged code.
+rewrites and headers into the deployment's route config. A build run whose head no longer matches
+the PR's is skipped rather than deployed, so the artifact, the stable alias, and the GitHub
+Deployment record always name the same commit. Branch and dispatch deploys have no build run and
+build in-job from already-merged code.
 
 One-time setup:
 

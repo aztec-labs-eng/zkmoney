@@ -199,6 +199,18 @@ jobs:
               return skip(`PR #${pr.number} is a draft without the vercel-deploy label`);
             }
 
+            // The artifact is pinned to the build run, so everything else must be too. A commit
+            // landing between that run finishing and this gate starting would otherwise deploy
+            // the older bundle while reporting the newer commit as deployed — and if the newer
+            // commit's own build then fails, the stable alias keeps serving code the PR no
+            // longer contains, with a green deployment against the newest SHA. Whichever build
+            // matches the current head is the one allowed to deploy; a stale run defers to it.
+            if (full.head.sha !== run.head_sha) {
+              return skip(
+                `build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`,
+              );
+            }
+
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner: context.repo.owner, repo: context.repo.repo,
               pull_number: pr.number, per_page: 100,
@@ -208,7 +220,8 @@ jobs:
             }
 
             out('pr_number', String(pr.number));
-            out('head_sha', full.head.sha);
+            // The commit the artifact was built from, checked above to still be the PR's head.
+            out('head_sha', run.head_sha);
             // Reviewed code on the branch this PR targets — the head commit is never checked out.
             out('trusted_ref', full.base.sha);
             out('slot', 'preview');
