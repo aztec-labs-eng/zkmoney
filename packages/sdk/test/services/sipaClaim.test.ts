@@ -34,6 +34,7 @@ import {
   fetchSipaNotes,
   readDepositFee,
   readDepositMessageKey,
+  readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
 } from "../../src/services/sipaClaim.js"
@@ -155,6 +156,48 @@ describe("readDepositMessageKey", () => {
     } as unknown as PublicClient
 
     expect(await readDepositMessageKey(client, PORTAL, TX_HASH, 7n)).toBeNull()
+  })
+})
+
+describe("readFundingTransfers", () => {
+  const TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address
+  const FUNDER = "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4" as Address
+
+  it("maps Transfer logs to funding transfers and filters on the token + to=sipa", async () => {
+    const client = {
+      getBlockNumber: vi.fn(async () => 100n),
+      getContractEvents: vi.fn(async () => [
+        { args: { from: FUNDER, value: 1_000_000n }, blockNumber: 42n, transactionHash: TX_HASH },
+      ]),
+    } as unknown as PublicClient
+
+    const transfers = await readFundingTransfers(client, TOKEN, SIPA)
+
+    expect(transfers).toEqual([
+      { from: FUNDER, amount: 1_000_000n, blockNumber: 42n, txHash: TX_HASH },
+    ])
+    expect(client.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({
+        address: TOKEN,
+        eventName: "Transfer",
+        args: { to: SIPA },
+      }),
+    )
+  })
+
+  it("honours explicit window bounds without reading the head (shared scan shape)", async () => {
+    const client = {
+      getBlockNumber: vi.fn(async () => {
+        throw new Error("must not read the head")
+      }),
+      getContractEvents: vi.fn(async () => []),
+    } as unknown as PublicClient
+
+    await readFundingTransfers(client, TOKEN, SIPA, 1_000n, 1_500n)
+
+    expect(client.getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 1_000n, toBlock: 1_500n }),
+    )
   })
 })
 

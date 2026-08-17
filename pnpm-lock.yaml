@@ -1098,9 +1098,6 @@ importers:
       '@aztec/noir-noirc_abi':
         specifier: v5.1.0
         version: 5.1.0
-      '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
         specifier: v5.1.0
         version: 5.1.0(typescript@5.7.3)
@@ -1116,9 +1113,6 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
-      '@obsidion/proving-progress':
-        specifier: workspace:*
-        version: link:../proving-progress
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk

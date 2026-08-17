@@ -49,10 +49,10 @@ const backendProxies = {
 // build resolution AND dev's on-demand transforms both hit it.
 const shimResolveFix: Plugin = {
   name: "node-polyfills-shim-resolve-fix",
-  resolveId(source: string, _importer: string | undefined, options: { scan?: boolean }) {
+  resolveId(source, _importer, options) {
     // The dep optimizer must never see the absolute paths (it records them as
     // un-bundleable entries); its scan passes `options.scan`.
-    if (options?.scan) return undefined
+    if ((options as { scan?: boolean } | undefined)?.scan) return undefined
     if (/^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.test(source)) {
       // require.resolve follows the "require" condition (CJS); the browser needs the
       // ESM twin or the injected default-imports fail at runtime.
@@ -132,14 +132,15 @@ function gateServer(server: { middlewares: Connect.Server }) {
  * `.env.production` — which is the one failure the assertion exists to catch. This states the
  * resolved pair once, keyed, from the same env Vite compiled against.
  */
+let buildTargetEnv: Record<string, string | undefined> = {}
 const buildTargetManifest: Plugin = {
   name: "obsidion-build-target-manifest",
   apply: "build",
   configResolved(config) {
-    buildTargetManifest.__env = config.env as Record<string, string | undefined>
+    buildTargetEnv = config.env as Record<string, string | undefined>
   },
   generateBundle() {
-    const env = buildTargetManifest.__env ?? {}
+    const env = buildTargetEnv
     this.emitFile({
       type: "asset",
       fileName: "build-target.json",
@@ -154,7 +155,7 @@ const buildTargetManifest: Plugin = {
       ),
     })
   },
-} as Plugin & { __env?: Record<string, string | undefined> }
+}
 
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
@@ -188,7 +189,6 @@ export default defineConfig({
   preview: { headers: crossOriginIsolation, proxy: backendProxies },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "src"),
       // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
       // and no build-ordering between the packages. Styles are imported in main.tsx.
       "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),

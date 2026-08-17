@@ -22,7 +22,7 @@ import {
   AssertedTokenContract,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { emptyTransferMeta, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type {
@@ -276,6 +276,7 @@ export class TokenService extends ServiceContractBase {
           op.from,
           op.to,
           op.amount,
+          emptyTransferMeta(),
           op.authwitNonce ?? 0,
         ).with({ capsules })
       case "withdraw":
@@ -1159,7 +1160,13 @@ export class TokenService extends ServiceContractBase {
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount, 0)
+    const transferCall = bridgeContract.methods.transfer(
+      sender,
+      contractAddress,
+      amount,
+      emptyTransferMeta(),
+      0,
+    )
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,

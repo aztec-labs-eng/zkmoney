@@ -83,6 +83,7 @@ struct ActivityListRow: View {
             case "Owes you", "You owe": return (label, .request)
             case "Pending": return ("Pending", .pending)
             case "Unclaimed": return ("Unclaimed", .awaitingClaim)
+            case "Paid": return ("Paid", .paid)
             case "Claimed", "Complete": return nil  // settled success — no badge
             case "Refunded": return ("Refunded", .cancelled)
             case "Expired": return ("Expired", .failed)
@@ -203,6 +204,7 @@ extension ActivityListRow {
         case failed
         case cancelled
         case replaced
+        case paid
     }
 }
 
@@ -232,7 +234,7 @@ struct StatusBadgeView: View {
     private var showsClock: Bool {
         switch style {
         case .pending, .awaitingClaim, .request: return true
-        case .failed, .cancelled, .replaced: return false
+        case .failed, .cancelled, .replaced, .paid: return false
         }
     }
 
@@ -242,6 +244,7 @@ struct StatusBadgeView: View {
         case .awaitingClaim, .request: return AppTheme.accentGold
         case .failed: return AppTheme.accentPink
         case .cancelled, .replaced: return AppTheme.secondaryText
+        case .paid: return AppTheme.accentGreen
         }
     }
 }
@@ -324,6 +327,24 @@ struct StatusBadgeView: View {
                         onTap: { print("share") }
                     ),
                 ]
+            )
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Requested via link — Paid") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "5",
+                counterparty: "Requested via link",
+                timestamp: Date(),
+                amount: "+$25.00",
+                kind: .outgoingRequest,
+                avatar: .linkGlyph,
+                phaseLabel: "Paid"
             )
         )
         .padding(20)

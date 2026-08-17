@@ -427,6 +427,33 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      # transferBench.test.ts (also part of the fpc/ run): per-circuit gate counts for the web
+      # wallet's simple-send shapes (sponsored TEE transfer, folded first send, no-TEE comparator).
+      - name: Report transfer-flow benchmark
+        id: transfer-flow-bench
+        if: ${{ !cancelled() }}
+        run: |
+          dir=packages/sdk/benchmark/transfer-flow
+          # `git status --porcelain`, not `git diff`: also catches the first run, where the
+          # report directory is new rather than a rewrite of committed results.
+          if [ -z "$(git status --porcelain -- "$dir")" ]; then
+            echo "produced=false" >> "$GITHUB_OUTPUT"
+            echo "No transfer-flow benchmark output produced" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "produced=true" >> "$GITHUB_OUTPUT"
+            cat "$dir/transfer-flow.md" >> "$GITHUB_STEP_SUMMARY"
+            { echo '```json'; cat "$dir/run-meta.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload transfer-flow benchmark results
+        if: ${{ !cancelled() && steps.transfer-flow-bench.outputs.produced == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: transfer-flow-benchmark
+          path: packages/sdk/benchmark/transfer-flow/
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Stop background processes
         if: always()
         run: |

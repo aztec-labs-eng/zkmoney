@@ -104,5 +104,7 @@ function heroSubtitleForKind(kind: NativeTxDetailDTO["kind"], name: string): str
       return `Withdrew to ${name}`
     case "paylink":
       return `Payment link for ${name}`
+    case "paidRequestLink":
+      return `Paid by ${name}`
   }
 }

@@ -284,6 +284,11 @@ export function usePaymentFlow({
   // `request-fulfilled` XMTP signal, then cleared. Mirrors `senderTagRef`.
   const flowRequestIdRef = useRef<string | null>(null)
 
+  // v3 request-link requester pin: the tag must still resolve to the address
+  // the link was minted for at send time, or the funds go to a re-registered
+  // tag. Set/cleared alongside flowRequestIdRef.
+  const expectedRecipientRef = useRef<string | null>(null)
+
   // Latest-callback ref for the optimistic local request flip, so the send
   // pipeline never reads a stale closure.
   const onRequestFulfilledLocalRef = useRef(onRequestFulfilledLocal)
@@ -589,11 +594,14 @@ export function usePaymentFlow({
       mode,
       contact,
       fulfillsRequestId,
+      expectedRecipientAddress,
     }: {
       mode: FlowMode
       contact: SelectedContact
       /** When set (any-amount request link), the entered send fulfills it. */
       fulfillsRequestId?: string
+      /** v3 link pin: abort the send if the tag no longer resolves to this. */
+      expectedRecipientAddress?: string
     }) => {
       setFlowMode(mode)
       setFlowContact(contact)
@@ -602,6 +610,7 @@ export function usePaymentFlow({
       setFlowError("")
       setOriginatingStep("amount")
       flowRequestIdRef.current = fulfillsRequestId ?? null
+      expectedRecipientRef.current = expectedRecipientAddress ?? null
     },
     [],
   )
@@ -612,12 +621,15 @@ export function usePaymentFlow({
       contact,
       amount,
       fulfillsRequestId,
+      expectedRecipientAddress,
     }: {
       mode: FlowMode
       contact: SelectedContact
       amount: string
       /** When set, this send fulfills the given request — signalled at txHash. */
       fulfillsRequestId?: string
+      /** v3 link pin: abort the send if the tag no longer resolves to this. */
+      expectedRecipientAddress?: string
     }) => {
       setFlowMode(mode)
       setFlowContact(contact)
@@ -626,6 +638,7 @@ export function usePaymentFlow({
       setFlowError("")
       setOriginatingStep("amount")
       flowRequestIdRef.current = fulfillsRequestId ?? null
+      expectedRecipientRef.current = expectedRecipientAddress ?? null
     },
     [],
   )
@@ -654,6 +667,7 @@ export function usePaymentFlow({
   const cancel = useCallback(() => {
     confirmInFlightAttemptRef.current = null
     flowRequestIdRef.current = null
+    expectedRecipientRef.current = null
     setFlowStep("amount")
     setFlowError("")
     confirmInFlightRef.current = false
@@ -875,6 +889,23 @@ export function usePaymentFlow({
           return
         }
         const recipientAddress = resolveResult.l2Address
+
+        const expectedRecipient = expectedRecipientRef.current
+        if (expectedRecipient && recipientAddress.toLowerCase() !== expectedRecipient.toLowerCase()) {
+          Alert.alert(
+            "Request no longer valid",
+            `@${flowContact.tag}.zk.money no longer matches the account this request was created for.`,
+          )
+          const failMsg = "Recipient no longer matches the request"
+          setFlowStep("failed")
+          setFlowError(failMsg)
+          if (queueId) {
+            txLifecycleService.completeTransaction(queueId, QueueStatus.FAILED, failMsg)
+          }
+          confirmInFlightRef.current = false
+          confirmContextRef.current = null
+          return
+        }
 
         logger.log("[Send] tag resolved", {
           recipientL2Address: recipientAddress,

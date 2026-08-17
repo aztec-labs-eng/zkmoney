@@ -12,6 +12,10 @@ export interface ClaimFpcMeasuredTx {
 }
 
 export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_START */ {
+  "refuel": {
+    daGas: 224,
+    l2Gas: 659123,
+  },
   "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]": {
     daGas: 5440,
     l2Gas: 673500,

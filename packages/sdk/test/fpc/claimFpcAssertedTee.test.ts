@@ -70,6 +70,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
@@ -272,7 +273,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const paylinkWitness = await classWitnessFor(instance)
 
-      const pull = tokenContract.methods.transfer!(userAddr, instance.address, PAYLINK_AMOUNT, 0)
+      const pull = tokenContract.methods.transfer!(
+        userAddr,
+        instance.address,
+        PAYLINK_AMOUNT,
+        emptyTransferMeta(),
+        0,
+      )
       const pullIntent = await computeAuthWitMessageHash(
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -451,7 +458,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const escrow = Contract.at(instance.address, emailArtifact, wallet)
       const emailWitness = await classWitnessFor(instance)
 
-      const pull = tokenContract.methods.transfer!(userAddr, instance.address, PAYLINK_AMOUNT, 0)
+      const pull = tokenContract.methods.transfer!(
+        userAddr,
+        instance.address,
+        PAYLINK_AMOUNT,
+        emptyTransferMeta(),
+        0,
+      )
       const pullIntent = await computeAuthWitMessageHash(
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -657,6 +670,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
               op.from,
               op.to,
               op.amount,
+              emptyTransferMeta(),
               op.authwitNonce ?? 0,
             ).with({ capsules })
           case "withdraw":

@@ -27,6 +27,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const profile = shouldProfile()
 
@@ -254,7 +255,13 @@ describe("TokenService (AssertedToken)", () => {
       ): ContractFunctionInteraction => {
         switch (op.kind) {
           case "transfer":
-            return tokenC.methods.transfer!(op.from, op.to, op.amount, 0).with({
+            return tokenC.methods.transfer!(
+              op.from,
+              op.to,
+              op.amount,
+              emptyTransferMeta(),
+              0,
+            ).with({
               capsules,
             })
           case "withdraw":

@@ -1,6 +1,7 @@
 import { Network } from "@obsidion/sdk"
 import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-service"
 import {
+  DEFAULT_FPC_REFUEL_THRESHOLD,
   GENERATIONS,
   l1ChainIdForNetwork,
   OXIDE_VERSION_ALLOWLIST,
@@ -27,6 +28,8 @@ export type WebWalletConfig = {
   rpId: string
   rpName: string
   l1RpcUrl: string
+  /** ClaimFPC fee-juice balance (wei) under which the wallet attempts a post-tx `refuel`. */
+  fpcRefuelThreshold: bigint
   accountServiceUrl: string
   /**
    * Skip the account-service attestation gate. Only valid against an
@@ -222,6 +225,10 @@ export function loadConfig(
     rpId: env.VITE_PASSKEY_RP_ID ?? "localhost",
     rpName: env.VITE_PASSKEY_RP_NAME ?? "zk.money",
     l1RpcUrl: runtime.l1RpcUrl ?? env.VITE_L1_RPC_URL ?? "http://localhost:8545",
+    // Whole fee-juice units (1 FJ = 1e18 wei).
+    fpcRefuelThreshold: env.VITE_FPC_REFUEL_THRESHOLD
+      ? BigInt(env.VITE_FPC_REFUEL_THRESHOLD) * 10n ** 18n
+      : DEFAULT_FPC_REFUEL_THRESHOLD,
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",

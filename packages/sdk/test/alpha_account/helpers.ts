@@ -20,6 +20,7 @@ import type {
 } from "../../src/oxide/index.js"
 import type { AssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { profileExecutionPayload } from "../utils/profiler.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 export type AssertedTokenTeeTestContext = {
   wallet: ObsidionWalletTest
@@ -92,7 +93,7 @@ export async function buildAssertedTokenTeeCall(
         switch (o.kind) {
           case "transfer":
             return ctx.tokenContract.methods
-              .transfer!(o.from, o.to, o.amount, 0)
+              .transfer!(o.from, o.to, o.amount, emptyTransferMeta(), 0)
               .with({ capsules })
           case "outerCall":
             return o.interaction.with({ capsules, authWitnesses: o.authwits ?? [] })

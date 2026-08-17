@@ -50,6 +50,7 @@ import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
   L1_CHAIN_ID,
+  SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
 import { FPCDeployer } from "./fpc/FPCDeployer.js"
@@ -1979,10 +1980,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         ),
       )
 
-      await registryServer.batchAddAudsAndIssuerJwks(
-        [...googleClientIds, appleAud],
-        issuerJwks,
-      )
+      await registryServer.batchAddAudsAndIssuerJwks([...googleClientIds, appleAud], issuerJwks)
 
       return { address: contract.address }
     },
@@ -2007,14 +2005,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
       }
 
-      const [tokenArtifact, paylinkArtifact, paylinkEmailArtifact, accountArtifact, claimFpcArtifact] =
-        await Promise.all([
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
-          contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-        ])
+      const [
+        tokenArtifact,
+        paylinkArtifact,
+        paylinkEmailArtifact,
+        accountArtifact,
+        claimFpcArtifact,
+      ] = await Promise.all([
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkDirect),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.paylinkEmail),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccountAlpha),
+        contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
+      ])
 
       return await buildClaimFpcConfig({
         sipa: await resolveClaimFpcSipaPins(l1Client as never, tuple, network),
@@ -2055,13 +2058,28 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
       // feePaymentMethod is undefined past Step D1 by design — deployAndFundClaimFPC then falls back
       // to the wallet's own funded SponsorFPC.
-      const fpc = await fpcManager.deployAndFundClaimFPC(config, {
+      // Sandbox carries no SSM secrets; a fixed password is fine there (it only gates configure,
+      // and a sandbox chain is disposable).
+      const claimFpcPassword =
+        network === Network.SANDBOX && !process.env.CLAIM_FPC_PASSWORD
+          ? SANDBOX_CLAIM_FPC_PASSWORD
+          : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
+      const fpc = await fpcManager.deployAndFundClaimFPC(claimFpcPassword, config, {
         network,
         existingSponsoredPaymentMethod: feePaymentMethod,
         // Every other funding path overrides the 120s default; without this one
         // claimFpc alone gets 120s for an L1→L2 message, which testnet does not
         // reliably make, so its funding times out while D1/D3/D4 succeed.
         bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
+        // Skim refuels are the funding path past bootstrap, so testnet+ gets a deliberately
+        // small float: it drains within hours of real use, which is what exercises the refuel
+        // race on staging. The threshold sits under the float so deploy reruns skip instead of
+        // stacking 20 FJ each run, and re-fund only a drained instance. Sandbox keeps the fat
+        // defaults — its e2e suites spend from the deployed FPC and have no skim pool to
+        // refuel from.
+        ...(network === Network.SANDBOX
+          ? {}
+          : { feeJuiceAmount: 20n * 10n ** 18n, minBalanceThreshold: 10n * 10n ** 18n }),
       })
       return { address: fpc.address }
     },

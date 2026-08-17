@@ -123,7 +123,6 @@ Smoke the local endpoints:
 curl -s http://localhost:8083/health
 curl -s http://localhost:8083/profiles/sandbox.json
 curl -s http://localhost:8083/oxide/sandbox.json
-curl -s http://localhost:5010/health
 curl -s http://localhost:5060/health
 curl -s http://localhost:5070/health
 curl -s http://localhost:5071/health   # --with-enclave only

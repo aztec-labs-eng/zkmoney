@@ -79,8 +79,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  CopyableLinkRow: ({ url }: { url: string }) => <div>{url}</div>,
   DoubleCheckIcon: () => null,
-  GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
   PrimaryGradientButton: ({
     title,
@@ -102,11 +102,6 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
-
-declare global {
-  // eslint-disable-next-line no-var
-  var IS_REACT_ACT_ENVIRONMENT: boolean
-}
 
 describe("LinkViewScreen sign-in", () => {
   let container: HTMLDivElement
@@ -138,7 +133,6 @@ describe("LinkViewScreen sign-in", () => {
   }
 
   beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     resolveViewLink = undefined
     linkFlavor = "direct"

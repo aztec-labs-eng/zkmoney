@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
+import { l2TxUrl } from "../src/lib/explorer"
 import type {
   Contact,
-  PaylinkChatItem,
   PaymentRequest,
   SIPADepositRecord,
   Transaction,
+  WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   bubbleViewOf,
   buildContactChat,
-  l2TxUrlFor,
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -83,6 +83,20 @@ function sipaDeposit(overrides: Partial<SIPADepositRecord>): SIPADepositRecord {
   } as SIPADepositRecord
 }
 
+function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
+  return {
+    localId: "wdraw_1",
+    recipient: ETH_ADDR,
+    recipientProvenance: "deposit-attested",
+    amount: "4",
+    tokenSymbol: "BOLD",
+    phase: "done",
+    startTime: 1_700_000_001_000,
+    l2TxHash: "0xburn",
+    ...overrides,
+  } as WithdrawalRecord
+}
+
 describe("selectedContactOf", () => {
   it("maps a tagged L2 entry with the directory row identity", () => {
     expect(selectedContactOf(l2Entry)).toMatchObject({
@@ -109,18 +123,18 @@ describe("selectedContactOf", () => {
   })
 })
 
-describe("l2TxUrlFor", () => {
+describe("l2TxUrl", () => {
   it("uses the public explorers for mainnet and testnet", () => {
-    expect(l2TxUrlFor(Network.MAINNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.MAINNET, "http://localhost:8080", "0xabc")).toBe(
       "https://aztecscan.xyz/tx-effects/0xabc",
     )
-    expect(l2TxUrlFor(Network.TESTNET, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.TESTNET, "http://localhost:8080", "0xabc")).toBe(
       "https://testnet.aztecscan.xyz/tx-effects/0xabc",
     )
   })
 
   it("routes sandbox at the local node", () => {
-    expect(l2TxUrlFor(Network.SANDBOX, "http://localhost:8080")("0xabc")).toBe(
+    expect(l2TxUrl(Network.SANDBOX, "http://localhost:8080", "0xabc")).toBe(
       "http://localhost:8080/tx-effects/0xabc",
     )
   })
@@ -129,27 +143,18 @@ describe("l2TxUrlFor", () => {
 describe("buildContactChat", () => {
   const txUrl = (hash: string) => `https://l2.example/tx/${hash}`
 
-  it("merges transactions, requests, and paylinks for an L2 contact in timestamp order", () => {
+  it("merges transactions and requests for an L2 contact in timestamp order", () => {
     const t0 = 1_700_000_000_000
-    const paylink: PaylinkChatItem = {
-      id: "link-1",
-      contactTag: "maria",
-      amount: 7,
-      direction: "outgoing",
-      status: "confirmed",
-      createdAt: t0 + 1_000,
-    }
     const messages = buildContactChat(
       l2Entry,
       {
         transactions: [tokenTx({ action: "send", to: L2_ADDR, timestamp: t0 + 2_000 })],
         requests: [request({ createdAt: t0 })],
-        paylinks: [paylink],
       },
       txUrl,
     )
-    expect(messages.map((m) => m.id)).toEqual(["req-1", "link-1", "0xtxhash"])
-    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed", "sent-confirmed"])
+    expect(messages.map((m) => m.id)).toEqual(["req-1", "0xtxhash"])
+    expect(messages.map((m) => m.role)).toEqual(["request-out", "sent-confirmed"])
   })
 
   it("renders an incoming pending request as a request-in chat row, and hides it once declined", () => {
@@ -170,11 +175,28 @@ describe("buildContactChat", () => {
     expect(declined).toHaveLength(0)
   })
 
-  it("renders SIPA deposits for an L1 contact, with no withdrawal rows possible", () => {
-    const messages = buildContactChat(l1Entry, { sipaDeposits: [sipaDeposit({})] }, txUrl)
-    expect(messages).toHaveLength(1)
-    expect(messages[0].role).toBe("received-confirmed")
+  it("renders SIPA deposits and matching withdrawals for an L1 contact", () => {
+    const messages = buildContactChat(
+      l1Entry,
+      {
+        sipaDeposits: [sipaDeposit({})],
+        withdrawals: [withdrawal({})],
+      },
+      txUrl,
+    )
+    expect(messages.map((m) => m.role)).toEqual(["received-confirmed", "sent-confirmed"])
     expect(messages[0].amount.startsWith("+$")).toBe(true)
+    expect(messages[1].amount.startsWith("-$")).toBe(true)
+    expect(messages[1].explorerUrl).toBe("https://l2.example/tx/0xburn")
+  })
+
+  it("omits a withdrawal whose recipient does not match the L1 contact", () => {
+    const messages = buildContactChat(
+      l1Entry,
+      { withdrawals: [withdrawal({ recipient: `0x${"2".repeat(40)}` })] },
+      txUrl,
+    )
+    expect(messages).toHaveLength(0)
   })
 
   it("threads the explorer URL onto on-chain tx rows", () => {

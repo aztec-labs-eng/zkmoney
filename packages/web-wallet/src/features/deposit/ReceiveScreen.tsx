@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  useAddressScreening,
-  useAztecContext,
-  useContractServiceContext,
-  useScreener,
-} from "@obsidion/front-core"
+import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
 import { Network } from "@obsidion/sdk"
 import {
   AmountChipRow,
@@ -22,6 +17,8 @@ import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useBack, useCopy } from "../../ui/hooks"
+import { shortAddr } from "../../ui/format"
+import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -31,18 +28,16 @@ import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTok
 import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
-  "resolving": "Deriving your deposit address",
-  "proving": "Proving it's yours",
-  "broadcasting": "Publishing it to the network",
-  "connecting": "Connecting your wallet",
-  "minting": "Minting test tokens",
-  "sending": "Sending from your wallet",
+  resolving: "Deriving your deposit address",
+  proving: "Proving it's yours",
+  broadcasting: "Publishing it to the network",
+  connecting: "Connecting your wallet",
+  minting: "Minting test tokens",
+  sending: "Sending from your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  "confirming": "Waiting for L1 confirmation",
-  "done": "Done",
+  confirming: "Waiting for L1 confirmation",
+  done: "Done",
 }
-
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
@@ -74,8 +69,6 @@ export function ReceiveScreen() {
   const { contractService } = useContractServiceContext()
   const gateway = getSipaDepositGateway()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
-  const screener = useScreener()
-  const { lastScreened, screen } = useAddressScreening(screener)
   // Desktop launcher: the dedicated Chrome profile has no wallet extensions, so
   // the transfer is approved on a helper page in the user's default browser.
   const bridgeMode = isDesktopL1SubmitActive()
@@ -108,16 +101,11 @@ export function ReceiveScreen() {
 
   // Screen the depositing EOA on connect/switch — the relayer enforces the same policy at sweep
   // time, so a blocked sender's deposit would otherwise sit unswept with no surface saying why.
-  useEffect(() => {
-    void screen(l1.account ?? "")
-  }, [l1.account, screen])
-  const senderScreening =
-    l1.account && lastScreened?.address === l1.account.toLowerCase() ? lastScreened : null
-  const senderCleared = senderScreening?.status === "compliant"
-
-  useEffect(() => {
-    if (senderScreening?.status === "blocked") fireEvent("screening_blocked", { flow: "deposit" })
-  }, [senderScreening?.status, senderScreening?.address])
+  const {
+    verdict: senderScreening,
+    cleared: senderCleared,
+    rescreen,
+  } = useScreenedAddress(l1.account, "deposit")
 
   useEffect(() => {
     fireEvent("deposit_sheet_opened")
@@ -229,13 +217,13 @@ export function ReceiveScreen() {
   }
 
   const runDeposit = async () => {
-    if (!handle || !validAmount || !obsidionWallet || !contractService || !deposit) return
+    if (!handle || !validAmount || !deposit) return
     if (!bridgeMode && (!senderCleared || overspent)) return
     setPhase("depositing")
     setSubmitUrl(undefined)
     const elapsed = lapTimer()
     try {
-      const res = await gateway.deposit(obsidionWallet, contractService, {
+      const res = await gateway.deposit({
         target: deposit,
         amountDisplay: amount.trim(),
         from: l1.account ?? undefined,
@@ -360,13 +348,13 @@ export function ReceiveScreen() {
                     >
                       {l1.accounts.map((a) => (
                         <option key={a} value={a} style={{ color: "#000" }}>
-                          {short(a)}
+                          {shortAddr(a)}
                         </option>
                       ))}
                     </select>
                   ) : (
                     <span style={{ flex: 1, fontSize: 13, fontFamily: "monospace" }}>
-                      {short(l1.account)}
+                      {shortAddr(l1.account)}
                     </span>
                   )}
                   <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
@@ -383,29 +371,13 @@ export function ReceiveScreen() {
               </GlassRowCard>
             )}
             {l1.account && !senderCleared && (
-              <div style={{ fontSize: 13 }}>
-                {(!senderScreening || senderScreening.status === "screening") && (
-                  <span style={{ color: "var(--text-secondary)" }}>Checking your wallet…</span>
-                )}
-                {senderScreening?.status === "blocked" && (
-                  <span style={{ color: "var(--accent-red, #e66)" }}>
-                    {senderScreening.reason?.message ??
-                      "This wallet can't be used to deposit. Connect a different one."}
-                  </span>
-                )}
-                {senderScreening?.status === "error" && (
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Couldn't verify your wallet.{" "}
-                    <span
-                      role="button"
-                      onClick={() => void screen(l1.account ?? "")}
-                      style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
-                    >
-                      Retry
-                    </span>
-                  </span>
-                )}
-              </div>
+              <ScreeningNotice
+                verdict={senderScreening}
+                checkingCopy="Checking your wallet…"
+                blockedFallback="This wallet can't be used to deposit. Connect a different one."
+                errorCopy="Couldn't verify your wallet."
+                onRetry={rescreen}
+              />
             )}
             {l1.account && l1.wrongChain && !bridgeMode && (
               <PrimaryGradientButton

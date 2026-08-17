@@ -742,6 +742,11 @@ async function deployLocalOxideSandbox(params: {
   const portalContract = await deployOxidePortal(extendedClient, {
     owner,
     pool,
+    // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
+    // Sandbox refuels the FPC directly, so the funder is an unused EOA and the cut stays zero --
+    // deposited amounts arrive whole, matching what the sandbox suites assert.
+    fpcFunder: EthAddress.fromString(ZERO_L1),
+    fpcFundingCut: 0n,
     certManager,
     nitroValidator: EthAddress.fromString(shared.nitroValidator),
     underlying: EthAddress.fromString(token),

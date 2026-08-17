@@ -1,4 +1,5 @@
 import { prepareJwtFromProvider, PublicKeyRegistry } from "@obsidion/sdk"
+import { ZKJWT_PUBLIC_INPUT_COUNT } from "@obsidion/core/constants"
 import type { JwtProvider } from "@obsidion/sdk"
 
 import type { IZkJwtProver } from "./IZkJwtProver"
@@ -13,7 +14,7 @@ import {
 import { logger } from "src/utils/logger"
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
-const ZKJWT_PUBLIC_INPUT_COUNT = 7
+
 
 export interface ZkJwtProgress {
   stage: "preparing-inputs" | "proving" | "caching" | "complete"

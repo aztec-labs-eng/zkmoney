@@ -490,6 +490,7 @@ export class FPCManager {
    * anything back, so its balance is pure subsidy — size `feeJuiceAmount` to the campaign.
    */
   async deployAndFundClaimFPC(
+    password: string,
     config: unknown,
     options: {
       network: Network
@@ -526,7 +527,13 @@ export class FPCManager {
       ? { from: adminAddress, fee: { paymentMethod } }
       : { from: adminAddress }
 
-    const fpc = await this.fpcService.deployClaimFPC(adminAddress, config, deployOptions)
+    const fpc = await this.fpcService.deployClaimFPC(
+      adminAddress,
+      password,
+      config,
+      network,
+      deployOptions,
+    )
     logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
 
     const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
@@ -542,7 +549,13 @@ export class FPCManager {
         isSandbox ? this.adminAccount : undefined,
       )
 
-      await this.bridgingService.claim(bridgeResult, fpc.address, adminAddress, false, paymentMethod)
+      await this.bridgingService.claim(
+        bridgeResult,
+        fpc.address,
+        adminAddress,
+        false,
+        paymentMethod,
+      )
     }
 
     logger.info(

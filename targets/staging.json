@@ -1,0 +1,7 @@
+{
+  "target": "staging",
+  "awsAccountId": "482881544723",
+  "awsRegion": "eu-west-2",
+  "network": "testnet",
+  "ssmPrefix": "/obsidion/staging"
+}

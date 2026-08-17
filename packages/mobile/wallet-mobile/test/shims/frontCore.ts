@@ -8,6 +8,16 @@ function unsupportedFrontCoreExport(name: string): never {
 export type { IStorageAdapter } from "../../../../front-core/src/core/storages/adapter"
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
+export {
+  updateSavedL1WalletContact,
+  upsertDepositL1WalletContact,
+  upsertSavedL1WalletContact,
+} from "../../../../front-core/src/core/storages/l1WalletContacts"
+export type {
+  UpdateSavedL1WalletContactParams,
+  UpsertDepositL1WalletContactParams,
+  UpsertSavedL1WalletContactParams,
+} from "../../../../front-core/src/core/storages/l1WalletContacts"
 
 // Serverless handshake inline-CBOR codec (pure transform, no runtime deps).
 export {
@@ -32,10 +42,30 @@ export {
   RequestEncodeError,
 } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
 
-// Shared payment-request feed projection (pure transform, no runtime deps).
-export { buildRequestRows } from "../../../../front-core/src/utils/requestRows"
-export type { RequestRowView } from "../../../../front-core/src/utils/requestRows"
+// Shared payment-request feed projection (pure transforms).
+export {
+  buildPaidLinkRows,
+  buildRequestRows,
+  payerForPaidLink,
+  withoutPaidLinkReceives,
+} from "../../../../front-core/src/utils/requestRows"
+export { requestLinkedSipaAddresses } from "../../../../front-core/src/core/paymentRequest/sipaRequestFulfillment"
+export type {
+  RequestRowView,
+  PaidLinkPayer,
+  PaidLinkSipaDeposit,
+} from "../../../../front-core/src/utils/requestRows"
 export type { RequestInlinePacket } from "../../../../front-core/src/core/paymentRequest/requestInlineCodec"
+export {
+  buildRequestShareUrl,
+  formatExpiryDuration,
+  mintRequestLink,
+  RequestLinkMintError,
+} from "../../../../front-core/src/core/paymentRequest/requestLinkMint"
+export type {
+  MintedRequestLink,
+  MintRequestLinkArgs,
+} from "../../../../front-core/src/core/paymentRequest/requestLinkMint"
 
 // Serverless connect-back retry outbox (pure storage + flusher).
 export {
@@ -154,6 +184,13 @@ export type {
 
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
+
+// Withdrawal step ladder (pure table + index derivation).
+export {
+  WITHDRAWAL_STEPS,
+  withdrawalStepIndex,
+} from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
+export type { WithdrawalStep } from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
 
 // Shared string/url helpers (pure).
 export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"

@@ -15,12 +15,9 @@ import { useAccountContext } from "@obsidion/front-core"
 import { accountNeedsInit } from "../../features/onboarding/accountSetup"
 import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
+import { shortAddr } from "../format"
 import { useCopy } from "../hooks"
 import { useHideBalances } from "../prefs"
-
-function shortAddress(address: string): string {
-  return `${address.slice(0, 8)}…${address.slice(-6)}`
-}
 
 function TrailingText({ children }: { children: string }) {
   return <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{children}</span>
@@ -190,7 +187,7 @@ export function SettingsScreen() {
               onClick={identity ? () => void copy(identity.address) : undefined}
               trailing={
                 <TrailingText>
-                  {copied ? "Copied" : identity ? shortAddress(identity.address) : "—"}
+                  {copied ? "Copied" : identity ? shortAddr(identity.address) : "—"}
                 </TrailingText>
               }
             />

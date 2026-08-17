@@ -13,7 +13,11 @@ import {
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
+  CLAIM_FPC_SALT,
+  claimFpcPasswordHash,
+  getClaimFpcInstance,
 } from "@obsidion/sdk"
+import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -289,33 +293,79 @@ export class FPCDeployer {
   }
 
   /**
-   * Deploy ClaimFPC — campaign sponsorship for clients that cannot do App Attest. Its whole
-   * policy (accepted domain owner, account factory, sponsorable call whitelist) is the immutable
-   * `config` constructor arg; build it with `buildClaimFpcConfig` so the constants match the
-   * target chain. Changing a whitelisted class or selector requires a fresh deploy.
+   * Deploy + configure ClaimFPC — campaign sponsorship for clients that cannot do App Attest.
+   *
+   * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
+   * our config exists): a universal deploy at a fixed salt whose only initializer arg is the
+   * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
+   * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
+   * idempotent: an already-live instance is not redeployed, an already-configured one is checked
+   * against the intended config and a mismatch fails loudly — changing config means bumping
+   * `CLAIM_FPC_SALT` (or the password) for a fresh address.
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
+    password: string,
     config: unknown,
+    network: Network,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
-    const deployment = await ClaimFPCContract.deploy(this.wallet, artifact, config as never).send(
-      deployOptions || { from: deployerAddress },
-    )
-    const fpcAddress = deployment.contract.address
+    const passwordHash = await claimFpcPasswordHash(password)
+    const counterfactual = await getClaimFpcInstance(artifact, passwordHash)
+    const fpcAddress = counterfactual.address
 
-    console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
+    // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
+    // nothing. A divergence means the artifact, salt, or password moved — update
+    // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
+    // address with oxide before deploying.
+    const pin = CLAIM_FPC_ADDRESS_PINS[network]
+    if (pin && fpcAddress.toString() !== pin.address) {
+      throw new Error(
+        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
+          `address ${pin.address}`,
+      )
+    }
 
-    const instance = await this.wallet.node.getContract(fpcAddress)
-    if (!instance) {
-      throw new Error(`Failed to get contract instance for ClaimFPC at ${fpcAddress.toString()}`)
+    const sendOptions = deployOptions || { from: deployerAddress }
+
+    let instance = await this.wallet.node.getContract(fpcAddress)
+    if (instance) {
+      console.log(`ClaimFPC already live at: ${fpcAddress.toString()}`)
+    } else {
+      await ClaimFPCContract.deploy(this.wallet, artifact, passwordHash, {
+        salt: CLAIM_FPC_SALT,
+        universalDeploy: true,
+      }).send(sendOptions)
+      console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
+      instance = await this.wallet.node.getContract(fpcAddress)
+      if (!instance) {
+        throw new Error(`Failed to get contract instance for ClaimFPC at ${fpcAddress.toString()}`)
+      }
     }
 
     await this.wallet.pxe.registerContractClass(artifact)
     await this.wallet.pxe.registerContract(instance)
+
+    const fpc = ClaimFPCContract.at(fpcAddress, artifact, this.wallet)
+    const configured = (await fpc.methods.is_configured().simulate({ from: deployerAddress }))
+      .result as boolean
+    if (!configured) {
+      await fpc.methods.configure(password, config as never).send(sendOptions)
+      console.log(`ClaimFPC configured`)
+    } else {
+      this.assertClaimFpcConfigMatches(
+        config as Record<string, unknown>,
+        (await fpc.methods.get_config().simulate({ from: deployerAddress })).result as Record<
+          string,
+          unknown
+        >,
+        fpcAddress,
+      )
+      console.log(`ClaimFPC already configured`)
+    }
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.claimFpc, fpcAddress)
 
@@ -326,6 +376,34 @@ export class FPCDeployer {
       paymentType: FPCPaymentType.SPONSOR_FPC,
       instance,
       artifact,
+    }
+  }
+
+  /**
+   * `configure` is one-shot, so a live configured instance whose config differs from the intended
+   * one cannot be fixed in place — the salt (or password) must move. Silently keeping the stale
+   * config would record a fresh configHash beside an instance that does not carry it.
+   */
+  private assertClaimFpcConfigMatches(
+    intended: Record<string, unknown>,
+    onchain: Record<string, unknown>,
+    fpcAddress: AztecAddress,
+  ): void {
+    const normalize = (value: unknown): bigint => {
+      if (typeof value === "bigint") return value
+      if (typeof value === "number") return BigInt(value)
+      const asObject = value as { toBigInt?: () => bigint; toString: () => string }
+      if (typeof asObject?.toBigInt === "function") return asObject.toBigInt()
+      return BigInt(asObject.toString())
+    }
+    const drifted = Object.keys(intended).filter(
+      (key) => normalize(intended[key]) !== normalize(onchain[key]),
+    )
+    if (drifted.length > 0) {
+      throw new Error(
+        `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
+          `(${drifted.join(", ")}) — bump CLAIM_FPC_SALT (or the password) to deploy a fresh instance`,
+      )
     }
   }
 
