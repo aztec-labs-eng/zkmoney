@@ -11,6 +11,7 @@ import {
   buildSandboxProfile,
   sandboxEndpoints,
 } from "../src/generateSandboxProfile.ts"
+import { oxideEntryHash } from "../src/oxideEntryHash.ts"
 
 /**
  * Inputs are injected — registry, manifest and class ids — so the suite never needs a deployed
@@ -144,6 +145,19 @@ describe("sandbox profile document", () => {
     const profile = await build()
     expect(profile.current).toBe(SANDBOX_VERSION_ID)
     expect(profile.versions[profile.current]).toBeDefined()
+  })
+
+  it("records the real fingerprint of the manifest entry it was generated from", async () => {
+    const profile = await build()
+    const recorded = profile.versions[SANDBOX_VERSION_ID].oxide.expectedEntryHash
+    expect(recorded).toBe(oxideEntryHash(manifestDoc().versions.v4.current))
+    expect(recorded).not.toBe("0x" + "0".repeat(64))
+  })
+
+  it("refuses a manifest with no current entry, so nothing unfingerprintable is emitted", async () => {
+    const manifest = manifestDoc()
+    delete manifest.versions.v4.current
+    await expect(build({ manifest })).rejects.toThrow(/current/)
   })
 
   it("stamps deployedAt from the injected clock, not wall time", async () => {

@@ -143,6 +143,17 @@ const versionSchema = z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,
     expectedGitSha: fullGitSha.optional(),
+    /**
+     * Fingerprint of the manifest entry this deployment was pinned against — what a git sha cannot
+     * be: oxide has redeployed one commit with an entirely different address set, and republished
+     * another unchanged, so a sha neither implies nor rules out the same deployment. sha256 over
+     * the entry's sorted key/value pairs, `timestamp` excluded (a republish is not a change).
+     *
+     * Read by CI's drift guard, never by clients — no wallet computes a digest. Required so a
+     * document cannot silently opt out; all-zero is the defined sentinel for "no producer has
+     * computed this yet", which the guard reports informationally rather than as drift.
+     */
+    expectedEntryHash: field32,
   }),
   /**
    * Both layers, one map. Obsidion deploys and owns the 4337 `accountFactory` on L1; the rest of

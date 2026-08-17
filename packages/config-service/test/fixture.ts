@@ -28,7 +28,11 @@ export function stagingDoc(): any {
         accountServiceUrl: "https://v1-account.example",
         zkmoneyApiUrl: "https://v1-api.example",
         paylinkDomain: "https://v1-paylink.example",
-        oxide: { manifestUrl: "https://manifest.example/staging.json", stack: "v5" },
+        oxide: {
+          manifestUrl: "https://manifest.example/staging.json",
+          stack: "v5",
+          expectedEntryHash: F32(301),
+        },
         contracts: {
           accountFactory: { address: "0x64196a10ae4ceff9d44b40e254c039e6dd9740e9" },
           adminAccount: { address: F32(11), classId: F32(111) },
@@ -51,6 +55,7 @@ export function stagingDoc(): any {
           manifestUrl: "https://manifest.example/staging.json",
           stack: "v5",
           expectedGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+          expectedEntryHash: F32(302),
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },

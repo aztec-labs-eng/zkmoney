@@ -154,6 +154,18 @@ describe("versions", () => {
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
+  it("requires an oxide entry fingerprint, with all-zero as the not-yet-computed sentinel", () => {
+    const missing = stagingDoc()
+    delete missing.versions["0.0.2"].oxide.expectedEntryHash
+    expect(() => parseConfigProfile(missing)).toThrow(/expectedEntryHash/)
+
+    // The sentinel is a defined value, not an accident: a document whose producer has not computed
+    // the fingerprint yet still validates, and the drift guard treats it as unrecorded.
+    const sentinel = stagingDoc()
+    sentinel.versions["0.0.2"].oxide.expectedEntryHash = "0x" + "0".repeat(64)
+    expect(() => parseConfigProfile(sentinel)).not.toThrow()
+  })
+
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {

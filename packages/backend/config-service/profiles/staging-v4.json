@@ -21,7 +21,8 @@
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
         "stack": "v4",
-        "expectedGitSha": "6e97c0bc0207ab0334734ac941165f3c76479d9b"
+        "expectedGitSha": "6e97c0bc0207ab0334734ac941165f3c76479d9b",
+        "expectedEntryHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
       },
       "contracts": {
         "accountFactory": {
