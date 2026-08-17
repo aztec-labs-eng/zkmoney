@@ -238,6 +238,25 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
+/**
+ * The wallet's single token identity. Every display symbol, asset-table key and metadata
+ * constant derives from this rather than repeating the literal.
+ *
+ * L2 surfaces show USD, so this reaches the screen only on L1-related surfaces (deposit
+ * cards, withdrawal destinations). It is a display identity, never a `ContractName` —
+ * `assertedToken` is the contract, and it does not move when the ticker does.
+ */
+export const WALLET_TOKEN_SYMBOL = "BOLD"
+
+/**
+ * Symbols this token has previously been called, newest first.
+ *
+ * Records persisted or sent over XMTP under an older name are resolved through these rather
+ * than migrated, which is the only option for messages already delivered. Renaming the token
+ * means prepending the outgoing symbol here in the same change.
+ */
+export const LEGACY_WALLET_TOKEN_SYMBOLS = ["USDC"] as const
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
