@@ -25,7 +25,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 
-const EXPECTED_CLASS_ID = "0x19e7d16032acffd98f8158529b9a1362f8447ee17f6e516ce8456b4b8638e274"
+const EXPECTED_CLASS_ID = "0x2f4e65597d1b2a834d686367cf2cb551f6b3439d68b28ddac336133f9ab5318c"
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const LIVE_SIPA_BROADCASTER_ADDRESS =

@@ -3,7 +3,7 @@
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and oxide-provided L1 contracts.
 
-- **Aztec SDK:** `v5.1.0`
+- **Aztec SDK:** `v5.2.0-nightly.20260814` — the tag `vendor/oxide` pins, mirrored exactly (§5.5)
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers
   (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
@@ -3751,6 +3751,13 @@ its recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is n
 The Aztec SDK version is the centralized pinned value: every package references it, and `Nargo.toml`
 for every Noir contract pins the same tag.
 
+**That value is dictated by `vendor/oxide`, not chosen independently.** We track whatever Aztec tag the oxide pin carries — currently `v5.2.0-nightly.20260814`, which is why the repo sits on a nightly rather than the released `5.2.0`. Both layers force this, and neither tolerates a near-miss:
+
+- **Noir.** Crate identity is derived from the git tag string, not from content. Our contracts import `oxide_lib` and `oxide_token_contract`, so if our `Nargo.toml` tag differs from oxide's by even a suffix, the compiler sees two distinct `aztec` crates and rejects every crossing value — `Expected type AztecAddress, found type AztecAddress`. The `noir-projects/` trees of `v5.2.0` and `v5.2.0-nightly.20260814` are byte-identical, and it still fails.
+- **TypeScript.** `AztecAddress`, `Fr`, and `Capsule` carry a private `_branding` field, so two copies of `@aztec/stdlib` in the pnpm graph are nominally incompatible. Our code hands capsules and addresses to `@oxide/oxide-client`, so a version skew there fails at the boundary (`teeOperation.ts`) — and would be an `instanceof` hazard at runtime even if it compiled.
+
+Pinning our packages to released `5.2.0` while oxide sits on the nightly was tried and produces exactly these two failures. Moving to released `5.2.0` is therefore not a local edit: it happens when oxide's pin moves, and both sides must cross together. Until then a bare-`5.2.0` pin anywhere in the tree is a bug, not a rounding difference.
+
 `pnpm bump` (in root `package.json`):
 
 ```
@@ -3761,13 +3768,25 @@ pnpm update-versions && pnpm install && pnpm build-contracts
   sed-rewrites:
   - every `Nargo.toml` `tag = 'aztec-packages-vX'` → vY,
   - every `package.json` `"@aztec/*": "X"` → vY,
-  - skipping `packages/mobile/*` (mobile is bumped separately because of the forks).
+  - skipping `packages/mobile/*` (mobile is bumped separately because of the forks), `vendor/`
+    (the submodule carries its own pin and moves by gitlink), and `.claude/` (live git worktrees,
+    which the unscoped `find .` would otherwise rewrite on unrelated branches).
 - `pnpm install` re-locks.
 - `pnpm build-contracts` recompiles all Noir + regenerates artifacts + re-runs codegen so TS
   bindings match.
 
-`AZTEC_VERSION` is also pinned as an env var in each CI workflow that needs the Aztec CLI installed
-(`ci-sandbox.yml`, `ci-postgres.yml`, `ci-drift-guards.yml`, `ci-reorg-e2e.yml`).
+The two seds differ in strictness: the `package.json` one matches a quoted `"vX"` exactly, but the
+`Nargo.toml` one is an unanchored substring replace. With a suffixed tag in play, `--oldVersion
+v5.2.0` would rewrite the `v5.2.0` inside `v5.2.0-nightly.20260814` and corrupt every tag. Pass the
+full current tag as `--oldVersion`, and when only the npm pins need to move, edit the `package.json`
+files without re-running the Nargo pass.
+
+`AZTEC_VERSION` is also pinned as an env var in every CI workflow that installs the Aztec CLI —
+`ci-sandbox.yml`, `ci-postgres.yml`, `ci-drift-guards.yml`, `ci-reorg-e2e.yml`,
+`deploy-contracts-staging.yml`, `deploy-backend-staging.yml`, `deploy-web-wallet.yml`,
+`release-web-wallet-desktop.yml`, `add-oidc-aud-staging.yml` — and all nine must move together with
+the pins above, since the drift guards diff committed artifacts against a fresh compile.
+`deploy-backend-prod.yml` is deliberately excluded: it stays on the v4 generation (`4.3.0`).
 
 **`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is
 pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must
@@ -3807,11 +3826,20 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`f5ddda36`) is the deploy sha of oxide's live staging/testnet v5 cut, and
-`GENERATIONS[v5].expectedGitSha` matches it, so the drift WARN is silent and the class-id sentinels'
-on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) passes for both the token and the broadcaster — the pin's
-artifacts and the deployed bytecode are confirmed identical, not merely assumed. The pin bump and the
-sha sync landed in one change here rather than the usual two steps, because the roll was imminent.
+The current pin is `53a6b384` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
+in the same change rather than in the usual two steps, because the deploy of that cut is imminent.
+Until oxide actually rolls it, the sha runs *ahead* of the live manifest, so the boot-time drift WARN
+fires against the deployed staging/testnet v5 band and the class-id sentinels' on-chain leg
+(`VERIFY_ONCHAIN_CLASS_ID=1`) mismatches for the token — `53a6b384` changes `oxide_token_contract`
+Noir, moving its class id off the currently-deployed bytecode. Both are expected and non-blocking,
+and both go quiet once the deploy lands. Only the v5 entry moves: the two v4 shas
+(`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay put.
+
+This pin was taken to follow oxide onto Aztec `v5.2.0-nightly.20260814` (§5.5), so it carries an Aztec
+bump alongside the usual contract drift. Two oxide API changes crossed into our tree with it: oxide
+moved the refund second-authorization factor from the master tagging key to the master fallback key
+(`SpendMetadata.masterTaggingSecretKey` → `masterFallbackSecretKey`), and the client's L1/L2 context
+now takes a `ChainDataSource` (`node` → `chain`) so a static snapshot can stand in for a live node.
 
 That roll was a **per-version upgrade, not a full redeploy** — the opposite shape from its
 predecessor, and the distinction is what sizes the cutover. Only `versions.v5.current` moved
