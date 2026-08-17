@@ -3681,7 +3681,8 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 ```jsonc
 {
   "0.1.0": {
-    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" }, "artifactHash": "0x…" },
+    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" },
+                          "artifactHashByNetwork": { "testnet": "0x…", "mainnet": "0x…" } },
     "sponsorFPC":       { … },
     "obsidionFPC":      { … },
     "oidcKeyRegistry":  { … },
@@ -3693,19 +3694,20 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 }
 ```
 
-`artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
-registry recorded, or the deployer refuses. A hash describes a DEPLOYMENT, not a contract, so it is
-scoped per network exactly like `address`, `configHash` and `policyManifest`:
-`artifactHashByNetwork[network]` is the source of truth, and every reader — the deploy-time drift
-check, `ContractService`, and the wallet's patch-bump prompt — consults ONLY this network's entry.
-A deploy also stamps the flat `artifactHash`, which carries whichever network deployed last; nothing
-in this repo reads it, and it survives solely because already-released clients do. Retire it once
-they are gone; do not reintroduce it as a fallback. Honoring it lets another chain's deployment
-vouch for this one, which is a wrongly SKIPPED redeploy — the flat value records that *someone*
-deployed the current artifact, not that this network did. A record without this network's stamp is
-therefore no evidence and reads as drift, so a legacy flat-only record redeploys once and earns its
-own stamp. Only a real deploy stamps either — a skip has no evidence the live instance came from the
-current artifact. Backend services read from `address-registry:8082` on boot and
+`artifactHashByNetwork` is a determinism check — the compiled artifact has to hash to the same value
+the registry recorded, or the deployer refuses. A hash describes a DEPLOYMENT, not a contract, so it
+is scoped per network exactly like `address`, `configHash` and `policyManifest`, and
+`artifactHashByNetwork[network]` is the only form: the deploy-time drift check, `ContractService`,
+and the wallet's patch-bump prompt all read this network's entry and nothing else. There is
+deliberately NO flat `artifactHash` companion — do not reintroduce one. Such a field can only carry
+whichever network deployed last, which records that *someone* deployed the current artifact rather
+than that this network did, so honoring it lets another chain's deployment vouch for this one and
+SKIPS a redeploy the artifact actually needs. A record without this network's stamp is therefore no
+evidence and reads as drift, which is the safe direction: a legacy record published before the
+scoped field redeploys once and earns its own stamp. Only a real deploy stamps it — a skip is no
+evidence the live instance came from the current artifact. Records still carrying the retired flat
+key are ignored, not migrated; which network its value belonged to is unknowable after the fact,
+and that unknowability is why it was removed. Backend services read from `address-registry:8082` on boot and
 resolve contracts by network + name.
 
 The top-level version key doubles as the per-generation selector: each generation resolves the slot

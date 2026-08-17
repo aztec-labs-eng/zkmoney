@@ -67,7 +67,7 @@ describe("registry record", () => {
     expect(getSavedConfigHash(NAME, opts(Network.MAINNET))).toBeUndefined()
   })
 
-  it("prefers the active network's artifactHash over the flat one", () => {
+  it("reads the active network's stamp, ignoring a leftover flat hash", () => {
     seed({
       address: { sandbox: ADDR(1) },
       artifactHash: "flat",
@@ -99,16 +99,14 @@ describe("registry record", () => {
     expect(getSavedArtifactHash(NAME, opts(Network.TESTNET))).toBe("a-testnet")
     expect(read().address).toMatchObject({ sandbox: ADDR(1), testnet: ADDR(2) })
     expect(read().artifactHashByNetwork).toEqual({ sandbox: "a-sandbox", testnet: "a-testnet" })
-    // The flat field survives for shipped wallet builds and holds the LAST deploy — which is why
-    // nothing reads it: here it names testnet while sandbox is equally current.
-    expect(read().artifactHash).toBe("a-testnet")
+    // No flat companion: it would name testnet here while sandbox is equally current.
+    expect(read().artifactHash).toBeUndefined()
   })
 
-  it("leaves both recorded hashes alone when a save carries no artifact hash", () => {
+  it("leaves the recorded hash alone when a save carries no artifact hash", () => {
     saveDeploymentProgress(NAME, ADDR(1), "a-sandbox", opts(Network.SANDBOX))
     saveDeploymentProgress(NAME, ADDR(1), undefined, opts(Network.SANDBOX))
 
-    expect(read().artifactHash).toBe("a-sandbox")
     expect(read().artifactHashByNetwork).toEqual({ sandbox: "a-sandbox" })
   })
 

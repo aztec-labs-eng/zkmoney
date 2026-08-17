@@ -76,7 +76,6 @@ export function saveDeploymentProgress(
 
   const existingEntry = registry[options.version][contractName] || {
     address: { testnet: "", mainnet: "", sandbox: "" },
-    artifactHash: "",
   }
   const existingRecord = existingEntry as Record<string, unknown>
   const existingConfigHashes =
@@ -113,14 +112,8 @@ export function saveDeploymentProgress(
       [options.network]: address,
     },
     // Stamped only by a real deploy — a skip is no evidence the live instance matches.
-    // `artifactHashByNetwork` is the source of truth; nothing in this repo reads the flat
-    // `artifactHash` any more. It is still written because shipped wallet builds do, and a record
-    // without it silently disables their change detection. Drop it once those clients are gone.
     ...(artifactHash
-      ? {
-          artifactHash,
-          artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash },
-        }
+      ? { artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash } }
       : {}),
     // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
     // keeps the record shape unchanged for the rest.
