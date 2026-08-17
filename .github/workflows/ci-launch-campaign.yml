@@ -67,3 +67,46 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
         run: pnpm --filter @obsidion/launch-campaign-web test
+
+  # The runtime proves and verifies against the COMMITTED lib/eligibility/circuit/eligibility.json;
+  # nothing above compiles Noir, so without this job a main.nr change that skips `pnpm build:circuit`
+  # would pass CI and deploy the stale artifact, and the circuit's #[test] cases would never run.
+  circuit:
+    name: eligibility circuit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    defaults:
+      run:
+        working-directory: packages/launch-campaign-web/circuits/eligibility
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned to the version the artifact was built with and @noir-lang/noir_js runs
+      # (circuits/eligibility/README.md); noirup installs into ~/.nargo/bin.
+      - name: Install nargo
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/noir-lang/noirup/main/install | bash
+          "$HOME/.nargo/bin/noirup" -v 1.0.0-beta.20
+          echo "$HOME/.nargo/bin" >> "$GITHUB_PATH"
+
+      - name: Circuit tests
+        run: nargo test
+
+      # file_map/debug_symbols embed machine-local paths, so only the functional fields are
+      # compared; a mismatch means the committed artifact predates the current main.nr.
+      - name: Committed artifact freshness
+        run: |
+          nargo compile
+          python3 - <<'EOF'
+          import json, sys
+          FIELDS = ["noir_version", "hash", "abi", "bytecode"]
+          fresh = json.load(open("target/eligibility.json"))
+          committed = json.load(open("../../lib/eligibility/circuit/eligibility.json"))
+          stale = [f for f in FIELDS if fresh.get(f) != committed.get(f)]
+          if stale:
+              print(f"lib/eligibility/circuit/eligibility.json is stale (differs in: {', '.join(stale)}).")
+              print("Run `pnpm build:circuit` in packages/launch-campaign-web and commit the result.")
+              sys.exit(1)
+          print("committed artifact matches a fresh compile")
+          EOF
