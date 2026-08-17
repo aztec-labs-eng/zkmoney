@@ -50,7 +50,10 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
   // no re-prompt — and by the time the landing re-renders, any wrongly fired
   // request would have been intercepted above.
   await page.reload()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
+  // The landing sits behind AccountGate, so this waits out a full PXE re-boot:
+  // ~15s on CI runners (vs ~3s from a fresh context, since the reload interrupts
+  // the first boot mid-flight). Budget it like a boot, not like a render.
+  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 120_000 })
   await expect(share).toBeHidden()
   expect(attempts).toEqual([])
 })
