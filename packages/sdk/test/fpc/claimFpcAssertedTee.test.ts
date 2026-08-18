@@ -70,6 +70,7 @@ import {
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
@@ -241,7 +242,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         withClaimFpcGasRecord("subscribe[account_setup]", subscribePayload, {
           from: NO_FROM,
           sendMessagesAs: userAddr,
-          additionalScopes: [fpc.fpcAddress, userAddr],
+          additionalScopes: [userAddr],
           fee: sponsoredFeeFor("subscribe[account_setup]"),
         }),
       )
@@ -272,7 +273,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
       const paylinkWitness = await classWitnessFor(instance)
 
-      const pull = tokenContract.methods.transfer!(userAddr, instance.address, PAYLINK_AMOUNT, 0)
+      const pull = tokenContract.methods.transfer!(
+        userAddr,
+        instance.address,
+        PAYLINK_AMOUNT,
+        emptyTransferMeta(),
+        0,
+      )
       const pullIntent = await computeAuthWitMessageHash(
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -317,7 +324,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             from: NO_FROM,
             sendMessagesAs: userAddr,
-            additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
+            additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
             finalize: createOp.sendOpts.finalize,
             fee: createOp.sendOpts.fee,
           },
@@ -376,7 +383,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             from: NO_FROM,
             sendMessagesAs: userAddr,
-            additionalScopes: [fpc.fpcAddress, userAddr, ...claimOp.sendOpts.additionalScopes],
+            additionalScopes: [userAddr, ...claimOp.sendOpts.additionalScopes],
             finalize: claimOp.sendOpts.finalize,
             fee: claimOp.sendOpts.fee,
           },
@@ -451,7 +458,13 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const escrow = Contract.at(instance.address, emailArtifact, wallet)
       const emailWitness = await classWitnessFor(instance)
 
-      const pull = tokenContract.methods.transfer!(userAddr, instance.address, PAYLINK_AMOUNT, 0)
+      const pull = tokenContract.methods.transfer!(
+        userAddr,
+        instance.address,
+        PAYLINK_AMOUNT,
+        emptyTransferMeta(),
+        0,
+      )
       const pullIntent = await computeAuthWitMessageHash(
         { caller: instance.address, action: pull },
         { chainId: user.getChainId(), version: user.getVersion() },
@@ -494,7 +507,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             from: NO_FROM,
             sendMessagesAs: userAddr,
-            additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
+            additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
             finalize: createOp.sendOpts.finalize,
             fee: createOp.sendOpts.fee,
           },
@@ -567,7 +580,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             from: NO_FROM,
             sendMessagesAs: userAddr,
-            additionalScopes: [fpc.fpcAddress, userAddr, ...claimOp.sendOpts.additionalScopes],
+            additionalScopes: [userAddr, ...claimOp.sendOpts.additionalScopes],
             finalize: claimOp.sendOpts.finalize,
             fee: claimOp.sendOpts.fee,
           },
@@ -657,6 +670,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
               op.from,
               op.to,
               op.amount,
+              emptyTransferMeta(),
               op.authwitNonce ?? 0,
             ).with({ capsules })
           case "withdraw":
@@ -710,7 +724,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           withClaimFpcGasRecord(gasFlavor, teeOp.payload, {
             from: NO_FROM,
             sendMessagesAs: userAddr,
-            additionalScopes: [fpc.fpcAddress, userAddr, ...teeOp.sendOpts.additionalScopes],
+            additionalScopes: [userAddr, ...teeOp.sendOpts.additionalScopes],
             finalize: teeOp.sendOpts.finalize,
             fee: teeOp.sendOpts.fee,
           }),

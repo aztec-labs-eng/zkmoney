@@ -17,9 +17,14 @@ vi.mock("@obsidion/front-core", async () => {
   const { depositAmounts } = await import(
     "../../../../../front-core/src/core/services/deposits/depositAmounts"
   )
+  const { WITHDRAWAL_STEPS, withdrawalStepIndex } = await import(
+    "../../../../../front-core/src/core/services/bridge/withdrawalSteps"
+  )
   return {
     isWithdrawalDelayed: () => delayFlags.delayed,
     depositAmounts,
+    WITHDRAWAL_STEPS,
+    withdrawalStepIndex,
   }
 })
 
@@ -37,7 +42,7 @@ const baseSipaDeposit: SIPADepositRecord = {
   recoveryAddress: "0x0000000000000000000000000000000000000009",
   l1ChainId: 11155111,
   amount: "200.00",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   walletAddress: "0x0000000000000000000000000000000000000002",
   walletName: "Rainbow",
   walletProvider: "rainbow",
@@ -54,7 +59,7 @@ const baseWithdrawal: WithdrawalRecord = {
   recipientProvenance: "deposit-attested",
   amount: "125.00",
   rawAmount: "125000000",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   phase: "awaiting_proven",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
   walletProvider: "rainbow",
@@ -182,7 +187,12 @@ describe("buildBridgeTxDetailDTO (SIPA — the only bridge source)", () => {
   it("clamps the net header to zero for a sub-fee recoverable deposit, keeping the status row", () => {
     const detail = buildBridgeTxDetailDTO({
       kind: "sipaDeposit",
-      record: { ...baseSipaDeposit, phase: "recoverable", amount: "0.10", fee: "250000000000000000" },
+      record: {
+        ...baseSipaDeposit,
+        phase: "recoverable",
+        amount: "0.10",
+        fee: "250000000000000000",
+      },
     })
     expect(detail.amountFormatted).toBe("+$0.00")
     expect(detail.infoRows?.some((r) => r.label === "Status")).toBe(true)

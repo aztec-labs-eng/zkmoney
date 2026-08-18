@@ -34,7 +34,7 @@ export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/")
   const deps = usePaylinkDeps()
-  const { boldAsset, boldBalance, assetsLoaded } = useBalance()
+  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("amount")
   const [amount, setAmount] = useState("")
@@ -56,7 +56,7 @@ export function NewLinkScreen() {
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
-  const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (boldAsset?.balance ?? 0)
+  const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (walletAsset?.balance ?? 0)
   const canContinue = validAmount && !overspent && (!protectEnabled || validEmail)
   // The asset layer connects async after mount; the CTA waits for the full deps set.
   const ready = !!deps
@@ -99,7 +99,7 @@ export function NewLinkScreen() {
               value={amount}
               onChange={setAmount}
               onSubmit={() => canContinue && setPhase("confirm")}
-              error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
+              error={overspent ? `Not enough funds — your balance is $${walletBalance}` : undefined}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -168,7 +168,7 @@ export function NewLinkScreen() {
           {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
           {overspent && (
             <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
-              Not enough funds — your balance is ${boldBalance}
+              Not enough funds — your balance is ${walletBalance}
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>

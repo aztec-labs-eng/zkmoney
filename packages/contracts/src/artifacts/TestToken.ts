@@ -13,6 +13,7 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
         from: AztecAddressLike
 to: AztecAddressLike
 amount: (bigint | number)
+meta: FieldLike[]
       }
     
 
@@ -129,8 +130,8 @@ minter: {
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** transfer(from: struct, to: struct, amount: integer, authwit_nonce: field) */
-    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** transfer(from: struct, to: struct, amount: integer, meta: array, authwit_nonce: field) */
+    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), meta: FieldLike[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
@@ -177,12 +178,22 @@ minter: {
                 "sign": "unsigned",
                 "width": 128
             }
+        },
+        {
+            "name": "meta",
+            "type": {
+                "kind": "array",
+                "length": 7,
+                "type": {
+                    "kind": "field"
+                }
+            }
         }
     ],
     "path": "TestToken::Transfer"
 },
-        eventSelector: EventSelector.fromString("0x70a1894e"),
-        fieldNames: ["from","to","amount"],
+        eventSelector: EventSelector.fromString("0x19d534bf"),
+        fieldNames: ["from","to","amount","meta"],
       }
     };
   }

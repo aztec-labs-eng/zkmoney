@@ -292,14 +292,17 @@ export const ContractServiceProvider = ({
           const address = AztecAddress.fromStringUnsafe(rawAddress)
           // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
           // active, getContractAddress returns the manifest l2Token for
-          // assertedToken/BOLD, which would flag a bogus "changed" against
+          // assertedToken, which would flag a bogus "changed" against
           // an unchanged registry on every launch.
           const currentAddress = await contractService.getRegistryContractAddress(contract)
           if (currentAddress && !currentAddress.equals(address)) {
             contractsChanged.push(contract)
           }
         }
-        const artifactHash = contractData?.artifactHash
+        // This network's stamp only. The flat `artifactHash` records whichever network deployed
+        // last, so comparing against it flags a reset when another network redeployed and misses
+        // one when another network happens to share this artifact.
+        const artifactHash = contractData?.artifactHashByNetwork?.[contractService.getNetwork()]
         if (artifactHash) {
           const currentArtifactHash = await contractService.getArtifactHashForContract(contract)
           if (currentArtifactHash && currentArtifactHash !== artifactHash) {

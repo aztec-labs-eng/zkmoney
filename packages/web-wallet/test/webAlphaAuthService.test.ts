@@ -2,7 +2,7 @@
 import { p256 } from "@noble/curves/p256"
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   bytesToBase64Url,
   type PasskeyAssertRequest,
@@ -152,7 +152,11 @@ describe("WebAlphaAuthService.recoverPasskey", () => {
     const { service, ceremony } = makeService()
     const created = await service.createPasskey("@alice")
     // New service over EMPTY storage — same ceremony (the "synced credential").
-    const fresh = new WebAlphaAuthService({ storage: new MemoryStorage(), rpId: "localhost", ceremony })
+    const fresh = new WebAlphaAuthService({
+      storage: new MemoryStorage(),
+      rpId: "localhost",
+      ceremony,
+    })
     const recovered = await fresh.recoverPasskey()
     expect(recovered.pubkey).toBe(created.pubkey)
     expect(recovered.candidates.first?.toString()).toBe(created.secretKey.toString())
@@ -181,6 +185,28 @@ describe("WebAlphaAuthService key/session management", () => {
     const key = await service.getDerivedKey("pending-store")
     expect(key).toHaveLength(32)
     expect(await service.getDerivedKey("pending-store")).toBe(key)
+  })
+
+  it("concurrent unlock() calls share one passkey ceremony", async () => {
+    const { service, ceremony } = makeService()
+    const created = await service.createPasskey("@alice")
+    await service.recordRecoveryMetadata({
+      credentialId: created.credentialId,
+      l2Address: "0xabc",
+      pubkey: created.pubkey,
+      isMskRoot: true,
+    })
+    service.clear()
+
+    const asserts = vi.spyOn(ceremony, "assert")
+    await Promise.all([service.unlock(), service.unlock(), service.unlock()])
+    expect(asserts).toHaveBeenCalledTimes(1)
+    expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
+
+    // The shared promise is released, so a later lock can unlock again.
+    service.clear()
+    await service.unlock()
+    expect(asserts).toHaveBeenCalledTimes(2)
   })
 
   it("getAuthProvider rebuilds from the persisted MSK-root record after clear()", async () => {

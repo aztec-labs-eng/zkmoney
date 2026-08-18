@@ -64,13 +64,13 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1408,
     l2Gas: 511400,
   },
-  "sponsor[fpc.broadcast_sipa_with_proof]": {
-    daGas: 1632,
-    l2Gas: 513900,
+  "sponsor[sipa_broadcaster.broadcast_sipa]": {
+    daGas: 1600,
+    l2Gas: 497900,
   },
-  "subscribe[account_setup,fpc.broadcast_sipa_with_proof]": {
-    daGas: 2880,
-    l2Gas: 585300,
+  "subscribe[account_setup,sipa_broadcaster.broadcast_sipa]": {
+    daGas: 2848,
+    l2Gas: 569300,
   },
   "subscribe[account_setup,test_token.transfer]": {
     daGas: 6784,

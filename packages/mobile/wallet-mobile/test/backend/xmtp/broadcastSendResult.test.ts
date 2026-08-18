@@ -16,7 +16,7 @@ import {
 const TX_HASH = "0xdeadbeef"
 const RECIPIENT_XMTP = "0xRecipient"
 const SENDER_TAG = "alice"
-const TOKEN = { address: "0xToken", symbol: "BOLD", decimals: 6 }
+const TOKEN = { address: "0xToken", symbol: "DAI", decimals: 6 }
 const NETWORK_ID = "aztec-sandbox"
 
 function makeBaseSendResolved(
@@ -202,10 +202,7 @@ describe("broadcastSendResult", () => {
 
     await flushMicrotasks()
 
-    expect(logger.warn).toHaveBeenCalledWith(
-      "[XmtpBroadcast] unexpected throw:",
-      expect.any(Error),
-    )
+    expect(logger.warn).toHaveBeenCalledWith("[XmtpBroadcast] unexpected throw:", expect.any(Error))
   })
 
   it("defaults the logger to console when none is provided", async () => {

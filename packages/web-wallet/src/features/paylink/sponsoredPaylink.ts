@@ -58,6 +58,8 @@ export interface SponsoredPaylinkDeps {
   tokenService: TokenService
   contractService: ContractService
   teeSigner: TeeSigner
+  /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
+  rollupAddress: string
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -195,10 +197,8 @@ export function failPaylinkRow(queueId: string, error: unknown): void {
 }
 
 /**
- * Predicate for THIS link's create row. The secret alone is NOT unique: the deterministic
- * `(masterSecret, day, n)` key derivation is flavor-blind and the slot-taken check is
- * per-flavor address, so a direct and an email link created the same day share slot 0 —
- * and therefore the secret. The flavor disambiguates.
+ * Predicate for THIS link's create row. Match secret and flavor: flavor is part of the row
+ * identity, and of the key hash, so same-day direct and email links never share a secret.
  */
 function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) {
   return (tx: unknown): boolean => {
@@ -278,11 +278,12 @@ export async function creatorRowFor(fragment: string): Promise<PaylinkTransactio
 function emitPaylinkStage(
   stage: "created" | "claimed",
   flavor: LinkFlavor,
-  initHash: { toBuffer(): Uint8Array },
+  deps: SponsoredPaylinkDeps,
+  taggingPublicKey: { toBuffer(): Uint8Array },
   amount: bigint,
   decimals: number,
 ): void {
-  void paylinkPh(initHash)
+  void paylinkPh({ rollupAddress: deps.rollupAddress, taggingPublicKey })
     .then((ph) =>
       firePaylinkEvent({
         stage,
@@ -329,7 +330,7 @@ export async function createSponsoredLink(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
-  // The escrow address derives from the `(day, n)` nonce, not the deposit params, so a
+  // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds =
     email && EMAIL_CLAIM_WINDOW_OVERRIDE
@@ -384,7 +385,7 @@ export async function createSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("created", flavor, params.initHash, amount, decimals)
+  emitPaylinkStage("created", flavor, deps, params.taggingPublicKey, amount, decimals)
   return link
 }
 
@@ -439,7 +440,7 @@ export async function claimSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("claimed", flavor, params.initHash, params.amount, decimals)
+  emitPaylinkStage("claimed", flavor, deps, params.taggingPublicKey, params.amount, decimals)
 }
 
 /**

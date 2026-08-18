@@ -56,6 +56,7 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
 " OPTIONAL_PARAMS="
+  ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD | a deploy scope that includes claimFpc will fail
 " "${HERE}/fetch-deploy-params.sh"

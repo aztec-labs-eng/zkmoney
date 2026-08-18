@@ -115,8 +115,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     opts: TransferReceiveNotificationProducerOptions,
   ): TransferReceiveNotificationProducer {
     if (!TransferReceiveNotificationProducer.instance) {
-      TransferReceiveNotificationProducer.instance =
-        new TransferReceiveNotificationProducer(opts)
+      TransferReceiveNotificationProducer.instance = new TransferReceiveNotificationProducer(opts)
     }
     return TransferReceiveNotificationProducer.instance
   }

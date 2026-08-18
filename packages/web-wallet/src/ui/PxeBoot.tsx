@@ -1,4 +1,5 @@
 import { useAztecContext, type InitializePXEOptions } from "@obsidion/front-core"
+import { createNode } from "@obsidion/sdk"
 import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
@@ -39,7 +40,13 @@ function bootOnce(initializePXE: (opts: InitializePXEOptions) => Promise<unknown
     let store: Awaited<ReturnType<typeof createPxeStore>> | undefined
     try {
       const config = getConfig()
-      store = await createPxeStore(config.nodeUrl)
+      // An unreachable node rejects here (after the client's built-in retries) and surfaces as a
+      // boot error with a retry, before the OPFS pool lock is taken.
+      const { rollupAddress } = await createNode(
+        config.nodeUrl,
+        config.nodeApiKey,
+      ).getL1ContractAddresses()
+      store = await createPxeStore(rollupAddress.toString())
       await initializePXE({ proverEnabled: config.proverEnabled, store })
       fireEvent("pxe_boot_completed", { duration_ms: elapsed() })
     } catch (e) {

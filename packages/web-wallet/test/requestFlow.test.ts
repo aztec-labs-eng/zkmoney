@@ -24,14 +24,14 @@ function memStorage(): IStorageAdapter {
   }
 }
 
-const TOKEN = { address: "0x" + "1".repeat(64), symbol: "BOLD", decimals: 9 }
+const TOKEN = { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 }
 
 function incomingRow(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
   return {
     id: "req-1",
     contactTag: "alice",
     amount: 25,
-    asset: "BOLD",
+    asset: "DAI",
     direction: "incoming",
     status: "pending",
     createdAt: Date.now(),
@@ -48,7 +48,7 @@ describe("newOutgoingRequest", () => {
     expect(row).toMatchObject({
       contactTag: "alice",
       amount: 25.5,
-      asset: "BOLD",
+      asset: "DAI",
       direction: "outgoing",
       status: "pending",
       kind: "contact",

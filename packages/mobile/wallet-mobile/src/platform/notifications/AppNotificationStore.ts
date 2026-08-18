@@ -90,9 +90,7 @@ function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry
   }
 }
 
-export function toNativeNotificationDTO(
-  entry: AppNotificationEntry,
-): NativeNotificationProjection {
+export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNotificationProjection {
   return {
     id: entry.id,
     title: entry.title,
@@ -148,9 +146,7 @@ export class AppNotificationStore {
     return this.unreadCount() > 0
   }
 
-  async createIfAbsent(
-    input: CreateAppNotificationInput,
-  ): Promise<CreateAppNotificationResult> {
+  async createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
     await this.load()
     const existing = this.store.getByKey(input.id)
     if (existing) {

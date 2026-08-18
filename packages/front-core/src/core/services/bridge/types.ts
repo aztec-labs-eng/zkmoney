@@ -114,7 +114,7 @@ export interface WithdrawalRecord {
    */
   rawAmount?: string
 
-  /** Token ticker for display ("BOLD"). */
+  /** Token ticker for display. */
   tokenSymbol: string
 
   /**

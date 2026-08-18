@@ -26,6 +26,12 @@ interface AbiStructValue {
   fields: { name: string; value: AbiIntegerValue }[]
 }
 
+/** Each entry is `{ name: "<CONST_NAME>", value: <struct> }`. */
+interface AbiGlobalEntry {
+  name: string
+  value: AbiStructValue
+}
+
 function integerField(tag: string, struct: AbiStructValue, name: string): number {
   const field = struct.fields?.find((f) => f.name === name)
   if (field?.value?.kind !== "integer") {
@@ -40,10 +46,10 @@ function integerField(tag: string, struct: AbiStructValue, name: string): number
 function gasGlobal(tag: string): ClaimFpcOverheadGas {
   const outputs = (
     ClaimFPCContractArtifactJson as unknown as {
-      outputs?: { globals?: Record<string, AbiStructValue[]> }
+      outputs?: { globals?: Record<string, AbiGlobalEntry[]> }
     }
   ).outputs
-  const global = outputs?.globals?.[tag]?.[0]
+  const global = outputs?.globals?.[tag]?.[0]?.value
   if (!global) {
     throw new Error(
       `ClaimFPC artifact exports no "${tag}" global — the artifact predates it; ` +

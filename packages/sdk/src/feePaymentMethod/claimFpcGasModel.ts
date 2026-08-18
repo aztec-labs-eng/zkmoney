@@ -12,7 +12,7 @@
  * A private tx is metered purely on countable side effects (nullifiers, note hashes, private-log
  * fields, L2->L1 messages), so a flavor's budget is derivable once its shape is known:
  *
- *   - authorize_intents / entrypoint_setup_intents_only / broadcast_sipa_with_proof emit a FIXED
+ *   - authorize_intents / entrypoint_setup_intents_only / broadcast_sipa emit a FIXED
  *     set of side effects. Their models must match the measured table to the gas (asserted in
  *     claimFpcConfig.ts) and their budgets carry zero headroom.
  *   - transfer / withdraw / paylink deposit spend notes through the token's recursion ladder
@@ -163,10 +163,9 @@ export const accountSetupEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
-/** broadcast_sipa_with_proof: resolution nullifier, SIPANote + delivery log, broadcast tag log.
- * The recursive proof verify is circuit work, not metered gas. Fixed shape. */
+/** SIPABroadcaster.broadcast_sipa: SIPANote + delivery log, broadcast tag log. Fixed shape. */
 export const sipaBroadcastEffects = (): SideEffects => ({
-  nullifiers: 1,
+  nullifiers: 0,
   noteHashes: 1,
   privateLogEmittedLengths: [DELIVERY_LOG_LENGTH, SIPA_BROADCAST_LOG_LENGTH],
   l2ToL1Msgs: 0,

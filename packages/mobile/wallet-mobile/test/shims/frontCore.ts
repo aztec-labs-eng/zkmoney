@@ -185,6 +185,13 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Withdrawal step ladder (pure table + index derivation).
+export {
+  WITHDRAWAL_STEPS,
+  withdrawalStepIndex,
+} from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
+export type { WithdrawalStep } from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
+
 // Shared string/url helpers (pure).
 export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
 export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"
@@ -411,9 +418,30 @@ export class TxLifecycleService {
 
 export function resolveAssetConstants() {
   return {
-    BOLD: { name: "BOLD", symbol: "BOLD", decimals: 18 },
+    DAI: { name: "DAI", symbol: "DAI", decimals: 18 },
     ANY: { name: "Unknown", symbol: "??", decimals: 18 },
   }
+}
+
+// Token identity — mirrors packages/front-core/src/utils/tokenIdentity.ts.
+const WALLET_TOKEN_SYMBOL = "DAI"
+
+export function isWalletTokenSymbol(symbol: string | undefined | null): boolean {
+  return !!symbol && symbol.toUpperCase() === WALLET_TOKEN_SYMBOL
+}
+
+export function selectWalletAsset<T extends { symbol: string; address: string }>(
+  assets: T[] | null | undefined,
+  activeAddress: string | null | undefined,
+): T | null {
+  if (!assets?.length) return null
+  const candidates = assets.filter((a) => isWalletTokenSymbol(a.symbol))
+  if (candidates.length === 0) return null
+  if (activeAddress) {
+    const target = activeAddress.toLowerCase()
+    return candidates.find((a) => a.address.toLowerCase() === target) ?? null
+  }
+  return candidates.length === 1 ? candidates[0]! : null
 }
 
 export function getEstTime(): never {

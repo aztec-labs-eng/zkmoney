@@ -22,7 +22,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
-import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
+import { emptyTransferMeta, EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -637,8 +637,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Keys from `(masterSecret, day, n)` with `n` the first free slot today, so a wiped wallet
-   * re-derives them — and every escrow address — by scanning the nonce space.
+   * Keys from `(masterSecret, day, n, flavor)` with `n` the first free slot today for this flavor,
+   * so a wiped wallet re-derives them — and every escrow address — by scanning the nonce space.
    */
   private async deriveDepositKeys(
     paylinkType: ContractName,
@@ -647,7 +647,7 @@ export class PaylinkService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const day = epochDay(Math.floor(Date.now() / 1000))
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
-      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
+      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, paylinkType)
       const instance = await getContractInstanceFromInstantiationParams(artifact, {
         salt: new Fr(0n),
         publicKeys: keys.publicKeys,
@@ -825,6 +825,7 @@ export class PaylinkService extends ServiceBase {
       const hits = await scanPaylinkEscrows({
         node: this.wallet.node,
         artifact,
+        flavor: paylinkType,
         masterSecret,
         fromDay,
         toDay,
@@ -1027,7 +1028,13 @@ export class PaylinkService extends ServiceBase {
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
-    const pull = token.methods.transfer!(user, instance.address, args.amount, 0)
+    const pull = token.methods.transfer!(
+      user,
+      instance.address,
+      args.amount,
+      emptyTransferMeta(),
+      0,
+    )
     const intentHash = await computeAuthWitMessageHash(
       { caller: instance.address, action: pull },
       { chainId, version },
@@ -1079,7 +1086,7 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -1236,7 +1243,7 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -1351,7 +1358,7 @@ export class PaylinkService extends ServiceBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,

@@ -24,7 +24,7 @@ const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
     recoveryAddress: "0x3",
     l1ChainId: 11155111,
     amount: "0",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "broadcast",
     startTime: 1,
     ...patch,
@@ -47,7 +47,7 @@ describe("isUnfundedSipaDeposit", () => {
   })
 })
 
-const balance = { boldAsset: null as { balance: number } | null, boldBalance: "0.00" }
+const balance = { walletAsset: null as { balance: number } | null, walletBalance: "0.00" }
 let assetsLoaded = true
 let pendingDeposits = false
 
@@ -213,8 +213,8 @@ describe.each([
   beforeEach(async () => {
     assetsLoaded = true
     pendingDeposits = false
-    balance.boldAsset = null
-    balance.boldBalance = "0.00"
+    balance.walletAsset = null
+    balance.walletBalance = "0.00"
     ;({ container, root } = mountHarness(render()))
     await act(async () => {
       root.render(render())
@@ -234,8 +234,8 @@ describe.each([
   })
 
   it("blocks more than the balance, allows up to it", async () => {
-    balance.boldAsset = { balance: 10 }
-    balance.boldBalance = "10.00"
+    balance.walletAsset = { balance: 10 }
+    balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
     await type("10")
@@ -262,8 +262,8 @@ describe("NewLinkScreen — parked deposits", () => {
   beforeEach(async () => {
     assetsLoaded = true
     pendingDeposits = true
-    balance.boldAsset = null
-    balance.boldBalance = "0.00"
+    balance.walletAsset = null
+    balance.walletBalance = "0.00"
     ;({ container, root } = mountHarness(<div />))
     await act(async () => {
       root.render(

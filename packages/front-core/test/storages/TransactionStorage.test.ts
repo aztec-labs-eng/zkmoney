@@ -845,7 +845,13 @@ describe("TransactionStorage", () => {
     it("scrubs paylink + payToEmailSecret on CANCELLED via updateByTxHash (polling path)", async () => {
       const { transactions } = setup()
       stubTracker([
-        { id: "q-cancel2", status: QueueStatus.PENDING, progress: 0, startTime: 1, description: "" },
+        {
+          id: "q-cancel2",
+          status: QueueStatus.PENDING,
+          progress: 0,
+          startTime: 1,
+          description: "",
+        },
       ])
       await transactions.createPaylinkTransaction(
         "q-cancel2",
@@ -934,14 +940,16 @@ describe("TransactionStorage", () => {
   })
 
   describe("incoming-transfer write API", () => {
-    const sampleIncoming = (overrides: Partial<Parameters<TransactionStorage["addIncomingTokenTransaction"]>[0]> = {}) => ({
+    const sampleIncoming = (
+      overrides: Partial<Parameters<TransactionStorage["addIncomingTokenTransaction"]>[0]> = {},
+    ) => ({
       txHash: "0xtx-incoming-1",
       from: "alice",
       senderL2Address: "0xaliceL2",
       to: "self",
       token: sampleToken({
-        name: "Obsidion BOLD",
-        symbol: "BOLD",
+        name: "Obsidion DAI",
+        symbol: "DAI",
         decimals: 6,
         address: "0xtokencontract",
         amount: 5,
@@ -1124,8 +1132,12 @@ describe("TransactionStorage", () => {
     it("collapses case-replayed transfers into a single normalized row", async () => {
       const { transactions, adapter } = setup()
 
-      const first = await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xabcdef1234" }))
-      const replay = await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xABCDEF1234" }))
+      const first = await transactions.addIncomingTokenTransaction(
+        sampleIncoming({ txHash: "0xabcdef1234" }),
+      )
+      const replay = await transactions.addIncomingTokenTransaction(
+        sampleIncoming({ txHash: "0xABCDEF1234" }),
+      )
 
       expect(first.inserted).toBe(true)
       expect(replay.inserted).toBe(false)

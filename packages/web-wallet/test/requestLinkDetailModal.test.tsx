@@ -60,7 +60,7 @@ const request: PaymentRequest = {
   id: FIELD_ID,
   contactTag: "",
   amount: 1250,
-  asset: "BOLD",
+  asset: "DAI",
   direction: "outgoing",
   status: "pending",
   createdAt: NOW,

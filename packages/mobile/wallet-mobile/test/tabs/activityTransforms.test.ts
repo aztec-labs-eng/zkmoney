@@ -22,11 +22,13 @@ vi.mock("expo-clipboard", () => ({
 vi.mock("@obsidion/front-core", async () => {
   // Pull the real (pure) helpers directly; the rest of the module is
   // stubbed to keep the app's load-time deps out of these pure-transform tests.
-  const { depositAmounts } =
-    await import("../../../../front-core/src/core/services/deposits/depositAmounts")
+  const { depositAmounts } = await import(
+    "../../../../front-core/src/core/services/deposits/depositAmounts"
+  )
   const { truncateMiddle } = await import("../../../../front-core/src/utils/shortenAddr")
-  const { PAYLINK_STATUS_LABEL, paylinkStatusFor } =
-    await import("../../../../front-core/src/core/services/paylink/paylinkStatus")
+  const { PAYLINK_STATUS_LABEL, paylinkStatusFor } = await import(
+    "../../../../front-core/src/core/services/paylink/paylinkStatus"
+  )
   return {
     depositAmounts,
     truncateMiddle,
@@ -92,12 +94,12 @@ vi.mock("@obsidion/front-core", async () => {
       row.emailPaymentAction !== "Pay To Email"
         ? { eligible: false, reason: "unavailable" }
         : row.isRefunded
-          ? { eligible: false, reason: "refunded" }
-          : row.isClaimed
-            ? { eligible: false, reason: "claimed" }
-            : row.isMigrated
-              ? { eligible: false, reason: "migrated" }
-              : { eligible: false, reason: "unavailable" },
+        ? { eligible: false, reason: "refunded" }
+        : row.isClaimed
+        ? { eligible: false, reason: "claimed" }
+        : row.isMigrated
+        ? { eligible: false, reason: "migrated" }
+        : { eligible: false, reason: "unavailable" },
     // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
     // time. None of them are invoked by the pure transform functions
     // under test; the stubs just prevent ReferenceError at module
@@ -148,7 +150,7 @@ vi.mock("../../src/platform/bridge", () => ({
       finalizing_l1: "Finalizing on L1...",
       done: "Complete",
       failed: "Failed",
-    })[phase] ?? "Bridge in progress...",
+    }[phase] ?? "Bridge in progress..."),
   buildBridgeTxDetailDTO: vi.fn(),
 }))
 
@@ -229,7 +231,7 @@ describe("transformTransactions counterparty resolution", () => {
       status: "success",
       txHash: overrides.txHash ?? "0xtxhash",
       action: overrides.action,
-      token: { amount: 5, price: 1, symbol: "BOLD" },
+      token: { amount: 5, price: 1, symbol: "DAI" },
       to: overrides.to,
       from: overrides.from,
     } as unknown as Transaction
@@ -321,10 +323,10 @@ describe("transformTransactions counterparty resolution", () => {
   })
 })
 
-const BOLD = {
+const DAI = {
   address: "0x0000000000000000000000000000000000000010",
-  name: "BOLD",
-  symbol: "BOLD",
+  name: "DAI",
+  symbol: "DAI",
   decimals: 6,
   logo: "",
   amount: 1.5,
@@ -339,7 +341,7 @@ function paylinkClaim(overrides: Partial<PaylinkTransaction> = {}): PaylinkTrans
     action: PaylinkActionEnum.CLAIM,
     emailPaymentAction: PaylinkActionEnum.CLAIM,
     flavor: "email",
-    token: BOLD,
+    token: DAI,
     kind: "paylink-claim",
     ...overrides,
   }
@@ -353,7 +355,7 @@ function paylinkRefund(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.CLAIM_BACK,
     emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
     flavor: "email",
-    token: BOLD,
+    token: DAI,
     kind: "paylink-refund",
     ...overrides,
   }
@@ -367,7 +369,7 @@ function paylinkCreate(overrides: Partial<PaylinkTransaction> = {}): PaylinkTran
     action: PaylinkActionEnum.PAY,
     emailPaymentAction: PaylinkActionEnum.PAY,
     flavor: "email",
-    token: BOLD,
+    token: DAI,
     kind: "paylink-create",
     ...overrides,
   }
@@ -574,7 +576,7 @@ describe("transformWithdrawals — activity rows", () => {
       recipient: RECIPIENT,
       recipientProvenance: "saved-recipient",
       amount: "12.5",
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       phase: "l2_mined",
       startTime: NOW,
       ...over,
@@ -644,7 +646,7 @@ describe("transformSipaDeposits — net amount", () => {
     recoveryAddress: "0x0000000000000000000000000000000000000009",
     l1ChainId: 11155111,
     amount: "100",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "funded",
     startTime: NOW,
   } as SIPADepositRecord

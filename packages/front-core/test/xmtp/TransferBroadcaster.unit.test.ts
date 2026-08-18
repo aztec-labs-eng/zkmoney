@@ -2,10 +2,7 @@ import { describe, it, expect } from "vitest"
 import { type AztecSendTransferContent } from "@obsidion/sdk"
 
 import { TransferBroadcaster } from "../../src/xmtp/TransferBroadcaster"
-import type {
-  BroadcastInput,
-  IXmtpSender,
-} from "../../src/xmtp/types"
+import type { BroadcastInput, IXmtpSender } from "../../src/xmtp/types"
 
 const PEER = "0xAbCDef0000000000000000000000000000001234"
 const PEER_LOWER = PEER.toLowerCase()
@@ -18,7 +15,7 @@ function validInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
     senderTag: "alice",
     token: {
       address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-      symbol: "BOLD",
+      symbol: "DAI",
       decimals: 6,
     },
     amountAtomic: "1000000",
@@ -47,10 +44,7 @@ class FakeXmtpSender implements IXmtpSender {
   /** If set, used instead of the default `{ [lower]: true }` response. */
   canMessageImpl?: (addresses: string[]) => Promise<Record<string, boolean>>
   /** If set, used instead of returning a synthetic message id. */
-  sendTransferImpl?: (
-    peerAddress: string,
-    content: AztecSendTransferContent,
-  ) => Promise<string>
+  sendTransferImpl?: (peerAddress: string, content: AztecSendTransferContent) => Promise<string>
 
   async canMessage(addresses: string[]): Promise<Record<string, boolean>> {
     this.canMessageCalls.push({ addresses })
@@ -58,10 +52,7 @@ class FakeXmtpSender implements IXmtpSender {
     return Object.fromEntries(addresses.map((a) => [a.toLowerCase(), true]))
   }
 
-  async sendTransfer(
-    peerAddress: string,
-    content: AztecSendTransferContent,
-  ): Promise<string> {
+  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
     this.sendTransferCalls.push({ peerAddress, content })
     if (this.sendTransferImpl) return this.sendTransferImpl(peerAddress, content)
     return "fake-message-id-1"
@@ -113,9 +104,7 @@ describe("TransferBroadcaster.broadcast — skip paths", () => {
     const fake = new FakeXmtpSender()
     const broadcaster = new TransferBroadcaster(fake)
 
-    const result = await broadcaster.broadcast(
-      validInput({ recipientXmtpAddress: undefined }),
-    )
+    const result = await broadcaster.broadcast(validInput({ recipientXmtpAddress: undefined }))
 
     expect(result).toEqual({ status: "skipped", reason: "no-xmtp-address" })
     expect(fake.canMessageCalls).toHaveLength(0)

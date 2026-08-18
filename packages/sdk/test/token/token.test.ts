@@ -27,6 +27,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
+import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 
 const profile = shouldProfile()
 
@@ -90,8 +91,14 @@ describe("TokenService (AssertedToken)", () => {
     const tokenSymbol = readFieldCompressedString(simResultSymbol.result)
 
     const tokenInfo = await tokenService.fetchTokenInformation()
-    expect(tokenInfo.name).toBe(tokenName)
-    expect(tokenInfo.symbol).toBe(tokenSymbol)
+    // Name and symbol come from the wallet's own identity constant, NOT from the
+    // contract's views — the on-chain values read above are deliberately ignored,
+    // so the deployed token can be named anything without moving the UI.
+    expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
+    expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
+    expect(tokenName).not.toBe(WALLET_TOKEN_SYMBOL)
+    expect(tokenSymbol).not.toBe(WALLET_TOKEN_SYMBOL)
+    // Address and decimals are real reads and must track the deployment.
     expect(tokenInfo.decimals).toBe(tokenDecimals)
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
@@ -182,11 +189,16 @@ describe("TokenService (AssertedToken)", () => {
   })
 
   describe("Additional coverage tests", () => {
-    it("should expose BOLD token info via TokenService.create", async () => {
+    it("reports the wallet's display identity, not the deployed token's name", async () => {
       const tempService = await TokenService.create(wallet, userAccount)
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
-      expect(tokenInfo.name).toBe("BOLD")
+      // The sandbox harness deploys this token under a different on-chain
+      // `name()`, and TokenService deliberately does not read that view — the
+      // wallet's identity comes from its own constant. Leaving the fixture name
+      // alone is what makes this assertion prove the independence.
+      expect(tokenInfo.name).toBe(WALLET_TOKEN_SYMBOL)
+      expect(tokenInfo.symbol).toBe(WALLET_TOKEN_SYMBOL)
       // contractService is wired through TokenService.create — sanity check it's the shared instance.
       expect(contractService).toBeDefined()
       expect(sponsoredFeePaymentMethod).toBeDefined()
@@ -208,7 +220,12 @@ describe("TokenService (AssertedToken)", () => {
       const result = await tokenService.sendToken(
         recipientAccount.getAddress(),
         rawAmount.toString(),
-        { userAccount: deployerAccount, useRawAmount: true, resolveSpendMetadata, resolveDepositSpendMetadata },
+        {
+          userAccount: deployerAccount,
+          useRawAmount: true,
+          resolveSpendMetadata,
+          resolveDepositSpendMetadata,
+        },
       )
       await result.txPromise
 
@@ -254,9 +271,11 @@ describe("TokenService (AssertedToken)", () => {
       ): ContractFunctionInteraction => {
         switch (op.kind) {
           case "transfer":
-            return tokenC.methods.transfer!(op.from, op.to, op.amount, 0).with({
-              capsules,
-            })
+            return tokenC.methods.transfer!(op.from, op.to, op.amount, emptyTransferMeta(), 0).with(
+              {
+                capsules,
+              },
+            )
           case "withdraw":
             return tokenC.methods.withdraw!(
               op.from,
@@ -473,7 +492,10 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        const collected = await collectTokenEffects(
+          tokenContract.address,
+          capture.sim.offchainEffects,
+        )
         expect(collected.deposits).toHaveLength(1)
         expect(collected.deposits[0]!.amount).toBe(depositAmount)
         expect(await tokenService.getBalance(recipientAccount)).toBe(toBefore + spend)
@@ -500,7 +522,10 @@ describe("TokenService (AssertedToken)", () => {
           deployerAccount,
         )
 
-        const collected = await collectTokenEffects(tokenContract.address, capture.sim.offchainEffects)
+        const collected = await collectTokenEffects(
+          tokenContract.address,
+          capture.sim.offchainEffects,
+        )
         expect(collected.deposits).toHaveLength(1)
         expect(collected.deposits[0]!.amount).toBe(depositAmount)
         expect(await tokenService.getBalance(deployerAccount)).toBe(depositAmount - spend)

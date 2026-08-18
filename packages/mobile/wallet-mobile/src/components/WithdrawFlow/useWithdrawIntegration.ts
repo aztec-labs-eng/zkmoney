@@ -15,6 +15,7 @@
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { useRouter } from "expo-router"
@@ -49,7 +50,7 @@ const WALLETCONNECT_ROW_ID = "walletconnect"
 export type WithdrawTxStatus = "pending" | "completed" | "failed"
 
 export interface UseWithdrawIntegrationOptions {
-  /** Current L2 balance in token units (BOLD). Passed through to the amount screen. */
+  /** Current L2 balance in token units. Passed through to the amount screen. */
   balance: number
   /**
    * expo-router path to route the external-wallet deep-link return back to (the
@@ -421,7 +422,7 @@ export function useWithdrawIntegration(
         recipient: checksummed,
         recipientAlias: alias || undefined,
         recipientProvenance: event.nativeEvent.provenance,
-        tokenSymbol: "BOLD",
+        tokenSymbol: WALLET_TOKEN_SYMBOL,
       })
       // Persist the named recipient so it appears under "Recent" next time
       // (the recentWithdrawWallets memo reads these l1WalletContacts). Only

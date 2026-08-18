@@ -388,9 +388,11 @@ export class ContractService {
             }
           }
 
-          // Prefer this network's stamp; the flat field carries whichever network deployed last.
-          const artifactHash =
-            contractData.artifactHashByNetwork?.[this.network] ?? contractData.artifactHash
+          // This network's stamp only. A hash describes a DEPLOYMENT, not the contract, so the
+          // flat field — whichever network deployed last — is evidence about someone else's
+          // chain. Absent means no evidence, which reads as "changed" downstream; that is the
+          // safe direction, where trusting the flat value can make a stale deployment look current.
+          const artifactHash = contractData.artifactHashByNetwork?.[this.network]
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
           }
@@ -525,7 +527,7 @@ export class ContractService {
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     await this.loadContractsIfNeeded()
 
-    // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
+    // Oxide-owned contracts (assertedToken → manifest l2Token) are
     // overlaid at read time; storage keeps the raw registry value (it is the
     // pre-overlay comparison anchor — see getRegistryContractAddress).
     const overlay = await this.oxideOverlayAddress(contract)

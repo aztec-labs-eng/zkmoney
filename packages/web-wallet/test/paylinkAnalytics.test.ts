@@ -1,9 +1,15 @@
 /**
- * Paylink lifecycle analytics: on-device amount bucketing, domain-separated initHash hashing,
- * the consent-gated /paylink-events emitter, and the consent disclosure copy.
+ * Paylink lifecycle analytics: on-device amount bucketing, the domain-separated tagging-key join
+ * hash, the consent-gated /paylink-events emitter, and the consent disclosure copy.
+ *
+ * The tagging key crosses the wire inside the link fragment as its 64-byte point encoding; the
+ * sdk's paylinkInlineCodec test proves that framing round-trips. Here the claimant side is modeled
+ * as `Point.fromBuffer(toBuffer())` — the exact reconstruction call the codec's decode path makes.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { Buffer } from "buffer"
+import { Point } from "@aztec/foundation/curves/grumpkin"
 import {
   amountBucket,
   ANALYTICS_CONSENT_COPY,
@@ -43,24 +49,68 @@ describe("amountBucket", () => {
   })
 })
 
+const ROLLUP = "0x" + "ab".repeat(20)
+const OTHER_ROLLUP = "0x" + "cd".repeat(20)
+
+// paylinkPh treats the key as opaque 64 bytes, and Point.fromBuffer is a plain 2×Fr read (no
+// curve check — same as the codec's decode), so fixed canonical field bytes suffice. Point.random
+// needs the bb.js WASM runtime, which this suite doesn't boot.
+const pointFromSeed = (seed: number) => Point.fromBuffer(Buffer.alloc(64, seed))
+const KEY = pointFromSeed(0x11)
+const OTHER_KEY = pointFromSeed(0x22)
+
 describe("paylinkPh", () => {
-  const frLike = (fill: number) => ({ toBuffer: () => new Uint8Array(32).fill(fill) })
-
-  it("is deterministic and 64 hex chars", async () => {
-    const a = await paylinkPh(frLike(7))
-    const b = await paylinkPh(frLike(7))
-    expect(a).toBe(b)
-    expect(a).toMatch(/^[0-9a-f]{64}$/)
+  it("matches between the creator's key and the claimant's decoded copy", async () => {
+    const decoded = Point.fromBuffer(Buffer.from(KEY.toBuffer()))
+    const created = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    const claimed = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: decoded })
+    expect(claimed).toBe(created)
+    expect(created).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it("differs for different initHash", async () => {
-    expect(await paylinkPh(frLike(1))).not.toBe(await paylinkPh(frLike(2)))
+  // Distinct keys are what separates one link from another, flavors included: flavor is an input
+  // to the deterministic derivation, so a direct and an email link never share a tagging key
+  // (pinned by the sdk's paylinkKeys test).
+  it("differs across tagging keys", async () => {
+    const a = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    const b = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: OTHER_KEY })
+    expect(a).not.toBe(b)
   })
 
-  it("is domain-separated from a bare SHA-256 of the initHash bytes", async () => {
-    const bare = await crypto.subtle.digest("SHA-256", new Uint8Array(32).fill(7))
+  it("separates networks for one tagging key", async () => {
+    const a = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    const b = await paylinkPh({ rollupAddress: OTHER_ROLLUP, taggingPublicKey: KEY })
+    expect(a).not.toBe(b)
+    // Address parsing canonicalizes case, so a checksummed and a lowercase spelling still join.
+    const mixed = await paylinkPh({ rollupAddress: "0x" + "AB".repeat(20), taggingPublicKey: KEY })
+    expect(mixed).toBe(a)
+  })
+
+  it("takes no initHash input — links differing only there hash identically", async () => {
+    // The derivation's whole input set: rollup address and tagging key. Two links sharing those
+    // but differing in initHash (always zero on initializerless paylinks anyway) can't produce
+    // different hashes because nothing else enters the digest.
+    const ph = () => paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    expect(await ph()).toBe(await ph())
+  })
+
+  it("is domain-separated from a bare SHA-256 of the same payload bytes", async () => {
+    const bytes = new Uint8Array(20 + 64)
+    for (let i = 0; i < 20; i++) bytes[i] = parseInt(ROLLUP.slice(2 + 2 * i, 4 + 2 * i), 16)
+    bytes.set(KEY.toBuffer(), 20)
+    const bare = await crypto.subtle.digest("SHA-256", bytes)
     const bareHex = [...new Uint8Array(bare)].map((b) => b.toString(16).padStart(2, "0")).join("")
-    expect(await paylinkPh(frLike(7))).not.toBe(bareHex)
+    const domained = await paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    expect(domained).not.toBe(bareHex)
+  })
+
+  it("fails closed on malformed inputs", async () => {
+    const good = { rollupAddress: ROLLUP, taggingPublicKey: KEY }
+    await expect(paylinkPh({ ...good, rollupAddress: "not-an-address" })).rejects.toThrow()
+    await expect(paylinkPh({ ...good, rollupAddress: "0x" + "ab".repeat(19) })).rejects.toThrow()
+    await expect(
+      paylinkPh({ ...good, taggingPublicKey: { toBuffer: () => new Uint8Array(32) } }),
+    ).rejects.toThrow()
   })
 })
 
@@ -120,6 +170,24 @@ describe("firePaylinkEvent", () => {
     expect(body.flavor).toBe("direct")
     expect(body.amount_bucket).toBe("<10")
     expect(body.paylink_ph).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it("sends only the hash — never the tagging key or rollup address", async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetchSpy)
+    vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
+    vi.resetModules()
+    const a = await import("../src/lib/analytics")
+    a.bindAnalyticsConsent(() => true)
+
+    const ph = await a.paylinkPh({ rollupAddress: ROLLUP, taggingPublicKey: KEY })
+    a.firePaylinkEvent({ stage: "created", flavor: "direct", amount_bucket: "<10", paylink_ph: ph })
+
+    const [, init] = fetchSpy.mock.calls[0]
+    const wire = (init.body as string).toLowerCase()
+    expect(wire).not.toContain(Buffer.from(KEY.toBuffer()).toString("hex"))
+    expect(wire).not.toContain(ROLLUP.slice(2))
+    expect(wire).toContain(ph)
   })
 
   it("never throws or leaves an unhandled rejection", async () => {

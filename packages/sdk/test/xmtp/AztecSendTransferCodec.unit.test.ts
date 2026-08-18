@@ -14,7 +14,7 @@ function validContent(overrides: Partial<AztecSendTransferContent> = {}): AztecS
   return {
     senderTag: "alice",
     token: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     amount: "1000000",
     decimals: 6,
     memo: "thanks",
@@ -39,7 +39,7 @@ describe("AztecSendTransferCodec.encode / decode", () => {
     const encoded = CODEC.encode(content)
     expect(encoded.type).toBe(AztecSendTransferContentTypeId)
     expect(encoded.content).toBeInstanceOf(Uint8Array)
-    expect(encoded.fallback).toMatch(/BOLD/)
+    expect(encoded.fallback).toMatch(/DAI/)
 
     const decoded = CODEC.decode(encoded)
     expect(decoded).toEqual(content)
@@ -173,32 +173,30 @@ describe("AztecSendTransferCodec.decode error paths", () => {
 describe("AztecSendTransferCodec.fallback", () => {
   it("formats whole-token amounts correctly (decimals = 6, amount = 1000000)", () => {
     expect(CODEC.fallback(validContent({ amount: "1000000", decimals: 6 }))).toBe(
-      "Sent 1 BOLD on Aztec",
+      "Sent 1 DAI on Aztec",
     )
   })
 
   it("formats fractional amounts correctly", () => {
     expect(CODEC.fallback(validContent({ amount: "1234567", decimals: 6 }))).toBe(
-      "Sent 1.234567 BOLD on Aztec",
+      "Sent 1.234567 DAI on Aztec",
     )
   })
 
   it("strips trailing zeros from the fractional portion", () => {
     expect(CODEC.fallback(validContent({ amount: "1500000", decimals: 6 }))).toBe(
-      "Sent 1.5 BOLD on Aztec",
+      "Sent 1.5 DAI on Aztec",
     )
   })
 
   it("formats sub-unit amounts correctly (< 1 whole token)", () => {
     expect(CODEC.fallback(validContent({ amount: "500", decimals: 6 }))).toBe(
-      "Sent 0.0005 BOLD on Aztec",
+      "Sent 0.0005 DAI on Aztec",
     )
   })
 
   it("handles decimals = 0", () => {
-    expect(CODEC.fallback(validContent({ amount: "42", decimals: 0 }))).toBe(
-      "Sent 42 BOLD on Aztec",
-    )
+    expect(CODEC.fallback(validContent({ amount: "42", decimals: 0 }))).toBe("Sent 42 DAI on Aztec")
   })
 
   it("falls back to 'tokens' when no tokenSymbol is provided", () => {
@@ -216,9 +214,7 @@ describe("AztecSendTransferCodec.shouldPush", () => {
 
 describe("AztecSendTransferCodec.encode validation", () => {
   it("rejects an invalid content at encode time rather than silently corrupting", () => {
-    expect(() =>
-      CODEC.encode(validContent({ amount: "not-a-number" as string })),
-    ).toThrowError()
+    expect(() => CODEC.encode(validContent({ amount: "not-a-number" as string }))).toThrowError()
   })
 
   it("rejects an amount with a leading minus sign", () => {

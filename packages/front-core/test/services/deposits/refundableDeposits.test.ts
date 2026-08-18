@@ -16,7 +16,7 @@ function makeRecord(patch: Partial<SIPADepositRecord>): SIPADepositRecord {
     recoveryAddress: "0x3333333333333333333333333333333333333333",
     l1ChainId: 31337,
     amount: "100",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "pendingClaim",
     startTime: 0,
     ...patch,
@@ -49,7 +49,10 @@ describe("enumerateRefundableDeposits", () => {
         phase: "pendingClaim",
         sweepTxHash: "0xswept" as any,
       }),
-      makeRecord({ sipaAddress: "0x9999999999999999999999999999999999999999", phase: "recoverable" }),
+      makeRecord({
+        sipaAddress: "0x9999999999999999999999999999999999999999",
+        phase: "recoverable",
+      }),
     ]
     const l1 = makeL1Reads({
       [sipa]: [{ index: 7n, amount: 690n, txHash: "0xswept" }],

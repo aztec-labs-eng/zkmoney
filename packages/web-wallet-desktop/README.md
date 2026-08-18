@@ -73,8 +73,8 @@ npm run dist:mac|dist:win|dist:linux          # installers (signing: see Securit
 `.env.production`, same build order, same grep guard that the baked values actually reached the
 bundle. Like web-wallet itself, the committed defaults are the local-sandbox values and a
 deployment/packaging pipeline is expected to supply the real tier — for testnet that pipeline must
-also point `config/default.json` at the tier (`hostname` = the passkey RP origin, `proxies` →
-`/svc/enclave` = the oxide TEE ELB from `packages/web-wallet/vercel.json`) before packaging, since
+also point `config/default.json` at the tier (`hostname` = the passkey RP origin, and drop the
+`/svc/enclave` proxy — a tier wallet dials the manifest's own `enclaveUrl`) before packaging, since
 `default.json` ships inside the app. The desktop deliberately ships without Predicate screening — no
 `VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer enforces its policy at sweep
 time regardless of sender.
@@ -124,20 +124,22 @@ degrade in two ways:
   var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json`
   in the app's user-data dir > the baked/config default. The L1 and node values are injected into
   the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
-  of the baked env — so a packaged app retargets with no rebuild; the enclave value retargets the
-  `/svc/enclave` proxy live (transport only — the TEE must still pass attestation). Only
-  non-trust-anchor endpoints are exposed: the registry and oxide-manifest URLs stay non-editable
-  until those documents are signed. A "Reset all to defaults" button clears every override. Users
-  edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
-  this package, not the wallet bundle, so it works even when the wallet can't boot). Reachable four
-  ways — the app opens it automatically when the startup probe finds the effective L1 RPC
-  unresponsive, via the platform entry point ("Endpoint Settings…" on the macOS Dock menu; a tray
-  icon in the Windows/Linux notification area — either opens a second Chrome window, safe alongside
-  the wallet since the page never touches the PXE lock), via the `--settings` CLI flag
-  (`open -a "zk.money Desktop" --args --settings`), or by navigating there. Mutations are gated by a
-  per-boot token so wallet-origin scripts can't rewrite endpoints. Endpoints are read at wallet
-  launch, so "Save & relaunch wallet" restarts the Chrome window to apply them; "Reset all to
-  defaults" only clears the form fields — nothing changes until Save & relaunch.
+  of the baked env — so a packaged app retargets with no rebuild. The enclave value takes whichever
+  transport the build uses: it rewrites the `/svc/enclave` proxy target live where one is configured
+  (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is
+  transport only — the TEE must still pass attestation. Only non-trust-anchor endpoints are exposed:
+  the registry and oxide-manifest URLs stay non-editable until those documents are signed. A "Reset
+  all to defaults" button clears every override. Users edit them on the **settings page** at
+  `/desktop-settings`: served by the local server (part of this package, not the wallet bundle, so
+  it works even when the wallet can't boot). Reachable four ways — the app opens it automatically
+  when the startup probe finds the effective L1 RPC unresponsive, via the platform entry point
+  ("Endpoint Settings…" on the macOS Dock menu; a tray icon in the Windows/Linux notification area —
+  either opens a second Chrome window, safe alongside the wallet since the page never touches the
+  PXE lock), via the `--settings` CLI flag (`open -a "zk.money Desktop" --args --settings`), or by
+  navigating there. Mutations are gated by a per-boot token so wallet-origin scripts can't rewrite
+  endpoints. Endpoints are read at wallet launch, so "Save & relaunch wallet" restarts the Chrome
+  window to apply them; "Reset all to defaults" only clears the form fields — nothing changes until
+  Save & relaunch.
 - **Address registry — bundled snapshot fallback, no user action.** `build-web.sh` snapshots the
   registry document into `registry-snapshot/` at bundle time, wallet registry reads are routed
   through the local `/svc/registry` proxy, and when the live registry is unreachable (network error
@@ -195,11 +197,11 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
-`WEB_WALLET_PASSKEY_RP_ID`, enclave target parsed from web-wallet's `vercel.json`), and attaches
-them — plus a `SHA256SUMS` file and electron-updater's `latest*.yml` metadata — to a draft GitHub
-release. Trigger: push a `desktop-v*` tag (the suffix becomes the installer version), or
-`workflow_dispatch` for artifacts without a release. **Currently disabled**: it no-ops until the
-repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+`WEB_WALLET_PASSKEY_RP_ID`, no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
+electron-updater's `latest*.yml` metadata — to a draft GitHub release. Trigger: push a `desktop-v*`
+tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a
+release. **Currently disabled**: it no-ops until the repo variable
+`WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
 
 **GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
 either from the releases page directly or through the download page's stable permalinks

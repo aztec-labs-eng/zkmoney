@@ -1,10 +1,7 @@
 import type { TxReceiptLike } from "../../src/core/services/transactions/nodeLike"
 import type { UpsertHintInput } from "../../src/core/services/transactions/types"
 import type { TokenTransaction } from "../../src/types/transactions"
-import type {
-  NewIncomingTokenTx,
-  TransferEventClaimsEnvelope,
-} from "../../src/xmtp/receiverTypes"
+import type { NewIncomingTokenTx, TransferEventClaimsEnvelope } from "../../src/xmtp/receiverTypes"
 
 export function makeXmtpReceiveClaims(
   overrides: Partial<TransferEventClaimsEnvelope> = {},
@@ -31,7 +28,7 @@ export function makePendingHintInput(overrides: Partial<UpsertHintInput> = {}): 
     memo: "thx",
     receivedAt: 1_000,
     tokenAddress: "0xcontract",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     tokenDecimals: 6,
     ...overrides,
   }
