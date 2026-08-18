@@ -40,7 +40,7 @@ and the oxide profile; everything else overrides a default.
 | `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | per-network profile                  | overrides the resolved oxide profile                                                                                                                                                                                               |
 | `VITE_ACCOUNT_SERVICE_URL`                                   | `/svc/account`                       | vite proxy; 5060 is a browser-restricted port                                                                                                                                                                                      |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
-| `VITE_ENCLAVE_URL`                                           | `/svc/enclave`                       | empty dials the manifest's `enclaveUrl` directly                                                                                                                                                                                   |
+| `VITE_ENCLAVE_URL`                                           | manifest's `enclaveUrl`              | sandbox defaults to the `/svc/enclave` proxy (its mock TEE is CORS-free); set it explicitly for any other tier whose enclave serves no CORS                                                                                         |
 | `VITE_PROVER_ENABLED`                                        | `true`                               | `false` only where the sequencer accepts unproven txs                                                                                                                                                                              |
 | `VITE_PREDICATE_API_KEY` / `_VERIFICATION_HASH` / `_CHAIN`   | unset (screening off)                | Predicate L1 address screening — all three or none (a partial set throws); must match the policy oxide's relayer enforces                                                                                                          |
 | `VITE_PREDICATE_BASE_URL`                                    | `/svc/predicate`                     | Predicate sends no CORS headers, so the default is the same-origin proxy: vite's (dev/preview, target via `PREDICATE_TARGET`, default their production tier — it serves every chain and is where our keys are issued) or the `vercel.json` rewrite (deployed) |
@@ -88,14 +88,13 @@ Build/output settings are pinned in [vercel.json](./vercel.json), not the dashbo
 `pnpm build`, `dist/`, empty install command (CI installs at the repo root first). It also serves
 the things the static host must add — COOP/COEP headers (`crossOriginIsolated` → `SharedArrayBuffer`
 → multithreaded bb.js proving; dev/preview get the same pair from `vite.config.ts`), the SPA
-fallback rewrite for client-side routes, and the `/svc/enclave` + `/svc/predicate` proxies.
+fallback rewrite for client-side routes, and the `/svc/predicate` proxy.
 
-Those proxies exist because the oxide manifest's `enclaveUrl` is a bare-IP **`http://`** origin,
-which an HTTPS page may not fetch, and Predicate's API sends no CORS headers at all: the rewrites
-make both same-origin, and they must stay ordered ahead of the SPA catch-all or the fallback
-swallows them. The Predicate rewrite is deliberately a single path (`/v2/attestation`) so the app
-origin never becomes an open proxy to their API. Destinations are literals — Vercel rewrites cannot
-read env vars — so a repo change moves them: the enclave one whenever oxide rolls the TEE host.
+That proxy exists because Predicate's API sends no CORS headers at all: the rewrite makes it
+same-origin, and it must stay ordered ahead of the SPA catch-all or the fallback swallows it.
+The rewrite is deliberately a single path (`/v2/attestation`) so the app
+origin never becomes an open proxy to their API. Its destination is a literal — Vercel rewrites
+cannot read env vars — so retargeting a tier takes a repo change.
 (Predicate's production API serves every chain, Sepolia included, so its rewrite never changes at
 network cutover — only `VITE_PREDICATE_CHAIN` and the policy do.) Everything else the wallet talks to is HTTPS
 and CORS-open (`addresses.*.zk.money` and the Aztec node send `*`, account-service reflects the
@@ -182,8 +181,8 @@ git and the run logs, never from anyone who loads the app. Use keys that are ori
 cheap to rotate; keyless public endpoints work too.
 
 `VITE_ADDRESS_REGISTRY_URL`, `VITE_ENCLAVE_URL`, `VITE_OXIDE_*` and `VITE_ACCOUNT_SERVICE_TEST_MODE`
-are deliberately unset: the testnet oxide profile already points at `staging.json`, the enclave
-wants the `/svc/enclave` proxy, and test mode fails closed off sandbox.
+are deliberately unset: the testnet oxide profile already points at `staging.json`, the enclave is
+dialed at the manifest's own `enclaveUrl`, and test mode fails closed off sandbox.
 
 Only the **production** alias can onboard. `rpId` has to equal the origin's host, so a preview's
 per-deployment hostname fails WebAuthn — and account-service holds exactly ONE

@@ -87,8 +87,7 @@ function createAppServices() {
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
-    // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
-    // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
+    // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
       // every loadAssets short-circuits to an empty asset list — no balance.
