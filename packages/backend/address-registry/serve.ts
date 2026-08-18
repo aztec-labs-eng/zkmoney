@@ -32,6 +32,18 @@ function serve() {
     res.type("application/json").send(readFileSync(manifestPath, "utf8"))
   })
 
+  app.get("/oxide/sandbox.historic.json", (_req, res) => {
+    const historicPath = process.env.OXIDE_SANDBOX_HISTORIC_MANIFEST_PATH || "sandbox.historic.json"
+    if (!existsSync(historicPath)) {
+      res.status(404).json({
+        ok: false,
+        error: `sandbox historic oxide manifest not found at ${historicPath}`,
+      })
+      return
+    }
+    res.type("application/json").send(readFileSync(historicPath, "utf8"))
+  })
+
   app.get("/addresses/latest.json", (_req, res) => {
     res.json({ version: CONTRACT_SERVICE_VERSION })
   })
