@@ -40,7 +40,7 @@ function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unk
         },
         contracts: {
           accountFactory: { address: FACTORY },
-          alphaAccount: { address: F32(2), classId: F32(102) },
+          alphaAccount: { classId: F32(102) },
           oidcKeyRegistry: { address: F32(3), classId: F32(103) },
           sponsorFPC: { address: F32(4), classId: F32(104) },
         },

@@ -68,10 +68,12 @@ const contractName = z
  * One entry per contract the wallet needs to know about, on either layer.
  *
  * On L2, `classId` is required and `address` is not: a contract can have a class without a
- * single deployed instance (paylinks are deployed per link, alphaAccount per user), but an entry with no
- * class is an entry the wallet cannot verify. On L1 the reverse holds — there is no class to
- * verify, only a deployed address — so the two shapes are separate rather than one shape with
- * everything optional, which would let an L2 entry omit its class and still validate.
+ * single deployed instance (paylinks are deployed per link, alphaAccount per user), but an entry
+ * with no class is an entry the wallet cannot verify. For the per-instance names themselves the
+ * document check goes further and rejects an address outright (PER_INSTANCE_CONTRACTS). On L1
+ * the reverse holds — there is no class to verify, only a deployed address — so the two shapes
+ * are separate rather than one shape with everything optional, which would let an L2 entry omit
+ * its class and still validate.
  *
  * The address widths tell them apart on their own: 20 bytes is L1, 32 is L2.
  *
@@ -96,6 +98,14 @@ const l2ContractEntry = z.strictObject({
 })
 
 const contractEntry = z.union([l1ContractEntry, l2ContractEntry])
+
+/**
+ * Contracts with no fleet-wide deployment: every link derives its own escrow and every user their
+ * own account from the class, client-side. An address row on one is a category error — there is no
+ * instance it could truthfully name, and a consumer could resolve and act on it — so the document
+ * check rejects it outright.
+ */
+export const PER_INSTANCE_CONTRACTS = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>
 export type ConfigL1ContractEntry = z.infer<typeof l1ContractEntry>
@@ -280,6 +290,21 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         input: version.contracts,
         path: ["versions", id, "contracts"],
       })
+    }
+    // Per-instance rows are class-only; either union branch can smuggle an address in, so the
+    // check reads the parsed entry rather than trusting the branch it landed on.
+    for (const name of PER_INSTANCE_CONTRACTS) {
+      const entry = version.contracts[name]
+      if (entry && "address" in entry && entry.address !== undefined) {
+        ctx.issues.push({
+          code: "custom",
+          message:
+            `version "${id}" states an address for "${name}" — a per-instance contract is ` +
+            `derived from its class per link or per user and carries no fleet-wide address`,
+          input: entry,
+          path: ["versions", id, "contracts", name, "address"],
+        })
+      }
     }
     // Obsidion deploys the account factory on every tier and a wallet cannot onboard without it,
     // so its absence is a broken document rather than a version that predates it. The entry shapes
