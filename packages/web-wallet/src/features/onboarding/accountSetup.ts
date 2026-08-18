@@ -71,11 +71,12 @@ export async function claimSponsorContext(
   deps: ClaimSponsorDeps,
   opts: { register?: boolean } = {},
 ): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
-    deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
-  ])
+  const { policy, fpcAddress } = await loadClaimFpcPolicy(deps.contractService)
   const address = fpcAddress!
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.claimFpc,
+    address,
+  )
   const fpcArtifact = opts.register
     ? await registerSponsorFpc(deps.wallet, { fpcAddress: address, fpcArtifact: artifact, policy })
     : artifact

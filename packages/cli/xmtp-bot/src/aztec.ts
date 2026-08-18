@@ -112,7 +112,10 @@ async function resolveFeePaymentMethod(
   const ourFpc = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (ourFpc) {
     try {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.sponsorFPC,
+        ourFpc,
+      )
       const instance = await backend.node.getContract(ourFpc)
       if (instance) {
         await backend.pxe.registerContractClass(artifact)

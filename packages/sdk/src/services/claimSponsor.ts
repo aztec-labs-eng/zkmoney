@@ -119,6 +119,7 @@ export async function buildAccountBatchCall(
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
+    user,
   )
   const methods = Contract.at(user, accountArtifact, wallet).methods
   const interaction = setupPubkey

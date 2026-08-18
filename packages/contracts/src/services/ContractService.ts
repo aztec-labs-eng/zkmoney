@@ -63,6 +63,8 @@ function sameOxideProfile(a: OxideEnvProfile | null, b: OxideEnvProfile | null):
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
+  /** Test-injected artifact substitutions (overrideArtifact); consulted on every resolution path. */
+  private artifactOverrides = new Map<ContractName, ContractArtifact>()
   private node: AztecNode
   private pxe: PXE
   private network: Network
@@ -668,8 +670,8 @@ export class ContractService {
         throw new Error(`No address found for contract ${contract}`)
       }
 
-      // Get the artifact
-      const artifact = await this.getArtifactForContract(contract)
+      // Get the artifact, anchored on the address just resolved so the pair is one generation's.
+      const artifact = await this.getArtifactForContract(contract, contractAddress)
 
       // Create the contract instance
       return Contract.at(contractAddress, artifact, account) as unknown as ContractBase
@@ -759,6 +761,9 @@ export class ContractService {
   private async tryGetArtifactFromPXE(
     address: AztecAddress,
   ): Promise<ContractArtifact | undefined> {
+    // No PXE reads as "PXE does not know the instance" — the probe-first anchored order must not
+    // break services constructed without one.
+    if (!this.pxe) return undefined
     const contractInstance = await this.getContractInstanceFromPXE(address)
     if (!contractInstance) return undefined
     return this.pxe.getContractArtifact(contractInstance.originalContractClassId)
@@ -766,8 +771,9 @@ export class ContractService {
 
   /**
    * Core artifact resolution - handles both name-based and address-based lookups.
-   * Priority: 1) Hardcoded artifacts, 2) PXE cache. Resolution is local only;
-   * exhausting both is a hard failure.
+   * Priority: overrides, then — with an explicit address — the PXE probe at that address before
+   * the bundled artifact; name-only resolution keeps bundle-first. Resolution is local only;
+   * exhausting every source is a hard failure.
    */
   private async fetchArtifact(options: {
     contractName?: ContractName
@@ -789,16 +795,30 @@ export class ContractService {
       }
     }
 
-    // 2. Hardcoded artifacts (requires contract name)
+    // 2. An explicit override outranks every source — it exists to substitute the artifact.
+    if (resolvedName) {
+      const override = this.artifactOverrides.get(resolvedName)
+      if (override) return override
+    }
+
+    // 3. An explicit address asks for the INSTANCE's artifact, so the PXE probe outranks the
+    //    bundle: mid-transition the bundle is already the incoming class while the instance
+    //    still runs the outgoing one. (Our register paths write class and instance together, so
+    //    a PXE instance whose artifact is absent is not a state this codebase produces.)
+    if (address) {
+      const pxeArtifact = await this.tryGetArtifactFromPXE(address)
+      if (pxeArtifact) return pxeArtifact
+    }
+
+    // 4. Hardcoded artifacts (requires contract name)
     if (this.options.useHardcodedArtifact && resolvedName) {
       const artifact = await getHardcodedArtifact(resolvedName, this.options)
       if (artifact) return artifact
     }
 
-    // 3. Try PXE cache (requires address)
-    const resolvedAddress =
-      address ?? (resolvedName ? await this.getContractAddress(resolvedName) : undefined)
-    if (resolvedAddress) {
+    // 5. PXE by the name-derived address (the explicit-address case was probed above)
+    const resolvedAddress = resolvedName ? await this.getContractAddress(resolvedName) : undefined
+    if (!address && resolvedAddress) {
       const pxeArtifact = await this.tryGetArtifactFromPXE(resolvedAddress)
       if (pxeArtifact) return pxeArtifact
     }
@@ -815,13 +835,30 @@ export class ContractService {
     }
 
     throw new Error(
-      `Cannot resolve artifact for address ${resolvedAddress?.toString() ?? "(none provided)"}: ` +
+      `Cannot resolve artifact for address ${(address ?? resolvedAddress)?.toString() ?? "(none provided)"}: ` +
         `it maps to no known contract name, so no bundled artifact applies, and it is not in the ` +
         `PXE cache. Pass a contract name, or register the contract first.`,
     )
   }
 
-  public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
+  /**
+   * `knownAddress` anchors the PXE-cache probe when the caller already resolved one. Without it
+   * the fetch re-reads the address map, and a config applied in between pairs the caller's name
+   * with the new generation's address.
+   *
+   * An anchored fetch bypasses the shared cache in both directions: the cache holds only
+   * name-derived artifacts of the current generation (applyConfig evicts moved names), and a
+   * caller holding a pre-commit address must neither read a successor generation's artifact nor
+   * write its own stale one where successor readers would share it.
+   */
+  public async getArtifactForContract(
+    contract: ContractName,
+    knownAddress?: AztecAddress,
+  ): Promise<ContractArtifact> {
+    if (knownAddress) {
+      return this.fetchArtifact({ contractName: contract, address: knownAddress })
+    }
+
     // Check if already cached
     const cached = this.storage.getArtifactCache().get(contract)
     if (cached) return cached
@@ -830,8 +867,12 @@ export class ContractService {
     const promise = this.fetchArtifact({ contractName: contract })
     this.storage.setArtifactCache(contract, promise)
 
-    // Clear cache on failure so retry is possible
-    promise.catch(() => this.storage.getArtifactCache().delete(contract))
+    // Clear cache on failure so retry is possible — only if the entry is still this promise,
+    // so a late rejection cannot evict a successor's in-flight fetch.
+    promise.catch(() => {
+      const cache = this.storage.getArtifactCache()
+      if (cache.get(contract) === promise) cache.delete(contract)
+    })
 
     return promise
   }
@@ -841,6 +882,7 @@ export class ContractService {
    * patching and recompiling a contract with hardcoded addresses.
    */
   public overrideArtifact(contract: ContractName, artifact: ContractArtifact): void {
+    this.artifactOverrides.set(contract, artifact)
     this.storage.setArtifactCache(contract, Promise.resolve(artifact))
   }
 
@@ -851,8 +893,10 @@ export class ContractService {
       : await this.storage.getContractAddressMap()
     for (const [name, addr] of contractAddressMap.entries()) {
       if (addr.equals(address)) {
-        // Delegate to name-based method (which has its own cache)
-        return this.getArtifactForContract(name)
+        // Delegate to the name-based method, keeping the caller's address paired with the name
+        // it matched — one generation's pair, never re-derived. Anchored fetches bypass the
+        // name cache, so reverse lookups are not deduplicated.
+        return this.getArtifactForContract(name, address)
       }
     }
 
@@ -944,8 +988,11 @@ export class ContractService {
       const existingInstance = await this.getContractInstanceFromPXE(address)
 
       if (!existingInstance) {
+        // Anchor on the instance being registered — a name-only fetch could pair it with an
+        // incoming generation's artifact.
         const artifact = await this.getArtifactForContract(
           contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
+          address,
         )
 
         await registerContractInPXE(this.pxe, instance, artifact)
@@ -998,12 +1045,14 @@ export class ContractService {
   }
 
   public async clearCache(): Promise<void> {
+    this.artifactOverrides.clear()
     await this.storage.clear()
     // have 1 secs delay
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 
   public async clearArtifactCache(): Promise<void> {
+    this.artifactOverrides.clear()
     await this.storage.getArtifactCache().clear()
   }
 
@@ -1013,6 +1062,7 @@ export class ContractService {
   }
 
   public async forceClearAllCache(): Promise<void> {
+    this.artifactOverrides.clear()
     await this.storage.clearAll()
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
