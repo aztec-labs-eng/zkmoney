@@ -15,9 +15,14 @@ type HttpHandler = ReturnType<typeof handle>
 let httpHandlerPromise: Promise<HttpHandler> | undefined
 
 function getHttpHandler(): Promise<HttpHandler> {
-  return (httpHandlerPromise ??= getLambdaServerContext().then(({ auth, db, campaign }) =>
-    handle(createApiApp(auth, db, campaign)),
-  ))
+  return (httpHandlerPromise ??= getLambdaServerContext()
+    .then(({ auth, db, campaign }) => handle(createApiApp(auth, db, campaign)))
+    .catch((error: unknown) => {
+      // A cached rejection would fail every later request in this warm environment; drop it so
+      // the next request retries a transient bootstrap failure.
+      httpHandlerPromise = undefined
+      throw error
+    }))
 }
 
 export async function handler(

@@ -34,8 +34,16 @@ async function boot(): Promise<void> {
 export async function handler(event: {
   Records: SqsRecordLike[]
 }): Promise<{ batchItemFailures: { itemIdentifier: string }[] }> {
-  await (bootPromise ??= boot())
-  const db = await (dbPromise ??= createDb(loadDbEnv()))
+  // Rejections clear their cache: a transient bootstrap failure in a warm environment must be
+  // retried by the next batch, not replayed from the cached promise forever.
+  await (bootPromise ??= boot().catch((error: unknown) => {
+    bootPromise = undefined
+    throw error
+  }))
+  const db = await (dbPromise ??= createDb(loadDbEnv()).catch((error: unknown) => {
+    dbPromise = undefined
+    throw error
+  }))
   sender ??= createWebPushSender(loadPushEnv())
   return processSqsRecords(db, sender, event.Records)
 }

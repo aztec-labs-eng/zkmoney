@@ -15,6 +15,8 @@ import { loadSecretsIntoEnv } from "./secrets"
 let contextPromise: Promise<ServerContext> | undefined
 
 export function getLambdaServerContext(): Promise<ServerContext> {
+  // The .catch below drops a rejected promise from the cache: a transient failure (Secrets
+  // Manager blip) must not condemn every later invocation of this warm environment.
   return (contextPromise ??= (async () => {
     const functionName = process.env.AWS_LAMBDA_FUNCTION_NAME?.trim()
     if (functionName) {
@@ -38,5 +40,8 @@ export function getLambdaServerContext(): Promise<ServerContext> {
       crypto: (env) => (kmsKeyId ? createKmsCrypto(kmsKeyId) : createLocalCrypto(env.authSecret)),
       background: functionName ? () => createLambdaBackgroundTasks(functionName) : undefined,
     })
-  })())
+  })().catch((error: unknown) => {
+    contextPromise = undefined
+    throw error
+  }))
 }

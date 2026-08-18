@@ -152,6 +152,35 @@ describe("deployed runtime (simulated API Gateway -> Lambda)", () => {
   })
 })
 
+describe("warm-environment bootstrap retry", () => {
+  afterAll(() => vi.unstubAllEnvs())
+
+  it("a failed bootstrap is retried on the next invocation, not replayed from the cache", async () => {
+    // Fresh module state (the suite above already booted the shared handler).
+    vi.resetModules()
+    const { handler: freshHandler } = await import("../src/api/lambda")
+
+    // Looks deployed but is missing its secret: bootstrap throws.
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "lcw-test-fn")
+    vi.stubEnv("CAMPAIGN_SECRETS_ARN", "")
+    await expect(freshHandler(eventV2("/api/auth/get-session"))).rejects.toThrow(
+      /CAMPAIGN_SECRETS_ARN/,
+    )
+
+    // The transient condition clears; the same warm module must boot instead of
+    // rethrowing the cached rejection.
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "")
+    vi.stubEnv("BETTER_AUTH_SECRET", TEST_SECRET)
+    vi.stubEnv("X_CLIENT_ID", "test-x-client-id")
+    vi.stubEnv("X_CLIENT_SECRET", "test-x-client-secret")
+    vi.stubEnv("SQLITE_PATH", ":memory:")
+    vi.stubEnv("DATABASE_URL", "")
+    vi.stubEnv("CAMPAIGN_KMS_KEY_ID", "")
+    const result = (await freshHandler(eventV2("/api/auth/get-session"))) as LambdaResult
+    expect(result.statusCode).toBe(200)
+  })
+})
+
 const deployedUrl = process.env.DEPLOYED_URL?.replace(/\/$/, "")
 describe.skipIf(!deployedUrl)("deployed runtime (live)", () => {
   const basicAuth = process.env.DEPLOYED_BASIC_AUTH
