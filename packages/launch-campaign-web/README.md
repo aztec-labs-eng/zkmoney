@@ -390,3 +390,11 @@ Shared invite links stay reachable without credentials even while the gate is on
 images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers
 (Slack, iMessage, X) fetch those anonymously, and a 401 would kill the card. Everything else,
 including the SPA the landing redirects to, still pays the gate.
+
+The root landing page (`/` exactly) additionally accepts the credentials as query params:
+`/?user=<BASIC_AUTH_USER>&pass=<BASIC_AUTH_PASS>` renders without the header, so the landing
+page's own OG card can be checked in preview tools and shared to Slack/iMessage while the gate is
+on. Only the document itself: assets and `/api` fetches still challenge, so a human opening the
+link gets the prompt once (the credentials are right there in the URL). The params ride along in
+logs and history, so this is a gated-staging convenience, not something to keep once the gate
+drops for launch.

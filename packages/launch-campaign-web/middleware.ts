@@ -3,8 +3,14 @@
 // landing page. Returning undefined lets the request through. The API app applies the same
 // basic-auth check itself (src/api/app.ts), so direct hits on the API domain are covered too.
 // Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
-// crawlers fetch them anonymously.
-import { BASIC_AUTH_CHALLENGE, checkBasicAuth, isPublicInvitePath } from "./lib/basicAuth.js"
+// crawlers fetch them anonymously. The root landing page additionally accepts the credentials as
+// ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be previewed too.
+import {
+  BASIC_AUTH_CHALLENGE,
+  checkBasicAuth,
+  checkRootQueryAuth,
+  isPublicInvitePath,
+} from "./lib/basicAuth.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
 
 export const config = {
@@ -46,8 +52,10 @@ export default function middleware(request: Request): Response | undefined {
   // share surface as /invite/<code>, just in its dedicated-domain flavor.
   const rewrite = inviteDomainRewrite(request)
   if (rewrite) return rewrite
-  if (isPublicInvitePath(new URL(request.url).pathname)) return undefined
+  const url = new URL(request.url)
+  if (isPublicInvitePath(url.pathname)) return undefined
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
+    if (checkRootQueryAuth(url)) return undefined
     return new Response("Authentication required", {
       status: 401,
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },

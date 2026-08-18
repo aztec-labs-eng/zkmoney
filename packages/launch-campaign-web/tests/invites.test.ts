@@ -427,6 +427,23 @@ describe("basic auth skips shared-invite surfaces", () => {
     }
   })
 
+  it("the root landing page accepts the credentials as query params, and only the root", () => {
+    vi.stubEnv("BASIC_AUTH_USER", "user")
+    vi.stubEnv("BASIC_AUTH_PASS", "pass")
+
+    expect(middleware(new Request("https://zk.money/?user=user&pass=pass"))).toBeUndefined()
+
+    // Wrong or missing credentials, or any other path: still challenged.
+    for (const url of [
+      "https://zk.money/?user=user&pass=wrong",
+      "https://zk.money/?user=user",
+      "https://zk.money/queue?user=user&pass=pass",
+      "https://zk.money/assets/index.js?user=user&pass=pass",
+    ]) {
+      expect(middleware(new Request(url))?.status).toBe(401)
+    }
+  })
+
   it("the API gate exempts the landing page and card routes, and only those", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")

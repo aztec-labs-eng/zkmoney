@@ -15,6 +15,24 @@ export function isPublicInvitePath(pathname: string): boolean {
   return invite !== null && INVITE_CODE_RE.test(invite[1])
 }
 
+/** Root landing page escape hatch: correct `?user=<user>&pass=<pass>` query params substitute
+ * for the Authorization header on `/` ONLY, so link-preview crawlers (which cannot answer a 401
+ * challenge) can render the landing page's OG card from a shared URL carrying the credentials.
+ * Every other path still pays the header gate, including the SPA assets, so a human opening the
+ * link is prompted once when they load. */
+export function checkRootQueryAuth(
+  url: URL,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const user = env.BASIC_AUTH_USER
+  if (!user || url.pathname !== "/") return false
+  const pass = env.BASIC_AUTH_PASS ?? ""
+  return (
+    safeEqual(url.searchParams.get("user") ?? "", user) &&
+    safeEqual(url.searchParams.get("pass") ?? "", pass)
+  )
+}
+
 function safeEqual(a: string, b: string): boolean {
   const ea = new TextEncoder().encode(a)
   const eb = new TextEncoder().encode(b)
