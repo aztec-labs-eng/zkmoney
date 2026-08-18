@@ -38,6 +38,7 @@
  *     read a mutated state mid-flight.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import { isHash, type Address, type Hex } from "viem"
@@ -238,7 +239,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   const [recipientProvenance, setRecipientProvenance] =
     useState<WithdrawalProvenance>("saved-recipient")
   const [amount, setAmountState] = useState<string>("")
-  const [tokenSymbol, setTokenSymbol] = useState<string>("BOLD")
+  const [tokenSymbol, setTokenSymbol] = useState<string>(WALLET_TOKEN_SYMBOL)
   const [errorMessage, setErrorMessage] = useState<string>("")
   const [l1TxHash, setL1TxHash] = useState<string>("")
   const [activeKey, setActiveKey] = useState<string | null>(null)
@@ -429,7 +430,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setRecipient(params.recipient)
     setRecipientAlias(params.recipientAlias ?? "")
     setRecipientProvenance(params.recipientProvenance)
-    setTokenSymbol(params.tokenSymbol ?? "BOLD")
+    setTokenSymbol(params.tokenSymbol ?? WALLET_TOKEN_SYMBOL)
     setAmountState("")
     setErrorMessage("")
     setL1TxHash("")

@@ -25,8 +25,9 @@ export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
-  // token contract identity — "BOLD" survives strictly as a display symbol
-  // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
+  // token contract identity — the ticker is strictly a display symbol
+  // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
+  // when the ticker does.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
@@ -219,7 +220,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   },
 }
 
-// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient
 // network, so this stays outside the eager-evaluation ordering contract for the
@@ -237,6 +238,18 @@ export function tokenDecimalsForNetwork(network: Network): number {
   if (decimals === undefined) throw new Error(`tokenDecimalsForNetwork: unknown network ${network}`)
   return decimals
 }
+
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
+export const WALLET_TOKEN_SYMBOL = "DAI"
+
+/**
+ * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
+ *
+ * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
+ * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
+ * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ */
+export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
 // ── Local config ─────────────────────────────────────────────────────
 

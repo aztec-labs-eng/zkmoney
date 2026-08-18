@@ -18,7 +18,7 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
     amountAtomic: 1_000_000n,
     tokenAddress: L2_TOKEN,
     tokenDecimals: 6,
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     networkId: ROLLUP,
     sipaAddress: SIPA,
     ...over,

@@ -18,7 +18,7 @@ export interface PaymentRequest {
   contactTag: string
   /** USD amount as a number. */
   amount: number
-  /** Asset symbol — currently always "BOLD". */
+  /** Asset symbol — the wallet is single-asset, so always the current ticker. */
   asset: string
   direction: RequestDirection
   status: RequestStatus

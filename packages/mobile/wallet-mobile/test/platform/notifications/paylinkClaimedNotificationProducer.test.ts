@@ -36,8 +36,8 @@ function paylinkRow(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransac
     emailPaymentAction: "Pay To Email",
     flavor: "email",
     token: {
-      name: "Obsidion BOLD",
-      symbol: "BOLD",
+      name: "Obsidion DAI",
+      symbol: "DAI",
       decimals: 6,
       logo: "x",
       price: 1,
@@ -86,7 +86,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     const list = store.list()
     expect(list).toHaveLength(1)
     expect(list[0].title).toBe("Paylink claimed")
-    expect(list[0].description).toBe("Your 5 BOLD paylink to alice@x.com was claimed")
+    expect(list[0].description).toBe("Your 5 DAI paylink to alice@x.com was claimed")
     expect(list[0].target).toEqual({ type: "paylink.claimed", txHash: "0xpay-1" })
   })
 
@@ -99,7 +99,7 @@ describe("PaylinkClaimedNotificationProducer", () => {
     globalEventEmitter.emitPaylinkClaimed({ txHash: "0xpay-1" })
     await producer.flush()
     producer.stop()
-    expect(store.list()[0].description).toBe("Your 5 BOLD paylink was claimed")
+    expect(store.list()[0].description).toBe("Your 5 DAI paylink was claimed")
   })
 
   it("dedups repeated events for the same paylink (fire-once)", async () => {
@@ -187,11 +187,15 @@ describe("resolvePaylinkClaimedTarget", () => {
   })
 
   it("returns null when the row's link material was scrubbed", () => {
-    expect(resolvePaylinkClaimedTarget(notification, [paylinkRow({ paylink: undefined })])).toBeNull()
+    expect(
+      resolvePaylinkClaimedTarget(notification, [paylinkRow({ paylink: undefined })]),
+    ).toBeNull()
   })
 
   it("returns null for a non-paylink target", () => {
-    const other = { target: { type: "transfer.txDetail", txHash: "0xpay-1" } } as AppNotificationEntry
+    const other = {
+      target: { type: "transfer.txDetail", txHash: "0xpay-1" },
+    } as AppNotificationEntry
     expect(resolvePaylinkClaimedTarget(other, [paylinkRow()])).toBeNull()
   })
 })

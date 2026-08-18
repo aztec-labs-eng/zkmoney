@@ -4,7 +4,6 @@
 const img = require("./qrcode.png")
 const ethLogo = require("./eth.png")
 const daiLogo = require("./dai.png")
-const boldLogo = require("./bold.png")
 // SVG files need to be handled differently in React Native, using PNG fallbacks
 // const aztecLogoDark = require("./aztecLogoDark.svg")
 // const aztecLogoLight = require("./aztecLogoLight.svg")
@@ -34,7 +33,6 @@ export {
   img,
   ethLogo,
   daiLogo,
-  boldLogo,
   // aztecLogoDark,
   // aztecLogoLight,
   obsidionLogoDark,

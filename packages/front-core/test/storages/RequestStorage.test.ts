@@ -7,7 +7,7 @@ function request(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
     id: "req-1",
     contactTag: "maria",
     amount: 10,
-    asset: "BOLD",
+    asset: "DAI",
     direction: "outgoing",
     status: "pending",
     createdAt: 1_700_000_000_000,

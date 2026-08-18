@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { StyleSheet, Share, Alert } from "react-native"
 import { setSecureClipboardString } from "../../modules/secure-clipboard"
@@ -16,9 +17,16 @@ import {
   useAssetContext,
   useAztecContext,
   useOidcKeyRegistryContext,
+  selectWalletAsset,
 } from "@obsidion/front-core"
 import type { PaylinkTransaction } from "@obsidion/front-core"
-import { nextOperationId, PaylinkActionEnum, QueueStatus, type PaylinkParams, type PaylinkService } from "@obsidion/sdk"
+import {
+  nextOperationId,
+  PaylinkActionEnum,
+  QueueStatus,
+  type PaylinkParams,
+  type PaylinkService,
+} from "@obsidion/sdk"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 import { PAYLINK_TEST_EXPIRY_SECONDS, FORCE_TEST_EXPIRY_OPTION } from "../config"
@@ -169,7 +177,7 @@ export function SendFundsLinkNative({
     refundPaylink: refundDirectPaylink,
     paylinkService: directPaylinkService,
   } = directHook
-  const { assets } = useAssetContext()
+  const { assets, activeTokenAddress } = useAssetContext()
   const currentWalletIdentity = useCurrentWalletIdentity()
   const senderName = currentWalletIdentity.name
   const senderHandle = currentWalletIdentity.handle
@@ -193,20 +201,21 @@ export function SendFundsLinkNative({
     teardownRow: () => {},
   })
 
-  // BOLD balance for the From card (best-effort; defaults to 0 while assets load).
+  // Wallet-token balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
-    const bold = assets?.find((a) => a.symbol === "BOLD")
-    if (!bold) return 0
+    const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+    if (!walletAsset) return 0
     const raw =
-      (bold as unknown as { balance?: number | string; formattedBalance?: string }).balance ??
-      (bold as unknown as { formattedBalance?: string }).formattedBalance ??
+      (walletAsset as unknown as { balance?: number | string; formattedBalance?: string })
+        .balance ??
+      (walletAsset as unknown as { formattedBalance?: string }).formattedBalance ??
       0
     const parsed = typeof raw === "number" ? raw : Number(raw)
     return Number.isFinite(parsed) ? parsed : 0
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => { }, [paylinkService, assets])
+  useEffect(() => {}, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
@@ -643,10 +652,10 @@ export function SendFundsLinkNative({
       const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
-      const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-      if (!boldAsset) {
-        logger.log("[SendFundsLink] ERROR: BOLD not found in assets")
-        setErrorMessage("BOLD token not found")
+      const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+      if (!walletAsset) {
+        logger.log("[SendFundsLink] ERROR: wallet token not found in assets")
+        setErrorMessage(`${WALLET_TOKEN_SYMBOL} token not found`)
         setLinkStep("amount")
         confirmInFlightRef.current = false
         return
@@ -744,7 +753,7 @@ export function SendFundsLinkNative({
           amount,
           expirationDays,
           validationValue,
-          boldAsset,
+          walletAsset,
           lazyOpts,
           expirySecondsOverride,
         )
@@ -753,7 +762,7 @@ export function SendFundsLinkNative({
           { queueId, operationId },
           amount,
           expirationDays,
-          boldAsset,
+          walletAsset,
           lazyOpts,
           expirySecondsOverride,
         )

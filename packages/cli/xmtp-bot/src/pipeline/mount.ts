@@ -5,6 +5,7 @@
  * `./hooks`, which a Node CLI must not load.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { createPublicClient, http, type PublicClient } from "viem"
@@ -59,11 +60,14 @@ export interface InboxPipeline {
 }
 
 const receiverLogger = {
-  warn: (message: string, context?: Record<string, unknown>) => log.raw({ kind: "receiver-warn", message, ...context }),
+  warn: (message: string, context?: Record<string, unknown>) =>
+    log.raw({ kind: "receiver-warn", message, ...context }),
 }
 
 /** Registry forward resolution bound to the bot's L1 + manifest config. */
-export function makeResolveTag(config: ResolvedConfig): (tag: string) => Promise<RegistryTagResolution> {
+export function makeResolveTag(
+  config: ResolvedConfig,
+): (tag: string) => Promise<RegistryTagResolution> {
   const publicClient = createPublicClient({ transport: http(config.l1RpcUrl) }) as PublicClient
   return (tag: string) =>
     resolveTagViaRegistry(tag, {
@@ -125,7 +129,8 @@ function transferVerifier(wallet: AztecWallet): ITokenTransferVerifier {
           useRawAmount: true,
         })
         if (!result.ok) {
-          if (result.reason === "mismatch") return { ok: false as const, reason: "rejected" as const }
+          if (result.reason === "mismatch")
+            return { ok: false as const, reason: "rejected" as const }
           return { ok: false as const, reason: "threw" as const, cause: result.cause }
         }
         return {
@@ -219,7 +224,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
         id: input.requestId,
         contactTag: input.requesterTag,
         amount: Number.isFinite(amount) ? amount : 0,
-        asset: input.tokenSymbol ?? "BOLD",
+        asset: input.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
         direction: "incoming",
         status: "pending",
         createdAt: Date.now(),

@@ -167,8 +167,8 @@ export function ContactDetailScreen() {
     setSubmitting(true)
     try {
       const config = getConfig()
-      const bold = resolveAssetConstants(config.network).BOLD
-      const row = newOutgoingRequest(entry.tag, requestAmount, bold.decimals)
+      const walletAsset = resolveAssetConstants(config.network).DAI
+      const row = newOutgoingRequest(entry.tag, requestAmount, walletAsset.decimals)
       if (!row) {
         showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
         return
@@ -186,7 +186,11 @@ export function ContactDetailScreen() {
         requesterTag,
         // The rollup address published at boot — the wire value peers compare on receive.
         networkId: getActiveNetworkId()!,
-        token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
+        token: {
+          address: tokenAddress,
+          symbol: walletAsset.symbol,
+          decimals: walletAsset.decimals,
+        },
       })
     } finally {
       setSubmitting(false)

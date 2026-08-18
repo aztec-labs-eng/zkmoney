@@ -1,5 +1,6 @@
 import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidion/sdk"
-import { boldLogo, unknownLogo, walletLogo } from "src/assets"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { daiLogo, unknownLogo, walletLogo } from "src/assets"
 
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
@@ -12,11 +13,13 @@ export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 // keeps the asset table network-parameterized so a future per-network token is
 // a one-line change. The named return type keeps `keyof` typing at consumer sites.
 export const resolveAssetConstants = (network: Network) => ({
-  BOLD: {
-    name: "BOLD",
-    symbol: "BOLD",
+  // The key is a literal because `keyof AssetConstants` is derived from it;
+  // the values come from the one identity declaration.
+  DAI: {
+    name: WALLET_TOKEN_SYMBOL,
+    symbol: WALLET_TOKEN_SYMBOL,
     color: "green",
-    logo: boldLogo,
+    logo: daiLogo,
     price: 1.0,
     change: 0,
     changeAmount: 0,

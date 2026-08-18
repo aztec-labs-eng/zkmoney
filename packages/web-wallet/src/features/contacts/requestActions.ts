@@ -65,13 +65,13 @@ export async function remindRequestById(id: string, tokenAddress?: string): Prom
   const requesterTag = loadWalletIdentity()?.handle
   if (!target || !broadcaster || !requesterTag || !tokenAddress) return false
   const config = getConfig()
-  const bold = resolveAssetConstants(config.network).BOLD
+  const walletAsset = resolveAssetConstants(config.network).DAI
   await announceOutgoingRequest(target, {
     broadcaster,
     resolveXmtpAddress,
     requesterTag,
     networkId: getActiveNetworkId()!,
-    token: { address: tokenAddress, symbol: bold.symbol, decimals: bold.decimals },
+    token: { address: tokenAddress, symbol: walletAsset.symbol, decimals: walletAsset.decimals },
   })
   return true
 }

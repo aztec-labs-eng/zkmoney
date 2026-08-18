@@ -1011,7 +1011,7 @@ describe("XmtpInboxReceiverDriver", () => {
         senderTag: "alice",
         xmtpMessageId: "xmtp-id-1",
         memo: "thanks",
-        tokenSymbol: "BOLD",
+        tokenSymbol: "DAI",
         tokenDecimals: 6,
         hintPayload: {
           ciphertext: ["0x01"],
@@ -1062,7 +1062,7 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(hintStore.calls[0].accountAddress).toBe(SAMPLE_ACCOUNT.l2Address)
       expect(hintStore.calls[0].networkId).toBe(SAMPLE_ACCOUNT.rollupId)
       expect(hintStore.calls[0].senderTag).toBe("alice")
-      expect(hintStore.calls[0].tokenSymbol).toBe("BOLD")
+      expect(hintStore.calls[0].tokenSymbol).toBe("DAI")
       expect(hintStore.calls[0].tokenDecimals).toBe(6)
       expect(hintStore.calls[0].receivedAt).toBeGreaterThan(0)
       // Cursor advanced past BOTH messages.

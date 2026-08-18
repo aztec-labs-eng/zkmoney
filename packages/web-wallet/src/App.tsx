@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -91,7 +92,7 @@ function createAppServices() {
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
       // every loadAssets short-circuits to an empty asset list — no balance.
-      initialTokensToLoad: ["BOLD"],
+      initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,

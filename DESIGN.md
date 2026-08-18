@@ -19,7 +19,7 @@ small fleet of Express services and oxide-provided L1 contracts.
 
 A privacy-preserving wallet that lets a user:
 
-1. Hold ERC-20 value as **private notes on Aztec L2** (BOLD, EURC, etc.).
+1. Hold ERC-20 value as **private notes on Aztec L2** (DAI, EURC, etc.).
 2. **Deposit from L1** by sending tokens to a counterfactual SIPA address resolved for the
    recipient; oxide's relayer sweeps and the wallet lazy-claims on L2 (§2.4, §3.4.4). The user needs
    neither L1 gas nor L1 secrets.
@@ -393,7 +393,7 @@ silently reverting the fee payer to the admin, who holds no fee juice. `deployAn
 the standalone PublicChecks publish therefore both resolve the defaults explicitly instead of
 passing a bare `{ from }`. `FPCDeployer.deployClaimFPC` runs the TWO-PHASE shape the deterministic address requires: a universal deploy at `CLAIM_FPC_SALT` whose only initializer arg is the `CLAIM_FPC_PASSWORD` hash (sandbox uses the fixed `SANDBOX_CLAIM_FPC_PASSWORD`; `claimFpcPasswordHash`, sdk, mirrors the circuit's FieldCompressedString packing), then — gated on the `is_configured` utility, so a run that died between the phases resumes at configure — the one-shot `configure(password, config)` send. Both phases are idempotent by chain state, not by registry record. The counterfactual itself is PINNED per network in `CLAIM_FPC_ADDRESS_PINS` (`@obsidion/core/constants`, `{passwordHash, address}` — the address oxide's skim pool deposits to, so the pin is the value handed to their team): the sdk's `claimFpcAddressPin` test recomputes every pin from the freshly built artifact (an artifact, salt, or password change fails it — the signal to update the pin and re-share with oxide), and `deployClaimFPC` refuses to deploy a counterfactual that diverges from its network's pin. The only ClaimFPC-specific piece is its one-shot `configure` config,
 built by `packages/backend/src/claimFpcConfig.ts`: the Registry EIP-712 domain separator, the
-`OxideAccountFactory` + its clone `implementation()` read off L1, the domain-owner public key, the public skim-pool claim secret (oxide's `PORTAL_CONSTANT_SECRET`, imported from the vendored `@oxide/oxide-lib` — the same constant whose hash their `FPCFunderBOLD`/`OxidePortal` skim attaches to every FeeJuicePortal deposit), and
+`OxideAccountFactory` + its clone `implementation()` read off L1, the domain-owner public key, the public skim-pool claim secret (oxide's `PORTAL_CONSTANT_SECRET`, imported from the vendored `@oxide/oxide-lib` — the same constant whose hash their `fpcFunder`/`OxidePortal` skim attaches to every FeeJuicePortal deposit), and
 the sponsorable-call policy manifest. `buildClaimFpcConfig` derives every entry, builds the fixed 64-leaf tree, puts only its root in the config, and returns the JSON-safe manifest for publication beside the registry address. Policy `max_fee`s are DERIVED, never hand-set. The gas side has two parts, both code-level facts. The entrypoint's own overhead is the CONTRACT's number — `CLAIM_FPC_OVERHEAD_GAS`, the `#[abi(fpc_gas)]` global in `claim_fpc/src/main.nr`, which the circuit prices at the config's `max_fee_per_{da,l2}_gas` and charges once per batch, so a deploy cannot state it wrong. Its literals are pinned three ways, all CI-enforced. Against SIMULATION: the sdk `fpc/` suite sponsors a batch whose only call is `TestToken.noop`, a side-effect-free private function — a private tx is metered on its side effects, so that tx IS the overhead — and asserts both the gas the wallet would cap it at and the side effects the number is built from (the tx-request nullifier plus the spent SubscriptionNote, the refreshed note with its 16-field delivery log, the fee payer's public data write). Against the METERING CONSTANTS: `verifiedOverheadGas` re-derives the value in TS from `@aztec/constants` (`meterClaimFpcOverheadGas`, sdk — the Noir↔TS drift canary; the contract's own number is read back out of the compiled artifact's `#[abi]` global by `claimFpcOverheadGas`, contracts). And against MEASUREMENT: the same function cross-checks it to exact equality against the gas table. Each entry then budgets its call's WORST-CASE MARGINAL gas from a side-effect model (`claimFpcGasModel.ts`, sdk — the SAME derivation clients declare their gas limits from, `deriveClaimFpcGasBudgets`; the deploy adds only the price) — explicit tx shapes, no multipliers. A private tx is metered purely on countable side effects, so the fixed-shape flavors (`authorize_intents`, `entrypoint_setup_intents_only`, `broadcast_sipa`) get their EXACT marginal, asserted equal to the measured table to the gas. The spend-bearing flavors (`transfer`, `withdraw`, paylink `deposit`) get the token's note/deposit recursion ladder priced at `SPONSORED_SPEND_RECURSIONS` maxed-out recursive calls (initial 2 notes + 2 deposits, then 8 + 8 per recursion — mirrored from the vendored oxide token and canary-checked against its source), with `publish_da` at its capsule-schema ceiling (the TEE picks the item counts, so the budget takes the bound the contract enforces). Paylink `claim` is the special case: its two enqueued public static `check_timestamp` calls flip the whole tx into the AVM metering regime, so its entry models every countable side effect at AVM rates and absorbs the regime delta for the base and `authorize_intents` too; the AVM opcode gas — the one term not derivable from side-effect counts — is solved as the residual of the measured bare claim tx. The measured table (`CLAIM_FPC_GAS_TABLE`, sdk — regenerated by running the sdk
 `test/fpc/` suites with `CLAIMFPC_GAS_REPORT=1` against a fresh sandbox; the recorder rides each
 suite's real sends as a staged-`finalize` wrapper, capturing the same
@@ -712,9 +712,9 @@ the one row under a monotonic status guard; later payers still transfer on-chain
 to the closed request. "Any amount" links store amount 0 and fulfil on the first payment. No backend
 and no new contract — the `paylinkStorage` API host stays untouched. (Out of scope for now: a no-app web landing page, and multi/donation links.)
 
-**Funnel analytics — the privacy transform.** L2 hides paylink activity by design, so drop-off and unclaimed aging are only measurable if the app reports them; the transform below is what keeps that reporting from becoming the leak the protocol avoids. The web wallet emits two consent-gated events — `created` from the creator's device, `claimed` from the claimant's — to zkmoney-api's `/paylink-events`, carrying only a stage, a flavor, an amount **range**, an app version, and a join key. Exact amounts, precise timestamps, addresses, tags, and every bearer value (`secret`, the link URL/fragment) stay on the device; failures reuse the closed `FailureCode` enum, never error text. Emission sits outside the create/claim transaction's `try/catch` and swallows its own failures, so a funnel event can never fail a settled payment.
+**Funnel analytics — the privacy transform.** L2 hides paylink activity by design, so drop-off and unclaimed aging are only measurable if the app reports them; the transform below is what keeps that reporting from becoming the leak the protocol avoids. The web wallet emits two consent-gated events — `created` from the creator's device, `claimed` from the claimant's — to zkmoney-api's `/paylink-events`, carrying only a stage, a flavor, an amount **range**, an app version, and a join key. Exact amounts, precise timestamps, addresses, tags, and every raw link value (`secret`, the tagging public key, the URL/fragment) stay on the device — only the hash derived from the tagging key crosses the wire; failures reuse the closed `FailureCode` enum, never error text. Emission sits outside the create/claim transaction's `try/catch` and swallows its own failures, so a funnel event can never fail a settled payment.
 
-The join key is derived in two stages because no safe public paylink identifier exists: the link fragment is a bearer secret, and the only value both parties share is the on-chain-public `initHash`. The device sends `paylink_ph = SHA-256("zkm/paylink-analytics/v1" || initHash)` and the service stores `paylink_pid = truncate(HMAC-SHA256(ANALYTICS_PEPPER, paylink_ph), 64 bits)`. Be honest about what each stage buys: the client hash only keeps the raw field off the wire — it is recomputable by any chain observer, since the domain prefix ships in the bundle. **Only the server-held pepper breaks the join back to the paylink**, which is why the route logs zod issue paths and pg error codes but never request bodies, and why access logging stays off for the distribution: a logged `paylink_ph` beside an IP and a precise arrival time would reconstruct exactly what the stored coarsening hides. Rotating the pepper is destructive rather than merely deferred — a link created under one pepper and claimed under the next yields two pids that never join, surfacing as a false expiry spike — so rotation needs a dual-pepper window at least as long as the 30-day claim window; the `pepper_version` column exists so that history partitions instead of corrupting.
+The join key is derived in two stages because no safe public paylink identifier exists: the link fragment is a bearer secret, and paylink contracts are initializerless, so there is no per-link on-chain value both parties share — the value they do share is the link's tagging public key, required in the inline payload and held by creator and claimant alike, but never published on-chain. The device sends `paylink_ph = SHA-256("zkm/paylink-analytics/v2\0" || rollup_address_bytes || tagging_public_key_bytes)` — the tagging key in the inline codec's 64-byte point encoding; no flavor byte, because flavor is already an input to the deterministic `(masterSecret, day, n, flavor)` key derivation, so a direct and an email link built the same day carry different tagging public keys and the hash separates them on its own (flavor stays a separate event column, for funnel segmentation); the rollup address (raw 20 bytes) because the same deterministic key material recurs across networks — and the service stores `paylink_pid = truncate(HMAC-SHA256(ANALYTICS_PEPPER, paylink_ph), 128 bits)`. Be honest about what each stage buys: the client hash keeps the raw key off the wire, and because the tagging key rides only the bearer fragment, the hash is computable only by link holders — a chain observer cannot reconstruct it. **The server-held pepper breaks the stored pid back to that hash**, so a link holder cannot join their link against exfiltrated rows either — which is why the route logs zod issue paths and pg error codes but never request bodies, and why access logging stays off for the distribution: a logged `paylink_ph` beside an IP and a precise arrival time would reconstruct exactly what the stored coarsening hides. Rotating the pepper is destructive rather than merely deferred — a link created under one pepper and claimed under the next yields two pids that never join, surfacing as a false expiry spike — so rotation needs a dual-pepper window at least as long as the 30-day claim window; the `pepper_version` column exists so that history partitions instead of corrupting.
 
 **Tx timing analytics.** Alongside the funnel, the web wallet reports how long each transaction's lifecycle phases take. The sdk's benchmark registry correlates the two instrumentation legs of a tx by operation id — the TEE leg (the `enclave` phase, i.e. the oxide TEE signing span inside the staged-execution finalizer, captured by both the account-entrypoint and ClaimFPC-sponsored builders) and the prove leg (`sync`, `simulation`, `userWitgen`, `kernelWitgen`, `proving`, from `sendTx` post-submit) — and emits one sample per completed tx. The web wallet binds the sdk's capture flag to the live analytics consent gate (a runtime predicate override — the browser has no build-time env for the mobile benchmark flag): a user with analytics off runs no timing spans at all, and flipping consent in Settings takes effect on the next tx in either direction. Each sample is sunk as a `tx_timing` event on `/events` (emission re-checks the same consent gate): flow kind (`send` / `withdraw` / `paylink-create` / `paylink-claim`), status, rounded per-phase millisecond durations, and the count of notes the tx nullifies (`notes_used` — count only, never values or owners, captured from the TEE leg's collected effects so time-vs-note-count correlation falls out of the samples). No payment data, so it rides the ordinary session-scoped events table, deliberately not `/paylink-events`. Web flows mint the operation id at the call site (paylink create/claim, contact send); a flow that doesn't thread one contributes nothing.
 
@@ -724,7 +724,7 @@ The join key is derived in two stages because no safe public paylink identifier 
 
 **Contact-send event.** The web wallet reports each settled contact transfer as a consent-gated `send_submitted` event on `/events`: confirm→mine duration and the amount range. Failures emit the closed-enum `action_failed`. Never the tag, recipient, or exact amount; the per-phase proving breakdown rides the tx timing pipeline.
 
-Ingest is append-only with no unique constraint, because `paylink_ph` is chain-derivable and an idempotency key would hand an observer a way to pre-insert a fabricated row that permanently displaces the genuine one. Duplicates collapse at read time instead (`DISTINCT ON` the earliest row per pid+stage, so the reported bucket and hour always come from the same row). CHECK constraints pin the closed enums at the schema level, not just in the route's validator. The `zkmoney_reporting` group role is created master-side by `rds-bootstrap.sh` rather than by the migration, because the per-service login role that runs migrations has no `CREATEROLE` (a local postgres simply lacks the role and the migration warns instead of failing); analysts read the funnel by being granted into that group. `ts_hour` is `date_trunc('hour', now())` at insert and the only time column, so no precise timestamp ever exists to correlate against an L2 tx. Everything derived — time-to-claim buckets, expiry (created + 30 days with no claim or refund sibling), and k-anonymity — lives in the views: all aggregate by ISO week, all suppress groups under five distinct pids, and reporting reads through a role granted those views alone. Three residuals are measured rather than hidden: the fastest time-to-claim bucket is named `same_hour` because hour truncation gives ±1h resolution; an orphan-claims view counts claims whose creator never consented, since a two-device funnel multiplies two independent opt-in rates; and a conflicts view counts pid+stage pairs carrying contradictory amount buckets — the unauthenticated route means a chain observer can pre-insert a fabricated row the earliest-row dedup then prefers, an accepted risk for an internal funnel that this view makes visible instead of silent. In v1 only the web wallet emits (so every row is `flavor: "direct"`), and `refunded` is schema-reserved — web has no refund UI, and the analytics wrapper is web-only.
+Ingest is append-only with no unique constraint, because `paylink_ph` is derivable by anyone holding the link fragment and an idempotency key would hand any link recipient a way to pre-insert a fabricated row that permanently displaces the genuine one. Duplicates collapse at read time instead (`DISTINCT ON` the earliest row per pid+stage, so the reported bucket and hour always come from the same row). CHECK constraints pin the closed enums at the schema level, not just in the route's validator. The `zkmoney_reporting` group role is created master-side by `rds-bootstrap.sh` rather than by the migration, because the per-service login role that runs migrations has no `CREATEROLE` (a local postgres simply lacks the role and the migration warns instead of failing); analysts read the funnel by being granted into that group. `ts_hour` is `date_trunc('hour', now())` at insert and the only time column, so no precise timestamp ever exists to correlate against an L2 tx. Everything derived — time-to-claim buckets, expiry (created + 30 days with no claim or refund sibling), and k-anonymity — lives in the views: all aggregate by ISO week, all suppress groups under five distinct pids, and reporting reads through a role granted those views alone. Three residuals are measured rather than hidden: the fastest time-to-claim bucket is named `same_hour` because hour truncation gives ±1h resolution; an orphan-claims view counts claims whose creator never consented, since a two-device funnel multiplies two independent opt-in rates; and a conflicts view counts pid+stage pairs carrying contradictory amount buckets — the unauthenticated route means anyone who has seen a link can pre-insert a fabricated row the earliest-row dedup then prefers, an accepted risk for an internal funnel that this view makes visible instead of silent. Only the web wallet emits (`direct` and `email` flavors); the `zk` flavor and the `refunded` stage are schema-reserved — the web refund flow emits no funnel event, and the analytics wrapper is web-only.
 
 ### 2.4 L1↔L2 token bridge
 
@@ -805,16 +805,19 @@ gateway or increment the derivation index manually.
 **Withdraw to L1 is live, finalized by OXIDE's hosted relayer.** The user burns their private L2
 balance; oxide's own relayer — the same process that sweeps SIPA deposits — finalizes the exit on L1
 through the Atlatl **Pool**. The wallet operates no production relayer for this: finalization is
-oxide-hosted infrastructure the wallet only observes. Withdrawals are **zero-tip today** — the
-recipient receives the full amount, tips plumbed as `u128` zeros — but oxide is introducing a
-withdrawal-fee arrangement (an indicated fixed base of ~\$0.25), so a wallet-side fee adjustment
-(surfacing/deducting the fee at withdraw time) is a tracked follow-up, not yet built. The sandbox
-keeps a local runner for parity (§5.6); its `--allow-unprofitable` / unfunded-**SubsidyManager**
-posture is a sandbox-economics convenience, not the production trust model.
+oxide-hosted infrastructure the wallet only observes. Every withdrawal now offers a **flat processor
+tip** of `WITHDRAW_PROCESSOR_TIP` (`@obsidion/core/constants`; 0.1 token, the 18-dec asset of §2.4),
+at oxide's request; the prover tip stays zero. The tip is not additional spend — the L1 portal
+deducts it from the withdrawn amount, so the recipient lands `amount - tip`, and
+`OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, which makes a withdrawal below
+the tip revert. Surfacing the deduction in the UI and gating sub-tip amounts before dispatch are
+tracked follow-ups, not yet built. The sandbox keeps a local runner for parity (§5.6); its
+`--allow-unprofitable` / unfunded-**SubsidyManager** posture is a sandbox-economics convenience, not
+the production trust model.
 
 **The burn.** `TokenService.exitToL1Private` burns the balance on L2 and emits a public
 per-withdrawal log carrying
-`{l1Recipient, amount, processorTip=0, proverTip=0, randomness, signature}`. The token's `withdraw`
+`{l1Recipient, amount, processorTip=WITHDRAW_PROCESSOR_TIP, proverTip=0, randomness, signature}`. The token's `withdraw`
 is `#[authorize_once("from", "authwit_nonce")]` (oxide's delegated-operations model): a self-call
 (account entrypoint, `msg_sender == from`) passes `authwit_nonce = 0`, and any other caller consumes
 `from`'s authwit over the fresh-nonce'd call.
@@ -833,9 +836,9 @@ to the self-paid path.
 `Pool.processWithdrawals*`, which calls `OxidePortal.withdraw` per entry — releasing tokens to the
 recipient. Reward is `processorTip + subsidy`; oxide's hosted relayer covers finalization under its
 own economics (the withdrawal-fee arrangement above). `Pool.processWithdrawals*` is
-**permissionless**: any third party — including the sandbox's local runner, which finalizes zero-tip
-exits under `--allow-unprofitable` with its EOA eating the gas — may finalize a published
-withdrawal, and the recipient is made whole regardless of who processes.
+**permissionless**: any third party — including the sandbox's local runner, which runs under
+`--allow-unprofitable` with its EOA eating the gas rather than pricing off the tip — may finalize a
+published withdrawal, and the recipient is made whole regardless of who processes.
 
 **Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status
 endpoint). `WithdrawalTrackingService` (front-core) drives each record by reading chain, through
@@ -1210,7 +1213,7 @@ Consumers of the canonical parser:
 **Token decimals are 18 on every network, not a manifest field.** The manifest supplies the token
 address; its decimal base comes from `tokenDecimalsForNetwork` (`@obsidion/core`), which resolves 18
 for every network — every environment runs an 18-dec stablecoin (upstream `TestERC20` on
-sandbox/testnet, Liquity BOLD on mainnet) — and is threaded through both amount parsing and display.
+sandbox/testnet, DAI on mainnet) — and is threaded through both amount parsing and display.
 The resolver and its fail-loud guard are retained so a future token with different decimals stays a
 single-entry change. The `web-faucet` additionally reads the live `decimals()` on-chain before
 scaling each mint. Fixed raw-integer amounts carried alongside the token (e.g. the `OxidePortal`
@@ -1968,9 +1971,9 @@ latest-value ref of `{obsidionAccount, tokenService, sendToken}` (250ms, up to 1
 silently if the user cancels the attempt, and on timeout routes into the confirm sheet's existing
 `failed` state with retryable copy ("Your wallet is still getting ready. Please try again in a
 moment."). The pipeline also has no dependency on a loaded `boldAsset`: token identity comes from
-`resolveAssetConstants(NETWORK).BOLD` plus `tokenService.tokenAddress`, and the lazy-start
+`resolveAssetConstants(NETWORK).DAI` plus `tokenService.tokenAddress`, and the lazy-start
 speculative-prepare arm gate drops its balance dependency (the prepare fingerprint's asset component
-is the constant `"BOLD"`), so speculation is not blocked by a slow balance fetch. Upstream,
+is the constant `WALLET_TOKEN_SYMBOL`), so speculation is not blocked by a slow balance fetch. Upstream,
 front-core `useAsset` retries a failed init with exponential backoff (4s doubling to a 60s cap) and
 re-drives the first asset load on retry, so one rejected init cannot leave `tokenService` or the
 balance empty for the rest of the session; a failed asset refresh keeps the last known assets
@@ -1988,12 +1991,12 @@ scope's balance (the contract-reset flow that clears stale state is user-confirm
 hydration can't rely on it having run). Cached values are display-only: `useBalance().assetsLoaded`
 reflects `liveAssetsLoaded` — set only by a successful on-chain fetch — so overspend gating treats
 a hydrated balance as unknown, and the init-failure retry keeps re-driving until a live fetch
-lands; `useBalance().balanceKnown` (`assets !== null`, cached or live) is the display gate, so a
-loading placeholder never sits over a balance the cache exists to show. The background TEE-signer connect gets the same treatment:
-each attempt is bounded by a 60s watchdog and a failure self-retries on the same backoff curve. The
-oxide manifest's `subscribe` tick only fires when the tuple CHANGES, so on a static manifest
-(sandbox, e2e) a single transient enclave/L1 hiccup would otherwise leave the signer — and every
-sponsored flow's CTA — stuck at "Connecting…" until app restart.
+lands; `useBalance().balanceKnown` is the display gate, so a
+loading placeholder never sits over a balance the cache exists to show — but it is satisfied by a resolved asset or a completed live fetch, NOT by the mere presence of cached rows, because an ambiguous cache the selector declined to resolve would otherwise surface as a confident $0.
+
+**Which asset is "ours" is decided by address, not by symbol.** `selectWalletAsset` (front-core `utils/tokenIdentity`) matches the active `assertedToken` address, because a retained row from a previous token address carries the same display symbol as the live one — symbol matching leaves the choice to list ordering, which is how a stale address and its decimals can end up funding a paylink. The cache hydrates before the wallet knows that address, so with none supplied the selector resolves a lone candidate and otherwise returns null; guessing there can pin a stale balance on screen for as long as init keeps failing. `TokenService.tokenAddressOrNull` exists for these render-path reads, since `tokenAddress` throws when unset and optional chaining does not guard a throwing getter.
+
+**Display identity comes from the asset constant, not from the persisted row.** `createAssetWithBalance` takes name, symbol and logo from the constant while keeping the row's address, decimals and balances — so a stored row can never put its own copy of the ticker on screen. Records written under a previous ticker are **not** resolved: the wallet is pre-release, so a stale row renders its old symbol until the install is cleared, and adding a compatibility layer for users who do not exist would be carrying weight for nothing. The one thing repaired in storage is stale decimals on the active token's row: decimals are arithmetic and the row's value legitimately wins downstream, so a wrong one has to be fixed at the source rather than papered over at render. A row carrying a superseded symbol is deliberately left alone. It misses the asset table and drops out of cold-start cache hydration, so such an install shows the loading state until each session's first live fetch instead of a cached figure — the live balance itself is unaffected. The wallet is pre-release, so that is accepted rather than carrying a migration for it.
 
 The **transaction list** — the Home recent-activity card (`HomeTransactionsCard`) and the
 full-screen `ActivityView`, both rendering one shared `ActivityListRow` — was redesigned to the
@@ -2075,7 +2078,7 @@ linked to your @tag"), a card showing the fresh single-use SIPA address (truncat
 last 6) beside an inline copy button (a real button riding the same first-tap warning gate as the
 big Copy) and a regenerate button (`onRefreshTap`, re-resolving a fresh single-use address via the
 existing CCIP path; the abandoned record stays watched by the deposit sync loop), with Token
-(BOLD) + Network (Ethereum) rows, a glass **Share** + gradient **Copy** pair, an "or" divider, a
+(DAI) + Network (Ethereum) rows, a glass **Share** + gradient **Copy** pair, an "or" divider, a
 "Connect your mobile wallet" card (→ the wallet picker), and an "Additional information" section.
 The three one-time-address warnings (Risk of loss / changes every time / keep single use) live in
 one reusable `OneTimeAddressInfoCard` shared between this section and the first-tap warning sheet
@@ -2193,7 +2196,7 @@ send side's "Send money by paylink") + privacy banner persist across the step), 
 `ReceiveFromEthNative`). The **form** (7406-7050) shows a shared `OnchainPrivacyBanner` (a
 purple→cyan gradient card reusing the `privacy-shield-eye` illustration + "Private by default" /
 "This is a one-time unique address. It can't be linked to your zk.money @tag."), a "New payment
-link" card (Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), an optional
+link" card (Your address `<tag>.zk.money` / Token DAI / Network Ethereum (ERC20)), an optional
 amount
 ($10/$25/$50 quick chips + a custom `$`field), an optional note, and a "Link expiration" selector (plain `Int`days, no longer the shared`PaymentLinkExpiration`enum: 7/30-day preset rows, a "~5 min (test)" row gated by a`showTestExpiryOption` bridge prop exactly like the send side since the 0-day sentinel only maps to a real 5-min window in dev builds, and a "Custom…" row opening a small docked sheet with a numberPad "Number of days" field clamped to 1...365) — over a Back / gradient "Create link" pair. The form's amount/note/expiry are entered natively and emitted via the`onCreateLink`bridge event; the hook formats them from the minted row (amount → grouped "$N.00" or "Any amount"; `mintRequestLink` itself carries no display labels — `$` / en-US is a platform concern; expiry → the coarsest fitting unit with correct plurals: "N day(s)" at a day or more, "N hour(s)" below a day, "N min(s)" below an hour) and flips to the result. The **result** (7406-7051) shows the same banner, a "Share link to get paid" header with the truncated underlined link (the`ChainLinkIconShape`glyph), the gradient-masked QR (the shared`QRCodeCard`, given a new `showLabel:
 false`option so the link sits above the code per Figma instead of in the card footer), a details card (Amount / Note / Expiry duration), a glass **Share** + gradient **Copy link** pair, and no separate info section (the result fits one viewport per ULT-391 screen 14; the expiry explainer moved into the details card as an `icon-question-line` disclosure on the Expiry row that expands inline); Copy runs through the expiring secure clipboard (`setSecureClipboardString`, send-side parity) and Share hands the URL to React Native `Share`. Nav-back pops result → form (edit & regenerate) then form → close. Switching tabs away closes the flow (a `useFocusEffect`blur cleanup in`PaymentLandingScreen`resets the receive-link overlay), so returning always lands on a fresh form. New bundled assets follow the exact-Figma rule: template SVG glyphs`icon-{shield-user,calendar-close,arrow-down-s}-line`(the banner shield reuses the existing`privacy-shield-eye`
@@ -2202,7 +2205,7 @@ raster).
 The Send page's "Via payment link" card opens the redesigned **Send-money-via-link flow** (frames
 7585-10551/10671 create form / 7585-11728 result) — the send-side escrow paylink (§2.3,
 `SendFundsLinkNative` → `usePaylink` / `usePaylinkEmail` / `PaylinkService`, which locks the
-_sender's_ BOLD for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
+_sender's_ DAI for a recipient to _claim_, email-protectable and refundable) re-skinned onto the
 same "money via link" visual language as the receive-money-link flow above. Its rendered
 `ScreenNavBar` title is "Send money by paylink" on both the form and success steps, the terminology
 pair of the receive side's "Request money by paylink". Confirmed product decision (2026-06-19,
@@ -2215,7 +2218,7 @@ Add-funds sheet's `?openPaylink` deeplink now opens the create flow directly too
 routed through that intro sheet). The flow is **form → proving → result** — there is no confirm step
 (`PaymentLinkConfirmSheet` / `PaymentLinkDraft` were removed with it). The create form
 (`PaymentLinkAmountView`) shows the shared `OnchainPrivacyBanner`, a "Create your payment link" card
-(Your address `<tag>.zk.money` / Token BOLD / Network Ethereum (ERC20)), a **required** amount
+(Your address `<tag>.zk.money` / Token DAI / Network Ethereum (ERC20)), a **required** amount
 ($10/$25/$50 chips + a custom `$`field — the Figma "(optional)" label is dropped since an escrow can't lock $0, so the CTA gates on amount > 0), an optional note, the shared`PaymentLinkExpiration`7/15/30/60-day dropdown, and a **Protect payment → Require email to claim** toggle + email field (email-only; the X-handle binding stays hidden) — over a Back / gradient "Create link" pair that fires `onSendTap(amount,
 note, expirationDays, protectionEnabled, "email",
 email)`straight into`createDirectPaylink`/`createEmailPaylink`. With no confirm dwell to overlap, nothing arms a lazy-start speculative prepare in this flow: the shared `useLazyPrepare` hook's **eager path** (`resolveConfirm()` with nothing armed) hands the runner an already-resolved SDK confirm gate, so the create starts on the tap while keeping the hook's single-flight drain guard. The result (`PaymentLinkSuccessStep`, rewritten from the old `ActivityTransactionDetailSheet`wrapper) shows the banner, a "Share link to send payment" header with the link +`ChainLinkIconShape` + copy glyph, the gradient-masked QR (`QRCodeCard`, `showLabel:
@@ -2402,7 +2405,7 @@ render no custom screens for it: the wallet app shows its own approval) reuses t
 `useWithdrawFlow` pipeline (`initiate` → `goToConfirm` → `submit` → detached mining-wait +
 `WithdrawalTrackingService`) wholesale; this milestone (2026-06-19) is a SwiftUI + thin-TS redesign
 of the three withdraw screens onto the send visual language, with the recipient an L1 address (not a
-contact) and Token (BOLD) / Network (Ethereum ERC20) rows on the cards. The recipient screen
+contact) and Token (DAI) / Network (Ethereum ERC20) rows on the cards. The recipient screen
 (`OnchainWithdrawContentView`, driven via `useWithdrawIntegration`) splits the legacy combined
 picker+form: **`.recent`** (frame 02) is an intro "Paste or type an address" gradient-circle card
 (`icon-eth-line`) → the form, the recent NAMED wallets list (the `recentWithdrawWallets` memo,
@@ -3279,7 +3282,7 @@ THROUGH that contract, so `deploySandboxOxide.ts` deploys the stateless `Operati
 (vendored `@oxide/l1-contracts` helper) alongside the other L1 contracts and publishes it in the
 manifest — a manifest without one kills the relayer at startup with
 `Invalid address string: undefined`. `--allow-unprofitable true` keeps the economics floor off, so
-it finalizes zero-tip exits by absorbing the gas on a local anvil key; `--disable-submission true`
+it finalizes an exit whatever its tip, absorbing the gas on a local anvil key; `--disable-submission true`
 gives a signerless boot/idle check. Modes default to `--modes deposits` (no enclave to back
 withdrawals until one is registered — override via `OXIDE_RELAYER_MODES`).
 
@@ -3385,7 +3388,7 @@ sdk services; `src/platform/` holds the browser implementations of the same seam
 natively — `WebStorageAdapter` (namespaced localStorage; `clear()` wipes only its own prefix, never
 the FPC tx-index or the claimed identity), `BrowserContractServiceStorage`, `WebAlphaAuthService` +
 `BrowserPasskeyCeremony` (the only `navigator.credentials` caller), and `WebPasskeyIdentityMap`
-(device-local recovery breadcrumbs). Contract artifacts and addresses resolve through the shared
+(device-local recovery breadcrumbs). A browser tab holds exactly one WebAuthn request, so the ceremony owns a tab slot: ceremonies queue rather than overlap, a holder that outstays the handoff window is aborted as wedged, a request waits for a hidden or unfocused document rather than parking where nobody can answer it, and a browser that still reports a pending request is retried on a backoff before the caller is told to reload. `WebAlphaAuthService.unlock()` shares one in-flight ceremony between concurrent callers for the same reason. Contract artifacts and addresses resolve through the shared
 `ContractService` (`getArtifactForContract` / `getContractAddress`) — no direct artifact-JSON
 imports and no wrapper layer.
 

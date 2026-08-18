@@ -58,8 +58,8 @@ const deps = {
   tokenService: {
     fetchTokenInformation: async () => ({
       address: TOKEN_ADDR,
-      name: "BOLD",
-      symbol: "BOLD",
+      name: "DAI",
+      symbol: "DAI",
       decimals: 6,
     }),
   },

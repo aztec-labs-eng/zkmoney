@@ -293,7 +293,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
     policy_root: policy.root,
     // Oxide's FPC funders deposit through the FeeJuicePortal with this constant's hash (their
-    // FPCFunderBOLD / OxidePortal skim), so `refuel` must prove exactly this preimage.
+    // `fpcFunder` / OxidePortal skim), so `refuel` must prove exactly this preimage.
     claim_secret: new Fr(PORTAL_CONSTANT_SECRET),
   }
   return { config, policyManifest: serializeClaimFpcPolicy(policy) }

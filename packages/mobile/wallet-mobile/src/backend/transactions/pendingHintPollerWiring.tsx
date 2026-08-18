@@ -147,22 +147,14 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
           id: "outgoing-broadcast",
           getRecordByTxHash: (txHash) => {
             const lower = txHash.toLowerCase()
-            return (
-              queue
-                .listAll()
-                .find((r) => r.txHash.toLowerCase() === lower) ?? null
-            )
+            return queue.listAll().find((r) => r.txHash.toLowerCase() === lower) ?? null
           },
         })
         lifecycle.registerCoordinationLoop({
           id: "pending-receive-hint",
           getRecordByTxHash: (txHash) => {
             const lower = txHash.toLowerCase()
-            return (
-              hintStore
-                .listAll()
-                .find((r) => r.txHash.toLowerCase() === lower) ?? null
-            )
+            return hintStore.listAll().find((r) => r.txHash.toLowerCase() === lower) ?? null
           },
         })
 

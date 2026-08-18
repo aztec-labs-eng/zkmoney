@@ -23,7 +23,12 @@ import {
   OxideTupleUnresolvedError,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
-import { emptyTransferMeta, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  emptyTransferMeta,
+  tokenDecimalsForNetwork,
+  WALLET_TOKEN_SYMBOL,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type {
@@ -74,8 +79,8 @@ export type VerifyTransferClaimsResult =
  * `fetchTokenInformation`, rather than reading the on-chain views.
  */
 const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
-  name: "BOLD",
-  symbol: "BOLD",
+  name: WALLET_TOKEN_SYMBOL,
+  symbol: WALLET_TOKEN_SYMBOL,
 }
 
 /**
@@ -184,6 +189,15 @@ export class TokenService extends ServiceContractBase {
       throw new Error(`Token ${this.contractName} not deployed or address not set`)
     }
     return this.contractAddress
+  }
+
+  /**
+   * The token address, or null before it resolves. For render-path callers: `tokenAddress`
+   * throws, and optional chaining does not guard a throwing getter, so reading it during the
+   * window where balances hydrate from cache ahead of deployment lookup would crash.
+   */
+  public get tokenAddressOrNull(): AztecAddress | null {
+    return this.contractAddress ?? null
   }
 
   public async setAccount(account: Account) {
@@ -574,8 +588,8 @@ export class TokenService extends ServiceContractBase {
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The bridge's
    * `withdraw(from, l1_recipient, amount, processor_tip, prover_tip)` performs
-   * the burn internally and emits the L2->L1 message. obsidion is compat-only:
-   * both tips are passed as `0n`.
+   * the burn internally and emits the L2->L1 message. The processor tip is
+   * `WITHDRAW_PROCESSOR_TIP` and comes out of `amount`; the prover tip is `0n`.
    *
    * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
@@ -673,8 +687,8 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 l1Recipient,
                 amount: rawAmount,
-                // Compat-only: obsidion does not adopt atlatl tipping.
-                processorTip: 0n,
+                processorTip: WITHDRAW_PROCESSOR_TIP,
+                // Compat-only: obsidion does not pay a prover tip.
                 proverTip: 0n,
               },
             ],
@@ -918,8 +932,8 @@ export class TokenService extends ServiceContractBase {
       from: user,
       l1Recipient,
       amount: rawAmount,
-      // Compat-only: obsidion does not adopt atlatl tipping.
-      processorTip: 0n,
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      // Compat-only: obsidion does not pay a prover tip.
       proverTip: 0n,
       authwitNonce,
     }

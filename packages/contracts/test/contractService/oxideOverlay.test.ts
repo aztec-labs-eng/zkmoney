@@ -3,7 +3,7 @@
  *
  * Proves the read-time overlay invariants:
  *   - applied tuple → getL1Addresses returns manifest token/portal with the snapshot's factory;
- *     getContractAddress and getContractAddresses substitute tuple.l2Token for assertedToken/BOLD
+ *     getContractAddress and getContractAddresses substitute tuple.l2Token for assertedToken
  *   - storage keeps RAW ledger values while reads return overlaid ones
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors

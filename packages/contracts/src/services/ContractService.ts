@@ -641,7 +641,7 @@ export class ContractService {
       return address
     }
 
-    // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
+    // Oxide-owned contracts (assertedToken → manifest l2Token) are
     // overlaid at read time; storage keeps the raw ledger value (it is the
     // pre-overlay comparison anchor — see getRegistryContractAddress).
     const overlay = await this.oxideOverlayAddress(contract)

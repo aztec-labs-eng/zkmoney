@@ -268,7 +268,7 @@ struct ReceiveEthAmountContentView: View {
         VStack(spacing: 20) {
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("dai-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(viewModel.currency)
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
@@ -419,7 +419,7 @@ struct ReceiveEthAmountContentView: View {
     vm.walletName = "Rainbow"
     vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
-    vm.currency = "BOLD"
+    vm.currency = "DAI"
     vm.networkName = "Ethereum"
     return ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
 }
@@ -430,7 +430,7 @@ struct ReceiveEthAmountContentView: View {
     vm.walletName = "Rainbow"
     vm.walletAddress = "0x4a88F2C9b1E3...C7b0E3d6A9f"
     vm.balance = "$200"
-    vm.currency = "BOLD"
+    vm.currency = "DAI"
     vm.networkName = "Ethereum"
     let view = ReceiveEthAmountContentView(viewModel: vm, onSendMoney: { _ in }, onBack: {})
     return view
