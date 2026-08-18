@@ -27,12 +27,12 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    const exitRawAmount = 100_000_000n // 0.1 BOLD in raw (6 decimals → adjust amount only if scale matters)
+    const exitRawAmount = 100_000_000n // 0.1 token in raw (6 decimals → adjust amount only if scale matters)
 
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT,exitRawAmount.toString(), {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT, exitRawAmount.toString(), {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -67,7 +67,7 @@ describe("TokenService — exitToL1Private", () => {
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThan(0n)
 
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT,balanceBefore.toString(), {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT, balanceBefore.toString(), {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
@@ -81,7 +81,7 @@ describe("TokenService — exitToL1Private", () => {
 
   it("should fail when exiting more than available balance", async () => {
     // Balance is 0 after previous test — any amount should fail
-    const result = await tokenService.exitToL1Private(L1_RECIPIENT,"1", {
+    const result = await tokenService.exitToL1Private(L1_RECIPIENT, "1", {
       userAccount: deployerAccount,
       useRawAmount: true,
       resolveSpendMetadata,
