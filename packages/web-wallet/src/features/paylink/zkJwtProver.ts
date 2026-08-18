@@ -4,7 +4,7 @@
  * Witness generation goes through the ACVM/noirc_abi WASM builds directly (the `web/` entrypoints;
  * the packages' default export is the Node build, which reaches for `fs`), and proving through
  * bb.js's UltraHonk on the `noir-recursive` target — the settings PaylinkEmail's
- * `verify_proof_with_type` expects (same pipeline as `sipaResolutionProver`). The vkey is NOT
+ * `verify_proof_with_type` expects. The vkey is NOT
  * derived here: it is pinned in `@obsidion/core/constants` (`getZkJwtVkey`, hash-checked against
  * the per-deposit `ZKJWT_VKEY_HASH` binding), and deriving it would cost a second proving-length
  * operation.

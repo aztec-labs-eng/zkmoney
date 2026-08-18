@@ -278,7 +278,7 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # VK derivation are both fatal rather than best-effort.
     VK_PINNED_CIRCUIT=false
     case "$CONTRACT_NAME" in
-      app_attest_chain | sipa_user_resolution) VK_PINNED_CIRCUIT=true ;;
+      app_attest_chain) VK_PINNED_CIRCUIT=true ;;
     esac
 
     if ! with_retry aztec-nargo compile; then
