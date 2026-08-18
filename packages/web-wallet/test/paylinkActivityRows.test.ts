@@ -11,10 +11,12 @@ import {
   type IStorageAdapter,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
+import { creatorLinkAction } from "../src/features/paylink/creatorLinkActions"
 import {
   failPaylinkRow,
   finishPaylinkRow,
   markCreateRowClaimed,
+  markCreateRowRefunded,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "../src/features/paylink/sponsoredPaylink"
@@ -160,6 +162,67 @@ describe("paylink activity rows", () => {
     expect(view.counterparty).toBe("Received via link")
     expect(view.amount).toBe("+$25.00")
   })
+
+  it.each([
+    ["reclaim", "email"],
+    ["cancel", "direct"],
+  ] as const)(
+    "%s: CLAIM_BACK row reads as a refund, and the creator's PAY row flips to refunded",
+    async (_label, flavor) => {
+      const createId = await startPaylinkRow(
+        deps,
+        svcStub,
+        "paylink-create",
+        PaylinkActionEnum.PAY,
+        25,
+        { flavor },
+      )
+      await finishPaylinkRow(createId, TX_HASH, {
+        payToEmailSecret: SECRET,
+        paylink: "https://x/l#f",
+        taggingSecret: `0x${"55".repeat(32)}`,
+        fromClaimable: 0,
+        untilClaimable: 1234,
+      })
+
+      const backId = await startPaylinkRow(
+        deps,
+        svcStub,
+        "paylink-refund",
+        PaylinkActionEnum.CLAIM_BACK,
+        25,
+        { flavor },
+      )
+      await finishPaylinkRow(backId, `0x${"ef".repeat(32)}`)
+      await settle()
+      await markCreateRowRefunded(SECRET, flavor, ACCOUNT)
+
+      const rows = (await store.getTransactions()) as PaylinkTransaction[]
+      const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
+      const create = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.PAY)!
+      expect(back.status).toBe("success")
+      expect(back.kind).toBe("paylink-refund")
+      expect(create.isRefunded).toBe(true)
+      // Scrubbed with the refund: the link can never be claimed again.
+      expect(create.paylink).toBeUndefined()
+
+      // The returning funds read as a credit under the shared refund label.
+      const [backView] = buildActivityRows([back], emptyDirectory)
+      expect(backView.counterparty).toBe("Refunded via link")
+      expect(backView.amount).toBe("+$25.00")
+      // And the create row's own status pill follows its flag, so no CTA survives.
+      const [createView] = buildActivityRows([create], emptyDirectory)
+      expect(createView.paylinkStatus).toBe("refunded")
+      expect(createView.statusLabel).toBe("Refunded")
+      expect(
+        creatorLinkAction(createView.paylinkRow!, {
+          nowSec: 9999,
+          liveStatus: "refunded",
+          account: ACCOUNT,
+        }),
+      ).toBeNull()
+    },
+  )
 
   it("failure terminalizes the row as failed", async () => {
     const queueId = await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 5)

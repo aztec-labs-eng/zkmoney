@@ -1,37 +1,72 @@
 /**
- * SIPA deposit detail — funder address and the L1 funding tx as Etherscan links.
+ * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: hero amount and
+ * phase badge over the amounts, times, addresses and transaction hashes the record carries. The exit
+ * it offers is the row's own, handed back so the exit sheet keeps one owner.
  */
-import { depositAmounts, truncateMiddle, type SIPADepositRecord } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow, StatusBadge, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  depositAmounts,
+  truncateMiddle,
+  type SIPADepositPhase,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
+import {
+  ConfirmationSheetDetailRow,
+  PrimaryGradientButton,
+  StatusBadge,
+  TopNavIconButton,
+  type StatusBadgeStyle,
+} from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { l1AddressUrl, l1TxUrl } from "../../lib/explorer"
-import { rowTimestamp } from "../format"
-import { depositAttribution } from "./activityView"
+import { l2TxUrl } from "../../lib/explorer"
+import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
+import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
+import { depositAttribution, neverCreditsL2 } from "./activityView"
 
-function explorerLink(href: string | null, value: string | undefined) {
-  if (!value) return "Detecting…"
-  const label = truncateMiddle(value, 12)
-  if (!href) return label
-  return (
-    <a href={href} target="_blank" rel="noreferrer" style={{ color: "var(--text-primary)" }}>
-      {label}
-    </a>
-  )
+/** Phase wording follows mobile's bridge subline. */
+const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
+  resolved: { label: "Awaiting funds", badge: "pending" },
+  funding: { label: "Waiting for L1 confirmation", badge: "pending" },
+  funded: { label: "Detecting funds", badge: "pending" },
+  broadcast: { label: "Detecting funds", badge: "pending" },
+  sweeping: { label: "Sweeping into Aztec", badge: "pending" },
+  pendingClaim: { label: "Claiming on Aztec", badge: "pending" },
+  claimed: { label: "Complete", badge: "awaitingClaim" },
+  recovered: { label: "Recovered", badge: "cancelled" },
+  recoverable: { label: "Needs recovery", badge: "failed" },
+  failed: { label: "Failed", badge: "failed" },
+}
+
+/**
+ * The sync loop sets `sweeping` from "balance present, no sweep event found" alone, so without a
+ * sweep hash no transaction is known to be in flight.
+ */
+export function depositStatus(record: SIPADepositRecord): {
+  label: string
+  badge: StatusBadgeStyle
+} {
+  const status = PHASE_STATUS[record.phase]
+  return record.phase === "sweeping" && !record.sweepTxHash
+    ? { ...status, label: "Waiting to be swept" }
+    : status
 }
 
 export function DepositDetailModal({
   record,
+  amount,
+  exit,
   onClose,
 }: {
   record: SIPADepositRecord
+  /** Headline figure, as the feed row shows it. */
+  amount: string
+  /** The exit the row offers, if any. */
+  exit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
   const amounts = depositAmounts(record)
+  const status = depositStatus(record)
   const { funder, fundingTxHash } = depositAttribution(record)
-  const pending = record.phase !== "claimed"
-  const known = amounts.netAtomic > 0n
-  const chainId = record.l1ChainId || config.l1ChainId
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -51,32 +86,82 @@ export function DepositDetailModal({
         </div>
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>
-            {known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
-          </div>
+          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge
-              label={pending ? "Pending" : "Completed"}
-              badgeStyle={pending ? "pending" : "awaitingClaim"}
-            />
+            <StatusBadge label={status.label} badgeStyle={status.badge} />
           </div>
         </div>
 
+        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+        {record.endTime && (
+          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
+        )}
+        {/* Only where the hero is the net figure. A deposit that never credits L2 heroes its gross
+            and was never charged a fee, so the breakdown would restate the hero and name a charge
+            that never happened; a recoverable one's note names what does bar it instead. */}
+        {!neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n && (
+          <>
+            <ConfirmationSheetDetailRow
+              label="Deposited"
+              value={`${amounts.grossDisplay} ${record.tokenSymbol}`}
+            />
+            <ConfirmationSheetDetailRow
+              label="Deposit fee"
+              value={`${amounts.feeDisplay} ${record.tokenSymbol}`}
+            />
+          </>
+        )}
         <ConfirmationSheetDetailRow
-          label="Date"
-          value={rowTimestamp(record.endTime ?? record.startTime)}
+          label="Deposit address"
+          value={truncateMiddle(record.sipaAddress, 12)}
         />
-        <ConfirmationSheetDetailRow
-          label="Funder"
-          value={explorerLink(funder ? l1AddressUrl(chainId, funder) : null, funder)}
-        />
-        <ConfirmationSheetDetailRow
-          label="Funding transaction"
-          value={explorerLink(
-            fundingTxHash ? l1TxUrl(chainId, fundingTxHash) : null,
-            fundingTxHash,
-          )}
-        />
+        {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
+            whether or not the funding transfer has been read yet. */}
+        {funder ? <AddressRow label="Funder" address={funder} /> : <DetectingRow label="Funder" />}
+        {fundingTxHash ? (
+          <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+        ) : (
+          <DetectingRow label="Funding transaction" />
+        )}
+        {record.sweepTxHash && (
+          <HashRow
+            label="Sweep transaction"
+            hash={record.sweepTxHash}
+            url={l1TxUrl(record.sweepTxHash)}
+          />
+        )}
+        {record.recoveryTxHash && (
+          <HashRow
+            label="Recovery transaction"
+            hash={record.recoveryTxHash}
+            url={l1TxUrl(record.recoveryTxHash)}
+          />
+        )}
+        {record.claimTxHash && (
+          <HashRow
+            label="Claim transaction"
+            hash={record.claimTxHash}
+            url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
+          />
+        )}
+
+        {record.phase === "recoverable" && (
+          <p
+            style={{
+              color: "var(--text-secondary)",
+              fontSize: 13,
+              lineHeight: 1.5,
+              margin: "16px 0 0",
+            }}
+          >
+            {unsweepableCopy(record)}
+          </p>
+        )}
+        {exit && (
+          <div style={{ marginTop: 16 }}>
+            <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />
+          </div>
+        )}
       </div>
     </div>
   )

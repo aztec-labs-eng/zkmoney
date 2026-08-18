@@ -146,6 +146,7 @@ export interface OxideEnvTuple {
   resolverGatewayUrl?: string
   pool?: string
   subsidyManager?: string
+  withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
@@ -259,7 +260,6 @@ export type PayToEmailClaimResult = BaseTransactionResult & {
   receipt: TxReceipt
 }
 export type PayToEmailRefundResult = BaseTransactionResult
-
 
 export type PayToEmailSendTransactionResult = {
   txPromise: Promise<PayToEmailSendResult>

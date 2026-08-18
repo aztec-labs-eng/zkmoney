@@ -37,7 +37,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { amountBucket, firePaylinkEvent, paylinkPh } from "../../lib/analytics"
+import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
@@ -233,7 +233,7 @@ export async function markCreateRowClaimed(
 }
 
 /** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
-async function markCreateRowRefunded(
+export async function markCreateRowRefunded(
   secret: string,
   flavor: LinkFlavor,
   account: string,
@@ -276,7 +276,7 @@ export async function creatorRowFor(fragment: string): Promise<PaylinkTransactio
  * already succeeded by the time this runs, so nothing here may fail it.
  */
 function emitPaylinkStage(
-  stage: "created" | "claimed",
+  stage: PaylinkEvent["stage"],
   flavor: LinkFlavor,
   deps: SponsoredPaylinkDeps,
   taggingPublicKey: { toBuffer(): Uint8Array },
@@ -487,6 +487,53 @@ export async function refundSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
+  emitPaylinkStage("refunded", "email", deps, params.taggingPublicKey, params.amount, decimals)
+}
+
+/**
+ * Sponsored cancel of a direct link the creator still holds the window on: `PaylinkDirect.claim`
+ * takes an explicit recipient, so the creator claims their own escrow back to their own account.
+ * Recorded as a refund (CLAIM_BACK row + the create row flipped) since the funds come back.
+ */
+export async function cancelSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  onStage?.("building")
+  const svc = service(deps)
+  const sponsor = await claimSponsorContext(deps)
+  const params = decodePaylinkInline(fragment)
+  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
+    throw new Error("Only direct links are cancelled this way")
+  }
+  const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const queueId = await startPaylinkRow(
+    deps,
+    svc,
+    "paylink-refund",
+    PaylinkActionEnum.CLAIM_BACK,
+    Number(formatUnits(params.amount, decimals)),
+    { flavor: "direct" },
+  )
+  onStage?.("proving")
+  try {
+    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
+      operationId: nextOperationId("paylink-refund"),
+    })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+    onStage?.("submitting")
+    await finishPaylinkRow(queueId, txHash)
+    await markCreateRowRefunded(
+      params.secret.toString(),
+      "direct",
+      deps.account.getAddress().toString(),
+    )
+  } catch (e) {
+    failPaylinkRow(queueId, e)
+    throw e
+  }
+  emitPaylinkStage("refunded", "direct", deps, params.taggingPublicKey, params.amount, decimals)
 }
 
 function linkShape(

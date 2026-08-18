@@ -8,8 +8,9 @@ import {
   RequestStorage,
   buildPaidLinkRows,
   buildRequestRows,
-  depositAmounts,
+  canSelfFinalizeWithdrawal,
   globalEventEmitter,
+  isSettledSipaPhase,
   isWithdrawalDelayed,
   payerForPaidLink,
   requestLinkedSipaAddresses,
@@ -30,78 +31,118 @@ import {
   declineRequestById,
   remindRequestById,
 } from "../../features/contacts/requestActions"
+import { DepositExitModal } from "../../features/deposit/DepositExitModal"
+import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
+import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
+import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
-import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import {
+  buildActivityRows,
+  depositRowAmount,
+  depositRowStatusLabel,
+  isUnfundedSipaDeposit,
+  type ActivityRowView,
+} from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } from "./WithdrawalDetailModal"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
   return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
 }
 
-const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
-  submitting: "Pending",
-  l2_mined: "Finalizing",
-  awaiting_proven: "Finalizing",
-  finalizing_l1: "Finalizing",
-  done: undefined,
-  failed: "Failed",
+/** What a row still waiting on a relayer says in the timestamp slot, mobile-style. */
+const STUCK_SUBLINE = "Taking longer than usual"
+
+/**
+ * The exit a deposit row offers, or null where it offers none. A sweep may still land on a stuck
+ * deposit, so it stays pending and only says so in the subline; one no sweep can move is a state of
+ * its own. "Sweep manually" opens the two-exit sheet, "Recover" the recover-only one.
+ */
+function depositExitOffer(record: SIPADepositRecord): {
+  reason: RecoveryReason | null
+  canSweep: boolean
+  waiting: boolean
+  title: string
+} | null {
+  const reason = recoveryReasonFor(record)
+  const canSweep = canSelfSweep(record)
+  if (!reason && !canSweep) return null
+  const waiting = reason === "stuck" || canSweep
+  return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
 }
 
 function WithdrawalRow({
   record,
   onCheckAgain,
   onOpen,
+  onFinalize,
 }: {
   record: WithdrawalRecord
   onCheckAgain: (l2TxHash: string) => void
   onOpen: () => void
+  onFinalize: () => void
 }) {
   const delayed = isWithdrawalDelayed(record)
+  const checkAgain = delayed && record.l2TxHash ? () => onCheckAgain(record.l2TxHash!) : undefined
+  // The row and the detail sheet read one map. A delayed row substitutes "Pending" only because the
+  // design system styles no badge for "Finalizing" and draws an unstyled label as nothing at all —
+  // the sheet, which styles the badge itself, keeps the phase's own word.
   const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
   return (
     <ActivityListRow
       counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
       counterpartyBadge="Withdrawal"
-      timestamp={
-        delayed ? "Taking longer than usual" : rowTimestamp(record.endTime ?? record.startTime)
-      }
+      timestamp={delayed ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
       avatarIcon="wallet"
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
-      actions={
-        delayed && record.l2TxHash
-          ? [{ title: "Check again", onClick: () => onCheckAgain(record.l2TxHash!) }]
-          : []
-      }
+      actions={[
+        ...(checkAgain ? [{ title: "Check again", onClick: checkAgain }] : []),
+        ...(canSelfFinalizeWithdrawal(record)
+          ? [
+              {
+                title: "Finalize manually",
+                actionStyle: "gradient" as const,
+                onClick: onFinalize,
+              },
+            ]
+          : []),
+      ]}
     />
   )
 }
 
-function DepositRow({ record, onOpen }: { record: SIPADepositRecord; onOpen: () => void }) {
-  const pending = record.phase !== "claimed"
-  const amounts = depositAmounts(record)
-  // Net zero means the L1 amount is not known yet, never a real zero — sub-fee-floor
-  // deposits can't be swept. Show an unknown state instead of "+0".
-  const known = amounts.netAtomic > 0n
+function DepositRow({
+  record,
+  onOpen,
+  onExit,
+}: {
+  record: SIPADepositRecord
+  onOpen: () => void
+  onExit: () => void
+}) {
+  const offer = depositExitOffer(record)
   return (
     <ActivityListRow
       counterparty="Deposit"
-      timestamp={rowTimestamp(record.endTime ?? record.startTime)}
-      amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
-      statusLabel={pending ? "Pending" : undefined}
+      timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
+      amount={depositRowAmount(record, !!offer)}
+      statusLabel={depositRowStatusLabel(record)}
       avatarIcon="arrow-down-circle"
       onClick={onOpen}
       ariaLabel="Open deposit details"
+      actions={
+        offer ? [{ title: offer.title, actionStyle: "gradient" as const, onClick: onExit }] : []
+      }
     />
   )
 }
@@ -109,6 +150,16 @@ function DepositRow({ record, onOpen }: { record: SIPADepositRecord; onOpen: () 
 function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
+
+/** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
+type BridgeExit =
+  | {
+      kind: "deposit"
+      record: SIPADepositRecord
+      reason: RecoveryReason | null
+      canSweep: boolean
+    }
+  | { kind: "withdrawal"; record: WithdrawalRecord }
 
 /** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
 export function RequestRow({
@@ -191,10 +242,11 @@ export interface ActivityEntriesState {
  * empty state: until every persisted source has been read back, an empty feed
  * means "still loading", not "no activity".
  *
- * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
- * path instead of duplicating the state plumbing. A verified receive that fulfills an outgoing link
- * is omitted — the paid-link row is the canonical incoming entry; the detail modal's Paid by row
- * comes from `payerForPaidLink`.
+ * Every modal a row can open lives here so Home and Activity share one open/close path instead of
+ * duplicating the state plumbing. That includes the deposit and withdrawal exit sheets, which is
+ * what lets a submitted exit outlive the row it came from. A verified receive that fulfills an
+ * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
+ * Paid by row comes from `payerForPaidLink`.
  */
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
@@ -217,6 +269,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  // Held by value, unlike the details above: a submitted exit advances its record straight out of
+  // the filtered list, and a sheet mid-submit must not go with it.
+  const [exit, setExit] = useState<BridgeExit | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -296,8 +351,22 @@ export function useActivityEntries(): ActivityEntriesState {
     if (request) setRequestLinkDetail(request)
   }
 
+  const openDepositExit = (record: SIPADepositRecord) => {
+    const offer = depositExitOffer(record)
+    if (!offer) return
+    setDepositDetail(null)
+    setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
+  }
+
+  const openWithdrawalExit = (record: WithdrawalRecord) => {
+    setWithdrawalDetailId(null)
+    setExit({ kind: "withdrawal", record })
+  }
+
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
+
+  const depositDetailExit = depositDetail ? depositExitOffer(depositDetail) : null
 
   const withdrawalDetail =
     items.find(
@@ -385,6 +454,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
                 onOpen={() => setWithdrawalDetailId(item.record.localId)}
+                onFinalize={() => openWithdrawalExit(item.record)}
               />
             ),
           },
@@ -401,12 +471,13 @@ export function useActivityEntries(): ActivityEntriesState {
           {
             ts: bridgeItemTime(item),
             direction: "in",
-            pending: item.record.phase !== "claimed",
+            pending: !isSettledSipaPhase(item.record.phase),
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
                 onOpen={() => setDepositDetail(item.record)}
+                onExit={() => openDepositExit(item.record)}
               />
             ),
           },
@@ -425,12 +496,48 @@ export function useActivityEntries(): ActivityEntriesState {
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
+            amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
             onClose={() => setWithdrawalDetailId(null)}
-            onCheckAgain={(hash) => void checkAgain(hash)}
+            onCheckAgain={
+              isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
+                ? () => {
+                    setWithdrawalDetailId(null)
+                    void checkAgain(withdrawalDetail.l2TxHash!)
+                  }
+                : undefined
+            }
+            onFinalize={
+              canSelfFinalizeWithdrawal(withdrawalDetail)
+                ? () => openWithdrawalExit(withdrawalDetail)
+                : undefined
+            }
           />
         )}
         {depositDetail && (
-          <DepositDetailModal record={depositDetail} onClose={() => setDepositDetail(null)} />
+          <DepositDetailModal
+            record={depositDetail}
+            amount={depositRowAmount(depositDetail, !!depositDetailExit)}
+            exit={
+              depositDetailExit
+                ? {
+                    title: depositDetailExit.title,
+                    onStart: () => openDepositExit(depositDetail),
+                  }
+                : undefined
+            }
+            onClose={() => setDepositDetail(null)}
+          />
+        )}
+        {exit?.kind === "deposit" && (
+          <DepositExitModal
+            record={exit.record}
+            reason={exit.reason}
+            canSweep={exit.canSweep}
+            onClose={() => setExit(null)}
+          />
+        )}
+        {exit?.kind === "withdrawal" && (
+          <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
         )}
         {requestLinkDetail && (
           <RequestLinkDetailModal

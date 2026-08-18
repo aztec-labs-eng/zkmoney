@@ -32,9 +32,11 @@ export type AnalyticsEvent =
   | "withdraw_submitted"
   | "withdraw_finalization_ready"
   | "withdraw_finalized"
+  // Self-finalize: the user broadcast the portal call themselves instead of waiting on the relayer.
+  | "withdrawal_self_finalized"
   // ── SIPA deposit funnel (ULT-502) ── The resolve pair times the address derivation; the
-  // publish pair times the ZK resolution proof + sponsored broadcast behind it (the headline
-  // number). Stage laps ride deposit_resolve_stage. No event ever carries the address.
+  // publish pair times the sponsored broadcast behind it (the headline number). Stage laps ride
+  // deposit_resolve_stage. No event ever carries the address.
   | "deposit_sheet_opened"
   | "address_resolve_started"
   | "deposit_resolve_stage"
@@ -44,6 +46,8 @@ export type AnalyticsEvent =
   | "address_publish_failed"
   | "deposit_funded"
   | "deposit_swept"
+  | "deposit_self_swept"
+  | "deposit_recovered"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -174,7 +178,7 @@ export async function paylinkPh(input: {
 }
 
 export interface PaylinkEvent {
-  stage: "created" | "claimed"
+  stage: "created" | "claimed" | "refunded"
   flavor: PaylinkFlavor
   amount_bucket: string
   paylink_ph: string

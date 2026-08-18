@@ -1,0 +1,171 @@
+/**
+ * The one exit from a withdrawal the relayer has not released: submit the Pool batch carrying it
+ * yourself. There is nothing to choose — the burn fixed the recipient and the amount — so this is a
+ * confirm sheet, not a form: the copy, the three facts, and a button.
+ *
+ * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
+ * an argument.
+ */
+import { useState } from "react"
+import type { Hex } from "viem"
+import {
+  truncateMiddle,
+  useAssetContext,
+  useAztecContext,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
+import {
+  ConfirmationSheetDetailRow,
+  DoubleCheckIcon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
+import { getConfig, l1ChainFor } from "../../config/env"
+import { showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { HashRow, l1TxUrl } from "../../ui/detailRows"
+import { useCopy } from "../../ui/hooks"
+import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { selfFinalize } from "./selfFinalize"
+
+const STAGE_LABEL: Record<L1ExitStage, string> = {
+  "signing": "Approve the transaction in your wallet",
+  "awaiting-browser": "Approve the transaction in your browser",
+  "confirming": "Waiting for L1 confirmation",
+}
+
+const EXPLAINER =
+  "This withdrawal has already been deducted from your Aztec balance. All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction completes without doing anything and the withdrawal still finishes."
+
+export function WithdrawalExitModal({
+  record,
+  onClose,
+}: {
+  record: WithdrawalRecord
+  onClose: () => void
+}) {
+  const config = getConfig()
+  const amount = `${record.amount} ${record.tokenSymbol}`
+  const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
+  const { obsidionWallet } = useAztecContext()
+  const { teeSigner } = useAssetContext()
+  const { copied, copy } = useCopy()
+
+  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const [stage, setStage] = useState<L1ExitStage>()
+  const [submitUrl, setSubmitUrl] = useState<string>()
+  const [txHash, setTxHash] = useState<Hex>()
+
+  const submit = async () => {
+    setPhase("working")
+    setStage(undefined)
+    setSubmitUrl(undefined)
+    const elapsed = lapTimer()
+    try {
+      // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
+      // the dev demo, whose stubbed builder needs no wallet at all.
+      const wallet =
+        obsidionWallet && teeSigner ? { node: obsidionWallet.node, signer: teeSigner } : null
+      const hash = await selfFinalize(record, wallet, {
+        onHelperOpened: setSubmitUrl,
+        onStage: setStage,
+      })
+      setTxHash(hash)
+      setPhase("done")
+      // Timing only — the recipient is as identifying as the withdrawal itself.
+      fireEvent("withdrawal_self_finalized", { duration_ms: elapsed() })
+    } catch (e) {
+      setPhase("form")
+      fireEvent("action_failed", { action: "withdrawal:self-finalize", code: failureCode(e) })
+      showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
+    }
+  }
+
+  return (
+    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
+      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 12,
+          }}
+        >
+          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+            {phase === "done" ? "Withdrawal released" : "Withdrawal taking too long"}
+          </span>
+          {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+        </div>
+
+        {phase === "form" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+              {EXPLAINER}
+            </p>
+            <div>
+              <ConfirmationSheetDetailRow label="Amount" value={amount} />
+              <ConfirmationSheetDetailRow label="Recipient" value={recipient} />
+              <ConfirmationSheetDetailRow
+                label="Network"
+                value={l1ChainFor(config.l1ChainId).name}
+              />
+            </div>
+            <PrimaryGradientButton title="Finalize this withdrawal" onClick={() => void submit()} />
+          </div>
+        )}
+
+        {phase === "working" && (
+          <div style={{ padding: "24px 0" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <Spinner size={20} />
+              <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
+            </div>
+            {stage === "awaiting-browser" && submitUrl && (
+              <p
+                style={{
+                  color: "var(--text-secondary)",
+                  fontSize: 13,
+                  lineHeight: 1.5,
+                  margin: "12px 0 0 32px",
+                }}
+              >
+                A page opened in your regular browser at{" "}
+                <span style={{ fontFamily: "monospace" }}>{submitUrl}</span>. If nothing appeared,{" "}
+                <span
+                  role="button"
+                  onClick={() => copy(submitUrl)}
+                  style={{ color: "var(--accent-green, #6c9)", cursor: "pointer" }}
+                >
+                  {copied ? "copied" : "copy link"}
+                </span>{" "}
+                and open it there yourself.
+              </p>
+            )}
+          </div>
+        )}
+
+        {phase === "done" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ textAlign: "center", padding: "16px 0 0" }}>
+              <DoubleCheckIcon size={40} />
+              <p
+                style={{
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  lineHeight: 1.45,
+                  margin: "12px 0 0",
+                }}
+              >
+                {`${amount} released to ${recipient}.`}
+              </p>
+            </div>
+            {txHash && <HashRow label="Transaction ID" hash={txHash} url={l1TxUrl(txHash)} />}
+            <PrimaryGradientButton title="Done" onClick={onClose} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

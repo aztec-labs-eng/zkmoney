@@ -20,6 +20,7 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
+import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -141,7 +142,8 @@ function AccountGate() {
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )
-  if (bootStatus === "booting" || !contractService)
+  // Demo mode never boots a PXE, so no contract service is ever created.
+  if (bootStatus === "booting" || (!contractService && !isDemoMode()))
     return (
       <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <BootSplash />
@@ -193,8 +195,9 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. */}
-      <XmtpMount />
+      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
+          network identity to register, so it renders the seeded stores as-is. */}
+      {!isDemoMode() && <XmtpMount />}
       <Outlet />
     </UnlockGate>
   )

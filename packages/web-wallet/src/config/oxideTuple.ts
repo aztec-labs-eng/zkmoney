@@ -9,13 +9,21 @@ import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
 
+const cacheKey = (config: WebWalletConfig) =>
+  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+
+/** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
+export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
+  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
+}
+
 /**
  * The oxide manifest tuple for the active profile, fetched once per profile —
  * `loadOxideManifestTuple` is a bare HTTP fetch, and the SIPA sync loop reads
  * the tuple every tick. A failed fetch is not sticky; the next call retries.
  */
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
-  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+  const key = cacheKey(config)
   if (cached?.key !== key) {
     const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
     cached = { key, tuple }

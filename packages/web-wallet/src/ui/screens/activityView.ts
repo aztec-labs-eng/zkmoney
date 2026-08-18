@@ -5,9 +5,12 @@
  */
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
+  depositAmounts,
   formatDateLabel,
   formatTimeLabel,
+  isSettledSipaPhase,
   isZeroAddress,
+  PAYLINK_STATUS_LABEL,
   paylinkStatusFor,
   resolveContactByCounterparty,
   resolveContactForTx,
@@ -17,9 +20,11 @@ import {
   type FaucetTransaction,
   type PaylinkStatusKind,
   type PaylinkTransaction,
+  type SIPADepositPhase,
   type SIPADepositRecord,
   type TokenTransaction,
   type Transaction,
+  type TransactionStatus,
   type TxContactDirectory,
 } from "@obsidion/front-core"
 
@@ -36,13 +41,24 @@ export interface ActivityRowView {
   timestampMs: number
   /** Signed fiat, e.g. "+$25.00" / "-$25.00". */
   amount: string
-  statusLabel?: "Pending" | "Failed"
+  /** "Pending" / "Failed", or a settled creator paylink row's link status (`activityStatusLabel`). */
+  statusLabel?: string
+  /**
+   * The transaction's own state. Carried so the detail modal can re-derive the badge through
+   * `activityStatusLabel` off a refreshed link status instead of parsing the row's wording.
+   */
+  status: TransactionStatus
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
   /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
   paylinkStatus?: PaylinkStatusKind
+  /**
+   * The stored row behind a creator paylink row. The detail modal's reclaim/cancel gate reads
+   * fields no view row carries (flavor, claim window, creator, refund material).
+   */
+  paylinkRow?: PaylinkTransaction
 }
 
 /** Reconstruction fragment of a stored claim URL; null when the URL carries none. */
@@ -89,6 +105,65 @@ export function depositAttribution(record: SIPADepositRecord): {
     funder: record.fundingFromAddress ?? record.walletAddress,
     fundingTxHash: record.fundingTxHash,
   }
+}
+
+/**
+ * Phases whose funds will never reach the L2 balance: no sweep can move a `recoverable` deposit,
+ * and a `recovered` one already went back out on L1. Their net is not a figure anyone is owed.
+ */
+export function neverCreditsL2(phase: SIPADepositPhase): boolean {
+  return phase === "recoverable" || phase === "recovered"
+}
+
+/**
+ * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
+ * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
+ * the rest show the whole sum that sits at (or left) the deposit address, unsigned. `exitable`
+ * records show that gross for want of a net.
+ */
+export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
+  const amounts = depositAmounts(record)
+  const gross = `${amounts.grossDisplay} ${record.tokenSymbol}`
+  if (neverCreditsL2(record.phase)) return gross
+  if (amounts.netAtomic > 0n) return `+${amounts.netDisplay} ${record.tokenSymbol}`
+  // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
+  return exitable ? gross : "Detecting amount…"
+}
+
+/**
+ * The badge under a deposit row's amount. A deposit no sweep can move leads, because what it asks
+ * of the user outranks where it sits; anything still moving is simply pending; the settled phases
+ * that never credited say which one they are, and a claimed deposit carries no badge at all.
+ *
+ * Keyed on the phase alone, in the words `depositStatus` uses for the same phases, so the row and
+ * the detail sheet cannot read differently — including on a record whose recovery this device has no
+ * key for, which still needs one.
+ */
+export function depositRowStatusLabel(
+  record: Pick<SIPADepositRecord, "phase">,
+): string | undefined {
+  if (record.phase === "recoverable") return "Needs recovery"
+  if (!isSettledSipaPhase(record.phase)) return "Pending"
+  if (record.phase === "recovered") return "Recovered"
+  if (record.phase === "failed") return "Failed"
+  return undefined
+}
+
+/**
+ * The badge under a row's amount. An in-flight or failed transaction says so first — nothing about a
+ * link's lifecycle is settled while the transaction that created it isn't. Past that, a creator
+ * paylink row reads out where its link stands, in the same words the detail modal uses.
+ *
+ * That standing comes from stored flags and the clock alone (`paylinkStatusFor`): the feed reads no
+ * chain, so "Expired" is `untilClaimable` against now, and "Claimed" means this device saw the claim.
+ */
+export function activityStatusLabel(
+  status: TransactionStatus,
+  paylinkStatus: PaylinkStatusKind | undefined,
+): string | undefined {
+  if (status === "pending") return "Pending"
+  if (status === "failed") return "Failed"
+  return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
 const VISIBLE_ACTIONS = new Set<string>([
@@ -173,6 +248,9 @@ export function buildActivityRows(
         counterparty = receiveLabel(from, contact)
       }
 
+      const paylinkStatus = isPaylinkCreate
+        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
+        : undefined
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
@@ -185,13 +263,12 @@ export function buildActivityRows(
         amount: outgoing
           ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
           : formatFiat(tx.token?.amount ?? 0, tx.token?.price || 1, "+"),
-        statusLabel:
-          tx.status === "pending" ? "Pending" : tx.status === "failed" ? "Failed" : undefined,
+        statusLabel: activityStatusLabel(tx.status, paylinkStatus),
+        status: tx.status,
         txHash: tx.txHash || undefined,
         paylink,
-        paylinkStatus: isPaylinkCreate
-          ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
-          : undefined,
+        paylinkStatus,
+        paylinkRow: isPaylinkCreate ? (tx as PaylinkTransaction) : undefined,
       }
     })
 }
