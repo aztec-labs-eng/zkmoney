@@ -190,6 +190,7 @@ button {
   border: 1px solid #9c04ff;
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.15);
   object-fit: cover;
+  -webkit-user-drag: none;
 }
 
 .lcw-status {
@@ -200,6 +201,7 @@ button {
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.1);
+  user-select: none;
 }
 
 .lcw-status__dot {
