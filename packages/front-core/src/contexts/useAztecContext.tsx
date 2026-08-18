@@ -7,6 +7,7 @@ import {
   Network,
   type IPendingTxStore,
   type MasterKeyProvider,
+  createNode,
 } from "@obsidion/sdk"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import {
@@ -16,10 +17,10 @@ import {
   manifestCanonicalVersion,
   setActiveGenerationNode,
   setActiveNetworkId,
+  getNodeApiKey,
 } from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig } from "@aztec/pxe/config"
 import { createLogger } from "@aztec/foundation/log"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
@@ -188,7 +189,7 @@ export const AztecProvider = ({
       // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-      const node = createAztecNodeClient(network.nodeUrl)
+      const node = createNode(network.nodeUrl, getNodeApiKey())
       // setAztecNode(node)
       logger.log("node created")
 

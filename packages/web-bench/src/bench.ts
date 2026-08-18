@@ -1,4 +1,3 @@
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -10,6 +9,8 @@ import {
   ObsidionAccount,
   ObsidionWallet,
   TokenService,
+  AZTEC_NODE_API_KEY,
+  createNode,
 } from "@obsidion/sdk"
 import {
   buildAuthProvider,
@@ -37,7 +38,7 @@ export interface BenchContext {
 export async function initBench(): Promise<BenchContext> {
   console.log("[bench] initializing...")
 
-  const node = createAztecNodeClient(NODE_URL)
+  const node = createNode(NODE_URL, AZTEC_NODE_API_KEY)
   // PXE fork defaults to WASM prover + WASM simulator in the bundle entrypoint.
   // See packages/pxe/src/entrypoints/client/bundle/utils.ts.
   const wallet = await ObsidionWallet.create(node, { proverEnabled: true })

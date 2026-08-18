@@ -85,6 +85,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
+  NODE_API_KEY,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
   toDeviceUrl,
@@ -869,6 +870,7 @@ export default function RootLayout() {
           networkConfig={{
             activeNetwork: NETWORK,
             nodeUrl: NODE_URL || undefined,
+            nodeApiKey: NODE_API_KEY,
             l1RpcUrl: L1_RPC_URL || undefined,
             enableMainnet: ENABLE_MAINNET,
           }}
