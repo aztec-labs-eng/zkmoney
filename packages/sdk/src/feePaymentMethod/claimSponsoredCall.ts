@@ -414,7 +414,7 @@ async function buildPayload(
  * Build the `subscribe_with_name_claim` ExecutionPayload: claim-gated onboarding. Account
  * initialization is not an FPC concern — include the account class's
  * `entrypoint_setup_intents_only` call in `innerCalls` (whitelisted `ByClass`). Send with
- * `{ from: NO_FROM }` and `additionalScopes: [fpc, user]`.
+ * `{ from: NO_FROM }` and `additionalScopes: [user]` — the user owns every note the batch reads.
  */
 export async function buildClaimSubscribePayload(
   opts: CommonOpts & {
