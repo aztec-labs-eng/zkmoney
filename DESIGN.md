@@ -376,9 +376,7 @@ have — so an unconfigured deployment (and any non-Google-account email) still 
 backs the /link view's creator-side "Reclaim funds" CTA, offered once an email link this device
 created sits unclaimed past `untilClaimable` (web deposits open immediately, so post-expiry is the
 only refund window; the stored create row supplies creator identity and expiry, looked up by link
-secret PLUS flavor — the deterministic `(masterSecret, day, n)` key derivation is flavor-blind and
-its free-slot check is per-flavor address, so a direct and an email link created the same day share
-a secret. An expired creator link takes the reclaim affordance over the claim CTA, since its claim
+secret PLUS flavor — flavor is part of the row identity, and of the key hash, so a direct and an email link created the same day never share a secret. An expired creator link takes the reclaim affordance over the claim CTA, since its claim
 window is over). The browser-side wiring — config resolution, the X-session popup, the paylink/SIPA
 glue, the PXE boot chain, the vite plugins, the Playwright e2e — is §3.8.
 
@@ -558,12 +556,12 @@ pipeline:
    hint — the claim sheet shows which account to sign in with; enforcement stays with the on-chain
    commitment. Anyone holding the link can read the email, which is acceptable because the link is
    already a bearer secret addressed to that recipient. Both of a paylink's secrets are derived from
-   the creator's master secret and a `(day, n)` nonce
+   the creator's master secret and a `(day, n, flavor)` nonce
    (`packages/sdk/src/services/paylink/paylinkKeys.ts`), under separate frozen domain separators —
    creation requires that master secret (or bring-your-own `paylinkKeys`); there is no random-key
-   fallback. `day` is days since the unix epoch at creation, `n` the first free slot that day, probed against
+   fallback. `day` is days since the unix epoch at creation, `n` the first free slot that day for this flavor, probed against
    the chain and the local PXE (two devices racing the same slot revert on the duplicate
-   initialization nullifier and retry). Because the contract instance is initializerless,
+   initialization nullifier and retry). Flavor is mixed into the hash so a direct and an email paylink made on the same day never share a secret. Because the contract instance is initializerless,
    `initHash` is always zero and the escrow address is a pure function of the key material — which is
    what makes master-secret-only recovery possible (see Refunds). A link
    holder knows `secret` but not the master secret, so the tagging secret stays creator-only;
@@ -657,7 +655,7 @@ the tagging secret. Refund needs four inputs — `secret`, `initHash`, `txHash` 
 of which the share link carries the first three; the tagging secret never rides the link. It reaches
 a refund by two routes: the stored paylink row (`PaylinkTransaction.taggingSecret`), or the
 master-secret-only recovery scan (`PaylinkService.recoverPaylinks`), which needs no link and no
-local state — derive the `(day, n)` key grid, compute each counterfactual address (zero
+local state — derive the `(day, n, flavor)` key grid, compute each counterfactual address (zero
 `initHash`, keys as the only variable input), probe its private initialization nullifier in the
 public nullifier tree, and read the deposit `txHash` out of the hit block's tx effects. A depositor
 therefore enumerates and refunds every paylink they ever created from the passkey alone.

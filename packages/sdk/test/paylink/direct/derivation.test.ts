@@ -250,7 +250,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     const withDefaults = await getContractInstanceFromInstantiationParams(artifact, opts)
     const withDerived = await getContractInstanceFromInstantiationParams(artifact, {
       ...opts,
-      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0)).publicKeys,
+      publicKeys: (await deriveDeterministicPaylinkKeys(Fr.random(), 20671, 0, DEFAULT_CONTRACTS.paylinkDirect))
+        .publicKeys,
     })
 
     expect(withDefaults.initializationHash.equals(Fr.ZERO)).toBe(true)
