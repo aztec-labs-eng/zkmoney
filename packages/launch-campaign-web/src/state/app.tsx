@@ -12,6 +12,7 @@ import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks } from "../invites"
 import {
   clearCompletionState,
+  DEV_TOOLS_ENABLED,
   getLastUserHandle,
   getVerifiedRoles,
   initialScreenParam,
@@ -45,6 +46,9 @@ interface AppState {
   notificationsAutoOpened: boolean
   /** True while the return leg from X OAuth (/?joined=1) waits for get-session. */
   completingSignIn: boolean
+  /** True while a restored session waits for get-session; the shell shows the boot splash
+   * instead of user-bearing screens, so placeholder identity is never painted. */
+  booting: boolean
   /** Admission state; comes from the backend at integration, driven by the dev window until then. */
   queueStatus: QueueStatus
   /** Dev-tools-only window toggled by clicking the header avatar. */
@@ -78,9 +82,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // resumes at Queue Actions; the one-time verified screen is not repeated.
   const initialScreen = devScreen ?? (isJoined() ? "queue" : "landing")
   const [screen, setScreen] = useState<Screen>(initialScreen)
-  const [user, setUser] = useState<WaitlistUser | null>(
-    initialScreen === "landing" ? null : mockUser,
-  )
+  // Only dev screen jumps start on the placeholder identity; a real restored session starts
+  // empty behind the boot splash and paints nothing until get-session answers.
+  const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
+  const [booting, setBooting] = useState(() => !devScreen && initialScreen !== "landing")
   const [completingSignIn, setCompletingSignIn] = useState(
     () => !devScreen && !isJoined() && new URLSearchParams(window.location.search).has("joined"),
   )
@@ -167,9 +172,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setScreen("landing")
         }
       } catch {
-        // keep localStorage-driven state
+        // Backend unreachable. Front-end-only dev keeps the localStorage-driven flow on the
+        // placeholder identity; production has no real data to show a joined user, so it lands
+        // on the landing page (the joined flag survives for the next successful load).
+        if (!cancelled) {
+          if (DEV_TOOLS_ENABLED) setUser((prev) => prev ?? (isJoined() ? mockUser : null))
+          else if (isJoined()) setScreen("landing")
+        }
       } finally {
-        if (!cancelled) setCompletingSignIn(false)
+        if (!cancelled) {
+          setCompletingSignIn(false)
+          setBooting(false)
+        }
       }
     })()
     return () => {
@@ -225,6 +239,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flow,
       notificationsAutoOpened,
       completingSignIn,
+      booting,
       queueStatus,
       devWindowOpen,
       setScreen,
@@ -247,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flow,
       notificationsAutoOpened,
       completingSignIn,
+      booting,
       queueStatus,
       devWindowOpen,
       join,

@@ -17,7 +17,7 @@ export function Verified() {
   const { user, arriveAtQueue } = useApp()
   const stats = useQueueStats()
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
-  const ogCardUrl = useOgCardUrl()
+  const ogCard = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
@@ -46,7 +46,8 @@ export function Verified() {
           <ShareCard
             user={user}
             link={ready ? displayInviteUrl(shareUrl) : "preparing your link…"}
-            ogImageUrl={ogCardUrl}
+            ogImageUrl={ogCard.url}
+            ogImagePending={ogCard.pending}
           />
           <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
         </div>

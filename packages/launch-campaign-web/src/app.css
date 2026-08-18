@@ -664,15 +664,32 @@ button {
   overflow: hidden;
 }
 
-/* The generated 1200x630 OG card in the same frame as the mock canvas. */
-.lcw-sharecard__og {
-  display: block;
-  width: 100%;
+/* Frame for the generated 1200x630 OG card: same box as the mock canvas, spinner centered
+   while the card is fetched and downloaded. */
+.lcw-sharecard__frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 216px;
-  object-fit: cover;
   border-radius: 15.4px;
   border: 1.28px solid #212121;
   background: #181818;
+  overflow: hidden;
+}
+
+/* The card itself fills the frame and appears only once fully loaded. */
+.lcw-sharecard__og {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 0.25s ease;
+}
+
+.lcw-sharecard__og--loading {
+  opacity: 0;
 }
 
 /* Figma export of the card backdrop (gradient + static copy), pre-clipped to the card bounds. */

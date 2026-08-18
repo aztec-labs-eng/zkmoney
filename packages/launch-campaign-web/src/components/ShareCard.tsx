@@ -1,28 +1,61 @@
+import { useReducer, useState } from "react"
 import cardBg from "../assets/card-bg.png"
 import coinLeft from "../assets/card-coin-left.png"
 import coinRight from "../assets/card-coin-right.png"
 import { referralLink, type WaitlistUser } from "../mocks"
+import { Spinner } from "./Modal"
+
+/** OG card URLs that finished loading once (so the bytes are browser-cached): remounts, like
+ * reopening the share modal, show the card immediately instead of flashing the placeholder. */
+const loadedOgUrls = new Set<string>()
 
 /**
  * Preview of the X share card ("I joined zk.money"), used on the Verified screen and inside the
- * Share-your-tag modal, framed like the card X itself would render. `ogImageUrl` shows the user's
- * real generated card (xAI edit of the OG template, what link previews actually display); until
- * that exists the Figma-export mock canvas with the live tag chip stands in. `link` is the invite
+ * Share-your-tag modal, framed like the card X itself would render. The user's real generated
+ * card (xAI edit of the OG template, what link previews actually display) is the only design
+ * shown while it can still arrive: a spinner frame covers both the URL fetch and the image
+ * download, so nothing else flashes before the personalised card. The Figma-export mock canvas
+ * with the live tag chip is the terminal fallback, shown only once no generated card is coming
+ * (generation gave up, the image failed to load, front-end-only dev). `link` is the invite
  * link's display form.
  */
 export function ShareCard({
   user,
   link,
   ogImageUrl,
+  ogImagePending = false,
 }: {
   user: WaitlistUser
   link?: string
   ogImageUrl?: string | null
+  /** True while the generated card may still arrive; keeps the spinner up instead of the canvas. */
+  ogImagePending?: boolean
 }) {
+  const [, bump] = useReducer((n: number) => n + 1, 0)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const showOg = !!ogImageUrl && failedUrl !== ogImageUrl
+  const ogLoaded = !!ogImageUrl && loadedOgUrls.has(ogImageUrl)
+
   return (
     <div className="lcw-sharecard">
-      {ogImageUrl ? (
-        <img className="lcw-sharecard__og" src={ogImageUrl} alt="I joined zk.money" />
+      {showOg ? (
+        <div className="lcw-sharecard__frame">
+          {!ogLoaded && <Spinner size={28} />}
+          <img
+            className={"lcw-sharecard__og" + (ogLoaded ? "" : " lcw-sharecard__og--loading")}
+            src={ogImageUrl}
+            alt="I joined zk.money"
+            onLoad={() => {
+              loadedOgUrls.add(ogImageUrl)
+              bump()
+            }}
+            onError={() => setFailedUrl(ogImageUrl)}
+          />
+        </div>
+      ) : ogImagePending ? (
+        <div className="lcw-sharecard__frame">
+          <Spinner size={28} />
+        </div>
       ) : (
         <div className="lcw-sharecard__canvas">
           <img className="lcw-sharecard__bg" src={cardBg} alt="I joined zk.money" />

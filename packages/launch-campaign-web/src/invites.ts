@@ -50,13 +50,22 @@ export function refreshInviteLinks(): Promise<InviteLinkInfo[] | null> {
 
 const cachedOgCardUrl = () => cached?.find((link) => link.ogImageUrl)?.ogImageUrl ?? null
 
+export interface OgCardState {
+  /** URL of the user's generated OG card, null while none is known. */
+  url: string | null
+  /** True while the card may still arrive; false once it exists or the polling window gave up
+   * (callers switch to their terminal fallback then, never before). */
+  pending: boolean
+}
+
 /**
- * URL of the user's generated OG card, null while it doesn't exist. Generation runs server-side
- * for ~10s after sign-up, so this polls the links for up to a minute before settling on null
- * (callers keep their fallback rendering then).
+ * The user's generated OG card. Generation runs server-side for ~10s after sign-up, so this
+ * polls the links for up to a minute before settling on null. Front-end-only dev (dev tools on,
+ * backend unreachable) settles immediately: no card is coming.
  */
-export function useOgCardUrl(): string | null {
+export function useOgCardUrl(): OgCardState {
   const [url, setUrl] = useState<string | null>(cachedOgCardUrl)
+  const [settled, setSettled] = useState(false)
   useEffect(() => {
     if (url) return
     let cancelled = false
@@ -65,11 +74,15 @@ export function useOgCardUrl(): string | null {
       if (hit && !cancelled) setUrl(hit)
       return hit !== null
     }
-    void prefetchInviteLinks().then(apply)
+    void prefetchInviteLinks().then((links) => {
+      if (cancelled) return
+      if (!apply(links) && !links && DEV_TOOLS_ENABLED) setSettled(true)
+    })
     let attempts = 0
     const timer = setInterval(() => {
       if (++attempts > 12) {
         clearInterval(timer)
+        if (!cancelled) setSettled(true)
         return
       }
       void refreshInviteLinks().then((links) => {
@@ -81,7 +94,7 @@ export function useOgCardUrl(): string | null {
       clearInterval(timer)
     }
   }, [url])
-  return url
+  return { url, pending: !url && !settled }
 }
 
 export interface InviteUrlState {

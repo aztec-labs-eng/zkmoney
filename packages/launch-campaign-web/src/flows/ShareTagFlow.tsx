@@ -19,7 +19,7 @@ export function ShareTagFlow() {
   const { user, closeFlow, markTagShared } = useApp()
   const [step, setStep] = useState<"entry" | "success">("entry")
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
-  const ogCardUrl = useOgCardUrl()
+  const ogCard = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
@@ -60,7 +60,8 @@ export function ShareTagFlow() {
         <ShareCard
           user={user}
           link={ready ? displayInviteUrl(shareUrl) : "preparing your link…"}
-          ogImageUrl={ogCardUrl}
+          ogImageUrl={ogCard.url}
+          ogImagePending={ogCard.pending}
         />
         <GradientButton className="lcw-share__cta" onClick={onShare} disabled={!ready}>
           Share on <XGlyph />
