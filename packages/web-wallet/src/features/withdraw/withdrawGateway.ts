@@ -145,7 +145,7 @@ export async function submitSponsoredWithdrawal(
       { operationId, userAccount: deps.account },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    maybeRefuelFpc(deps)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage("submitting")
     const mined = await store.markMined(
       localId,

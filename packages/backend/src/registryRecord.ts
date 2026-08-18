@@ -129,6 +129,46 @@ export function saveDeploymentProgress(
   checkpointRegistryToS3(registryPath, options.version)
 }
 
+// NOTE: Kind of useless, config service stuff makes this was easier. Just for test.
+/**
+ * Move the current claimFpc record for this network into `retired[network]` before a redeploy
+ * replaces it. Called from the deploy fn only (never the skip path, which would append on every
+ * rerun). Deduped by address, so `--force` with an unchanged config is a no-op; readers must also
+ * drop retired entries equal to the live address (crash-after-retire leaves one behind).
+ */
+export function retireClaimFpcGeneration(contractName: string, options: DeployOptions): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  if (!existsSync(registryPath)) return
+  let registry: ContractInfoByVersion
+  try {
+    registry = JSON.parse(readFileSync(registryPath, "utf8"))
+  } catch {
+    return
+  }
+  const entry = registry[options.version]?.[contractName]
+  if (!entry) return
+  const record = entry as Record<string, unknown>
+  const address = (record.address as Record<string, string> | undefined)?.[options.network]
+  const manifests = record.policyManifest as Record<string, unknown> | undefined
+  const policyManifest =
+    manifests && isNetworkScoped(manifests) ? manifests[options.network] : undefined
+  if (!address || !policyManifest) return
+
+  const retired = (entry.retired ??= {})
+  const list = (retired[options.network] ??= [])
+  // Replace, not skip, on an address hit: the canonical-salt sandbox address recurs across fresh
+  // chains with different configs, and the record being displaced is the live one.
+  const existing = list.findIndex((r) => r.address.toLowerCase() === address.toLowerCase())
+  if (existing >= 0) {
+    if (JSON.stringify(list[existing]!.policyManifest) === JSON.stringify(policyManifest)) return
+    list[existing] = { address, policyManifest }
+  } else {
+    list.push({ address, policyManifest })
+  }
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Retired ${contractName} ${address} on ${options.network}`)
+}
+
 /** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
 export function getSavedConfigHash(
   contractName: string,

@@ -29,13 +29,18 @@ async function claimFpcArtifact() {
 }
 
 describe("ClaimFPC pinned counterfactual addresses", () => {
-  it("recomputes every pinned address from the artifact and pinned password hash", async () => {
+  it("recomputes the canonical-salt pin from the artifact and pinned password hash", async () => {
     const artifact = await claimFpcArtifact()
-    const pins = Object.entries(CLAIM_FPC_ADDRESS_PINS)
-    expect(pins.length).toBeGreaterThan(0)
-    for (const [network, pin] of pins) {
-      const instance = await getClaimFpcInstance(artifact, Fr.fromHexString(pin.passwordHash))
-      expect(instance.address.toString(), network).toBe(pin.address)
+    const table = Object.entries(CLAIM_FPC_ADDRESS_PINS)
+    expect(table.length).toBeGreaterThan(0)
+    for (const [network, entry] of table) {
+      // Rolled generations pin config-derived-salt addresses (deploy-time guarded, not
+      // recomputable here); the canonical-salt counterfactual must always be among the pins.
+      const instance = await getClaimFpcInstance(artifact, Fr.fromHexString(entry.passwordHash))
+      expect(
+        entry.pins.map((p) => p.address),
+        network,
+      ).toContain(instance.address.toString())
     }
   })
 

@@ -52,7 +52,7 @@ export function MigrationDetectionMount() {
       if (cancelled || !found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
-    })().catch(() => {})
+    })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
       cancelled = true
     }

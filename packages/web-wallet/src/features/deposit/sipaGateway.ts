@@ -549,7 +549,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
-    maybeRefuelFpc({ wallet, contractService })
+    maybeRefuelFpc({ wallet, contractService, fpc: { address: fpcAddress, artifact: fpcArtifact } })
   }
 
   async broadcastResolvedSipa(

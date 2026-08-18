@@ -197,25 +197,42 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 
 /**
- * Counterfactual ClaimFPC addresses per network: the poseidon2 hash of the tier's configure
- * password, and the address it fixes together with `CLAIM_FPC_SALT` and the current claim_fpc
- * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
- * team. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each pin from the freshly
- * built artifact (a contract or salt change moves the address, fails the pin, and is the signal
- * to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a counterfactual
- * that diverges from its network's pin.
+ * Counterfactual ClaimFPC addresses per network, pinned PER PORTAL GENERATION: the poseidon2 hash
+ * of the tier's configure password, and one `{portal, address}` pin per oxide portal generation.
+ * Each portal's L1 FPCFunder deposits to exactly one FPC beneficiary, so the pin is the value
+ * handed to oxide when that generation's funder is wired. The first-generation pins derive from
+ * `CLAIM_FPC_SALT`; rolled generations use a config-derived salt (sandbox), so their addresses are
+ * appended here from the deploy's printout. Guarded twice: the sdk's `claimFpcAddressPin` test
+ * recomputes the canonical-salt pins from the freshly built artifact (a contract, salt, or
+ * password change moves the address, fails the pin, and is the signal to re-share with oxide),
+ * and `FPCDeployer.deployClaimFPC` refuses to deploy a counterfactual that diverges from its
+ * portal's pin.
  */
 export const CLAIM_FPC_ADDRESS_PINS: Partial<
-  Record<Network, { passwordHash: string; address: string }>
+  Record<Network, { passwordHash: string; pins: { portal: string; address: string }[] }>
 > = {
   [Network.SANDBOX]: {
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x21fd039cfc2816ee01092d86e998dbe03698f70952b5d15c9a82317cf08e69fe",
+    // Portal is CREATE-deterministic on a fresh anvil, so this pin holds across fresh-chain
+    // redeploys; a same-chain portal roll deploys a new-generation FPC at a config-derived salt
+    // and its printed pin is appended here.
+    pins: [
+      {
+        portal: "0x82e01223d51eb87e16a03e24687edf0f294da6f1",
+        address: "0x21fd039cfc2816ee01092d86e998dbe03698f70952b5d15c9a82317cf08e69fe",
+      },
+    ],
   },
-  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
+  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this); portal is the staging v5
+  // band's (GENERATIONS canonical entry).
   [Network.TESTNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x266d2c75549646d91c7f872dfe448b57e5096949569e8da55ef658bcb9284635",
+    pins: [
+      {
+        portal: "0x63106a40897B33Ae00F7b315B1c8D6469AF505f6",
+        address: "0x266d2c75549646d91c7f872dfe448b57e5096949569e8da55ef658bcb9284635",
+      },
+    ],
   },
 }
 

@@ -230,6 +230,33 @@ describe("ContractService", () => {
     expect(sandboxMetadata?.policyManifest).toEqual(sandboxPolicy)
   })
 
+  it("collapses retired generations to the active network's list", async () => {
+    const sandboxRetired = [{ address: "0x0aa", policyManifest: { root: "0x0a" } }]
+    const registry = {
+      ...registryJson,
+      [CONTRACT_SERVICE_VERSION]: {
+        ...registryJson[CONTRACT_SERVICE_VERSION],
+        [DEFAULT_CONTRACTS.claimFpc]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.claimFpc] ?? {}),
+          retired: {
+            [Network.SANDBOX]: sandboxRetired,
+            [Network.TESTNET]: [{ address: "0x0bb", policyManifest: { root: "0x0b" } }],
+          },
+        },
+      },
+    }
+    const fetchFunction: FetchFunction = async () =>
+      new Response(JSON.stringify(registry), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    const service = buildService({ fetchFunction, network: Network.SANDBOX })
+
+    const metadata = await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
+
+    expect(metadata?.retired).toEqual(sandboxRetired)
+  })
+
   it("accepts a legacy flat policy manifest during registry migration", async () => {
     const policyManifest = { version: 1, depth: 6, root: "0x01", entries: [] }
     const registry = {

@@ -18,6 +18,8 @@ import {
   getClaimFpcInstance,
 } from "@obsidion/sdk"
 import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
+import { hashClaimFpcConfig } from "../claimFpcConfig.js"
+import type { ClaimFpcConfig } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -300,8 +302,9 @@ export class FPCDeployer {
    * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
    * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
    * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means bumping
-   * `CLAIM_FPC_SALT` (or the password) for a fresh address.
+   * against the intended config and a mismatch fails loudly — changing config means a fresh
+   * address (sandbox derives it from the config fingerprint for unpinned portals; pinned tiers
+   * bump `CLAIM_FPC_SALT` or the password).
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
@@ -309,23 +312,45 @@ export class FPCDeployer {
     config: unknown,
     network: Network,
     deployOptions?: SendInteractionOptions,
+    /** L1 portal of the oxide generation this config binds — selects the per-portal pin. */
+    portal?: string,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
     const passwordHash = await claimFpcPasswordHash(password)
-    const counterfactual = await getClaimFpcInstance(artifact, passwordHash)
-    const fpcAddress = counterfactual.address
 
-    // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
-    // nothing. A divergence means the artifact, salt, or password moved — update
+    // Each pin is the address a portal generation's L1 FPCFunder deposits to; deploying anywhere
+    // else would fund nothing. A divergence means the artifact, salt, or password moved — update
     // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
-    // address with oxide before deploying.
-    const pin = CLAIM_FPC_ADDRESS_PINS[network]
+    // address with oxide before deploying. A portal with no pin: sandbox derives a fresh salt from
+    // the config fingerprint — the same fingerprint that triggers the redeploy, so any config
+    // drift lands on a new address instead of tripping assertClaimFpcConfigMatches — and prints
+    // the pin to record; other tiers fail closed (oxide must wire the funder first).
+    const pinTable = CLAIM_FPC_ADDRESS_PINS[network]
+    const pin = pinTable?.pins.find((p) => p.portal.toLowerCase() === portal?.toLowerCase())
+    let salt = CLAIM_FPC_SALT
+    if (!pin && pinTable) {
+      if (network !== Network.SANDBOX) {
+        throw new Error(
+          `ClaimFPC has no ${network} pin for portal ${portal} — wire the funder with oxide and ` +
+            `add the pin to CLAIM_FPC_ADDRESS_PINS before deploying`,
+        )
+      }
+      salt = new Fr(BigInt(hashClaimFpcConfig(config as ClaimFpcConfig)) >> 8n)
+    }
+    const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
+    const fpcAddress = counterfactual.address
     if (pin && fpcAddress.toString() !== pin.address) {
       throw new Error(
         `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
-          `address ${pin.address}`,
+          `address ${pin.address} for portal ${pin.portal}`,
+      )
+    }
+    if (!pin) {
+      console.log(
+        `ClaimFPC pin for this generation (add to CLAIM_FPC_ADDRESS_PINS[${network}].pins): ` +
+          `{ portal: "${portal}", address: "${fpcAddress.toString()}" }`,
       )
     }
 
@@ -336,7 +361,7 @@ export class FPCDeployer {
       console.log(`ClaimFPC already live at: ${fpcAddress.toString()}`)
     } else {
       await ClaimFPCContract.deploy(this.wallet, artifact, passwordHash, {
-        salt: CLAIM_FPC_SALT,
+        salt,
         universalDeploy: true,
       }).send(sendOptions)
       console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)

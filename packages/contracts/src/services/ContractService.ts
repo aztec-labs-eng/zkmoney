@@ -493,13 +493,16 @@ export class ContractService {
     const metadata = this.registryData?.[version]?.[contract]
     if (!metadata || typeof metadata !== "object") return undefined
 
-    const record = metadata as Record<string, unknown>
+    let record = metadata as Record<string, unknown>
     const manifests = record.policyManifest
-    if (!manifests || typeof manifests !== "object") return record
-
-    const manifestRecord = manifests as Record<string, unknown>
-    if (!isNetworkScoped(manifestRecord)) return record
-    return { ...record, policyManifest: manifestRecord[this.network] }
+    if (manifests && typeof manifests === "object" && isNetworkScoped(manifests)) {
+      record = { ...record, policyManifest: (manifests as Record<string, unknown>)[this.network] }
+    }
+    const retired = record.retired
+    if (retired && typeof retired === "object" && isNetworkScoped(retired)) {
+      record = { ...record, retired: (retired as Record<string, unknown>)[this.network] }
+    }
+    return record
   }
 
   /**

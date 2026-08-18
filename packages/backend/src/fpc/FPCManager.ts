@@ -494,6 +494,8 @@ export class FPCManager {
     config: unknown,
     options: {
       network: Network
+      /** L1 portal of the oxide generation this config binds — selects the per-portal pin. */
+      portal?: string
       existingSponsoredPaymentMethod?: FeePaymentMethod
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
@@ -502,6 +504,7 @@ export class FPCManager {
   ): Promise<RegisteredFPC> {
     const {
       network,
+      portal,
       existingSponsoredPaymentMethod,
       feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
@@ -533,6 +536,7 @@ export class FPCManager {
       config,
       network,
       deployOptions,
+      portal,
     )
     logger.info(`ClaimFPC deployed at: ${fpc.address.toString()}`)
 

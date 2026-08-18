@@ -88,8 +88,9 @@ export async function probeHistoricResiduals(
           AztecAddress.fromStringUnsafe(tuple.l2Token),
         )
         balance = await tokenService.getBalance(deps.account)
-      } catch {
+      } catch (error) {
         // Under-report; next boot retries.
+        console.warn(`[migration] balance probe failed for historic token ${tuple.l2Token}:`, error)
       }
 
       let sweptDeposits = 0
@@ -129,6 +130,9 @@ export async function probeHistoricResiduals(
         // Under-report; next boot retries.
       }
 
+      console.info(
+        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows}`,
+      )
       return {
         tuple,
         balance,

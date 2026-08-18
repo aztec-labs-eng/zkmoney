@@ -26,6 +26,7 @@ import {
 import {
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
+  loadClaimFpcPolicyForTargets,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
@@ -69,10 +70,20 @@ export interface ClaimSponsorDeps {
  */
 export async function claimSponsorContext(
   deps: ClaimSponsorDeps,
-  opts: { register?: boolean } = {},
+  opts: {
+    register?: boolean
+    /**
+     * BY_ADDRESS call targets the sponsoring policy must cover — selects a retired-generation
+     * FPC when the current one's policy pins a different oxide deployment (intra-rollup
+     * migration's historic-token exit). Omit for the current FPC.
+     */
+    targets?: AztecAddress[]
+  } = {},
 ): Promise<ClaimSponsorContext> {
   const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
+    opts.targets?.length
+      ? loadClaimFpcPolicyForTargets(deps.contractService, opts.targets)
+      : loadClaimFpcPolicy(deps.contractService),
     deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
   const address = fpcAddress!

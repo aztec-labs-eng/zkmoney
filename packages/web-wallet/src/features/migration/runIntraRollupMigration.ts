@@ -26,6 +26,7 @@ import type { Hex } from "viem"
 import { getConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { claimSponsorContext } from "../onboarding/accountSetup"
 import { getSipaDepositGateway } from "../deposit/sipaGateway"
 
 export async function runIntraRollupMigration(params: {
@@ -88,6 +89,13 @@ export async function runIntraRollupMigration(params: {
     account: params.account,
     broadcastSipa: (sipa) =>
       getSipaDepositGateway().broadcastResolvedSipa(params.wallet, params.contractService, sipa),
+    // Selects the retired FPC whose policy pins the historic token. Built lazily — the broadcast
+    // above may have just initialized the account, and the subscribe leg is per-FPC.
+    sponsor: () =>
+      claimSponsorContext(
+        { wallet: params.wallet, account: params.account, contractService: params.contractService },
+        { register: true, targets: [AztecAddress.fromStringUnsafe(params.historic.l2Token)] },
+      ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
     waitForL1ToL2Message:

@@ -11,6 +11,7 @@ import { Network } from "@obsidion/core/constants"
 import {
   getSavedArtifactHash,
   getSavedConfigHash,
+  retireClaimFpcGeneration,
   saveDeploymentProgress,
   savedMetadataMatches,
 } from "../src/registryRecord.js"
@@ -41,6 +42,42 @@ beforeEach(() => {
 })
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe("retireClaimFpcGeneration", () => {
+  it("moves the current record into retired[network], deduped by address", () => {
+    seed({ address: { sandbox: ADDR(1) }, policyManifest: { sandbox: MANIFEST_A } })
+    retireClaimFpcGeneration(NAME, opts(Network.SANDBOX))
+    retireClaimFpcGeneration(NAME, opts(Network.SANDBOX))
+    expect(read().retired.sandbox).toEqual([{ address: ADDR(1), policyManifest: MANIFEST_A }])
+  })
+
+  it("replaces a same-address entry whose manifest differs (fresh chain reuses the canonical address)", () => {
+    seed({
+      address: { sandbox: ADDR(1) },
+      policyManifest: { sandbox: MANIFEST_B },
+      retired: { sandbox: [{ address: ADDR(1), policyManifest: MANIFEST_A }] },
+    })
+    retireClaimFpcGeneration(NAME, opts(Network.SANDBOX))
+    expect(read().retired.sandbox).toEqual([{ address: ADDR(1), policyManifest: MANIFEST_B }])
+  })
+
+  it("leaves other networks' retired lists alone", () => {
+    seed({
+      address: { sandbox: ADDR(1), testnet: ADDR(2) },
+      policyManifest: { sandbox: MANIFEST_A, testnet: MANIFEST_B },
+      retired: { testnet: [{ address: ADDR(3), policyManifest: MANIFEST_B }] },
+    })
+    retireClaimFpcGeneration(NAME, opts(Network.SANDBOX))
+    expect(read().retired.sandbox).toEqual([{ address: ADDR(1), policyManifest: MANIFEST_A }])
+    expect(read().retired.testnet).toEqual([{ address: ADDR(3), policyManifest: MANIFEST_B }])
+  })
+
+  it("is a no-op without an address or manifest for the network", () => {
+    seed({ address: { testnet: ADDR(2) }, policyManifest: { testnet: MANIFEST_B } })
+    retireClaimFpcGeneration(NAME, opts(Network.SANDBOX))
+    expect(read().retired).toBeUndefined()
+  })
+})
 
 describe("registry record", () => {
   it("reads nothing from a registry that does not exist yet", () => {

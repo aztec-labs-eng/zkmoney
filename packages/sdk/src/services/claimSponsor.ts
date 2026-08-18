@@ -19,6 +19,7 @@ import {
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
 import {
+  KIND_BY_ADDRESS,
   parseClaimFpcPolicyManifest,
   type ClaimFpcPolicy,
   type ClassWitnessInput,
@@ -81,6 +82,50 @@ export async function loadClaimFpcPolicy(
   })
   policyCache.set(manifest, policy)
   return { policy: await policy, fpcAddress }
+}
+
+/** A BY_ADDRESS coverage check on the raw manifest JSON — parse only what gets selected. */
+function manifestCoversTargets(manifest: unknown, targets: AztecAddress[]): boolean {
+  const entries = (manifest as { entries?: { kind: number; target: string }[] } | undefined)
+    ?.entries
+  if (!Array.isArray(entries)) return false
+  return targets.every((target) =>
+    entries.some(
+      (e) => e.kind === KIND_BY_ADDRESS && e.target.toLowerCase() === target.toString().toLowerCase(),
+    ),
+  )
+}
+
+/**
+ * The ClaimFPC whose policy covers every given BY_ADDRESS target — the current instance when it
+ * does (the common case), else the first covering retired generation (an oxide portal roll leaves
+ * the displaced FPC live and sponsoring its own generation's token/broadcaster). Falls back to
+ * current when nothing covers, so the proof builder throws its precise per-call error.
+ * ponytail: recompile between generations invalidates retired policies; redeploy everything.
+ */
+export async function loadClaimFpcPolicyForTargets(
+  contractService: ContractService,
+  targets: AztecAddress[],
+): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
+  const current = await loadClaimFpcPolicy(contractService)
+  if (targets.length === 0) return current
+
+  const metadata = await contractService.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
+  const currentCovers = manifestCoversTargets(metadata?.policyManifest, targets)
+  if (currentCovers) return current
+
+  const retired = Array.isArray(metadata?.retired)
+    ? (metadata.retired as { address: string; policyManifest: unknown }[])
+    : []
+  for (const generation of retired) {
+    if (generation.address.toLowerCase() === current.fpcAddress?.toString().toLowerCase()) continue
+    if (!manifestCoversTargets(generation.policyManifest, targets)) continue
+    return {
+      policy: await parseClaimFpcPolicyManifest(generation.policyManifest),
+      fpcAddress: AztecAddress.fromStringUnsafe(generation.address),
+    }
+  }
+  return current
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */

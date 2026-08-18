@@ -82,6 +82,7 @@ import {
   getSavedConfigHash,
   getSavedArtifactHash,
   savedMetadataMatches,
+  retireClaimFpcGeneration,
 } from "./registryRecord.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
@@ -2117,7 +2118,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // what decides whether an already-deployed instance is still the right one (see the
   // `configHash` note on `deployIfNeeded`). Built once and shared: the check needs the same
   // config the deploy would use, and it costs L1 reads plus a resolver-record fetch.
-  let claimFpcDeployment: Promise<Awaited<ReturnType<typeof buildClaimFpcConfig>>> | null = null
+  let claimFpcDeployment: Promise<
+    Awaited<ReturnType<typeof buildClaimFpcConfig>> & { portal: string }
+  > | null = null
   const getClaimFpcDeployment = () => {
     claimFpcDeployment ??= (async () => {
       const registryDir = dirname(registryPath)
@@ -2143,7 +2146,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         getSipaBroadcasterArtifact(),
       ])
 
-      return await buildClaimFpcConfig({
+      const built = await buildClaimFpcConfig({
         sipa: resolveClaimFpcSipaPins(tuple),
         l1: l1Client as never,
         registry: tuple.registry as Hex,
@@ -2162,6 +2165,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           sipaBroadcaster: sipaBroadcasterArtifact,
         },
       })
+      return { ...built, portal: tuple.portal }
     })()
     return claimFpcDeployment
   }
@@ -2170,6 +2174,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     DEFAULT_CONTRACTS.claimFpc,
     async () => {
       const { config } = await getClaimFpcDeployment()
+
+      // A redeploy displaces the record of a still-live instance bound to the previous oxide
+      // generation — keep it selectable for cross-generation flows (intra-rollup migration).
+      retireClaimFpcGeneration(DEFAULT_CONTRACTS.claimFpc, options)
 
       if (!fpcManager) {
         fpcManager = new FPCManager(
@@ -2190,6 +2198,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
       const fpc = await fpcManager.deployAndFundClaimFPC(claimFpcPassword, config, {
         network,
+        portal: (await getClaimFpcDeployment()).portal,
         existingSponsoredPaymentMethod: feePaymentMethod,
         // Every other funding path overrides the 120s default; without this one
         // claimFpc alone gets 120s for an L1→L2 message, which testnet does not

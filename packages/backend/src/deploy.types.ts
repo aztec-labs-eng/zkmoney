@@ -178,6 +178,12 @@ export interface ContractAddressAndArtifactHash {
   artifactHashByNetwork?: Partial<Record<NetworkType, string>>
   configHash?: Partial<Record<NetworkType, string>> | string
   policyManifest?: Record<string, unknown>
+  /**
+   * ClaimFPC only: instances displaced by an oxide portal roll, per network. Each still sponsors
+   * the calls its immutable policy pins (the retired generation's token/broadcaster), so clients
+   * keep them selectable for cross-generation flows like the intra-rollup migration.
+   */
+  retired?: Partial<Record<NetworkType, { address: string; policyManifest: unknown }[]>>
 }
 
 export interface ContractInfoByVersion {

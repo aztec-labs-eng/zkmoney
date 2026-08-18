@@ -365,7 +365,7 @@ export async function createSponsoredLink(
       { operationId: nextOperationId("paylink-create") },
     )
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    maybeRefuelFpc(deps)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
     link = linkShape(fragment, amount, decimals, flavor, email)
@@ -425,7 +425,7 @@ export async function claimSponsoredLink(
       ...(isEmail ? { zkProof } : {}),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    maybeRefuelFpc(deps)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowClaimed(
@@ -472,7 +472,7 @@ export async function refundSponsoredLink(
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    maybeRefuelFpc(deps)
+    maybeRefuelFpc({ ...deps, fpc: { address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact } })
     onStage?.("submitting")
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowRefunded(

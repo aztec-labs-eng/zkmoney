@@ -10,6 +10,7 @@
  *
  * Usage: pnpm oxide:sandbox:roll-portal
  */
+import { execFileSync } from "child_process"
 import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
@@ -171,6 +172,23 @@ Wait until Home shows the notes, then run this.`)
     )
   }
 
+  // The live ClaimFPC's immutable policy pins generation A's token/broadcaster; deploy a fresh
+  // FPC bound to B (config drift retires A's record and moves the address via the config-derived
+  // sandbox salt). Non-fatal: the wallet's sponsored rails on B stay down until this succeeds.
+  // Nothing refuels the retired FPC on sandbox — it runs migration burns on its original float.
+  try {
+    execFileSync("pnpm", ["sandbox:deploy-claim-fpc"], {
+      stdio: "inherit",
+      cwd: resolve(fileURLToPath(import.meta.url), "../.."),
+    })
+    console.log("ClaimFPC redeployed for portal B (pin printed above; hand it to oxide for the funder).")
+  } catch {
+    console.warn(
+      "ClaimFPC redeploy failed — sponsored calls on portal B will be rejected. Retry with: " +
+        "cd packages/backend && pnpm sandbox:deploy-claim-fpc",
+    )
+  }
+
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const registryUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${8082 + portOffset}`
   console.log(`
@@ -183,7 +201,7 @@ Next:
        OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.json \\
        OXIDE_RELAYER_MODES=deposits,withdrawals \\
        ./oxide-relayer/run.sh
-  3. Reload the web wallet. Detection is boot-only.
+  3. Reload the web wallet (fresh tab — a live tab caches the pre-roll FPC record). Detection is boot-only.
 
 Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
 }

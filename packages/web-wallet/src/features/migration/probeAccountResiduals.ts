@@ -36,11 +36,17 @@ export async function probeAccountResiduals(
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
     config.oxideProfile,
   )
-  if (historic.length === 0) return null
+  if (historic.length === 0) {
+    console.info("[migration] no historic deployments in manifest")
+    return null
+  }
 
   const publicClient = l1PublicClient(config)
   const msk = await getAuthService().getSecretKey()
-  if (!msk) return null
+  if (!msk) {
+    console.info("[migration] wallet locked — probe skipped")
+    return null
+  }
   const stealthPublicKey = deriveStealthKey(msk).publicKey
   const recipient = account.getAddress()
   const depositMetadata = await (

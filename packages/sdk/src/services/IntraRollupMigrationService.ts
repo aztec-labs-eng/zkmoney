@@ -19,6 +19,8 @@ import { erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import { epochDay } from "../utils/helper.js"
+import type { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
+import type { ClaimSponsorContext } from "./claimSponsor.js"
 import { SipaSelfResolver, type SelfResolvedSipa } from "./sipaSelfResolve.js"
 import type { TokenService } from "./TokenService.js"
 
@@ -223,6 +225,14 @@ export class IntraRollupMigrationService {
      */
     broadcastSipa: (sipa: SelfResolvedSipa) => Promise<void>
     /**
+     * ClaimFPC sponsorship for the burn — fronts with no fee service (web) pass a thunk selecting
+     * the RETIRED generation's FPC (the one whose policy pins the burning token). A thunk, built
+     * immediately before the burn: `broadcastSipa` may have just initialized the account in its
+     * own sponsored tx, and an eagerly built context would still carry the setup leg and revert
+     * the batch. Omitted: the self-paid `exitToL1Private` path (mobile, sdk harness).
+     */
+    sponsor?: () => Promise<ClaimSponsorContext>
+    /**
      * Test-only finalization stand-in, invoked once after the burn settles. Production OMITS
      * this: withdrawal finalization is oxide's relayer's job, and the service only detects the
      * escrow release. A sandbox vitest has no relayer, so its stand-in runs `withdrawPublished`
@@ -270,17 +280,26 @@ export class IntraRollupMigrationService {
 
     // Burn on the retiring token, naming the SIPA. The token reads its own immutable portal
     // binding, so the burn can only message portal A. NOT idempotent — never retried.
-    const exit = await fromTokenService.exitToL1Private(
-      EthAddress.fromString(sipaAddress),
-      amount.toString(),
-      {
-        userAccount: args.account,
-        useRawAmount: true,
-        resolveSpendMetadata: args.resolveSpendMetadata,
-        resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
-      },
-    )
-    const settled = await exit.txPromise
+    const exitOptions = {
+      userAccount: args.account,
+      useRawAmount: true,
+      resolveSpendMetadata: args.resolveSpendMetadata,
+      resolveDepositSpendMetadata: args.resolveDepositSpendMetadata,
+    }
+    const settled = args.sponsor
+      ? await fromTokenService.exitToL1PrivateSponsored(
+          EthAddress.fromString(sipaAddress),
+          amount.toString(),
+          await args.sponsor(),
+          { ...exitOptions, userAccount: args.account as ObsidionAccount },
+        )
+      : await (
+          await fromTokenService.exitToL1Private(
+            EthAddress.fromString(sipaAddress),
+            amount.toString(),
+            exitOptions,
+          )
+        ).txPromise
     if (settled.l1Recipient.toLowerCase() !== sipaAddress.toLowerCase()) {
       throw new Error(
         `IntraRollupMigrationService: burn recipient ${settled.l1Recipient} != predicted SIPA ${sipaAddress}`,
