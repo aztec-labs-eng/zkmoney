@@ -423,19 +423,11 @@ export function resolveAssetConstants() {
   }
 }
 
-// Token identity — mirrors packages/front-core/src/utils/tokenIdentity.ts. Real
-// implementations rather than throwing stubs, because the notification and
-// paylink paths under test run their output through these.
+// Token identity — mirrors packages/front-core/src/utils/tokenIdentity.ts.
 const WALLET_TOKEN_SYMBOL = "DAI"
-const LEGACY_WALLET_TOKEN_SYMBOLS = ["BOLD", "USDC"]
 
 export function isWalletTokenSymbol(symbol: string | undefined | null): boolean {
-  if (!symbol) return false
-  const upper = symbol.toUpperCase()
-  return (
-    upper === WALLET_TOKEN_SYMBOL ||
-    LEGACY_WALLET_TOKEN_SYMBOLS.some((alias) => alias.toUpperCase() === upper)
-  )
+  return !!symbol && symbol.toUpperCase() === WALLET_TOKEN_SYMBOL
 }
 
 export function selectWalletAsset<T extends { symbol: string; address: string }>(
@@ -450,27 +442,6 @@ export function selectWalletAsset<T extends { symbol: string; address: string }>
     return candidates.find((a) => a.address.toLowerCase() === target) ?? null
   }
   return candidates.length === 1 ? candidates[0]! : null
-}
-
-export function canonicalTokenSymbol<T extends string | undefined | null>(
-  symbol: T,
-  row?: { name?: string },
-): T {
-  if (!symbol) return symbol
-  if (isWalletTokenSymbol(symbol)) return WALLET_TOKEN_SYMBOL as T
-  const name = row?.name?.toLowerCase()
-  if (name && (name.includes("usdc") || name.includes("usd coin"))) {
-    return WALLET_TOKEN_SYMBOL as T
-  }
-  return symbol
-}
-
-export function canonicalizeTokenSymbolsInText(text: string): string {
-  if (!text) return text
-  return LEGACY_WALLET_TOKEN_SYMBOLS.reduce(
-    (out, alias) => out.replace(new RegExp(`\\b${alias}\\b`, "g"), WALLET_TOKEN_SYMBOL),
-    text,
-  )
 }
 
 export function getEstTime(): never {

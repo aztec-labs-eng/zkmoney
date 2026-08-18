@@ -7,7 +7,6 @@ import { Network } from "@obsidion/core/constants"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { PaymentRequest } from "../storages/RequestStorage"
 import { encodeRequestInline } from "./requestInlineCodec"
-import { canonicalTokenSymbol } from "../../utils/tokenIdentity"
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const MS_PER_HOUR = 60 * 60 * 1000
@@ -90,9 +89,7 @@ export function buildRequestShareUrl(
       }),
       amountAtomic: BigInt(request.amountAtomic ?? "0"),
       tokenAddress: request.tokenAddress,
-      // A stored row is being reserialized into a link that is about to be
-      // shared, so an older token name would propagate into a fresh artifact.
-      tokenSymbol: canonicalTokenSymbol(request.asset),
+      tokenSymbol: request.asset,
       // Preserve absence for legacy 6-dp rows so the decoder's 6-dp fallback remains authoritative.
       ...(request.tokenDecimals !== undefined && { tokenDecimals: request.tokenDecimals }),
       ...(request.note !== undefined && { note: request.note }),

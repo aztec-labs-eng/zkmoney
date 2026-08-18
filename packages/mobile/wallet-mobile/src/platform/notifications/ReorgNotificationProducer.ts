@@ -12,7 +12,6 @@
  * `demoted`, `re-confirmed {hadAlerted:false}`, `finalized` → silence.
  */
 
-import { canonicalTokenSymbol } from "@obsidion/front-core"
 import type { ConfirmationOutcome, Transaction } from "@obsidion/front-core"
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 
@@ -166,7 +165,7 @@ export function buildReorgTxDetailDTO(tx: Transaction): NativeTxDetailDTO {
     id: tx.txHash,
     kind: "transferSent",
     counterparty: (tx as { to?: string }).to ?? "",
-    amountFormatted: token ? `${token.amount} ${canonicalTokenSymbol(token.symbol)}` : "",
+    amountFormatted: token ? `${token.amount} ${token.symbol}` : "",
     createdOn: new Date(tx.timestamp).toLocaleString(),
     transactionId: tx.txHash,
     state: { kind: tx.status === "pending" ? "pending" : "completed" },

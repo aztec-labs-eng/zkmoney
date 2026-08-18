@@ -246,17 +246,11 @@ export function tokenDecimalsForNetwork(network: Network): number {
  * L2 surfaces show USD, so this reaches the screen only on L1-related surfaces (deposit
  * cards, withdrawal destinations). It is a display identity, never a `ContractName` —
  * `assertedToken` is the contract, and it does not move when the ticker does.
+ *
+ * Records written under a previous ticker are not resolved: the wallet is pre-release, so
+ * a stale row simply renders its old symbol until the install is cleared.
  */
 export const WALLET_TOKEN_SYMBOL = "DAI"
-
-/**
- * Symbols this token has previously been called, newest first.
- *
- * Records persisted or sent over XMTP under an older name are resolved through these rather
- * than migrated, which is the only option for messages already delivered. Renaming the token
- * means prepending the outgoing symbol here in the same change.
- */
-export const LEGACY_WALLET_TOKEN_SYMBOLS = ["BOLD", "USDC"] as const
 
 // ── Local config ─────────────────────────────────────────────────────
 

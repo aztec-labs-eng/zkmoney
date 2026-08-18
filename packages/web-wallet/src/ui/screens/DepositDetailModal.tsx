@@ -1,12 +1,7 @@
 /**
  * SIPA deposit detail — funder address and the L1 funding tx as Etherscan links.
  */
-import {
-  canonicalTokenSymbol,
-  depositAmounts,
-  truncateMiddle,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
+import { depositAmounts, truncateMiddle, type SIPADepositRecord } from "@obsidion/front-core"
 import { ConfirmationSheetDetailRow, StatusBadge, TopNavIconButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l1AddressUrl, l1TxUrl } from "../../lib/explorer"
@@ -57,9 +52,7 @@ export function DepositDetailModal({
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
           <div style={{ fontSize: 36, fontWeight: 700 }}>
-            {known
-              ? `+${amounts.netDisplay} ${canonicalTokenSymbol(record.tokenSymbol)}`
-              : "Detecting amount…"}
+            {known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
           </div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
             <StatusBadge

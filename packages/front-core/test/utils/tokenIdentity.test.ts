@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  canonicalizeTokenSymbolsInText,
-  canonicalTokenSymbol,
-  isWalletTokenSymbol,
-  selectWalletAsset,
-} from "../../src/utils/tokenIdentity"
+import { isWalletTokenSymbol, selectWalletAsset } from "../../src/utils/tokenIdentity"
 import type { Asset } from "../../src/types/tokens"
 
 const asset = (over: Partial<Asset>): Asset => ({
@@ -23,29 +18,20 @@ const asset = (over: Partial<Asset>): Asset => ({
 })
 
 describe("isWalletTokenSymbol", () => {
-  it("accepts the current symbol and every legacy alias", () => {
+  it("accepts the wallet's token symbol", () => {
     expect(isWalletTokenSymbol("DAI")).toBe(true)
-    expect(isWalletTokenSymbol("BOLD")).toBe(true)
-    expect(isWalletTokenSymbol("USDC")).toBe(true)
   })
 
   it("is case-insensitive, matching the existing asset-key scan", () => {
     expect(isWalletTokenSymbol("dai")).toBe(true)
-    expect(isWalletTokenSymbol("bold")).toBe(true)
-    expect(isWalletTokenSymbol("Usdc")).toBe(true)
+    expect(isWalletTokenSymbol("Dai")).toBe(true)
   })
 
   it("rejects symbols that are not this token", () => {
+    expect(isWalletTokenSymbol("BOLD")).toBe(false)
     expect(isWalletTokenSymbol("ETH")).toBe(false)
     expect(isWalletTokenSymbol("??")).toBe(false)
     expect(isWalletTokenSymbol("")).toBe(false)
-  })
-
-  it("never lists the current symbol as its own legacy alias", () => {
-    // A rename that forgets to drop the outgoing symbol from the alias list makes
-    // every "is this stale?" question answer yes.
-    expect(isWalletTokenSymbol("BOLD", { current: "DAI", legacy: ["BOLD"] })).toBe(true)
-    expect(isWalletTokenSymbol("DAI", { current: "DAI", legacy: ["BOLD"] })).toBe(true)
   })
 })
 
@@ -90,70 +76,5 @@ describe("selectWalletAsset", () => {
   it("returns null for an empty or missing list", () => {
     expect(selectWalletAsset([], "0xlive")).toBeNull()
     expect(selectWalletAsset(null, "0xlive")).toBeNull()
-  })
-
-  it("prefers the active address over an alias row under either identity", () => {
-    // Parameterized because BOLD is simultaneously current and outgoing mid-rename;
-    // the ambient identity alone cannot express "stale BOLD vs live DAI".
-    const identity = { current: "DAI", legacy: ["BOLD"] }
-    const staleBold = asset({ symbol: "BOLD", address: "0xstale", balance: 999 })
-    const liveDai = asset({ symbol: "DAI", address: "0xlive", balance: 5 })
-
-    expect(selectWalletAsset([staleBold, liveDai], "0xlive", identity)).toBe(liveDai)
-    expect(selectWalletAsset([staleBold, liveDai], null, identity)).toBeNull()
-  })
-})
-
-describe("canonicalTokenSymbol", () => {
-  it("maps a legacy symbol onto the current one", () => {
-    expect(canonicalTokenSymbol("USDC")).toBe("DAI")
-    expect(canonicalTokenSymbol("BOLD")).toBe("DAI")
-  })
-
-  it("accepts a bare symbol string, which is all a bridge record carries", () => {
-    expect(canonicalTokenSymbol("usdc")).toBe("DAI")
-  })
-
-  it("leaves the current symbol untouched", () => {
-    expect(canonicalTokenSymbol("DAI")).toBe("DAI")
-  })
-
-  it("resolves the legacy display names the asset matcher already handles", () => {
-    expect(canonicalTokenSymbol("ANY", { name: "USDC" })).toBe("DAI")
-    expect(canonicalTokenSymbol("ANY", { name: "USD Coin" })).toBe("DAI")
-  })
-
-  it("passes through a symbol that is not this token", () => {
-    expect(canonicalTokenSymbol("ETH")).toBe("ETH")
-  })
-
-  it("passes through undefined and empty input unchanged", () => {
-    expect(canonicalTokenSymbol(undefined)).toBeUndefined()
-    expect(canonicalTokenSymbol("")).toBe("")
-  })
-})
-
-describe("canonicalizeTokenSymbolsInText", () => {
-  const identity = { current: "DAI", legacy: ["BOLD", "USDC"] }
-
-  it("rewrites a legacy symbol inside stored prose", () => {
-    // Notification descriptions are persisted already-assembled and never
-    // replaced, so this is the only point they can be corrected.
-    expect(canonicalizeTokenSymbolsInText("4 BOLD sent to L1", identity)).toBe("4 DAI sent to L1")
-  })
-
-  it("rewrites every occurrence and every alias", () => {
-    expect(canonicalizeTokenSymbolsInText("BOLD in, BOLD out, USDC too", identity)).toBe(
-      "DAI in, DAI out, DAI too",
-    )
-  })
-
-  it("matches whole words only, so unrelated text survives", () => {
-    expect(canonicalizeTokenSymbolsInText("EMBOLDENED BOLDLY", identity)).toBe("EMBOLDENED BOLDLY")
-  })
-
-  it("leaves prose without a legacy symbol untouched", () => {
-    expect(canonicalizeTokenSymbolsInText("4 DAI sent to L1", identity)).toBe("4 DAI sent to L1")
-    expect(canonicalizeTokenSymbolsInText("", identity)).toBe("")
   })
 })

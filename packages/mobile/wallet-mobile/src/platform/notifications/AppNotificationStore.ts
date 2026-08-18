@@ -1,4 +1,3 @@
-import { canonicalizeTokenSymbolsInText } from "@obsidion/front-core"
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { RecordStore } from "../storage"
 
@@ -95,10 +94,7 @@ export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNoti
   return {
     id: entry.id,
     title: entry.title,
-    // Descriptions are stored as finished prose and entries are never replaced
-    // once written, so an entry created under an older token name is corrected
-    // here on the way out rather than by rewriting the stored record.
-    description: canonicalizeTokenSymbolsInText(entry.description),
+    description: entry.description,
     timestampMs: entry.timestampMs,
     systemIcon: entry.systemIcon,
     isUnread: !entry.read,

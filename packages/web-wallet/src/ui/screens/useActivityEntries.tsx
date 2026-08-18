@@ -24,7 +24,6 @@ import {
   type SIPADepositRecord,
   type Transaction,
   type WithdrawalRecord,
-  canonicalTokenSymbol,
 } from "@obsidion/front-core"
 import {
   cancelRequestById,
@@ -74,7 +73,7 @@ function WithdrawalRow({
       timestamp={
         delayed ? "Taking longer than usual" : rowTimestamp(record.endTime ?? record.startTime)
       }
-      amount={`-${record.amount} ${canonicalTokenSymbol(record.tokenSymbol)}`}
+      amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
       avatarIcon="wallet"
       onClick={onOpen}
@@ -98,11 +97,7 @@ function DepositRow({ record, onOpen }: { record: SIPADepositRecord; onOpen: () 
     <ActivityListRow
       counterparty="Deposit"
       timestamp={rowTimestamp(record.endTime ?? record.startTime)}
-      amount={
-        known
-          ? `+${amounts.netDisplay} ${canonicalTokenSymbol(record.tokenSymbol)}`
-          : "Detecting amount…"
-      }
+      amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
       statusLabel={pending ? "Pending" : undefined}
       avatarIcon="arrow-down-circle"
       onClick={onOpen}

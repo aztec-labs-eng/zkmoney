@@ -29,7 +29,6 @@ import {
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
   type PendingReceiveHintRecord,
-  canonicalTokenSymbol,
 } from "@obsidion/front-core"
 
 import { AppNotificationStore } from "../../platform/notifications/AppNotificationStore"
@@ -106,7 +105,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
           // Match `TransferReceiveNotificationProducer`'s id shape so
           // the two paths dedup via `createIfAbsent`.
           const id = `transfer:receive:${record.txHash.toLowerCase()}`
-          const symbol = canonicalTokenSymbol(record.tokenSymbol?.trim()) || "?"
+          const symbol = record.tokenSymbol?.trim() || "?"
           const description = `+${record.claims.amount} ${symbol} from ${record.senderTag}`
           void notificationStore
             .createIfAbsent({

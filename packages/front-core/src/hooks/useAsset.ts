@@ -26,7 +26,7 @@ import { Asset, Transaction } from "src/types"
 import { useCachedRecords } from "./useCachedRecords"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
-import { canonicalTokenSymbol, isWalletTokenSymbol } from "src/utils/tokenIdentity"
+import { isWalletTokenSymbol } from "src/utils/tokenIdentity"
 import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
@@ -201,9 +201,7 @@ export const useAsset = (options?: UseAssetOptions) => {
               ? "assertedToken"
               : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
-            // Resolve the symbol before keying the table, so a caller pinned to a
-            // superseded ticker lands on the same entry the contract lookup found.
-            const constEntry = assetConstants[canonicalTokenSymbol(symbol) as keyof AssetConstants]
+            const constEntry = assetConstants[symbol as keyof AssetConstants]
             if (addr && constEntry) {
               initialTokens.push({
                 address: addr.toString(),
@@ -787,14 +785,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       }
     }
 
-    // 3. Legacy persisted rows (written when the display symbol was "USDC")
-    // map to the wallet asset entry.
-    const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
-      return assetConstants.DAI
-    }
-
-    // 4. Default to unknown if no matches found
+    // 3. Default to unknown if no matches found
     return assetConstants.ANY
   }
 

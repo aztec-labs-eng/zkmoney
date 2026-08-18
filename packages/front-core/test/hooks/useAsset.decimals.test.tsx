@@ -159,9 +159,6 @@ describe("useAsset persisted token-row refresh", () => {
     await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
     const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
     expect(asset?.decimals).toBe(18)
-    // ...and it still reaches the screen under the current identity.
-    expect(asset?.symbol).toBe("DAI")
-    expect(asset?.name).toBe("DAI")
     unmount()
   })
 

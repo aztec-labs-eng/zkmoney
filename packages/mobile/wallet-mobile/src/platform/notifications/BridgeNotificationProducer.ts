@@ -14,7 +14,6 @@ import type {
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 import { logger } from "@/utils/logger"
-import { canonicalTokenSymbol } from "@obsidion/front-core"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
@@ -60,9 +59,7 @@ function notificationTimestamp(item: BridgeActivityItem): number | undefined {
 }
 
 function amountLabel(record: SIPADepositRecord | WithdrawalRecord): string {
-  // Records written under an older token name are resolved here, before the
-  // string is assembled — once it is prose, the symbol is no longer separable.
-  return `${record.amount} ${canonicalTokenSymbol(record.tokenSymbol)}`
+  return `${record.amount} ${record.tokenSymbol}`
 }
 
 function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {

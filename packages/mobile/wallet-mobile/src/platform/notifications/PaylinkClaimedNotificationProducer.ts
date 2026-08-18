@@ -12,7 +12,7 @@
  * detected while the producer wasn't subscribed still surfaces.
  */
 
-import { canonicalTokenSymbol, globalEventEmitter } from "@obsidion/front-core"
+import { globalEventEmitter } from "@obsidion/front-core"
 import type { PaylinkTransaction, Transaction } from "@obsidion/front-core"
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { buildPaylinkHistoryDetail } from "../../utils/paylinkHistoryDetail"
@@ -51,7 +51,7 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 }
 
 function amountLabel(tx: PaylinkTransaction): string {
-  return tx.token ? `${tx.token.amount} ${canonicalTokenSymbol(tx.token.symbol)} ` : ""
+  return tx.token ? `${tx.token.amount} ${tx.token.symbol} ` : ""
 }
 
 /** Intended-recipient suffix, only for non-direct flavors where it's known. */
@@ -239,9 +239,7 @@ function isPaylinkClaimedTarget(
  * returns null) so a stale notification tap degrades gracefully.
  */
 export function buildPaylinkClaimTxDetailDTO(tx: PaylinkTransaction): NativeTxDetailDTO | null {
-  const amountFormatted = tx.token
-    ? `${tx.token.amount} ${canonicalTokenSymbol(tx.token.symbol)}`
-    : ""
+  const amountFormatted = tx.token ? `${tx.token.amount} ${tx.token.symbol}` : ""
   const counterparty = tx.to ?? ""
   const paylink = buildPaylinkHistoryDetail(tx, amountFormatted, counterparty, undefined)
   if (!paylink) return null
