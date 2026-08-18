@@ -16,6 +16,7 @@
     "secrets:push": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/push-secrets.ts",
     "deploy:dev": "vercel pull --yes --environment=preview && vercel build && set -a && . .vercel/.env.preview.local && set +a && vercel alias set \"$(vercel deploy --prebuilt)\" launch.dev.zk.money --scope zkpassport",
     "deploy:staging": "vercel pull --yes --environment=staging && vercel build --target=staging && set -a && . .vercel/.env.staging.local && set +a && vercel alias set \"$(vercel deploy --prebuilt --target=staging)\" launch.staging.zk.money --scope zkpassport",
+    "deploy:backend": "pnpm build:api-lambda && pnpm build:push-lambda && NODE_OPTIONS=--no-network-family-autoselection tsx scripts/deploy-backend.ts",
     "push:worker": "tsx scripts/push-worker.ts",
     "build:push-lambda": "esbuild src/api/push-lambda.ts --bundle --platform=node --target=node22 --format=cjs --external:pg-native --outfile=dist-lambda/index.js && cd dist-lambda && zip -q -X push-lambda.zip index.js",
     "build:api-lambda": "tsx scripts/build-api-lambda.ts",

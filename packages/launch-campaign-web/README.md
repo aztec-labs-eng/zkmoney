@@ -261,8 +261,17 @@ terraform apply -var environment=<env> \
 then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac
 README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>`
 dotenv file and recycle the Lambda in one step), point the API domain's CNAME at the
-`api_custom_domain_target` output, and run `pnpm db:migrate` against the deployed Postgres. Redeploying code is rebuilding the zip
-and re-applying (the source hash triggers the function update).
+`api_custom_domain_target` output, and run `pnpm db:migrate` against the deployed Postgres.
+
+Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
+
+```shell
+pnpm deploy:backend <dev|staging|prod>   # AWS_PROFILE defaults to zkmoney-<env>
+```
+
+the local equivalent of CI's `deploy-backend-<env>` job (staging deploys automatically on pushes
+to `next`). Re-applying terraform also picks up rebuilt zips via the source hash, but is only
+needed when the infra itself changed.
 
 One-time setup:
 
