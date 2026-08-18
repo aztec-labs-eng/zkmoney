@@ -53,8 +53,9 @@ export function createPaylinkEventsRouter(pool: Pool, pepper: string, pepperVers
       return
     }
     const { paylink_ph, stage, flavor, amount_bucket, app_version } = parsed.data
-    // Server-side pepper: the stored pid is unlinkable to the on-chain paylink without the pepper.
-    const pid = createHmac("sha256", pepper).update(paylink_ph).digest("hex").slice(0, 16)
+    // Server-side pepper: it keeps the stored pid unlinkable — without it, any link holder could
+    // recompute a pid from the tagging key. 32 hex chars = 128 bits, collision-free at funnel scale.
+    const pid = createHmac("sha256", pepper).update(paylink_ph).digest("hex").slice(0, 32)
     try {
       await pool.query(
         `INSERT INTO paylink_events (paylink_pid, stage, flavor, amount_bucket, app_version, pepper_version, ts_hour)

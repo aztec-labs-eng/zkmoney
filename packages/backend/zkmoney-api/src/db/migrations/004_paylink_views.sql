@@ -76,7 +76,7 @@ HAVING count(DISTINCT c.paylink_pid) >= 5; -- k-anonymity, k=5
 -- Claims with no created sibling: the creator declined consent (or created pre-rollout). Makes
 -- one-sided consent measurable.
 -- Poisoning visibility: pids where the same stage carries contradictory rows (different amount
--- buckets). The route is unauthenticated and paylink_ph is chain-derivable, so a fabricated
+-- buckets). The route is unauthenticated and paylink_ph is derivable by any link holder, so a fabricated
 -- pre-insert can win the earliest-row dedup — this view makes that measurable instead of silent.
 -- Deliberately no k-anonymity floor: it counts contradictions, not user behavior, and suppressing
 -- small counts would hide exactly the signal it exists for.

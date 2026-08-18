@@ -16,10 +16,11 @@ const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
 /** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
 let resolveViewLink: ((value: unknown) => void) | undefined
-const viewLinkMock = vi.fn((..._args: unknown[]) =>
-  new Promise((resolve) => {
-    resolveViewLink = resolve
-  }),
+const viewLinkMock = vi.fn(
+  (..._args: unknown[]) =>
+    new Promise((resolve) => {
+      resolveViewLink = resolve
+    }),
 )
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
@@ -28,8 +29,10 @@ const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
 let linkFlavor: "direct" | "email" = "direct"
 
 // Stable identities: the screen memoizes its paylink deps off these, and fresh objects per render
-// would re-fire the status effect forever.
-const aztec = { obsidionWallet: {} }
+// would re-fire the status effect forever. rollupAddress gates usePaylinkDeps, so tests mutate the
+// field in place (identity stays stable) and beforeEach restores it.
+const ROLLUP_ADDRESS = "0x" + "ab".repeat(20)
+const aztec = { obsidionWallet: {}, rollupAddress: ROLLUP_ADDRESS }
 const asset = { tokenService: {}, teeSigner: {} }
 const contracts = { contractService: {} }
 
@@ -136,6 +139,7 @@ describe("LinkViewScreen sign-in", () => {
     vi.clearAllMocks()
     resolveViewLink = undefined
     linkFlavor = "direct"
+    aztec.rollupAddress = ROLLUP_ADDRESS
     delete accountState.obsidionAccount
     delete accountState.accountExists
     container = document.createElement("div")
@@ -164,6 +168,17 @@ describe("LinkViewScreen sign-in", () => {
     await render()
     await settleStatus()
     expect(cta()?.textContent).toBe("Claim privately")
+    expect(cta()?.disabled).toBe(false)
+  })
+
+  it("disables the claim CTA until the rollup address hydrates", async () => {
+    aztec.rollupAddress = ""
+    accountState.obsidionAccount = account
+    accountState.accountExists = true
+    await render()
+    await settleStatus()
+    expect(cta()?.textContent).toBe("Claim privately")
+    expect(cta()?.disabled).toBe(true)
   })
 
   it("checks claim status without an account, and sign-in stays available while it runs", async () => {
@@ -233,6 +248,7 @@ describe("LinkViewScreen sign-in", () => {
     await render()
     await settleStatus()
     expect(cta()?.textContent).toBe("Sign in with Google & claim")
+    expect(cta()?.disabled).toBe(false)
     await act(async () => cta()!.click())
 
     expect(showErrorModal).toHaveBeenCalledWith({
