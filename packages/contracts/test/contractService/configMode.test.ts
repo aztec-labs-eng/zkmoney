@@ -167,6 +167,117 @@ describe("ContractService profile mode — reads", () => {
     ).rejects.toThrow(/maps to no known contract name/)
   })
 
+  // The caller's (name, address) pair must travel together: re-deriving the address inside the
+  // artifact fetch would pair the name with whatever generation's map is current by then.
+  it("anchors the PXE probe on the caller's address, never a re-derived one", async () => {
+    const probed: string[] = []
+    const recordingPxe = {
+      getContractInstance: async (addr: AztecAddress) => {
+        probed.push(addr.toString())
+        return undefined
+      },
+    } as unknown as PXE
+    const config = makeConfig()
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    const service = ContractService.getInstance(storage, undefined, recordingPxe, config.network, {
+      useHardcodedArtifact: false,
+      fetchFunction: noFetch,
+      source: "profile",
+      config,
+    })
+
+    const callerAddress = AztecAddress.fromStringUnsafe(l2(0xcafe))
+    await expect(
+      service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, callerAddress),
+    ).rejects.toThrow(/Cannot resolve artifact/)
+
+    // The snapshot maps sponsorFPC elsewhere; the probe must still hit the caller's address.
+    expect(probed).toEqual([callerAddress.toString()])
+  })
+
+  // With bundled artifacts enabled (the production config), the anchor must still engage: the
+  // instance's artifact outranks the bundle, which mid-transition is already the incoming class.
+  it("an anchored fetch prefers the PXE instance's artifact over the bundle", async () => {
+    const artifactAt = (addr: string) => ({ name: `artifact-at-${addr}` })
+    const pxe = {
+      getContractInstance: async (addr: AztecAddress) => ({
+        originalContractClassId: { addr: addr.toString() },
+      }),
+      getContractArtifact: async (classId: { addr: string }) => artifactAt(classId.addr),
+    } as unknown as PXE
+    const config = makeConfig()
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    const service = ContractService.getInstance(storage, undefined, pxe, config.network, {
+      useHardcodedArtifact: true,
+      fetchFunction: noFetch,
+      source: "profile",
+      config,
+    })
+
+    const anchored = await service.getArtifactForContract(
+      DEFAULT_CONTRACTS.sponsorFPC,
+      AztecAddress.fromStringUnsafe(SPONSOR),
+    )
+    expect(anchored.name).toBe(`artifact-at-${SPONSOR}`)
+
+    // Name-only resolution still answers from the bundle.
+    const named = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+    expect(named.name).not.toBe(`artifact-at-${SPONSOR}`)
+
+    // The reverse lookup threads the matched pair, so it resolves the instance's artifact too —
+    // a name-only delegation would have answered from the bundle.
+    const reverse = await service.getArtifactForAddress(AztecAddress.fromStringUnsafe(SPONSOR))
+    expect(reverse.name).toBe(`artifact-at-${SPONSOR}`)
+  })
+
+  // A caller holding a pre-commit address must not seed the shared cache: the name-keyed entry
+  // would hand the outgoing generation's artifact to every reader of the incoming one.
+  it("an anchored fetch after a config commit cannot poison the name cache", async () => {
+    const MOVED = l2(0x99)
+    const artifactAt = (addr: string) => ({ name: `artifact-at-${addr}` })
+    const pxe = {
+      getContractInstance: async (addr: AztecAddress) => ({
+        originalContractClassId: { addr: addr.toString() },
+      }),
+      getContractArtifact: async (classId: { addr: string }) => artifactAt(classId.addr),
+      registerContract: async () => {},
+    } as unknown as PXE
+    const config = makeConfig()
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    const service = ContractService.getInstance(storage, undefined, pxe, config.network, {
+      useHardcodedArtifact: false,
+      fetchFunction: noFetch,
+      source: "profile",
+      config,
+    })
+
+    // The deployment moves: new address AND new class, so the name's cache entry is evicted.
+    await service.applyConfig(
+      makeConfig({
+        contracts: {
+          ...makeConfig().contracts,
+          [DEFAULT_CONTRACTS.sponsorFPC]: { address: MOVED, classId: l2(0x9a) },
+        },
+      }),
+    )
+
+    // Pre-seed the name cache with the CURRENT generation's artifact...
+    const fresh = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+    expect(fresh.name).toBe(`artifact-at-${MOVED}`)
+
+    // ...the stale caller neither reads that entry nor replaces it: it gets its own
+    // generation's artifact...
+    const stale = await service.getArtifactForContract(
+      DEFAULT_CONTRACTS.sponsorFPC,
+      AztecAddress.fromStringUnsafe(SPONSOR),
+    )
+    expect(stale.name).toBe(`artifact-at-${SPONSOR}`)
+
+    // ...and name-only readers still resolve the CURRENT deployment's artifact.
+    const freshAgain = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+    expect(freshAgain.name).toBe(`artifact-at-${MOVED}`)
+  })
+
 })
 
 describe("ContractService profile mode — the snapshot has one writer", () => {
@@ -186,6 +297,19 @@ describe("ContractService profile mode — the snapshot has one writer", () => {
   it("clears artifact caches on request but keeps answering addresses", async () => {
     const { service } = makeService(makeConfig())
     await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+
+    // An installed override does not survive any of the clears.
+    const substituted = { name: "substituted" } as Awaited<
+      ReturnType<typeof service.getArtifactForContract>
+    >
+    service.overrideArtifact(DEFAULT_CONTRACTS.sponsorFPC, substituted)
+    expect((await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).name).toBe(
+      "substituted",
+    )
+    await service.clearCache()
+    expect((await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).name).not.toBe(
+      "substituted",
+    )
 
     await service.clearArtifactCache()
     await service.forceClearAllCache()

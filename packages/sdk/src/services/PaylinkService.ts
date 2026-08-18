@@ -1168,7 +1168,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -1310,7 +1310,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()

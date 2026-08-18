@@ -3736,7 +3736,18 @@ contract address. Each applied config therefore bumps a generation counter, and 
 inside a helper that redoes it when the generation moved under it. The rule is the unit of correctness,
 not the individual call site: a read that touches config-derived state more than once needs the helper,
 and `getContractRecord` exists so that consumers needing an address and its metadata together get one
-read rather than composing two. A failure before the commit leaves the previous addresses and caches
+read rather than composing two. Artifact resolution holds the pairing by threading rather than by the
+helper: a caller that resolved an address hands it to the fetch, and an anchored fetch resolves the
+INSTANCE's artifact — the PXE probe at that address outranks the bundled artifact, because
+mid-transition the bundle is already the incoming class while the instance still runs the outgoing
+one; the bundle answers on a PXE miss, which our own register paths keep equivalent to "instance
+unknown" by always writing class and instance together. An explicit overrideArtifact substitution
+outranks every source — the override check sits inside the one fetch every path funnels through —
+and an anchored fetch bypasses the shared artifact cache in both directions: the cache holds only
+name-derived artifacts of the current generation (applyConfig synchronously evicts every name whose
+class or address moved, and a name it leaves cached has the same class, whose artifact is the same
+bytes), while a caller holding a pre-commit address must neither read a successor generation's
+artifact nor write its own stale one where successor readers would share it. A failure before the commit leaves the previous addresses and caches
 untouched; what it can leave is a contract already re-registered in PXE, which is additive and does not
 disturb what the previous config resolves. In profile mode the snapshot
 is the only address writer, so the address mutators throw, and the registry-shaped accessors degrade
