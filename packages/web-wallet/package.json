@@ -18,13 +18,13 @@
     "test:e2e:paylink": "playwright test paylink"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v5.1.0",
-    "@aztec/bb.js": "v5.1.0",
-    "@aztec/foundation": "v5.1.0",
-    "@aztec/kv-store": "v5.1.0",
-    "@aztec/noir-acvm_js": "v5.1.0",
-    "@aztec/noir-noirc_abi": "v5.1.0",
-    "@aztec/stdlib": "v5.1.0",
+    "@aztec/aztec.js": "v5.2.0",
+    "@aztec/bb.js": "v5.2.0",
+    "@aztec/foundation": "v5.2.0",
+    "@aztec/kv-store": "v5.2.0",
+    "@aztec/noir-acvm_js": "v5.2.0",
+    "@aztec/noir-noirc_abi": "v5.2.0",
+    "@aztec/stdlib": "v5.2.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/config-service": "workspace:*",
     "@obsidion/core": "workspace:*",
@@ -39,7 +39,7 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
-    "@aztec/sqlite3mc-wasm": "v5.1.0",
+    "@aztec/sqlite3mc-wasm": "v5.2.0",
     "@playwright/test": "^1.61.1",
     "@types/node": "^18.7.23",
     "@types/react": "^19.1.0",

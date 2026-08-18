@@ -170,8 +170,11 @@ export interface ContractAddressByNetwork {
 
 export interface ContractAddressAndArtifactHash {
   address: ContractAddressByNetwork
-  artifactHash: string
-  /** Deploy-time drift check, per network. The flat hash above is what registry clients read. */
+  /**
+   * Drift check, per network — a hash describes a DEPLOYMENT, not a contract, so it is scoped
+   * exactly like `address`. There is deliberately no flat companion: one would carry whichever
+   * network deployed last and let another chain's deployment vouch for this one.
+   */
   artifactHashByNetwork?: Partial<Record<NetworkType, string>>
   configHash?: Partial<Record<NetworkType, string>> | string
   policyManifest?: Record<string, unknown>
@@ -179,6 +182,6 @@ export interface ContractAddressAndArtifactHash {
 
 export interface ContractInfoByVersion {
   [version: string]: {
-    [contractName: string]: ContractAddressAndArtifactHash | { artifactHash: string }
+    [contractName: string]: ContractAddressAndArtifactHash
   }
 }

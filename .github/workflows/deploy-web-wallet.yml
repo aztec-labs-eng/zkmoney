@@ -28,7 +28,7 @@ on:
         type: boolean
 
 env:
-  AZTEC_VERSION: 5.1.0
+  AZTEC_VERSION: 5.2.0
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
 
 permissions:

@@ -637,8 +637,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Keys from `(masterSecret, day, n)` with `n` the first free slot today, so a wiped wallet
-   * re-derives them — and every escrow address — by scanning the nonce space.
+   * Keys from `(masterSecret, day, n, flavor)` with `n` the first free slot today for this flavor,
+   * so a wiped wallet re-derives them — and every escrow address — by scanning the nonce space.
    */
   private async deriveDepositKeys(
     paylinkType: ContractName,
@@ -647,7 +647,7 @@ export class PaylinkService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const day = epochDay(Math.floor(Date.now() / 1000))
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
-      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
+      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, paylinkType)
       const instance = await getContractInstanceFromInstantiationParams(artifact, {
         salt: new Fr(0n),
         publicKeys: keys.publicKeys,
@@ -841,6 +841,7 @@ export class PaylinkService extends ServiceBase {
       const hits = await scanPaylinkEscrows({
         node: this.wallet.node,
         artifact,
+        flavor: paylinkType,
         masterSecret,
         fromDay,
         toDay,

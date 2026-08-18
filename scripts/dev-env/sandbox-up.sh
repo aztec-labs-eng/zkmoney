@@ -141,7 +141,16 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/SIPABroadcaster.js" ] || [ "$(cat "
   # It's nobody's direct dependency (pnpm pulls it in under @aztec/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
   mkdir -p "$VENDOR_YP/node_modules/@aztec"
-  builder_dir=$(ls -d "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"*/node_modules/@aztec/builder 2>/dev/null | head -1)
+  # Match the version exactly, testing candidates rather than globbing: a bare `*` also matches
+  # prerelease siblings of the same release (`5.2.0-nightly.<date>` sorts BEFORE
+  # `5.2.0_<peerhash>`, since `-` < `_`), so a store holding both a nightly and its release would
+  # silently link the nightly builder. Both pnpm layouts are candidates — bare, and peer-suffixed.
+  builder_dir=""
+  for candidate in \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"/node_modules/@aztec/builder \
+    "$REPO_ROOT"/node_modules/.pnpm/@aztec+builder@"$AZTEC_VERSION"_*/node_modules/@aztec/builder; do
+    [ -d "$candidate" ] && { builder_dir="$candidate"; break; }
+  done
   [ -n "$builder_dir" ] || { echo "@aztec/builder@$AZTEC_VERSION not in the pnpm store — run \`pnpm install\`"; exit 1; }
   ln -sfn "$(realpath "$builder_dir")" "$VENDOR_YP/node_modules/@aztec/builder"
   (cd "$VENDOR_YP/noir-contracts.js" && ./scripts/generate-types.sh && ./node_modules/.bin/tsc -p tsconfig.json) \
