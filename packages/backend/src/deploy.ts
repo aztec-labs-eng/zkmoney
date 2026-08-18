@@ -422,16 +422,19 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       deployer: (r) => r.account("admin"),
       initializerArgs: (r) => [r.account("admin"), r.account("admin")],
     },
+    // Universal deploy at a fixed salt: the address must be deterministic across slots and
+    // environments (see the counterfactual pin check above). `universal` is honored by
+    // patches/@aztec__aztec.patch — the admin still sends and pays, but the address preimage
+    // omits the deployer — and rides a type assertion until the framework grows the flag.
     "claimFpc": {
       kind: "contract",
       mode: "publish",
       contract: generated(claimFpcArtifact, ClaimFPCContract.at),
-      // Universal deploy at a fixed salt: the address must be deterministic across slots and
-      // environments (see the counterfactual pin check above).
-      deployer: () => AztecAddress.ZERO,
+      deployer: (r) => r.account("admin"),
       salt: CLAIM_FPC_SALT,
       initializerArgs: () => [claimFpcPwHash],
-    },
+      universal: true,
+    } as StepSpec,
     "claimFpc:configure": {
       kind: "action",
       from: (r) => r.account("admin"),
@@ -617,6 +620,14 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     steps,
     fees,
     output: async (ctx) => {
+      // The framework must land ClaimFPC exactly on the pinned counterfactual (oxide's skim pool
+      // deposits there) — never record a divergent derivation.
+      if (!ctx.contract("claimFpc").equals(claimFpcCounterfactual.address)) {
+        throw new Error(
+          `ClaimFPC resolved to ${ctx.contract("claimFpc").toString()} instead of the ` +
+            `counterfactual ${claimFpcCounterfactual.address.toString()}`,
+        )
+      }
       const writeOptions: DeployOptions = { network, version, registryPath: env.registryPath }
       const adminArtifactHash = (
         await computeArtifactHash(SchnorrInitializerlessAccountContractArtifact)

@@ -1,0 +1,21 @@
+diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
+index 60950dcfd508083184bdfc726c8f28b42b29dffd..4f11b63ff054b8e150129eea2d4b02ecc2f3b9b9 100644
+--- a/dest/deploy/runner.js
++++ b/dest/deploy/runner.js
+@@ -460,7 +460,15 @@ function isDeferred(step) {
+                     constructorNameOrArtifact: step.initializer
+                 } : {}
+             }, {
+-                deployer,
++                // step.universal: the deployer still sends and pays, but the address preimage
++                // omits it (UniversalDeployMethod) — used for contracts whose address must be
++                // environment-independent (ClaimFPC). Read as an extra property until the
++                // framework grows the flag upstream.
++                ...step.universal ? {
++                    universalDeploy: true
++                } : {
++                    deployer
++                },
+                 salt,
+                 ...publicKeys ? {
+                     publicKeys
