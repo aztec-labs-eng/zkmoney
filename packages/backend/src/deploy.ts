@@ -19,6 +19,8 @@
  * salt 0.
  */
 
+import { readFileSync } from "fs"
+import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -286,6 +288,15 @@ interface LedgerEntry {
  * re-run at any time.
  */
 export async function deployContracts(options: DeployOptions): Promise<void> {
+  // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
+  // publishes deployer-bound at the wrong address. Fail before any tx when the patch is absent.
+  const runnerPath = createRequire(import.meta.url)
+    .resolve("@aztec/aztec/deploy")
+    .replace(/index\.js$/, "runner.js")
+  if (!readFileSync(runnerPath, "utf8").includes("universalDeploy")) {
+    throw new Error("@aztec/aztec is unpatched — reinstall so patches/@aztec__aztec.patch applies")
+  }
+
   const { network, version } = options
   const env = resolveEnv(options)
   const isSandbox = network === Network.SANDBOX
