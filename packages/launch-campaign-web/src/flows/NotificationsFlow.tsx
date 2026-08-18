@@ -20,19 +20,20 @@ export function NotificationsFlow() {
   const [step, setStep] = useState<Step>("main")
   const [email, setEmail] = useState("")
   const [error, setError] = useState<EmailError>(null)
-  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
+  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [saving, setSaving] = useState(false)
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
   // auto-denies without user input, so email is the only option shown.
   const pushSupported = isWebPushSupported()
 
-  // Dismissing the prompt (or a failed subscription upload) returns "default", which stays
-  // retryable; only an explicit denial locks the button. The backend awards the reward when the
-  // subscription lands (src/push.ts).
+  // "Enabled" strictly means the backend holds the subscription (that is also what awards the
+  // reward). A dismissed prompt returns to "Enable"; a chain failure after the permission was
+  // granted shows "Try again"; only an explicit denial locks the button.
   const enablePush = async () => {
-    const permission = await enableWebPush()
-    if (permission === "granted") setPushState("enabled")
-    else if (permission === "denied") setPushState("denied")
+    const result = await enableWebPush()
+    if (result === "enabled") setPushState("enabled")
+    else if (result === "denied") setPushState("denied")
+    else if (result === "unavailable") setPushState("retry")
     else setPushState("idle")
   }
 
@@ -134,10 +135,12 @@ export function NotificationsFlow() {
             <GlassPill
               className="lcw-notif__cta"
               onClick={() => void enablePush()}
-              disabled={pushState !== "idle"}
+              disabled={pushState === "enabled" || pushState === "denied"}
               title={
                 pushState === "denied"
                   ? "Notifications are blocked in your browser settings"
+                  : pushState === "retry"
+                  ? "We couldn't finish enabling push notifications. Try again."
                   : undefined
               }
             >
@@ -145,6 +148,8 @@ export function NotificationsFlow() {
                 ? "✓ Enabled"
                 : pushState === "denied"
                 ? "Blocked"
+                : pushState === "retry"
+                ? "Try again"
                 : "Enable"}
             </GlassPill>
           </div>

@@ -1,7 +1,10 @@
-// Client side of web push: the notifications modal's Enable button runs this. "granted" is
+// Client side of web push: the notifications modal's Enable button runs this. "enabled" is
 // reported only after the whole chain lands (permission, service worker, PushManager
-// subscription, upload to the backend); when the backend has no VAPID key configured the flow
-// degrades to the bare permission prompt so front-end-only dev still behaves.
+// subscription, upload to the backend). Only dev-tools builds accept the bare permission as the
+// floor (front-end-only dev has no backend to subscribe against); everywhere else a missing
+// VAPID key or a failed upload reports "unavailable" so the UI never shows a false "Enabled".
+
+import { DEV_TOOLS_ENABLED } from "./mocks"
 
 /** True when this browsing context can possibly deliver web push. False in iOS browser tabs
  * (WebKit exposes Notification/PushManager only to Home Screen web apps) and legacy browsers,
@@ -29,18 +32,29 @@ async function fetchVapidPublicKey(): Promise<string | null> {
   }
 }
 
-/**
- * Full subscribe flow. Resolves to the effective permission state; "granted" means the
- * subscription reached the backend (or push is unconfigured/unsupported and the plain permission
- * was granted, the graceful floor).
- */
-export async function enableWebPush(): Promise<NotificationPermission> {
-  if (!("Notification" in window)) return "denied"
-  const supported = "serviceWorker" in navigator && "PushManager" in window
-  const publicKey = supported ? await fetchVapidPublicKey() : null
+export type PushEnableResult =
+  /** The subscription reached the backend (dev-tools builds: the bare permission floor). */
+  | "enabled"
+  /** The user blocked notifications; the browser will not re-prompt. */
+  | "denied"
+  /** The permission prompt was dismissed; a retry re-prompts. */
+  | "dismissed"
+  /** Permission is granted but no subscription landed (no VAPID key, subscribe or upload
+   * failure); retryable, and the permission prompt will not reappear. */
+  | "unavailable"
+
+/** Full subscribe flow. "enabled" strictly means the backend holds the subscription; anything
+ * short of that stays retryable so the UI cannot show an "Enabled" that delivers nothing. */
+export async function enableWebPush(): Promise<PushEnableResult> {
+  if (!isWebPushSupported()) return "unavailable"
+  // Fetched before prompting so the one un-repeatable step (the permission prompt) is never
+  // wasted on a session that could have known the backend key was reachable.
+  const publicKey = await fetchVapidPublicKey()
 
   const permission = await Notification.requestPermission()
-  if (permission !== "granted" || !supported || !publicKey) return permission
+  if (permission === "denied") return "denied"
+  if (permission !== "granted") return "dismissed"
+  if (!publicKey) return DEV_TOOLS_ENABLED ? "enabled" : "unavailable"
 
   try {
     const registration = await navigator.serviceWorker.register("/push-sw.js")
@@ -55,10 +69,8 @@ export async function enableWebPush(): Promise<NotificationPermission> {
       body: JSON.stringify(subscription.toJSON()),
     })
     if (!save.ok) throw new Error(`saving subscription failed: ${save.status}`)
-    return "granted"
+    return "enabled"
   } catch {
-    // Permission is granted but the subscription never reached the backend; report "default"
-    // so the button stays retryable instead of showing a false "Enabled".
-    return "default"
+    return "unavailable"
   }
 }
