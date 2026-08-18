@@ -114,7 +114,9 @@ Per-service templates: `packages/backend/{address-registry,account-service}/`
 `.env.mainnet.example` (the address-registry one covers its `pnpm sync` of the ledger).
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
-- account-service: `OXIDE_ACCOUNT_{CHAIN_ID,L1_RPC_URL,FACTORY,REGISTRY}`, the domainOwner KMS ARN,
+- account-service: the profile triple (`CONFIG_PROFILE_URL`, `CONFIG_EXPECTED_PROFILE_ID=prod-v5`,
+  `NETWORK=mainnet` — chain id, registry and factory come from the document + oxide manifest),
+  `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
 - oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
   localhost

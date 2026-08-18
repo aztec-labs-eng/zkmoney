@@ -314,9 +314,15 @@ if ! config_service_ready; then
 fi
 
 # 4. Start all other services in background
+# The profile triple is passed explicitly, like PORT: the values are static, and a warm sandbox's
+# generated .env.sandbox can predate profile-only boot — sourcing it must not decide whether the
+# service can boot at all.
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="$ACCOUNT_PORT" \
+  CONFIG_PROFILE_URL="http://localhost:$CONFIG_PORT/profiles/sandbox.json" \
+  CONFIG_EXPECTED_PROFILE_ID="sandbox" \
+  NETWORK="sandbox" \
   OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
