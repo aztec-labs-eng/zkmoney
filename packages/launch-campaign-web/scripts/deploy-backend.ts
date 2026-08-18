@@ -1,10 +1,12 @@
 // Code-only deploy of both backend Lambdas (API + push worker) to an existing environment, the
-// local equivalent of CI's deploy-backend-<env> job: upload the dist-lambda zips, wait for the
-// updates, then run the bundled migrations. The deploy:backend npm script builds the zips first.
+// local equivalent of CI's deploy-backend-<env> job: build the zips, upload them, wait for the
+// updates, then run the bundled migrations. The environment argument is validated before
+// anything builds, so a missing argument fails instantly.
 // Infra changes (new resources, env vars, roles) still go through terraform (iac/launch-campaign).
 // Credentials come from the ambient chain; AWS_PROFILE defaults to zkmoney-<env>.
 //   pnpm deploy:backend staging
 
+import { execSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import {
   InvokeCommand,
@@ -19,6 +21,8 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
   process.exit(1)
 }
 process.env.AWS_PROFILE ??= `zkmoney-${env}`
+
+execSync("pnpm build:api-lambda && pnpm build:push-lambda", { stdio: "inherit" })
 
 const functions = [
   { name: `launch-campaign-api-${env}`, zip: "dist-lambda/api-lambda.zip" },
