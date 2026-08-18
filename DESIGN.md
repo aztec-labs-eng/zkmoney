@@ -3362,7 +3362,7 @@ sdk services; `src/platform/` holds the browser implementations of the same seam
 natively — `WebStorageAdapter` (namespaced localStorage; `clear()` wipes only its own prefix, never
 the FPC tx-index or the claimed identity), `BrowserContractServiceStorage`, `WebAlphaAuthService` +
 `BrowserPasskeyCeremony` (the only `navigator.credentials` caller), and `WebPasskeyIdentityMap`
-(device-local recovery breadcrumbs). Contract artifacts and addresses resolve through the shared
+(device-local recovery breadcrumbs). A browser tab holds exactly one WebAuthn request, so the ceremony owns a tab slot: ceremonies queue rather than overlap, a holder that outstays the handoff window is aborted as wedged, a request waits for a hidden or unfocused document rather than parking where nobody can answer it, and a browser that still reports a pending request is retried on a backoff before the caller is told to reload. `WebAlphaAuthService.unlock()` shares one in-flight ceremony between concurrent callers for the same reason. Contract artifacts and addresses resolve through the shared
 `ContractService` (`getArtifactForContract` / `getContractAddress`) — no direct artifact-JSON
 imports and no wrapper layer.
 
