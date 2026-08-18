@@ -31,6 +31,34 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ VITE_NETWORK: "testnet" })).toThrow(/No oxide manifest pointer/)
   })
 
+  describe("enclaveUrl", () => {
+    it("dials the manifest's enclaveUrl off sandbox, and proxies on sandbox", () => {
+      // Empty = "use the manifest's own enclaveUrl" — the URL attestation binds to portal/pcr0.
+      expect(loadConfig(testnetEnv).enclaveUrl).toBe("")
+      // Sandbox's mock TEE serves no CORS, so it has to stay same-origin.
+      expect(loadConfig(sandboxEnv).enclaveUrl).toBe("/svc/enclave")
+    })
+
+    it("honors an explicit proxy override for a CORS-free tier", () => {
+      expect(loadConfig({ ...testnetEnv, VITE_ENCLAVE_URL: "/svc/enclave" }).enclaveUrl).toBe(
+        "/svc/enclave",
+      )
+    })
+
+    it("takes an injected endpoint ahead of the baked value", () => {
+      // The desktop launcher retargets a packaged build this way when it proxies no enclave.
+      expect(
+        loadConfig(
+          { ...testnetEnv, VITE_ENCLAVE_URL: "/svc/enclave" },
+          {
+            enclaveUrl: "https://enclave.example/rpc",
+          },
+        ).enclaveUrl,
+      ).toBe("https://enclave.example/rpc")
+    })
+  })
+
+
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
       expect(loadConfig(sandboxEnv).accountServiceTestMode).toBe(true)

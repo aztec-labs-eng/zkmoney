@@ -70,11 +70,11 @@ npm run dist:mac|dist:win|dist:linux          # installers (signing: see Securit
 `.env.production`, same build order, same grep guard that the baked values actually reached the
 bundle. Like web-wallet itself, the committed defaults are the local-sandbox values and a
 deployment/packaging pipeline is expected to supply the real tier — for testnet that pipeline must
-also point `config/default.json` at the tier (`hostname` = the passkey RP origin, `proxies` →
-`/svc/enclave` = the oxide TEE ELB from `packages/web-wallet/vercel.json`) before packaging, since
-`default.json` ships inside the app. The desktop deliberately ships without Predicate screening — no
-`VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer enforces its policy at sweep
-time regardless of sender.
+also point `config/default.json` at the tier (`hostname` = the passkey RP origin, and drop the
+`/svc/enclave` proxy — a tier wallet dials the manifest's own `enclaveUrl`) before packaging, since
+`default.json` ships inside the app. The desktop deliberately ships without
+Predicate screening — no `VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer
+enforces its policy at sweep time regardless of sender.
 
 ## Configuration
 
@@ -121,8 +121,10 @@ degrade in two ways:
   var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json`
   in the app's user-data dir > the baked/config default. The L1 and node values are injected into
   the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
-  of the baked env — so a packaged app retargets with no rebuild; the enclave value retargets the
-  `/svc/enclave` proxy live (transport only — the TEE must still pass attestation). Only
+  of the baked env — so a packaged app retargets with no rebuild. The enclave value takes whichever
+  transport the build uses: it rewrites the `/svc/enclave` proxy target live where one is configured
+  (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is transport
+  only — the TEE must still pass attestation. Only
   non-trust-anchor endpoints are exposed: the config-profile and oxide-manifest URLs stay
   non-editable until those documents are signed. A "Reset all to defaults" button clears every override. Users
   edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
@@ -192,11 +194,10 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
-`WEB_WALLET_PASSKEY_RP_ID`, enclave target parsed from web-wallet's `vercel.json`), and attaches
-them — plus a `SHA256SUMS` file — to a draft GitHub release. Trigger: push a `desktop-v*` tag (the
-suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release.
-**Currently disabled**: it no-ops until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is
-set to `true`.
+`WEB_WALLET_PASSKEY_RP_ID`, no enclave proxy), and attaches them — plus
+a `SHA256SUMS` file — to a draft GitHub release. Trigger: push a `desktop-v*` tag (the suffix
+becomes the installer version), or `workflow_dispatch` for artifacts without a release. **Currently
+disabled**: it no-ops until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):

@@ -144,6 +144,29 @@ function resolveAccountServiceTestMode(
 }
 
 /**
+ * The staging/mainnet enclaves are HTTPS hosts serving `Access-Control-Allow-Origin: *`, so the
+ * browser dials the manifest's own `enclaveUrl` — the URL the attestation triple binds to the
+ * portal and pcr0 — and no proxy sits in between. Sandbox is the exception: the mock TEE is
+ * CORS-free, so it rides the same-origin `/svc/enclave` vite proxy. Any other tier whose enclave
+ * predates the CORS fix — oxide's dev tier, notably — sets `VITE_ENCLAVE_URL=/svc/enclave`
+ * explicitly and points the proxy at that tier's host via `ENCLAVE_TARGET`.
+ *
+ * A packaged desktop build takes the injected value first, which is how its retarget setting
+ * reaches a bundle that dials the enclave directly.
+ */
+function resolveEnclaveUrl(
+  env: Record<string, string | undefined>,
+  network: Network,
+  runtime: RuntimeEndpoints,
+): string {
+  return (
+    runtime.enclaveUrl ??
+    env.VITE_ENCLAVE_URL ??
+    (network === Network.SANDBOX ? "/svc/enclave" : "")
+  )
+}
+
+/**
  * Screening arms on the key+hash pair; the chain then becomes mandatory too. Committed env files
  * may carry `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone (the credentials come from CI or
  * `.env.local`) — those are inert, not a misconfiguration. Predicate serves no CORS headers, so
@@ -189,9 +212,9 @@ function resolvePredicateConfig(
  * Only the keys named here are honored — an injected object cannot touch the RP ID
  * or any other config.
  */
-export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl">>
+export type RuntimeEndpoints = Partial<Pick<WebWalletConfig, "nodeUrl" | "l1RpcUrl" | "enclaveUrl">>
 
-const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl"] as const
+const RUNTIME_ENDPOINT_KEYS = ["nodeUrl", "l1RpcUrl", "enclaveUrl"] as const
 
 function runtimeEndpoints(): RuntimeEndpoints {
   const raw = (globalThis as { __ZKMONEY_ENDPOINTS__?: unknown }).__ZKMONEY_ENDPOINTS__
@@ -240,8 +263,7 @@ export function loadConfig(
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
-    // Same-origin proxy (vite.config.ts) to the enclave.
-    enclaveUrl: env.VITE_ENCLAVE_URL ?? "/svc/enclave",
+    enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
     xmtpEnv: resolveXmtpEnv(env),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,

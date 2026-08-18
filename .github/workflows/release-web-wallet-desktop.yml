@@ -21,10 +21,13 @@ name: Release Web Wallet Desktop
 # Launcher config: the committed config/default.json is the local-sandbox
 # pairing; the compose step rewrites it for the tier — hostname from
 # WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
-# so host ≡ RP ID by construction) and the /svc/enclave target parsed from
-# packages/web-wallet/vercel.json's rewrite, so oxide rolling the TEE host
-# stays a one-file change. The smoke test runs BEFORE the rewrite — it asserts
-# the committed sandbox pairing.
+# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
+# wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
+# the launcher needs no TEE host of its own. A retarget from the settings page
+# still works — with no proxy to rewrite, the launcher injects enclaveUrl into
+# __ZKMONEY_ENDPOINTS__ instead. The committed sandbox config keeps its proxy,
+# because the mock TEE serves no CORS. The smoke test runs BEFORE the rewrite —
+# it asserts that committed sandbox pairing.
 #
 # Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
 # becomes the installer version via extraMetadata). workflow_dispatch builds
@@ -248,18 +251,13 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
-          const vercel = JSON.parse(fs.readFileSync("../web-wallet/vercel.json", "utf8"))
-          const rewriteOrigin = (prefix) => {
-            const rewrite = (vercel.rewrites || []).find((r) => r.source.startsWith(prefix))
-            if (!rewrite) throw new Error(`no ${prefix} rewrite in web-wallet/vercel.json`)
-            return new URL(rewrite.destination).origin
-          }
           const configPath = "config/default.json"
           const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
           config.proxies = {
-            "/svc/enclave": rewriteOrigin("/svc/enclave"),
+            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
+            // comes from the profile document, so no registry proxy exists either.
           }
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
           console.log("composed launcher config:", JSON.stringify(config))
