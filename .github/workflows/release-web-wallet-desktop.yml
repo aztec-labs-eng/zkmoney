@@ -37,7 +37,7 @@ on:
   workflow_dispatch:
 
 env:
-  AZTEC_VERSION: 5.1.0
+  AZTEC_VERSION: 5.2.0
 
 permissions:
   contents: write # draft release + asset upload

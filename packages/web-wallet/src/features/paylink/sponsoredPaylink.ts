@@ -195,10 +195,8 @@ export function failPaylinkRow(queueId: string, error: unknown): void {
 }
 
 /**
- * Predicate for THIS link's create row. The secret alone is NOT unique: the deterministic
- * `(masterSecret, day, n)` key derivation is flavor-blind and the slot-taken check is
- * per-flavor address, so a direct and an email link created the same day share slot 0 —
- * and therefore the secret. The flavor disambiguates.
+ * Predicate for THIS link's create row. Match secret and flavor: flavor is part of the row
+ * identity, and of the key hash, so same-day direct and email links never share a secret.
  */
 function createRowMatcher(secret: string, flavor: LinkFlavor, account?: string) {
   return (tx: unknown): boolean => {
@@ -329,7 +327,7 @@ export async function createSponsoredLink(
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const block = await deps.wallet.node.getBlock("latest" as never)
   if (!block) throw new Error("no L2 block — is the node running?")
-  // The escrow address derives from the `(day, n)` nonce, not the deposit params, so a
+  // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds =
     email && EMAIL_CLAIM_WINDOW_OVERRIDE

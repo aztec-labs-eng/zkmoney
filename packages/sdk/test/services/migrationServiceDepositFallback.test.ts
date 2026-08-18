@@ -68,7 +68,7 @@ function fallbackArgs() {
     messageSecret: new Fr(1n),
     l2Recipient: { toString: () => "0xl2recipient" } as any,
     l2RecipientAddressPreimage: { fake: "preimage" } as any,
-    l2RecipientMasterTaggingSecretKey: { fake: "tsk" } as any,
+    l2RecipientMasterFallbackSecretKey: { fake: "tsk" } as any,
     messageKey: new Fr(2n),
     messageLeafIndex: 9n,
     inboxSiblingPath: [new Fr(7n)],

@@ -29,7 +29,6 @@ import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
   resolving: "Deriving your deposit address",
-  proving: "Proving it's yours",
   broadcasting: "Publishing it to the network",
   connecting: "Connecting your wallet",
   minting: "Minting test tokens",
@@ -119,9 +118,8 @@ export function ReceiveScreen() {
     (fresh = false) => {
       if (!handle || !obsidionWallet || !contractService) return
       setGenerating(true)
-      // Funnel timing: `elapsed` spans start → address; `stageLap` measures each gateway stage (the
-      // "proving" stage lap is the ZK resolution proof, the headline number). A cached republish
-      // never fires "resolving", so `cached` is the pre-warm hit signal.
+      // Funnel timing: `elapsed` spans start → address; `stageLap` measures each gateway stage. A
+      // cached republish never fires "resolving", so `cached` is the pre-warm hit signal.
       const elapsed = lapTimer()
       const stageLap = lapTimer()
       let sawResolving = false

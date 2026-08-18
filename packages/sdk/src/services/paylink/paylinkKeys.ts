@@ -23,7 +23,7 @@ import {
   type KeyPrefix,
   type PublicKey,
 } from "@aztec/stdlib/keys"
-import { registerContractInPXE } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, registerContractInPXE, type ContractName } from "@obsidion/contracts"
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
 export interface PaylinkKeyMaterial {
@@ -85,13 +85,25 @@ const KEY_PREFIXES: KeyPrefix[] = ["n", "iv", "ov", "t"]
 const PAYLINK_SECRET_SEPARATOR = 0x504c4e4b
 const PAYLINK_TAGGING_SEPARATOR = 0x504c5447
 
+// Frozen per-flavor domain ids mixed into the hash. 0 is unused so a missing field cannot collide.
+function paylinkFlavorId(flavor: ContractName): Fr {
+  switch (flavor) {
+    case DEFAULT_CONTRACTS.paylinkDirect:
+      return new Fr(1)
+    case DEFAULT_CONTRACTS.paylinkEmail:
+      return new Fr(2)
+    default:
+      throw new Error(`unsupported paylink flavor: ${flavor}`)
+  }
+}
+
 // Per-day nonce ceiling shared by creation (first free slot) and recovery (scan width). Raising it
 // widens the recovery scan for all history, so bump deliberately.
 export const MAX_PAYLINK_NONCES_PER_DAY = 64
 
 /**
- * Paylink key material bound to the creator's master secret and a `(day, n)` nonce — `day` is days
- * since the unix epoch at creation, `n` the first free slot that day.
+ * Paylink key material bound to the creator's master secret and a `(day, n, flavor)` nonce — `day`
+ * is days since the unix epoch at creation, `n` the first free slot that day for this flavor.
  *
  * A link holder knows `secret` but not the master secret, so the tagging secret stays creator-only.
  */
@@ -99,12 +111,13 @@ export async function deriveDeterministicPaylinkKeys(
   masterSecret: Fr,
   day: number,
   n: number,
+  flavor: ContractName,
 ): Promise<PaylinkDerivedKeyMaterial> {
   // Catches a seconds/ms timestamp or a DDMMYYYY-style date passed as `day`; 100_000 is year ~2243.
   if (!Number.isInteger(day) || day < 0 || day > 100_000) {
     throw new Error(`paylink day must be an epoch-day index (see epochDay()), got ${day}`)
   }
-  const nonceFields = [masterSecret, new Fr(day), new Fr(n)]
+  const nonceFields = [masterSecret, new Fr(day), new Fr(n), paylinkFlavorId(flavor)]
   const [secretKey, taggingSecret] = await Promise.all([
     poseidon2HashWithSeparator(nonceFields, PAYLINK_SECRET_SEPARATOR),
     poseidon2HashWithSeparator(nonceFields, PAYLINK_TAGGING_SEPARATOR),

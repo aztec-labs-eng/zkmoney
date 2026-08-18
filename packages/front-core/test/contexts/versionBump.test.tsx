@@ -154,13 +154,14 @@ describe("version-bump dispatch", () => {
     getVersionMock.mockResolvedValue("2.5.4") // patch (index 2 differs)
     // Two changed contracts, neither of which the old handler special-cased
     // (it only ever removed oidcKeyRegistry + assertedToken). Flagged via an
-    // artifactHash mismatch so no address plumbing is needed.
+    // artifactHash mismatch so no address plumbing is needed. The stamp is
+    // network-scoped — a flat `artifactHash` is another network's deployment.
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
           [CANONICAL]: {
-            [DEFAULT_CONTRACTS.sponsorFPC]: { artifactHash: "new" },
-            [DEFAULT_CONTRACTS.paylinkEmail]: { artifactHash: "new" },
+            [DEFAULT_CONTRACTS.sponsorFPC]: { artifactHashByNetwork: { testnet: "new" } },
+            [DEFAULT_CONTRACTS.paylinkEmail]: { artifactHashByNetwork: { testnet: "new" } },
           },
         }),
       ),
