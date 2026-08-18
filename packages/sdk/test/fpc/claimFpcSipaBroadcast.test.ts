@@ -146,7 +146,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
-      additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
+      additionalScopes: [user.getAddress()],
       fee: sponsoredFeeFor(gasFlavor ?? LONE_BROADCAST),
     }
     return sandbox.wallet.sendTx(
@@ -327,7 +327,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const profile = await sandbox.wallet.profileTx(payload, {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress(), broadcaster.address],
+        additionalScopes: [user.getAddress()],
         profileMode: "gates",
         skipProofGeneration: true,
       })

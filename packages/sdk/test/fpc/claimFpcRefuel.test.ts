@@ -192,12 +192,10 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       let simulated: ClaimFpcMeasuredTx | undefined
       const baseOpts: {
         from: typeof NO_FROM
-        additionalScopes: AztecAddress[]
         fee: ReturnType<typeof claimFpcRefuelFee>
         finalize?: PayloadFinalizer
       } = {
         from: NO_FROM,
-        additionalScopes: [fpc.fpcAddress],
         fee: claimFpcRefuelFee(),
       }
       const sent = await wallet.sendTx(
