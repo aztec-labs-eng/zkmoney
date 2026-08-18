@@ -47,6 +47,31 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(malformed)).toThrow(/deployedAt/)
   })
 
+  it("rejects an address on a per-instance contract, naming the row", () => {
+    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].contracts[name] = {
+        address: "0x" + "1".repeat(64),
+        classId: "0x" + "2".repeat(64),
+      }
+      expect(() => parseConfigProfile(doc), `${name} with an address must be rejected`).toThrow(
+        new RegExp(`states an address for \\W{0,2}${name}\\W`),
+      )
+    }
+  })
+
+  it("rejects an address-only per-instance row through the L1 union branch too", () => {
+    for (const width of [40, 64]) {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].contracts.paylinkDirect = { address: "0x" + "1".repeat(width) }
+      expect(() => parseConfigProfile(doc), `width ${width} must be rejected`).toThrow()
+    }
+  })
+
+  it("accepts the per-instance contracts class-only", () => {
+    expect(() => parseConfigProfile(stagingDoc())).not.toThrow()
+  })
+
   it("pins l1ChainId to the network enum", () => {
     const doc = stagingDoc()
     doc.shared.l1ChainId = 1

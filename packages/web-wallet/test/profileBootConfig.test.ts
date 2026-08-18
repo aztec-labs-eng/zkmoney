@@ -46,7 +46,7 @@ function sandboxProfile() {
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
-          alphaAccount: { address: F32(2), classId: F32(102) },
+          alphaAccount: { classId: F32(102) },
           paylinkDirect: { classId: F32(106) },
         },
         vkeys: { zkJwtVkeyHash: ZKJWT_VKEY_HASH },

@@ -138,6 +138,20 @@ describe("fetch tolerates keys a build predates", () => {
     )
   })
 
+  it("an addressed per-instance row stays fatal through the wire-tolerant path", async () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.2"].contracts.paylinkDirect = {
+      address: "0x" + "1".repeat(64),
+      classId: "0x" + "2".repeat(64),
+    }
+    // An unknown key alongside the violation forces the prune-and-reparse to actually run —
+    // the violation must survive the second parse, not just the first.
+    doc.futureField = true
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
+      "INVALID_PROFILE",
+    )
+  })
+
   it("a field added inside a contract entry stays fatal — entries extend through meta", async () => {
     const doc = stagingDoc()
     doc.versions["0.0.2"].contracts.sponsorFPC.futureField = true
