@@ -223,6 +223,7 @@ export function App() {
         networkConfig={{
           activeNetwork: services.config.network,
           nodeUrl: services.config.nodeUrl,
+          nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
         }}
         storageAdapter={services.storageAdapter}

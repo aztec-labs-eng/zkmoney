@@ -26,6 +26,7 @@ import {
   emptyTransferMeta,
   tokenDecimalsForNetwork,
   WALLET_TOKEN_SYMBOL,
+  WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
@@ -583,8 +584,8 @@ export class TokenService extends ServiceContractBase {
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The bridge's
    * `withdraw(from, l1_recipient, amount, processor_tip, prover_tip)` performs
-   * the burn internally and emits the L2->L1 message. obsidion is compat-only:
-   * both tips are passed as `0n`.
+   * the burn internally and emits the L2->L1 message. The processor tip is
+   * `WITHDRAW_PROCESSOR_TIP` and comes out of `amount`; the prover tip is `0n`.
    *
    * Routed through `buildTeeOperation + sendAndWait`, so the final
    * `BatchCall.send` flows back through `wallet.sendTx` and the
@@ -682,8 +683,8 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 l1Recipient,
                 amount: rawAmount,
-                // Compat-only: obsidion does not adopt atlatl tipping.
-                processorTip: 0n,
+                processorTip: WITHDRAW_PROCESSOR_TIP,
+                // Compat-only: obsidion does not pay a prover tip.
                 proverTip: 0n,
               },
             ],
@@ -927,8 +928,8 @@ export class TokenService extends ServiceContractBase {
       from: user,
       l1Recipient,
       amount: rawAmount,
-      // Compat-only: obsidion does not adopt atlatl tipping.
-      processorTip: 0n,
+      processorTip: WITHDRAW_PROCESSOR_TIP,
+      // Compat-only: obsidion does not pay a prover tip.
       proverTip: 0n,
       authwitNonce,
     }

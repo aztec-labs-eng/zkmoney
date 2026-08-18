@@ -242,6 +242,15 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/**
+ * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
+ *
+ * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
+ * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
+ * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ */
+export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
@@ -318,6 +327,17 @@ const _env = (name: string): string | undefined =>
 export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
+
+// Auth header an API-gateway-fronted node requires. AWS API Gateway keys off `x-api-key`; any
+// other header name comes back `403 {"message":"Forbidden"}`, indistinguishable from sending no
+// key at all. Applied by `createNode` in @obsidion/sdk.
+export const AZTEC_API_KEY_HEADER = "x-api-key"
+
+// Key for a node behind an API gateway (the gateway 403s unauthenticated calls). Node-side
+// consumers -- backend services, deploy scripts, tests -- read it from the environment; the
+// browser and mobile builds bake their own build-time value instead. Unset means the target
+// node is open, which is what sandbox is.
+export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 
 // ── Registry URLs ────────────────────────────────────────────────────
 

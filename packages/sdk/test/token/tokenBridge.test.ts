@@ -27,7 +27,9 @@ describe("TokenService — exitToL1Private", () => {
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    const exitRawAmount = 100_000_000n // 0.1 token in raw (6 decimals → adjust amount only if scale matters)
+    // 1 token at 18 decimals. Must stay above WITHDRAW_PROCESSOR_TIP — the circuit
+    // asserts `processor_tip + prover_tip <= amount`.
+    const exitRawAmount = 1_000_000_000_000_000_000n
 
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)

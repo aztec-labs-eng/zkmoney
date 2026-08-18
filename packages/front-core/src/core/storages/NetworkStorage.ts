@@ -3,6 +3,7 @@ import { AZTEC_NODE_URL, L1_RPC_URL, TESTNET_NODE_URL } from "@obsidion/core/con
 import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
+import { setNodeApiKey } from "../nodeApiKey.js"
 import { logger } from "src/utils/logger"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
@@ -27,6 +28,8 @@ export interface NetworkStorageConfig {
   /** The active network this build runs as — drives which default entry is `current`. */
   activeNetwork: Network
   nodeUrl?: string
+  /** Key for a gateway-fronted node; published to {@link setNodeApiKey} for every node-RPC caller. */
+  nodeApiKey?: string
   l1RpcUrl?: string
   /** Build-flag gate for the mainnet default entry; off keeps testnet installs mainnet-free (R9). */
   enableMainnet?: boolean
@@ -42,6 +45,7 @@ export class NetworkStorage {
     this.storage = storage
     this.runtimeConfig = config
     this.defaultNetworks = this.getDefaultNetworks(config)
+    setNodeApiKey(config.nodeApiKey)
   }
 
   static get(storage?: IStorageAdapter, config?: NetworkStorageConfig): NetworkStorage {
@@ -61,6 +65,7 @@ export class NetworkStorage {
   private updateRuntimeConfig(config: NetworkStorageConfig) {
     this.runtimeConfig = config
     this.defaultNetworks = this.getDefaultNetworks(config)
+    setNodeApiKey(config.nodeApiKey)
   }
 
   /**
