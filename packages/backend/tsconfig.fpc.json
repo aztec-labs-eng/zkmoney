@@ -1,9 +1,8 @@
 {
-  // Typecheck for the FPC deploy helpers (the deploy path has no build step; `pnpm
-  // typecheck` runs this via `tsc -p`). Compiler options match the sub-service tsconfigs,
-  // not the editor-only root tsconfig. The entry points that import these helpers
-  // (src/deploy.ts, src/ensureSponsorFpcFunded.ts, scripts/bridgeFeeJuice.ts) carry
-  // pre-existing strict-mode errors and stay out of the include until they are cleaned up.
+  // Typecheck for the deploy path + FPC helpers (no build step; `pnpm typecheck` runs this
+  // via `tsc -p`). Compiler options match the sub-service tsconfigs, not the editor-only
+  // root tsconfig. scripts/bridgeFeeJuice.ts carries pre-existing strict-mode errors and
+  // stays out of the include until it is cleaned up.
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",
@@ -24,6 +23,13 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["src/fpc/**/*.ts"],
+  "include": [
+    "src/fpc/**/*.ts",
+    "src/deploy.ts",
+    "src/adminAccount.ts",
+    "src/paylinkCodegen.ts",
+    "scripts/deploy.ts",
+    "scripts/recompile-paylinks.ts"
+  ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]
 }

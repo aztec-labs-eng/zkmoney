@@ -184,18 +184,18 @@ if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
   (cd "$BACKEND_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
-  # A fresh oxide deploy means a fresh (or reset) chain — every address in
-  # deployed-contracts.json is stale too, so force the Obsidion contract redeploy.
+  # A fresh oxide deploy means a fresh (or reset) chain — run the Obsidion deploy too; its
+  # on-chain inventory sees the empty chain and redeploys everything.
   FORCE_DEPLOY=1
 fi
 
-# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, assertedToken, paylinks) on top
-# of the oxide stack — deploy.ts requires that order (oxide first, then run:deploy). Order matters
-# within it too: sandbox never bridges fee-juice into a fresh sponsorFPC, and every other contract
-# pays its own deploy through it, hence sponsorFPC → fund → the rest. run:deploy is idempotent and on
-# sandbox re-checks that registry addresses actually exist on-chain, so a rerun self-heals partial
-# deploys. `sponsorFPC` is the gate because the deploy PERSISTS it; paylink addresses never reach the
-# registry file, so gating on one of those re-ran the whole deploy on every warm launch.
+# 0c. Bootstrap the Obsidion L2 contract set (FPCs, oidcKeyRegistry, ClaimFPC, PublicChecks) on top
+# of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
+# manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
+# CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
+# fresh chain redeploys everything without any force flag. `sponsorFPC` is the gate because the
+# deploy PERSISTS it; paylink addresses never reach the registry file, so gating on one of those
+# re-ran the whole deploy on every warm launch.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
 REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
@@ -207,16 +207,9 @@ elif [ "$NEEDS_OBSIDION" = "0" ] && \
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
-  FORCE_ARG=()
-  [ "$FORCE_DEPLOY" = "1" ] && FORCE_ARG=(--force)
-  # USE_HARDCODED_ARTIFACT is the only artifact source a deploy has: run:deploy wipes pxe-* first,
-  # so the PXE cache is cold and resolution fails outright without the bundled set.
   (cd "$BACKEND_DIR" && \
-    export USE_HARDCODED_ARTIFACT=true && \
     export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
-    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" --includes sponsorFPC "${FORCE_ARG[@]}" && \
-    OXIDE_SANDBOX_VERSION_OBSIDION="$OBSIDION_VERSION" pnpm sandbox:fund-sponsor-fpc && \
-    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION" "${FORCE_ARG[@]}")
+    pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
   echo ""
 fi
 
