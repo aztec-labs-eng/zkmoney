@@ -1,7 +1,7 @@
 /**
  * Residual-funds probe over the retired oxide deployments (`versions.<v>.history[]`). A historic
- * portal may still hold user value in three forms: a private balance on its l2Token, a swept SIPA
- * deposit that was never claimed, and a paylink escrow that was never claimed or refunded. The
+ * portal may still hold user value as a private balance on its l2Token, a SIPA deposit still in
+ * transit or swept-but-unclaimed, or a paylink escrow that was never claimed/refunded. The
  * migration-detected modal shows iff any historic deployment reports residuals — re-checked every
  * boot until drained, so there is no persisted "seen" state to go stale.
  *
@@ -14,10 +14,11 @@ import { TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import type { Account } from "@aztec/aztec.js/account"
 import {
   createDepositExitL1Reads,
-  enumerateRefundableDeposits,
+  scanRefundableDeposits,
   paylinkRefundEligibility,
+  type RefundableDeposit,
+  type RefundableSipaSource,
   type PaylinkTransaction,
-  type SIPADepositRecord,
   type Transaction,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
@@ -28,6 +29,8 @@ export interface HistoricResidualSummary {
   balance: bigint
   /** Swept-but-unclaimed SIPA deposits attributable to the historic portal. */
   sweptDeposits: number
+  /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
+  inTransitDeposits: number
   /** Creator paylink escrows on the historic token still claimable/refundable. */
   paylinkEscrows: number
   hasResiduals: boolean
@@ -39,8 +42,20 @@ export interface HistoricResidualDeps {
   publicClient: PublicClient
   current: OxideEnvTuple
   historic: OxideEnvTuple[]
-  records: readonly SIPADepositRecord[]
   rows: Transaction[]
+  /**
+   * Chain/PXE-only SIPA discovery for one historic deployment. The caller binds note sync, the
+   * retiring token balance, and the L2 nullifier check because those need the unlocked wallet/node.
+   */
+  sipaDiscovery?: {
+    sources(tuple: OxideEnvTuple): Promise<readonly RefundableSipaSource[]>
+    scanRange: { fromBlock: bigint; toBlock: bigint }
+    balance(tuple: OxideEnvTuple, sipaAddress: string): Promise<bigint>
+    claimed(
+      tuple: OxideEnvTuple,
+      deposit: RefundableDeposit<{ toString(): string }>,
+    ): Promise<boolean>
+  }
   /** Claim-window clock for paylink eligibility. Default: now. */
   nowSec?: number
 }
@@ -61,7 +76,6 @@ export async function probeHistoricResiduals(
 ): Promise<HistoricResidualSummary[]> {
   const nowSec = deps.nowSec ?? Math.floor(Date.now() / 1000)
   const currentTimestampMs = Date.parse(deps.current.timestamp)
-  const recipient = deps.account.getAddress().toString()
 
   return Promise.all(
     deps.historic.map(async (tuple) => {
@@ -79,23 +93,24 @@ export async function probeHistoricResiduals(
       }
 
       let sweptDeposits = 0
-      // Skip the L1 log reads entirely when this account has no deposit records.
-      const accountRecords = deps.records.filter(
-        (r) => r.recipientL2Address.toLowerCase() === recipient.toLowerCase(),
-      )
-      if (accountRecords.length > 0) {
+      let inTransitDeposits = 0
+      if (deps.sipaDiscovery) {
         try {
-          // Attribution is structural: message keys read against the historic portal come back
-          // null for sweeps that entered a different deployment, and those fall out.
-          const refundable = await enumerateRefundableDeposits({
-            records: accountRecords,
-            l1Reads: createDepositExitL1Reads(deps.publicClient, tuple.portal as Address),
-            recipientL2Address: recipient,
-            includeLocallyClaimed: false,
+          const sources = await deps.sipaDiscovery.sources(tuple)
+          const scan = await scanRefundableDeposits({
+            sources,
+            l1Reads: createDepositExitL1Reads(
+              deps.publicClient,
+              tuple.portal as Address,
+              deps.sipaDiscovery.scanRange,
+            ),
+            readErrorsThrow: true,
+            readSipaBalance: (address: string) => deps.sipaDiscovery!.balance(tuple, address),
+            isClaimed: (deposit: RefundableDeposit<{ toString(): string }>) =>
+              deps.sipaDiscovery!.claimed(tuple, deposit),
           })
-          sweptDeposits = refundable.length
-          // ponytail: unbounded-fromBlock getLogs per SIPA; add a fromBlock anchor if mainnet
-          // RPCs complain.
+          sweptDeposits = scan.refundable.length
+          inTransitDeposits = scan.inTransit.length
         } catch {
           // Under-report; next boot retries.
         }
@@ -118,8 +133,10 @@ export async function probeHistoricResiduals(
         tuple,
         balance,
         sweptDeposits,
+        inTransitDeposits,
         paylinkEscrows,
-        hasResiduals: balance > 0n || sweptDeposits > 0 || paylinkEscrows > 0,
+        hasResiduals:
+          balance > 0n || sweptDeposits > 0 || inTransitDeposits > 0 || paylinkEscrows > 0,
       }
     }),
   )

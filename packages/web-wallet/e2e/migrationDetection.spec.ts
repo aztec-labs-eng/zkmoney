@@ -8,8 +8,10 @@ import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./help
 // sandbox deployment (stored-unclaimed-deposit rail + one $5 link create to redeem it into
 // notes), then re-route the oxide manifest so `current` becomes a fake new deployment and
 // `history[0]` becomes the REAL deployment the account holds funds on. The boot probe finds the
-// genuine balance on the (now-historic) l2Token and pops the modal. Close is session-only —
-// a reload re-detects, by design.
+// genuine balance on the (now-historic) l2Token and pops the modal. The spec also publishes and
+// funds a real SIPA without adding a wallet deposit record; after the roll, broadcaster-note + L1
+// discovery must surface it as swept-unclaimed or still in transit. Close is session-only — a
+// reload re-detects, by design.
 //
 // The fake `current` keeps every service URL real (enclave/resolver/registry) so boot survives;
 // only portal/l2Token/pool are rolled. ContractService consumes the same stubbed manifest —
@@ -51,8 +53,27 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await raceErrorModal(page, "Link created")
 
   // Balance lands as real notes ($100 deposit − $5 escrowed).
-  await page.getByRole("button", { name: "Go to wallet" }).click()
+  await page.getByRole("button", { name: "Close" }).click()
+  await page.getByRole("button", { name: "Home" }).click()
   await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
+
+  // Publish a genuine same-rollup SIPA, then fund it directly on L1. Do not add anything to the
+  // browser's SIPADepositStore: the historic probe must rediscover the identity from the retired
+  // broadcaster note. Depending on relayer timing it will be either an L1 balance (in transit) or
+  // a Sweep whose deposit nullifier is still absent (unclaimed); both are residual value.
+  await page.getByRole("button", { name: "Add funds" }).click()
+  await page.getByRole("button", { name: "Generate deposit address" }).click()
+  const sipaAddress = page.getByText(/^0x[0-9a-fA-F]{40}$/).first()
+  await expect(sipaAddress).toBeVisible({ timeout: 900_000 })
+  const sipa = (await sipaAddress.textContent())!
+  await expect(page.getByText(/Single-use/)).toBeVisible({ timeout: 900_000 })
+  execSync(
+    // Above the deposit-fee floor so the relayer CAN sweep. The roll below is what blocks the
+    // user-side L2 claim: the app reboots into the fake deployment seconds after funding, so its
+    // own sync never claims on the historic one — the sweep lands as an unclaimed deposit.
+    `pnpm exec tsx scripts/fundSipaSandbox.ts --sipa ${sipa} --amount 300000000000 --skipBlockAdvance`,
+    { cwd: BACKEND_DIR, stdio: "pipe", timeout: 400_000 },
+  )
 
   // Steady state: the real sandbox manifest has history: [] — no modal.
   await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
@@ -76,13 +97,14 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
 
   // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
   await page.reload()
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await page.getByRole("button", { name: "Unlock with passkey" }).click()
   const modal = page.getByTestId("migration-detected-modal")
   await expect(modal).toBeVisible({ timeout: 240_000 })
   await expect(modal.getByText("Migration detected")).toBeVisible()
   // The retiring (real) portal is named in the residual line.
   const shortRealPortal = `${realCurrent.portal.slice(0, 6)}…${realCurrent.portal.slice(-4)}`
   await expect(modal.getByText(shortRealPortal, { exact: false })).toBeVisible()
+  await expect(modal.getByText(/unclaimed deposit|deposit\(s\) in transit/)).toBeVisible()
 
   // Session dismiss only…
   await modal.getByRole("button", { name: "Close" }).click()
@@ -90,7 +112,7 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
 
   // …so a fresh boot re-detects: funds on a retired deployment stay loud until migrated.
   await page.reload()
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await page.getByRole("button", { name: "Unlock with passkey" }).click()
   await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
 })
 

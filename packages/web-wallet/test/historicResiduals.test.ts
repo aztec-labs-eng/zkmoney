@@ -35,7 +35,7 @@ const tuple = (over: Partial<OxideEnvTuple> = {}): OxideEnvTuple =>
 
 const account = {
   getAddress: () => ({ toString: () => "0x" + "ee".repeat(32) }),
-} as never
+}
 
 const payRow = (over: Record<string, unknown>) => ({
   emailPaymentAction: "Pay To Email",
@@ -51,11 +51,10 @@ const payRow = (over: Record<string, unknown>) => ({
 function deps(over: Record<string, unknown> = {}) {
   return {
     wallet: {} as never,
-    account,
+    account: account as never,
     publicClient: {} as never,
     current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "02".repeat(32) }),
     historic: [tuple()],
-    records: [],
     rows: [],
     nowSec: Math.floor(Date.parse("2026-08-15T00:00:00Z") / 1000),
     ...over,
@@ -93,6 +92,35 @@ describe("probeHistoricResiduals", () => {
     expect(summary!.balance).toBe(0n)
     expect(summary!.paylinkEscrows).toBe(1)
     expect(summary!.hasResiduals).toBe(true)
+  })
+
+  it("finds an in-transit SIPA from broadcaster sources with no wallet records", async () => {
+    createMock.mockResolvedValue({ getBalance: async () => 0n })
+    const sipaAddress = "0x" + "77".repeat(20)
+    const getContractEvents = vi.fn(async () => [])
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        publicClient: { getContractEvents } as never,
+        sipaDiscovery: {
+          scanRange: { fromBlock: 10n, toBlock: 20n },
+          sources: async () => [
+            {
+              sipaAddress,
+              recipientL2Address: account.getAddress().toString(),
+              messageSecret: "0x01",
+              origin: "broadcaster-note",
+            },
+          ],
+          balance: async () => 55n,
+          claimed: async () => false,
+        },
+      }),
+    )
+
+    expect(summary).toMatchObject({ sweptDeposits: 0, inTransitDeposits: 1, hasResiduals: true })
+    expect(getContractEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ fromBlock: 10n, toBlock: 20n }),
+    )
   })
 
   it("reports nothing when every probe is clean", async () => {
