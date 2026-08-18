@@ -11,6 +11,8 @@
  *   - source and overlay are independent: local-ledger + oxideEnvProfile null → overlay off,
  *     local-ledger + an explicit profile → overlay on
  *   - whole-source fallback: manifest down + no cache → raw source values
+ *     (mainnet excepted: a profile-mode NAME LOOKUP of assertedToken with no tuple throws;
+ *     enumeration, reverse lookup and every other network stay soft)
  *   - resetInstance() disposes the client; a fresh instance overlays again
  */
 
@@ -24,6 +26,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
+  OxideTupleUnresolvedError,
 } from "../../src"
 import type { ContractServiceConfig, FetchFunction, OxideEnvProfile } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -234,6 +237,76 @@ describe("ContractService oxide overlay", () => {
     expect(read?.toString()).toBe(RAW_ASSERTED)
     // Boot-retry was scheduled (no tuple anywhere); dispose via reset so the
     // timer cannot fire into a dead test context.
+    ContractService.resetInstance()
+  })
+
+  // Mainnet has no state where the token address is legitimately unknowable, so the profile
+  // read fails where the cause is instead of a generic "no address" far downstream.
+  it("mainnet profile mode, manifest down, no cache: assertedToken read throws", async () => {
+    const { service } = makeService({
+      network: Network.MAINNET,
+      source: "profile",
+      config: makeConfig({ network: Network.MAINNET }),
+      manifest: new Error("manifest unreachable"),
+    })
+    const rejection = await service
+      .getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+      .then(() => null)
+      .catch((e: unknown) => e)
+    expect(rejection).toBeInstanceOf(OxideTupleUnresolvedError)
+    expect(String(rejection)).toMatch(/mainnet assertedToken is unresolved/)
+    // Only the token fails closed — other profile reads keep the soft path.
+    await expect(service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)).resolves.toBeUndefined()
+    ContractService.resetInstance()
+  })
+
+  it("mainnet outage keeps enumeration and reverse lookup soft — only the name lookup throws", async () => {
+    const { service } = makeService({
+      network: Network.MAINNET,
+      source: "profile",
+      config: makeConfig({ network: Network.MAINNET }),
+      manifest: new Error("manifest unreachable"),
+    })
+    const all = await service.getContractAddresses()
+    expect(all.map((a) => a.toString())).not.toContain(ROLLED_L2_TOKEN)
+    // Any rejection proves the reverse lookup found no name for the token — a match would
+    // resolve through the bundled artifact and succeed — but it must not be the mainnet
+    // guard's rejection, which belongs to the name lookup alone.
+    const rejection = await service
+      .getArtifactForAddress(AztecAddress.fromStringUnsafe(ROLLED_L2_TOKEN))
+      .then(() => null)
+      .catch((e: unknown) => e)
+    expect(rejection).not.toBeNull()
+    expect(rejection).not.toBeInstanceOf(OxideTupleUnresolvedError)
+    ContractService.resetInstance()
+  })
+
+  it("mainnet profile mode with a document assertedToken row: the row is honored, no throw", async () => {
+    const config = makeConfig({ network: Network.MAINNET })
+    config.contracts[DEFAULT_CONTRACTS.assertedToken] = {
+      address: RAW_ASSERTED,
+      classId: "0x" + "07".repeat(32),
+    }
+    const { service } = makeService({
+      network: Network.MAINNET,
+      source: "profile",
+      config,
+      manifest: new Error("manifest unreachable"),
+    })
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    expect(read?.toString()).toBe(RAW_ASSERTED)
+    ContractService.resetInstance()
+  })
+
+  it("off mainnet the same outage degrades softly: assertedToken reads undefined", async () => {
+    const { service } = makeService({
+      source: "profile",
+      config: makeConfig(),
+      manifest: new Error("manifest unreachable"),
+    })
+    await expect(
+      service.getContractAddress(DEFAULT_CONTRACTS.assertedToken),
+    ).resolves.toBeUndefined()
     ContractService.resetInstance()
   })
 
