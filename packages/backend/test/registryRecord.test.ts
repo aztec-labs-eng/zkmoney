@@ -67,7 +67,7 @@ describe("registry record", () => {
     expect(getSavedConfigHash(NAME, opts(Network.MAINNET))).toBeUndefined()
   })
 
-  it("prefers the active network's artifactHash over the flat one", () => {
+  it("reads the active network's stamp, ignoring a leftover flat hash", () => {
     seed({
       address: { sandbox: ADDR(1) },
       artifactHash: "flat",
@@ -76,9 +76,17 @@ describe("registry record", () => {
     expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBe("scoped")
   })
 
-  it("falls back to a legacy flat artifactHash", () => {
+  it("ignores a legacy flat artifactHash — it may be another network's deployment", () => {
     seed({ address: { sandbox: ADDR(1) }, artifactHash: "legacy" })
-    expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBe("legacy")
+    expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBeUndefined()
+  })
+
+  it("ignores another network's scoped stamp", () => {
+    seed({
+      address: { sandbox: ADDR(1) },
+      artifactHashByNetwork: { testnet: "testnet-only" },
+    })
+    expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBeUndefined()
   })
 
   it("keeps the other network's address, configHash and artifactHash when a second network deploys", () => {
@@ -90,15 +98,15 @@ describe("registry record", () => {
     expect(getSavedArtifactHash(NAME, opts(Network.SANDBOX))).toBe("a-sandbox")
     expect(getSavedArtifactHash(NAME, opts(Network.TESTNET))).toBe("a-testnet")
     expect(read().address).toMatchObject({ sandbox: ADDR(1), testnet: ADDR(2) })
-    // artifactHash is a single value per contract, not network-scoped, so this one stays flat.
-    expect(typeof read().artifactHash).toBe("string")
+    expect(read().artifactHashByNetwork).toEqual({ sandbox: "a-sandbox", testnet: "a-testnet" })
+    // No flat companion: it would name testnet here while sandbox is equally current.
+    expect(read().artifactHash).toBeUndefined()
   })
 
-  it("leaves both recorded hashes alone when a save carries no artifact hash", () => {
+  it("leaves the recorded hash alone when a save carries no artifact hash", () => {
     saveDeploymentProgress(NAME, ADDR(1), "a-sandbox", opts(Network.SANDBOX))
     saveDeploymentProgress(NAME, ADDR(1), undefined, opts(Network.SANDBOX))
 
-    expect(read().artifactHash).toBe("a-sandbox")
     expect(read().artifactHashByNetwork).toEqual({ sandbox: "a-sandbox" })
   })
 
