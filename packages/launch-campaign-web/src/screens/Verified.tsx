@@ -8,7 +8,7 @@ import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
-import { useQueueStats } from "../state/useQueueStats"
+import { useQueuePosition } from "../state/useQueuePosition"
 
 /** Cap on holding the reveal for the share card: card generation runs ~10s server-side after
  * sign-up, but its polling only gives up after ~60s, far too long to sit on a spinner. Past the
@@ -24,7 +24,7 @@ const CARD_HOLD_MAX_MS = 15_000
  */
 export function Verified() {
   const { user, arriveAtQueue } = useApp()
-  const stats = useQueueStats()
+  const position = useQueuePosition()
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
   const [cardReady, setCardReady] = useState(false)
@@ -52,8 +52,9 @@ export function Verified() {
         <UserHeader user={user} />
         <main className="lcw-verified__content">
           <div className="lcw-verified__text">
+            {/* Real position only; a non-breaking space holds the line while it loads. */}
             <p className="lcw-verified__position">
-              Position #{stats.position.toLocaleString("en-US")}
+              {position === null ? " " : `Position #${position.toLocaleString("en-US")}`}
             </p>
             <h1 className="lcw-verified__headline">You&rsquo;re on the list!</h1>
             <p className="lcw-verified__subhead">

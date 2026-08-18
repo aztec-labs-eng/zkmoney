@@ -10,7 +10,7 @@ import {
   type EligibleAddressCategoryId,
 } from "../../lib/eligibility/constants"
 import type { RewardActionTypeId } from "../../lib/rewards/constants"
-import { dbAll, dbRun, type Db } from "./db"
+import { dbAll, dbGet, dbRun, type Db } from "./db"
 
 export interface RewardAward {
   userId: string
@@ -73,4 +73,21 @@ export async function listRewardActions(db: Db, userId: string): Promise<RewardA
 
 export function totalPoints(actions: RewardActionRow[]): number {
   return actions.reduce((sum, action) => sum + action.points, 0)
+}
+
+/** The queue position function: for now simply the 1-based sign-up rank (position in the user
+ * table by created_at, ties broken by id so the rank is stable); points do not move it yet.
+ * Null when the user row is gone (deleted account with a live session). */
+export async function queuePosition(db: Db, userId: string): Promise<number | null> {
+  const row = await dbGet<{ position: number | string }>(
+    db,
+    `select count(*) as "position"
+     from "user" u, "user" me
+     where me."id" = ?
+       and (u."created_at" < me."created_at"
+         or (u."created_at" = me."created_at" and u."id" <= me."id"))`,
+    [userId],
+  )
+  const position = Number(row?.position ?? 0)
+  return position > 0 ? position : null
 }

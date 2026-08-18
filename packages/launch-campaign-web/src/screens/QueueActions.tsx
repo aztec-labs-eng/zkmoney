@@ -4,6 +4,7 @@ import iconRowInvite from "../assets/icon-row-invite.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
 import { useApp } from "../state/app"
+import { useQueuePosition } from "../state/useQueuePosition"
 import { useQueueStats } from "../state/useQueueStats"
 
 type RowStatus =
@@ -62,6 +63,7 @@ const shareBoxIcon = (
 export function QueueActions() {
   const { user, verifiedRoles, tagShared, openFlow } = useApp()
   const stats = useQueueStats()
+  const position = useQueuePosition()
   if (!user) return null
 
   const joinedBadge = (count: number) =>
@@ -77,8 +79,11 @@ export function QueueActions() {
       <main className="lcw-queue__content">
         <div className="lcw-queue__position">
           <p className="lcw-queue__label">QUEUE POSITION</p>
-          <p className="lcw-queue__number">#{stats.position.toLocaleString("en-US")}</p>
-          <p className="lcw-queue__delta">▲ You moved up +{stats.deltaToday} spots today!</p>
+          {/* Real position only: a placeholder until /api/rewards answers, never the mock. */}
+          <p className="lcw-queue__number">
+            {position === null ? "…" : `#${position.toLocaleString("en-US")}`}
+          </p>
+          {/* "You moved up +X spots today!" is hidden until movement tracking is real. */}
           <p className="lcw-queue__wait">
             Estimated wait: <b>~{stats.estimatedWaitDays} days</b>
           </p>

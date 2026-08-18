@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
-import { awardReward, listRewardActions, totalPoints } from "../src/api/rewards"
+import { awardReward, listRewardActions, queuePosition, totalPoints } from "../src/api/rewards"
 import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
@@ -85,12 +85,34 @@ describe("GET /api/rewards", () => {
     const body = (await res.json()) as {
       actions: { typeId: string; points: number }[]
       totalPoints: number
+      queuePosition: number | null
     }
     expect(body.actions.map((a) => a.typeId).sort()).toEqual([
       "enable-push-notifications",
       "share-tag-on-x",
     ])
     expect(body.totalPoints).toBe(250)
+    expect(body.queuePosition).toBe(1)
+  })
+})
+
+describe("queuePosition", () => {
+  it("ranks by sign-up order, ties broken by id", async () => {
+    const { backend } = await signedInBackend()
+    const db = { kind: "sqlite" as const, database: backend.db.database }
+    const insertUser = backend.db.database.prepare(
+      `INSERT INTO "user" ("id", "name", "sign_in_identifier", "email_verified", "created_at", "updated_at")
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    )
+    // The OAuth user signed up first; these three follow, the last two at the same instant.
+    insertUser.run("later-1", "Later One", "l1@x.invalid", "2099-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z")
+    insertUser.run("tie-b", "Tie B", "tb@x.invalid", "2099-01-02T00:00:00.000Z", "2099-01-02T00:00:00.000Z")
+    insertUser.run("tie-a", "Tie A", "ta@x.invalid", "2099-01-02T00:00:00.000Z", "2099-01-02T00:00:00.000Z")
+
+    expect(await queuePosition(db, "later-1")).toBe(2)
+    expect(await queuePosition(db, "tie-a")).toBe(3)
+    expect(await queuePosition(db, "tie-b")).toBe(4)
+    expect(await queuePosition(db, "nobody")).toBeNull()
   })
 })
 

@@ -37,7 +37,13 @@ import {
 } from "./eligibility"
 import { createInlineBackgroundTasks, ensureInviteLinks, findInviteByCode, recordInviteVisit } from "./invites"
 import { isPushReceiptEvent, isValidSubscription, recordPushReceipt, savePushSubscription } from "./push"
-import { awardReward, CATEGORY_REWARD_TYPE, listRewardActions, totalPoints } from "./rewards"
+import {
+  awardReward,
+  CATEGORY_REWARD_TYPE,
+  listRewardActions,
+  queuePosition,
+  totalPoints,
+} from "./rewards"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
@@ -258,11 +264,16 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     return c.json({ code: link.code, sourceType: link.sourceType })
   })
 
-  /** The signed-in user's reward actions and point total (the queue position input). */
+  /** The signed-in user's reward actions, point total, and queue position (sign-up rank for
+   * now; the points are the input to a future ranking). */
   app.get("/api/rewards", async (c) => {
     const userId = await requireUserId(c)
     const actions = await listRewardActions(db, userId)
-    return c.json({ actions, totalPoints: totalPoints(actions) })
+    return c.json({
+      actions,
+      totalPoints: totalPoints(actions),
+      queuePosition: await queuePosition(db, userId),
+    })
   })
 
   /** Client-asserted reward actions (share on X); the rest are awarded server-side. */
