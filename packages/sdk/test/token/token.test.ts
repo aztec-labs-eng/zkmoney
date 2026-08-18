@@ -27,7 +27,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
 import { inspectTransaction } from "../utils/txInspector.js"
-import { emptyTransferMeta } from "@obsidion/core/constants"
+import { emptyTransferMeta, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 
 const profile = shouldProfile()
 
