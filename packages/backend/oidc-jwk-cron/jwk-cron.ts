@@ -2,7 +2,7 @@
 // Singleton; initial sync at boot then hourly. Network-bound (Aztec) — no win to multi-replica.
 
 import cron from "node-cron"
-import { AZTEC_NODE_API_KEY, Network } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
@@ -67,7 +67,9 @@ async function main() {
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
-  const node = createNode(AZTEC_NODE_URL, AZTEC_NODE_API_KEY)
+  // Read here, not from the @obsidion/core constant: that one snapshots process.env at module
+  // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
+  const node = createNode(AZTEC_NODE_URL, process.env.AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
   // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node

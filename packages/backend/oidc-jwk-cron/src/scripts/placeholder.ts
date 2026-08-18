@@ -14,7 +14,6 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
   PasswordFPCPaymentMethod,
-  AZTEC_NODE_API_KEY,
   createNode,
 } from "@obsidion/sdk"
 import { AZTEC_NODE_URL, NETWORK } from "../utils/constants.js"
@@ -39,7 +38,7 @@ export async function placeholder(): Promise<Placeholder> {
   const network = NETWORK as Network
   console.log(`Network: ${network}, node: ${AZTEC_NODE_URL}`)
 
-  const node = createNode(AZTEC_NODE_URL, AZTEC_NODE_API_KEY)
+  const node = createNode(AZTEC_NODE_URL, process.env.AZTEC_NODE_API_KEY)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })
