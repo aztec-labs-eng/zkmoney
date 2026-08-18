@@ -12,6 +12,12 @@ import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 export type WebWalletConfig = {
   network: Network
   nodeUrl: string
+  /**
+   * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. It ships in
+   * the public bundle by design, so the gateway key must be origin-restricted or disposable.
+   * Empty means the node is open, which is what sandbox is.
+   */
+  nodeApiKey?: string
   /** The pointer URL ContractService resolves to the versioned address document. */
   addressRegistryUrl: string
   /**
@@ -224,6 +230,7 @@ export function loadConfig(
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
+    nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     addressRegistryUrl:
       runtime.addressRegistryUrl ??
       env.VITE_ADDRESS_REGISTRY_URL ??

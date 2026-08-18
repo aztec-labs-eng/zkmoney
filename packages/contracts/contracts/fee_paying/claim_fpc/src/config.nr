@@ -56,17 +56,6 @@ pub struct Config {
     /// remaining uses and refills to this cap once `refill_period` seconds of chain time have
     /// passed since its last refill (see notes.nr).
     pub max_daily_tx: u32,
-    /// SIPA self-broadcast (`broadcast_sipa_with_proof`): the SIPABroadcaster to dispatch to, the
-    /// resolver pubkey the resolution proof must target (limb order matches the circuit's K1Point
-    /// serialization: xlo, xhi, ylo, yhi), and the pinned sipa_user_resolution VK hash. A zero vkey
-    /// hash rejects every proof; the fee ceiling is the BY_SELF whitelist entry's, and volume is
-    /// gated by the shared SubscriptionNote (`max_daily_tx`).
-    pub sipa_broadcaster: AztecAddress,
-    pub sipa_resolver_pub_key_x_lo: Field,
-    pub sipa_resolver_pub_key_x_hi: Field,
-    pub sipa_resolver_pub_key_y_lo: Field,
-    pub sipa_resolver_pub_key_y_hi: Field,
-    pub sipa_vkey_hash: Field,
     /// Refill window in seconds (86400 in production; short in test deployments).
     pub refill_period: u64,
     /// The price this FPC sponsors at, per gas dimension -- the single fee decision a deploy makes.
@@ -362,12 +351,6 @@ fn test_config(policy_witness: PolicyMerkleProof) -> Config {
         factory_address: 0,
         implementation_address: 0,
         max_daily_tx: 0,
-        sipa_broadcaster: AztecAddress::from_field(0),
-        sipa_resolver_pub_key_x_lo: 0,
-        sipa_resolver_pub_key_x_hi: 0,
-        sipa_resolver_pub_key_y_lo: 0,
-        sipa_resolver_pub_key_y_hi: 0,
-        sipa_vkey_hash: 0,
         refill_period: 0,
         max_fee_per_da_gas: 0,
         max_fee_per_l2_gas: 0,

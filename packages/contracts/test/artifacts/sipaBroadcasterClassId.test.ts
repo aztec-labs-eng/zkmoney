@@ -21,6 +21,7 @@
  */
 
 import { describe, expect, it } from "vitest"
+import { AZTEC_API_KEY_HEADER, AZTEC_NODE_API_KEY } from "@obsidion/core/constants"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
@@ -45,7 +46,10 @@ describe("SIPABroadcaster class id", () => {
     async () => {
       const response = await fetch(TESTNET_NODE_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(AZTEC_NODE_API_KEY ? { [AZTEC_API_KEY_HEADER]: AZTEC_NODE_API_KEY } : {}),
+        },
         body: JSON.stringify({
           jsonrpc: "2.0",
           method: "node_getContract",
