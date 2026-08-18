@@ -3823,15 +3823,12 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin is `ded0b354` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
-in the same change rather than in the usual two steps, because the deploy of that cut is imminent.
-Until oxide actually rolls it, the sha runs *ahead* of the live manifest, so the boot-time drift WARN
-fires against the deployed staging/testnet v5 band and the class-id sentinels' on-chain leg
-(`VERIFY_ONCHAIN_CLASS_ID=1`) mismatches for the token — the pin's lineage changed
-`oxide_token_contract` Noir, moving its class id off the currently-deployed bytecode. Both are
-expected and non-blocking, and both go quiet once the deploy lands. Only the v5 entry moves: the two
-v4 shas (`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay
-put.
+The current pin is `ded0b354` (oxide `main` tip); the deployed staging cut is `e2a2d064`,
+interface-identical to the pin (same contract sources → same class-ids, so the class-id sentinels'
+on-chain leg under `VERIFY_ONCHAIN_CLASS_ID=1` passes against it) — one pin serving a newer deploy
+cut, per the rule above. `GENERATIONS[v5].expectedGitSha` tracks the deployed cut, so the boot-time
+drift WARN stays quiet. Only the v5 sha tracks that deployment: the two v4 shas
+(`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay put.
 
 This pin's lineage carried the Aztec `v5.2.0` bump (§5.5) alongside the usual contract drift. Two
 oxide API changes crossed into our tree with it: oxide moved the refund second-authorization factor
