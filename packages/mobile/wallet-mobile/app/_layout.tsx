@@ -85,6 +85,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   NODE_URL,
   NODE_URL_EXPLICIT,
+  NODE_API_KEY,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
   setOxideEnvProfile,
@@ -940,6 +941,7 @@ export default function RootLayout() {
                 // every other override has. `NODE_URL` alone cannot express it: the default is
                 // folded in, so it is always truthy on testnet and sandbox.
                 nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : boot.nodeUrl) || undefined,
+                nodeApiKey: NODE_API_KEY,
                 l1RpcUrl: L1_RPC_URL || undefined,
                 enableMainnet: ENABLE_MAINNET,
               }}

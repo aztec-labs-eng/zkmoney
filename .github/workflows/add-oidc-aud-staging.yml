@@ -14,8 +14,8 @@ on:
     inputs:
       aud:
         description:
-          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app
-          type — iOS, Web — is its own client and needs its own entry)"
+          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app type —
+          iOS, Web — is its own client and needs its own entry)"
         required: true
         type: string
 
@@ -120,6 +120,8 @@ jobs:
             /obsidion/staging/common/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
             /obsidion/staging/common/ FPC_PASSWORD
+          OPTIONAL_PARAMS: |
+            /obsidion/staging/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

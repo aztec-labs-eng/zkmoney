@@ -58,7 +58,6 @@ async function main() {
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
-  const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
@@ -68,12 +67,15 @@ async function main() {
     NodeContractServiceStorage,
     CONTRACT_SERVICE_VERSION,
     PasswordFPCPaymentMethod,
+    createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
-  const node = createAztecNodeClient(nodeUrl)
+  // Key read here, not from the @obsidion/core constant: that one snapshots process.env at module
+  // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
+  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
   // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node

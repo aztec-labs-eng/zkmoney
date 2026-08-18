@@ -5,8 +5,9 @@
 # same presence guard on the baked values.
 #
 # Env compose: config/desktop.env supplies the committed defaults; values already
-# set in the shell win. The two keyed RPC URLs (VITE_NODE_URL, VITE_L1_RPC_URL)
-# are secrets — export them, or keep them in a local uncommitted copy.
+# set in the shell win. The keyed RPC URLs (VITE_NODE_URL, VITE_L1_RPC_URL) and the node
+# API key (VITE_NODE_API_KEY, needed only for a gateway-fronted node) are secrets —
+# export them, or keep them in a local uncommitted copy.
 #
 #   VITE_NODE_URL=… VITE_L1_RPC_URL=… ./scripts/build-web.sh
 #   SKIP_MONOREPO_BUILD=1 …   # skip contracts/front-core; just bake + vite build + copy
@@ -64,7 +65,8 @@ fi
 # shell env so the vite build reads exactly what the deploy workflow would.
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
-for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID; do
+for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
+                VITE_NODE_API_KEY; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done
 : > "$WALLET_DIR/.env.production"
@@ -79,8 +81,9 @@ trap cleanup EXIT
 
 (cd "$WALLET_DIR" && pnpm build)
 
-for key in VITE_NODE_URL VITE_L1_RPC_URL; do
-  if ! grep -rqF "${!key}" "$WALLET_DIR/dist"; then
+for key in VITE_NODE_URL VITE_L1_RPC_URL VITE_NODE_API_KEY; do
+  # An unset optional greps trivially (empty needle), so this only asserts provided values.
+  if ! grep -rqF "${!key:-}" "$WALLET_DIR/dist"; then
     echo "ERROR: $key missing from the built bundle — the build never read .env.production" >&2
     exit 1
   fi

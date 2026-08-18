@@ -193,7 +193,17 @@ const L1_RPC_URL_BY_NETWORK: Record<Network, string> = {
   [Network.TESTNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
   [Network.MAINNET]: process.env.EXPO_PUBLIC_L1_RPC_URL_MAINNET ?? CORE_L1_RPC_URL.MAINNET,
 }
+// Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. Static
+// EXPO_PUBLIC_* reads like the URLs above -- Metro inlines only static member access. It is
+// baked into the shipped binary, so use an origin-restricted or disposable gateway key.
+const NODE_API_KEY_BY_NETWORK: Record<Network, string | undefined> = {
+  [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_API_KEY_SANDBOX,
+  [Network.TESTNET]: process.env.EXPO_PUBLIC_NODE_API_KEY_TESTNET,
+  [Network.MAINNET]: process.env.EXPO_PUBLIC_NODE_API_KEY_MAINNET,
+}
+
 export const NODE_URL = toDeviceUrl(NODE_URL_BY_NETWORK[NETWORK])
+export const NODE_API_KEY = NODE_API_KEY_BY_NETWORK[NETWORK] || undefined
 export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
 /**

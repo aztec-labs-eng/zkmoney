@@ -222,6 +222,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
         networkConfig={{
           activeNetwork: services.config.network,
           nodeUrl: services.config.nodeUrl,
+          nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
         }}
         storageAdapter={services.storageAdapter}

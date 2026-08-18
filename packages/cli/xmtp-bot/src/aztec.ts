@@ -13,7 +13,6 @@
  * known-regression note.
  */
 
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -36,6 +35,8 @@ import {
   getSponsoredFeePaymentMethod,
   loadTeeSigner,
   type NetworkType,
+  AZTEC_NODE_API_KEY,
+  createNode,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -145,7 +146,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const { identity, nodeUrl, network } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
-  const aztecNode = createAztecNodeClient(nodeUrl)
+  const aztecNode = createNode(nodeUrl, AZTEC_NODE_API_KEY)
 
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
   // network rejects unproven txs.

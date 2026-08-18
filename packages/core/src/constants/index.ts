@@ -315,6 +315,17 @@ export const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
+// Auth header an API-gateway-fronted node requires. AWS API Gateway keys off `x-api-key`; any
+// other header name comes back `403 {"message":"Forbidden"}`, indistinguishable from sending no
+// key at all. Applied by `createNode` in @obsidion/sdk.
+export const AZTEC_API_KEY_HEADER = "x-api-key"
+
+// Key for a node behind an API gateway (the gateway 403s unauthenticated calls). Node-side
+// consumers -- backend services, deploy scripts, tests -- read it from the environment; the
+// browser and mobile builds bake their own build-time value instead. Unset means the target
+// node is open, which is what sandbox is.
+export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
+
 // ── Oxide env-registry ───────────────────────────────────────────────
 // The oxide pointer (manifest URL + pinned version key) arrives via the config
 // profile's version — or an explicit env selector in wallet-mobile — and the

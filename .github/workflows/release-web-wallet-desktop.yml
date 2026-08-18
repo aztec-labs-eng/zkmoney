@@ -179,6 +179,8 @@ jobs:
           SKIP_MONOREPO_BUILD: "1"
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          # `x-api-key` for a gateway-fronted node; unset targets an open node.
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}

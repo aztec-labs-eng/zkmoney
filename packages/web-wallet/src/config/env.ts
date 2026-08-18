@@ -16,6 +16,12 @@ export type WebWalletConfig = {
   network: Network
   nodeUrl: string
   /**
+   * Key for a gateway-fronted node, sent as `x-api-key` on every JSON-RPC request. It ships in
+   * the public bundle by design, so the gateway key must be origin-restricted or disposable.
+   * Empty means the node is open, which is what sandbox is.
+   */
+  nodeApiKey?: string
+  /**
    * The oxide env-registry profile EVERY consumer must use — ContractService's
    * address overlay, tag resolution, a1 onboarding and the SIPA rail alike.
    * Resolved once here so no call site re-derives a manifest URL.
@@ -218,6 +224,7 @@ export function loadConfig(
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
+    nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     oxideProfile: resolveOxideProfile(env, network),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),

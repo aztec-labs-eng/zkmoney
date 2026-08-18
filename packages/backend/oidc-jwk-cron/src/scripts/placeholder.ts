@@ -3,7 +3,6 @@
 // profile document, through the same resolveProfileBoot — so a script can never act on a
 // different tier than the cron it operates on. Off-sandbox txs pay via the PasswordFPC (never
 // the drainable SponsorFPC).
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { Account } from "@aztec/aztec.js/account"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -16,6 +15,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
   PasswordFPCPaymentMethod,
+  createNode,
 } from "@obsidion/sdk"
 import { NETWORK } from "../utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
@@ -42,7 +42,7 @@ export async function placeholder(): Promise<Placeholder> {
   const nodeUrl = boot.nodeUrl
   console.log(`Network: ${network}, node: ${nodeUrl}`)
 
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })

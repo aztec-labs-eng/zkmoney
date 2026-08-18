@@ -1,4 +1,3 @@
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
@@ -11,12 +10,14 @@ import {
   CONTRACT_SERVICE_VERSION,
   ContractService,
   Network,
+  createNode,
 } from "@obsidion/sdk"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
   L1_CHAIN_ID,
   L1_RPC_URL,
+  AZTEC_NODE_API_KEY,
 } from "@obsidion/core/constants"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
@@ -95,7 +96,7 @@ export class FPCManager {
 
     // 1. Create Aztec node and wallet
     const nodeUrl = options?.nodeUrl || SANDBOX_URL
-    const node = createAztecNodeClient(nodeUrl)
+    const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
     const wallet = await ObsidionWalletBackend.create(
       node,
       options?.dataDirectory ? { dataDirectory: options.dataDirectory } : undefined,
