@@ -44,6 +44,7 @@ export class WebAlphaAuthService implements AlphaAuthService {
 
   private msk?: Fr
   private authProvider?: AlphaAuthProvider
+  private unlocking?: Promise<void>
   private readonly derivedKeys = new Map<string, Uint8Array>()
 
   constructor(options: WebAlphaAuthServiceOptions) {
@@ -186,6 +187,16 @@ export class WebAlphaAuthService implements AlphaAuthService {
    */
   async unlock(): Promise<void> {
     if (this.msk) return
+    // Concurrent callers share one ceremony. The unlock gate, a `/link` claim and a re-tapped
+    // button can all land within the same window, and a second passkey request while the first
+    // is up is exactly what the browser rejects with "A request is already pending."
+    this.unlocking ??= this.runUnlock().finally(() => {
+      this.unlocking = undefined
+    })
+    return this.unlocking
+  }
+
+  private async runUnlock(): Promise<void> {
     const root = await this.identityMap.getMskRoot()
     if (!root) throw new Error("no passkey on this device — enter with your passkey first")
     const recovered = await this.recoverPasskey(root.credentialId)
@@ -222,7 +233,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
       )
     }
     if (!assertion.prfFirst) {
-      throw new Error("The asserted passkey returned no PRF output; cannot re-derive the wallet key")
+      throw new Error(
+        "The asserted passkey returned no PRF output; cannot re-derive the wallet key",
+      )
     }
 
     // Fresh browser (no local record): the assertion carries no public key.
