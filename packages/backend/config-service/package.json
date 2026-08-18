@@ -17,7 +17,7 @@
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
-    "@aztec/stdlib": "v5.1.0",
+    "@aztec/stdlib": "v5.2.0",
     "@obsidion/config-service": "workspace:*",
     "@obsidion/core": "workspace:*",
     "cors": "^2.8.5",
