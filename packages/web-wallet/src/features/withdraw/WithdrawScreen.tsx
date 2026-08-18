@@ -60,7 +60,7 @@ export function WithdrawScreen() {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { boldAsset, boldBalance, assetsLoaded } = useBalance()
+  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
   // Connected-wallet quick pick — withdrawing back to the wallet you funded
   // from is the common case, and the injected provider already knows it.
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -78,7 +78,7 @@ export function WithdrawScreen() {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && parsed > (boldAsset?.balance ?? 0)
+  const overspent = assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const validRecipient = isAddress(recipient)
   const shortRecipient = validRecipient ? shortAddr(recipient) : recipient
@@ -206,13 +206,13 @@ export function WithdrawScreen() {
               </button>
             )}
             <TextField
-              label={`Amount (balance ${boldBalance})`}
+              label={`Amount (balance ${walletBalance})`}
               placeholder="0.00"
               inputMode="decimal"
               value={amount}
               onChange={setAmount}
               onSubmit={() => validAmount && recipientCleared && !overspent && setPhase("confirm")}
-              error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
+              error={overspent ? `Not enough funds — your balance is $${walletBalance}` : undefined}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -247,7 +247,7 @@ export function WithdrawScreen() {
           {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
           {overspent && (
             <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
-              Not enough funds — your balance is ${boldBalance}
+              Not enough funds — your balance is ${walletBalance}
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>

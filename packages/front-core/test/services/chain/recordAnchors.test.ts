@@ -105,7 +105,7 @@ describe("WithdrawalRecord anchors + networkId", () => {
       recipient: "0x1234567890abcdef1234567890abcdef12345678" as Address,
       recipientProvenance: "saved-recipient",
       amount: "1.0",
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       phase: "submitting",
       startTime: 1_700_000_000_000,
       ...overrides,
@@ -159,7 +159,7 @@ describe("SIPADepositRecord networkId", () => {
       recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
       l1ChainId: 11155111,
       amount: "12.5",
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       startTime: 1000,
     }
   }

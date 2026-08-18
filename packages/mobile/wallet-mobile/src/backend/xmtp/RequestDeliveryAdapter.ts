@@ -24,7 +24,7 @@ export interface RequestDeliveryDeps {
   resolveXmtpAddress: (tag: string) => Promise<string | null>
   /** Live current-account getter — supplies requester tag + network id. */
   currentAccount: () => Promise<{ tag: string; rollupId: string } | null>
-  /** Live token metadata getter (the requested asset — currently BOLD). */
+  /** Live token metadata getter (the requested asset). */
   getToken: () => Promise<{ address: string; symbol?: string; decimals: number } | null>
   logger?: Pick<Console, "log" | "warn">
 }
@@ -69,8 +69,7 @@ export function createRequestAnnounce(
 
     // Prefer a persisted atomic amount; otherwise derive it from the USD number.
     const amountAtomic =
-      request.amountAtomic ??
-      BigInt(Math.round(request.amount * 10 ** token.decimals)).toString()
+      request.amountAtomic ?? BigInt(Math.round(request.amount * 10 ** token.decimals)).toString()
 
     const status = await deps.broadcaster.announce({
       recipientXmtpAddress: xmtpAddress,

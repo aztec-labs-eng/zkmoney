@@ -40,7 +40,7 @@ function directory(rows: ContactRow[]) {
   }
 }
 
-const token = { name: "Bold", symbol: "BOLD", amount: 25, price: 1 }
+const token = { name: "Dai", symbol: "DAI", amount: 25, price: 1 }
 
 const send = (to: string, over: Partial<Transaction> = {}): Transaction =>
   ({
@@ -226,7 +226,7 @@ describe("depositAttribution", () => {
     recoveryAddress: "0x3",
     l1ChainId: 11155111,
     amount: "25",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "claimed" as const,
     startTime: 1,
   }

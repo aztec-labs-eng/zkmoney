@@ -19,7 +19,7 @@ function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
     recipient: "0x1111111111111111111111111111111111111111",
     recipientProvenance: "saved-recipient",
     amount: "10",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "finalizing_l1",
     startTime: 1_000,
     phaseEnteredAt: 61_000,

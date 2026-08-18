@@ -73,7 +73,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { contractService } = useContractServiceContext()
-  const { boldAsset, boldBalance, assetsLoaded } = useBalance()
+  const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [phase, setPhase] = useState<Phase>(request && request.amount > 0 ? "confirm" : "amount")
@@ -91,7 +91,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = isSend && assetsLoaded && parsed > (boldAsset?.balance ?? 0)
+  const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
   const ready = isSend
     ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
@@ -206,7 +206,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               value={amount}
               onChange={setAmount}
               onSubmit={() => validAmount && !overspent && setPhase("confirm")}
-              error={overspent ? `Not enough funds — your balance is $${boldBalance}` : undefined}
+              error={overspent ? `Not enough funds — your balance is $${walletBalance}` : undefined}
             />
             <AmountChipRow
               values={[5, 10, 25, 50]}
@@ -240,7 +240,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
           {overspent && (
             <div style={{ color: "var(--accent-pink)", fontSize: 13, marginTop: 12 }}>
-              Not enough funds — your balance is ${boldBalance}
+              Not enough funds — your balance is ${walletBalance}
             </div>
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>

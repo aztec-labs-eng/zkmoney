@@ -535,7 +535,7 @@ describe("ReorgMonitor.runPass", () => {
       recipient: "0x" + "11".repeat(20),
       recipientProvenance: "saved-recipient",
       amount: "1",
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       phase: "submitting",
       startTime: 1,
       networkId: "net-A",
@@ -578,7 +578,7 @@ describe("ReorgMonitor.runPass", () => {
       recipient: "0x" + "11".repeat(20),
       recipientProvenance: "saved-recipient",
       amount: "1",
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       phase: "submitting",
       startTime: 1,
     } as Parameters<typeof withdrawals.create>[0])
@@ -595,7 +595,7 @@ describe("ReorgMonitor.runPass", () => {
         recoveryAddress: "0x3",
         l1ChainId: 1,
         amount: "1",
-        tokenSymbol: "BOLD",
+        tokenSymbol: "DAI",
         startTime: 1,
       },
     )

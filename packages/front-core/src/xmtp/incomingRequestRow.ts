@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { PaymentRequest } from "../core/storages/RequestStorage.js"
 import type { IncomingRequestInput } from "./requestReceiverTypes.js"
 
@@ -8,7 +9,7 @@ export function incomingRequestToRow(input: IncomingRequestInput): PaymentReques
     id: input.requestId,
     contactTag: input.requesterTag,
     amount: Number.isFinite(amount) ? amount : 0,
-    asset: input.tokenSymbol ?? "BOLD",
+    asset: input.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
     direction: "incoming",
     status: "pending",
     createdAt: Date.now(),

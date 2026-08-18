@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hash } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
-import type {
-  WithdrawalPhase,
-  WithdrawalRecord,
-} from "../../../src/core/services/bridge/types"
+import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 
 const VALID_RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
@@ -24,7 +21,7 @@ function makeRecord(overrides: OverrideableFields = {}): WithdrawalRecord {
     recipient: VALID_RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "1.0",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "submitting",
     startTime: 1_700_000_000_000,
     ...overrides,
@@ -240,9 +237,7 @@ describe("WithdrawalStorage", () => {
 
     it("uses 'via-on-chain-race' message for race-cancelled withdrawals", async () => {
       const store = await newStore()
-      await store.create(
-        makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }),
-      )
+      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }))
 
       const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
 
@@ -268,9 +263,7 @@ describe("WithdrawalStorage", () => {
     it("throws when called with an unknown localId", async () => {
       const store = await newStore()
 
-      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(
-        /no record/,
-      )
+      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
     })
   })
 

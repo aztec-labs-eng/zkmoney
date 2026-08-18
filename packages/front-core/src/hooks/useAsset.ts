@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -25,6 +26,7 @@ import { Asset, Transaction } from "src/types"
 import { useCachedRecords } from "./useCachedRecords"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
+import { isWalletTokenSymbol } from "src/utils/tokenIdentity"
 import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
@@ -77,6 +79,13 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
+
+  // Read through a nullable accessor: `tokenAddress` throws before the address
+  // resolves, and optional chaining does not guard a throwing getter.
+  const activeTokenAddress = useMemo(
+    () => tokenService?.tokenAddressOrNull?.toString() ?? null,
+    [tokenService],
+  )
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [assetsLoading, setAssetsLoading] = useState(false)
@@ -192,10 +201,12 @@ export const useAsset = (options?: UseAssetOptions) => {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
             // initialTokensToLoad carries DISPLAY symbols; map to the contract
-            // identity for address resolution ("BOLD" is the assertedToken's
-            // display symbol, not a ContractName).
-            const contractName: ContractName =
-              symbol === "BOLD" ? "assertedToken" : (symbol as ContractName)
+            // identity for address resolution. The ticker is the assertedToken's
+            // display symbol, not a ContractName, and superseded tickers resolve
+            // here too so a caller pinned to an older one still finds the token.
+            const contractName: ContractName = isWalletTokenSymbol(symbol)
+              ? "assertedToken"
+              : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
             const constEntry = assetConstants[symbol as keyof AssetConstants]
             if (addr && constEntry) {
@@ -367,7 +378,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   //
   // Subscribe to TransactionStorage updates, diff the set of
   // non-pending tx keys against the previous snapshot, and fire a
-  // scoped BOLD `loadAssets` whenever a new tx terminalizes (success
+  // scoped wallet-token `loadAssets` whenever a new tx terminalizes (success
   // or failed). Covers both send-side and receive-side paths because
   // either writes a terminal row to TransactionStorage. Debounced so
   // race terminalizations (which write both the original and the
@@ -437,15 +448,15 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!tokenAddr) return
-          const bold = assetConstants.BOLD
+          const walletAsset = assetConstants.DAI
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
                 address: tokenAddr.toString(),
-                symbol: bold.symbol,
-                decimals: bold.decimals,
-                name: bold.name,
+                symbol: walletAsset.symbol,
+                decimals: walletAsset.decimals,
+                name: walletAsset.name,
               },
             ],
           })
@@ -475,7 +486,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // so the transactions-side subscription above never fires for them. The
   // L2 burn confirms at phase `l2_mined`; everything after `submitting`
   // means the balance-changing on-chain effect has landed (or will land
-  // imminently). Fire a scoped BOLD `loadAssets` whenever a withdrawal
+  // imminently). Fire a scoped wallet-token `loadAssets` whenever a withdrawal
   // record transitions out of `submitting` for the first time. Reuses the
   // same `refreshDebounceRef` so a withdrawal terminal landing close to a
   // token-tx terminal collapses into one refresh.
@@ -524,15 +535,15 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!tokenAddr) return
-          const bold = assetConstants.BOLD
+          const walletAsset = assetConstants.DAI
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
                 address: tokenAddr.toString(),
-                symbol: bold.symbol,
-                decimals: bold.decimals,
-                name: bold.name,
+                symbol: walletAsset.symbol,
+                decimals: walletAsset.decimals,
+                name: walletAsset.name,
               },
             ],
           })
@@ -558,37 +569,32 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
   }, [tokenService])
 
-  // Correct a stale persisted row for the ACTIVE token before it is read into
+  // Correct stale persisted DECIMALS for the ACTIVE token before it is read into
   // the asset set. An upgraded install can carry a pre-cutover row against the
-  // current token address: 6-dp decimals (it touched staging on a 6-dp build;
-  // left alone it wins in createAssetWithBalance and mis-scales paylink escrow
-  // amounts by 10^12) or the pre-BOLD "USDC" display identity. Scoped to the
-  // active assertedToken address ONLY — a symbol/name match would wrongly
-  // rewrite a legitimately different old-address record. Best-effort: any
-  // failure (address unresolved, storage error) is swallowed so a refresh can
-  // never block asset loading.
-  const refreshStalePersistedTokenRow = async () => {
+  // current token address with 6-dp decimals (it touched staging on a 6-dp
+  // build); left alone that wins in createAssetWithBalance and mis-scales
+  // paylink escrow amounts by 10^12. Scoped to the active assertedToken address
+  // ONLY — a symbol/name match would wrongly rewrite a legitimately different
+  // old-address record. Best-effort: any failure (address unresolved, storage
+  // error) is swallowed so a refresh can never block asset loading.
+  //
+  // Display identity is deliberately NOT repaired here. createAssetWithBalance
+  // takes name/symbol/logo from the asset constant, so a row naming an older
+  // token already renders correctly, and rewriting it would turn a display
+  // change into a silent migration of stored records. Decimals are different:
+  // they are arithmetic, not presentation, and the row's value legitimately
+  // wins downstream, so a wrong one has to be corrected at the source.
+  const refreshStalePersistedTokenDecimals = async () => {
     const network = currentNetwork?.type
     if (!network) return
     try {
       const activeAddress = await ContractService.getInstance().getContractAddress("assertedToken")
       if (!activeAddress) return
       const addressStr = activeAddress.toString()
-      const live = assetConstants.BOLD
       const liveDecimals = tokenDecimalsForNetwork(network)
       const persisted = (await TokenStorage.get().getTokens()).find((t) => t.address === addressStr)
-      if (
-        persisted &&
-        (persisted.decimals !== liveDecimals ||
-          persisted.symbol !== live.symbol ||
-          persisted.name !== live.name)
-      ) {
-        await TokenStorage.get().addToken({
-          ...persisted,
-          decimals: liveDecimals,
-          symbol: live.symbol,
-          name: live.name,
-        })
+      if (persisted && persisted.decimals !== liveDecimals) {
+        await TokenStorage.get().addToken({ ...persisted, decimals: liveDecimals })
       }
     } catch (error) {
       logger.warn("[useAsset] persisted token-row refresh skipped:", error)
@@ -624,9 +630,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
     }
 
-    // Rewrite a stale persisted token row before it is read below (and by
-    // getAssets' additionalTokens) — see refreshStalePersistedTokenRow.
-    await refreshStalePersistedTokenRow()
+    // Correct stale persisted decimals before the row is read below (and by
+    // getAssets' additionalTokens) — see refreshStalePersistedTokenDecimals.
+    await refreshStalePersistedTokenDecimals()
 
     // Get all tokens, not just current account tokens
     const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
@@ -745,7 +751,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
     // refreshed to the live resolver value in loadAssets (see
-    // refreshStalePersistedDecimals) before this runs, so an upgraded install's
+    // refreshStalePersistedTokenDecimals) before this runs, so an upgraded install's
     // stale 6-dp row can't shadow the 18-dp source here.
     const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
     const rawBalance =
@@ -757,6 +763,14 @@ export const useAsset = (options?: UseAssetOptions) => {
     return {
       ...constAssetParams,
       ...token,
+      // Display identity comes from the constant, never from the row. A row
+      // written under an older token name would otherwise keep that name — and
+      // its logo — on screen. Address, decimals and balances stay the row's:
+      // they identify and scale it, and the spread order above is what lets a
+      // token's own decimals win.
+      name: constAssetParams.name,
+      symbol: constAssetParams.symbol,
+      logo: constAssetParams.logo,
       balance,
       publicBalance: 0,
       privateBalance: balance,
@@ -778,14 +792,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       }
     }
 
-    // 3. Legacy persisted rows (written when the display symbol was "USDC")
-    // map to the BOLD asset entry.
-    const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
-      return assetConstants.BOLD
-    }
-
-    // 4. Default to unknown if no matches found
+    // 3. Default to unknown if no matches found
     return assetConstants.ANY
   }
 
@@ -837,7 +844,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       // `TokenStorage.get().getTokens()` (empty because the asset list is
       // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
       // and clobbers `assets` to `[]`.
-      const symbol = "BOLD"
+      const symbol = WALLET_TOKEN_SYMBOL
       const constEntry = assetConstants[symbol as keyof AssetConstants]
       const tokenAddress = tokenService.tokenAddress?.toString()
       const tokensToUpdateBalance =
@@ -866,6 +873,8 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
+    /** The live token contract address, or null before it resolves. */
+    activeTokenAddress,
     /**
      * Connected TEE signer or `undefined` while loading / on connect
      * failure. Consumers that need to drive TEE-signed flows from a

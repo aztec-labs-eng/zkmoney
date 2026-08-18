@@ -515,7 +515,7 @@ private struct UnevenTopRoundedRectangle: Shape {
     vm.recipientHandle = "@honktheg00se"
     vm.balance = "$1,234.56"
     vm.balanceLoading = false
-    vm.currency = "BOLD"
+    vm.currency = "DAI"
     vm.txStatus = "idle"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
@@ -537,7 +537,7 @@ private struct UnevenTopRoundedRectangle: Shape {
     vm.recipientHandle = "@honktheg00se"
     vm.balance = "$500.00"
     vm.balanceLoading = false
-    vm.currency = "BOLD"
+    vm.currency = "DAI"
     vm.txStatus = "awaiting_signature"
     return ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()

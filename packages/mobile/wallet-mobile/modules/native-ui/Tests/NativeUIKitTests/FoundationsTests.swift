@@ -19,7 +19,7 @@ final class FoundationsTests: XCTestCase {
     }
 
     func testAssetCatalogImagesResolve() {
-        for name in ["bold-logo", "privacy-shield-eye", "icon-qr-code-line"] {
+        for name in ["dai-logo", "privacy-shield-eye", "icon-qr-code-line"] {
             XCTAssertNotNil(
                 UIImage(named: name, in: NativeUIBundle.bundle, compatibleWith: nil),
                 "imageset \(name) must resolve from the module bundle"

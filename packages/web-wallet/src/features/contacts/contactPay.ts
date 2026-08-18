@@ -124,7 +124,7 @@ export async function sendToContact(
       })
   }
 
-  const bold = resolveAssetConstants(getConfig().network).BOLD
+  const walletAsset = resolveAssetConstants(getConfig().network).DAI
   await TransactionStorage.get(webStorage).addTokenTransaction(
     "send",
     {
@@ -132,8 +132,8 @@ export async function sendToContact(
       name: token.name,
       symbol: token.symbol,
       decimals: token.decimals,
-      logo: bold.logo,
-      price: bold.price,
+      logo: walletAsset.logo,
+      price: walletAsset.price,
       amount: Number(args.amountDisplay),
     },
     "success",

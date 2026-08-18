@@ -416,7 +416,7 @@ async function main() {
     const validDisplay = {
       title: "Fund your zk.money deposit",
       lines: [
-        ["Amount", "5 BOLD"],
+        ["Amount", "5 DAI"],
         ["Deposit address", "0x" + "cd".repeat(20)],
       ],
     }
@@ -456,7 +456,7 @@ async function main() {
     const helperHtml = await helperPage.text()
     assert.equal(helperPage.status, 200)
     assert.match(helperHtml, /Fund your zk.money deposit/)
-    assert.match(helperHtml, /5 BOLD/)
+    assert.match(helperHtml, /5 DAI/)
     assert.match(helperHtml, /eth_sendTransaction/)
     assert.match(helperHtml, /eth_estimateGas/)
     assert.match(helperHtml, /page-origin/)
