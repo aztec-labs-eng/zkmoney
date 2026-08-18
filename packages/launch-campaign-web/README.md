@@ -374,3 +374,10 @@ Secrets Manager document (Lambda). The browser sends the credentials it holds fo
 along on `/api` fetches, and the rewrite proxies the Authorization header through, so one prompt
 covers both. Unset or empty `BASIC_AUTH_USER` disables the gate; local `pnpm dev` runs without the
 middleware, so setting the vars in `.env` gates only the API routes there.
+
+Shared invite links stay reachable without credentials even while the gate is on
+(`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
+`/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
+images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers
+(Slack, iMessage, X) fetch those anonymously, and a 401 would kill the card. Everything else,
+including the SPA the landing redirects to, still pays the gate.

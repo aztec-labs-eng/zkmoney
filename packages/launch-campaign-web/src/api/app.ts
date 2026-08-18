@@ -11,7 +11,7 @@ import type { Context } from "hono"
 import { setCookie } from "hono/cookie"
 import { HTTPException } from "hono/http-exception"
 import { toHex, type Hex } from "viem"
-import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "../../lib/basicAuth"
+import { BASIC_AUTH_CHALLENGE, checkBasicAuth, isPublicInvitePath } from "../../lib/basicAuth"
 import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
@@ -104,9 +104,13 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   // The same optional basic-auth gate the Vercel middleware applies to the front end; enforcing
   // it here too keeps the API covered when it's reached directly on its own domain. The browser
   // sends the credentials it already holds for the site origin along on /api fetches, and the
-  // Vercel rewrite proxies the Authorization header through.
+  // Vercel rewrite proxies the Authorization header through. Invite landings and OG card images
+  // are exempt: link-preview crawlers fetch them without credentials.
   app.use("*", async (c, next) => {
-    if (checkBasicAuth(c.req.header("authorization")) === "challenge") {
+    if (
+      !isPublicInvitePath(c.req.path) &&
+      checkBasicAuth(c.req.header("authorization")) === "challenge"
+    ) {
       return c.text("Authentication required", 401, { "WWW-Authenticate": BASIC_AUTH_CHALLENGE })
     }
     await next()

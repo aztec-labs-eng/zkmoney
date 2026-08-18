@@ -2,7 +2,9 @@
 // set, and routes the dedicated invite domain (invite.zk.money/<code>) to the AWS-hosted invite
 // landing page. Returning undefined lets the request through. The API app applies the same
 // basic-auth check itself (src/api/app.ts), so direct hits on the API domain are covered too.
-import { BASIC_AUTH_CHALLENGE, checkBasicAuth } from "./lib/basicAuth.js"
+// Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
+// crawlers fetch them anonymously.
+import { BASIC_AUTH_CHALLENGE, checkBasicAuth, isPublicInvitePath } from "./lib/basicAuth.js"
 import { INVITE_CODE_RE } from "./lib/invite/constants.js"
 
 export const config = {
@@ -40,11 +42,16 @@ export function inviteDomainRewrite(
 }
 
 export default function middleware(request: Request): Response | undefined {
+  // The invite-domain rewrite runs before the gate: <invite-domain>/<code> is the same public
+  // share surface as /invite/<code>, just in its dedicated-domain flavor.
+  const rewrite = inviteDomainRewrite(request)
+  if (rewrite) return rewrite
+  if (isPublicInvitePath(new URL(request.url).pathname)) return undefined
   if (checkBasicAuth(request.headers.get("authorization")) === "challenge") {
     return new Response("Authentication required", {
       status: 401,
       headers: { "WWW-Authenticate": BASIC_AUTH_CHALLENGE },
     })
   }
-  return inviteDomainRewrite(request)
+  return undefined
 }

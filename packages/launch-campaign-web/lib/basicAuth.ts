@@ -2,7 +2,18 @@
 // counts as unset). Shared by the Vercel edge middleware and the dev server,
 // so no Node APIs here.
 
+import { INVITE_CODE_RE } from "./invite/constants"
+
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
+
+/** Paths that must answer without credentials even when the gate is on: link-preview crawlers
+ * (Slack, iMessage, X) fetch shared invite links anonymously, and a 401 kills the card. Covers
+ * the invite landing page (both mounts) and the card images its og:image can point at. */
+export function isPublicInvitePath(pathname: string): boolean {
+  if (pathname === "/og.png" || pathname.startsWith("/api/og-images/")) return true
+  const invite = pathname.match(/^\/(?:invite|api\/invite-visit)\/([^/]+)$/)
+  return invite !== null && INVITE_CODE_RE.test(invite[1])
+}
 
 function safeEqual(a: string, b: string): boolean {
   const ea = new TextEncoder().encode(a)

@@ -8,7 +8,7 @@ import {
   INVITE_COOKIE_NAME,
   INVITE_LINK_SOURCE_TYPE,
 } from "../lib/invite/constants"
-import { inviteDomainRewrite } from "../middleware"
+import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
 import {
@@ -393,5 +393,63 @@ describe("invite domain middleware rewrite", () => {
         undefined,
       ),
     ).toBeUndefined()
+  })
+})
+
+describe("basic auth skips shared-invite surfaces", () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it("the edge middleware lets crawlers through to invite links and card images", () => {
+    vi.stubEnv("BASIC_AUTH_USER", "user")
+    vi.stubEnv("BASIC_AUTH_PASS", "pass")
+    vi.stubEnv("INVITE_LINK_BASE_URL", "https://invite.zk.money")
+    vi.stubEnv("CAMPAIGN_API_ORIGIN", "https://api.campaign.zk.money")
+
+    // The path flavor on the app origin, and the fallback card its og:image can reference.
+    expect(middleware(new Request("https://zk.money/invite/k7mv2xq"))).toBeUndefined()
+    expect(middleware(new Request("https://zk.money/og.png"))).toBeUndefined()
+
+    // The dedicated-domain flavor rewrites instead of challenging.
+    const rewrite = middleware(new Request("https://invite.zk.money/k7mv2xq"))
+    expect(rewrite?.headers.get("x-middleware-rewrite")).toBe(
+      "https://api.campaign.zk.money/invite/k7mv2xq",
+    )
+
+    // Everything else still pays the gate.
+    for (const url of [
+      "https://zk.money/",
+      "https://zk.money/invite/not-a-code",
+      "https://zk.money/api/rewards",
+    ]) {
+      const res = middleware(new Request(url))
+      expect(res?.status).toBe(401)
+      expect(res?.headers.get("WWW-Authenticate")).toContain("Basic")
+    }
+  })
+
+  it("the API gate exempts the landing page and card routes, and only those", async () => {
+    vi.stubEnv("BASIC_AUTH_USER", "user")
+    vi.stubEnv("BASIC_AUTH_PASS", "pass")
+    const backend = await createTestBackend()
+
+    // Unknown codes redirect rather than challenge: the request got past the gate.
+    for (const path of ["/invite/k7mv2xq", "/api/invite-visit/k7mv2xq"]) {
+      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
+      expect(res.status).toBe(302)
+    }
+    // Card store: 404 (no disk store configured), not 401.
+    const card = await backend.handler(new Request(`${backend.baseURL}/api/og-images/og/x.png`))
+    expect(card.status).toBe(404)
+
+    // A non-exempt route challenges without credentials and answers with them.
+    const gated = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/root`))
+    expect(gated.status).toBe(401)
+    expect(gated.headers.get("WWW-Authenticate")).toContain("Basic")
+    const authed = await backend.handler(
+      new Request(`${backend.baseURL}/api/eligibility/root`, {
+        headers: { authorization: `Basic ${Buffer.from("user:pass").toString("base64")}` },
+      }),
+    )
+    expect(authed.status).toBe(200)
   })
 })
