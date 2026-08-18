@@ -1,7 +1,7 @@
 /**
- * Boot-mode selection and the resolved-config event.
+ * The profile-only boot entry and the resolved-config event.
  *
- * Extracted from main() so both branches are reachable without standing up the process, a database
+ * Extracted from main() so the boot path is reachable without standing up the process, a database
  * or a listener.
  */
 
@@ -27,13 +27,13 @@ function baseEnv(): NodeJS.ProcessEnv {
 beforeEach(() => {
   // loadConfig still reads process.env for everything the profile does not supply.
   for (const [key, value] of Object.entries(baseEnv())) process.env[key] = value as string
-  delete process.env.OXIDE_ACCOUNT_CHAIN_ID
-  delete process.env.OXIDE_ACCOUNT_REGISTRY
   delete process.env.NODE_ENV
+  // A shell-leaked override would change both the resolved endpoint and its reported source.
+  delete process.env.OXIDE_ACCOUNT_L1_RPC_URL
 })
 
 describe("resolveBootConfig", () => {
-  it("selects profile mode when CONFIG_PROFILE_URL is set", async () => {
+  it("resolves the profile CONFIG_PROFILE_URL names", async () => {
     const env = {
       ...process.env,
       CONFIG_PROFILE_URL: PROFILE_URL,
@@ -44,31 +44,27 @@ describe("resolveBootConfig", () => {
     const { config, provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
 
     expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
-    expect(provenance?.profileId).toBe("staging-v5")
+    expect(provenance.profileId).toBe("staging-v5")
   })
 
-  it("selects registry mode when it is unset, without touching the network", async () => {
-    process.env.OXIDE_ACCOUNT_REGISTRY = "0x0b903b95000000000000000000000000000000aa"
+  it("refuses without CONFIG_PROFILE_URL — there is no other config source, and nothing is fetched", async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch
 
-    const { config, provenance } = await resolveBootConfig({ ...process.env }, { fetchImpl })
-
-    expect(config.registry).toBe("0x0b903b95000000000000000000000000000000aa")
-    expect(provenance).toBeUndefined()
+    await expect(resolveBootConfig({ ...process.env }, { fetchImpl })).rejects.toThrow(
+      /CONFIG_PROFILE_URL is required/,
+    )
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it("treats the expected-id variable as inert on its own, so a rollback is not stranded", async () => {
-    process.env.OXIDE_ACCOUNT_REGISTRY = "0x0b903b95000000000000000000000000000000aa"
+  it("the expected-id variable alone is not a boot config either", async () => {
     const env = { ...process.env, CONFIG_EXPECTED_PROFILE_ID: "staging-v5" }
 
-    const { provenance } = await resolveBootConfig(env, { fetchImpl: bothDocuments() })
-
-    expect(provenance).toBeUndefined()
+    await expect(resolveBootConfig(env, { fetchImpl: bothDocuments() })).rejects.toThrow(
+      /CONFIG_PROFILE_URL is required/,
+    )
   })
 
-  it("rejects rather than falling back to env when the profile is unreachable", async () => {
-    process.env.OXIDE_ACCOUNT_REGISTRY = "0x0b903b95000000000000000000000000000000aa"
+  it("rejects rather than degrading when the profile is unreachable", async () => {
     const env = {
       ...process.env,
       CONFIG_PROFILE_URL: PROFILE_URL,
@@ -77,7 +73,7 @@ describe("resolveBootConfig", () => {
     }
     const fetchImpl = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
 
-    // Falling back here would be the silent-wrong-config failure the whole change removes.
+    // Degrading here would be the silent-wrong-config failure profile-only boot exists to remove.
     await expect(resolveBootConfig(env, { fetchImpl })).rejects.toThrow()
   })
 })
@@ -111,6 +107,8 @@ describe("configResolvedEvent", () => {
       // Host + digest, never the URL: a keyed provider carries its API key in the path or query,
       // and on a deployed tier this value comes from SSM.
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
+      // No env override in this run, so the profile's endpoint is what booted.
+      l1RpcSource: "profile",
       registry: MANIFEST_SHARED.accountRegistry,
       factory: MANIFEST_SHARED.accountFactory,
       ensDomain: MANIFEST_SHARED.ensDomain,

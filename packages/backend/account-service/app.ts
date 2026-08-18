@@ -165,7 +165,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   // X sign-in: how a browser acquires a credential, the counterpart to /attest for a device.
   if (config.enabledServices.includes("xauth")) {
     if (!config.xAuth) throw new Error("xauth enabled without X config")
-    if (!config.ensDomain) throw new Error("xauth enabled without OXIDE_ACCOUNT_ENS_DOMAIN")
+    if (!config.ensDomain) throw new Error("xauth enabled without an ensDomain (profile/manifest)")
     const xAuthService = new XAuthService(new HttpXApi(config.xAuth), xSessionStore, config.xAuth, {
       hasher: identityHasher,
       ensDomain: config.ensDomain,
@@ -199,7 +199,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   }
   if (needsL1 && publicClient && !hasPrecompile) {
     throw new Error(
-      `the L1 chain at OXIDE_ACCOUNT_L1_RPC_URL has no P-256 precompile at 0x100 — onboarding would ` +
+      `the configured L1 RPC's chain has no P-256 precompile at 0x100 — onboarding would ` +
         `revert with 'AA23 reverted' (out-of-gas in WebAuthn validation). The target chain must have ` +
         `EIP-7951 active (mainnet/Sepolia post-Osaka; anvil needs '--odyssey').`,
     )
@@ -230,7 +230,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let paymasterService: PaymasterService | null = null
   if (config.enabledServices.includes("paymaster")) {
     if (!publicClient || !allowlist) {
-      throw new Error("paymaster service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
+      throw new Error("paymaster service requires an L1 RPC and factory — the profile supplies both")
     }
     paymasterService = createPaymasterService(config, publicClient)
     // A max of 0 means the operator deliberately disabled the ledger (config.ts refuses that
@@ -255,7 +255,7 @@ export async function createApp(config: AccountServiceConfig): Promise<{
   let bundlerService: BundlerService | null = null
   if (config.enabledServices.includes("bundler")) {
     if (!publicClient || !allowlist) {
-      throw new Error("bundler service requires OXIDE_ACCOUNT_L1_RPC_URL + OXIDE_ACCOUNT_FACTORY")
+      throw new Error("bundler service requires an L1 RPC and factory — the profile supplies both")
     }
     bundlerService = createBundlerService(config, publicClient)
     app.use("/bundler", createBundlerRouter(bundlerService, allowlist, gateDeps, limiters))
@@ -356,6 +356,9 @@ export function configResolvedEvent(
     ...provenance,
     chainId: config.chainId.toString(),
     l1Rpc: redactRpcUrl(config.l1RpcUrl),
+    // A funded operator's keyed endpoint arrives via env; the profile's is a public node. A wiped
+    // env value silently lands on "profile", so the boot log has to say which side won.
+    l1RpcSource: config.l1RpcSource,
     registry: config.registry,
     factory: config.factory,
     ensDomain: config.ensDomain,
@@ -363,16 +366,19 @@ export function configResolvedEvent(
 }
 
 /**
- * Setting CONFIG_PROFILE_URL is what selects profile mode — the same switch both wallets use, and
- * unsetting it is the revert. The expected-id variable is inert on its own, so a leftover one
- * cannot strand a rollback.
+ * The profile is the only boot source: CONFIG_PROFILE_URL names the document — the same switch
+ * both wallets require — and a boot without one refuses rather than falling back to anything.
  */
 export async function resolveBootConfig(
   env: NodeJS.ProcessEnv = process.env,
   deps: { fetchImpl?: typeof fetch } = {},
-): Promise<{ config: AccountServiceConfig; provenance?: ResolvedProfileConfig["provenance"] }> {
-  if (!env.CONFIG_PROFILE_URL) return { config: loadConfig() }
-
+): Promise<{ config: AccountServiceConfig; provenance: ResolvedProfileConfig["provenance"] }> {
+  if (!env.CONFIG_PROFILE_URL) {
+    throw new Error(
+      "CONFIG_PROFILE_URL is required — the account-service boots from a config profile and has " +
+        "no other address source",
+    )
+  }
   const resolved = await resolveProfileConfig(env, deps)
   return { config: loadConfig(resolved), provenance: resolved.provenance }
 }
@@ -384,7 +390,7 @@ async function main() {
 
   await loadTierSecrets()
   const { config, provenance } = await resolveBootConfig()
-  if (provenance) console.log(JSON.stringify(configResolvedEvent(config, provenance)))
+  console.log(JSON.stringify(configResolvedEvent(config, provenance)))
   const { app, domainService, shutdown } = await createApp(config)
 
   app.listen(config.port, () => {

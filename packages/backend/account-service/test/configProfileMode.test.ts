@@ -1,8 +1,5 @@
 /**
- * loadConfig in profile mode.
- *
- * Kept out of config.test.ts so the pre-existing registry-mode scenarios there stay untouched —
- * editing one of those would be the signal that this change leaked into the default path.
+ * loadConfig's profile-supplied values and the env seams around them.
  */
 
 import { beforeEach, describe, expect, it } from "vitest"
@@ -56,7 +53,7 @@ describe("loadConfig — profile mode", () => {
     expect(config.ensDomain).toBe(PROFILE.ensDomain)
   })
 
-  it("ignores conflicting identity env vars rather than merging them", () => {
+  it("the retired address env vars are inert — the profile is the only source", () => {
     process.env.ENABLED_SERVICES = "domain,paymaster,bundler"
     process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY = "pimlico-key"
     process.env.OXIDE_ACCOUNT_CHAIN_ID = "1"
@@ -103,8 +100,8 @@ describe("loadConfig — profile mode", () => {
   })
 
   it("supplies the whole set even on a domain-only tier", () => {
-    // Registry mode gates l1RpcUrl/factory behind wantsA1; profile resolution validates the
-    // complete set up front, so there is nothing to relax here.
+    // loadConfig takes the whole profile up front, so l1RpcUrl/factory are supplied regardless of
+    // which services are enabled — there is nothing to relax for a domain-only tier.
     process.env.ENABLED_SERVICES = "domain"
 
     const config = loadConfig(PROFILE)
@@ -114,26 +111,19 @@ describe("loadConfig — profile mode", () => {
   })
 })
 
-describe("loadConfig — test-mode gate counts a profile chain id as explicit", () => {
-  it("accepts IS_TEST_MODE with a profile chain id and no env var", () => {
+describe("loadConfig — test-mode gate reads the profile chain id", () => {
+  it("accepts IS_TEST_MODE on a dev-chain profile", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.ENABLED_SERVICES = "domain"
 
     expect(() => loadConfig({ ...PROFILE, chainId: 31337n })).not.toThrow()
   })
 
-  it("still refuses IS_TEST_MODE when neither source supplies one", () => {
+  it("refuses a profile chain id that is not a dev chain", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.ENABLED_SERVICES = "domain"
 
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_CHAIN_ID unset/)
-  })
-
-  it("still refuses a profile chain id that is not a dev chain", () => {
-    process.env.IS_TEST_MODE = "true"
-    process.env.ENABLED_SERVICES = "domain"
-
-    // Explicit is not the same as permitted — the allowlist still applies.
+    // The allowlist applies to whatever the profile says — a public chain never gets the bypass.
     expect(() => loadConfig(PROFILE)).toThrow(/chainId 11155111/)
   })
 })
