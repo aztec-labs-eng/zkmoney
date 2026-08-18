@@ -1,21 +1,15 @@
 diff --git a/dest/deploy/runner.js b/dest/deploy/runner.js
-index 60950dcfd508083184bdfc726c8f28b42b29dffd..4f11b63ff054b8e150129eea2d4b02ecc2f3b9b9 100644
+index 60950dcfd508083184bdfc726c8f28b42b29dffd..ea4062859d0b48e3e795cf2ca39579636c270abe 100644
 --- a/dest/deploy/runner.js
 +++ b/dest/deploy/runner.js
-@@ -460,7 +460,15 @@ function isDeferred(step) {
-                     constructorNameOrArtifact: step.initializer
-                 } : {}
-             }, {
--                deployer,
-+                // step.universal: the deployer still sends and pays, but the address preimage
-+                // omits it (UniversalDeployMethod) — used for contracts whose address must be
-+                // environment-independent (ClaimFPC). Read as an extra property until the
-+                // framework grows the flag upstream.
-+                ...step.universal ? {
-+                    universalDeploy: true
-+                } : {
-+                    deployer
-+                },
-                 salt,
-                 ...publicKeys ? {
-                     publicKeys
+@@ -798,7 +798,9 @@ function isDeferred(step) {
+         }
+         const units = [];
+         for (const { account, aliases } of actionsByAccount.values()){
+-            for (const batch of chunk(aliases, APP_MAX_CALLS)){
++            // The entrypoint's call limit counts the fee payment call, so a full batch leaves no room
++        // for it — reserve one slot.
++        for (const batch of chunk(aliases, APP_MAX_CALLS - 1)){
+                 units.push({
+                     label: batch.length === 1 ? `action ${batch[0]}` : `batch [${batch.join(', ')}]`,
+                     kind: 'action',
