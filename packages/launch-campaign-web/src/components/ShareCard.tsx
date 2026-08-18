@@ -2,7 +2,7 @@ import { useEffect, useReducer, useState } from "react"
 import cardBg from "../assets/card-bg.png"
 import coinLeft from "../assets/card-coin-left.png"
 import coinRight from "../assets/card-coin-right.png"
-import { referralLink, type WaitlistUser } from "../mocks"
+import { type WaitlistUser } from "../mocks"
 import { Spinner } from "./Modal"
 
 /** OG card URLs that finished loading once (so the bytes are browser-cached): remounts, like
@@ -16,18 +16,15 @@ const loadedOgUrls = new Set<string>()
  * shown while it can still arrive: a spinner frame covers both the URL fetch and the image
  * download, so nothing else flashes before the personalised card. The Figma-export mock canvas
  * with the live tag chip is the terminal fallback, shown only once no generated card is coming
- * (generation gave up, the image failed to load, front-end-only dev). `link` is the invite
- * link's display form.
+ * (generation gave up, the image failed to load, front-end-only dev).
  */
 export function ShareCard({
   user,
-  link,
   ogImageUrl,
   ogImagePending = false,
   onCardSettled,
 }: {
   user: WaitlistUser
-  link?: string
   ogImageUrl?: string | null
   /** True while the generated card may still arrive; keeps the spinner up instead of the canvas. */
   ogImagePending?: boolean
@@ -77,7 +74,6 @@ export function ShareCard({
           </div>
         </div>
       )}
-      <p className="lcw-sharecard__from">From {link ?? referralLink(user)}</p>
     </div>
   )
 }

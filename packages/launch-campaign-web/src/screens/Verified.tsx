@@ -4,7 +4,8 @@ import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Spinner } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
+import { useInviteUrl, useOgCardUrl } from "../invites"
+import { IS_PRODUCTION } from "../mocks"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -64,7 +65,6 @@ export function Verified() {
           <div className="lcw-verified__card">
             <ShareCard
               user={user}
-              link={ready ? displayInviteUrl(shareUrl) : "preparing your link…"}
               ogImageUrl={ogCard.url}
               ogImagePending={ogCard.pending}
               onCardSettled={markCardReady}
@@ -72,7 +72,12 @@ export function Verified() {
             <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
           </div>
           <div className="lcw-verified__actions">
-            <GradientButton className="lcw-verified__share" onClick={onShare} disabled={!ready}>
+            {/* Sharing outside production would post links to a gated environment. */}
+            <GradientButton
+              className="lcw-verified__share"
+              onClick={onShare}
+              disabled={!ready || !IS_PRODUCTION}
+            >
               Share on <XGlyph />
             </GradientButton>
             <button className="lcw-verified__skip" onClick={() => arriveAtQueue(false)}>

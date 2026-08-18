@@ -6,7 +6,7 @@ import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
-import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
+import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
@@ -58,12 +58,7 @@ export function ShareTagFlow() {
         <p className="lcw-share__subtext">
           Show your support for private payments by sharing your @tag.
         </p>
-        <ShareCard
-          user={user}
-          link={ready ? displayInviteUrl(shareUrl) : "preparing your link…"}
-          ogImageUrl={ogCard.url}
-          ogImagePending={ogCard.pending}
-        />
+        <ShareCard user={user} ogImageUrl={ogCard.url} ogImagePending={ogCard.pending} />
         {/* Sharing outside production would post links to a gated environment. */}
         <GradientButton
           className="lcw-share__cta"
