@@ -804,16 +804,19 @@ gateway or increment the derivation index manually.
 **Withdraw to L1 is live, finalized by OXIDE's hosted relayer.** The user burns their private L2
 balance; oxide's own relayer — the same process that sweeps SIPA deposits — finalizes the exit on L1
 through the Atlatl **Pool**. The wallet operates no production relayer for this: finalization is
-oxide-hosted infrastructure the wallet only observes. Withdrawals are **zero-tip today** — the
-recipient receives the full amount, tips plumbed as `u128` zeros — but oxide is introducing a
-withdrawal-fee arrangement (an indicated fixed base of ~\$0.25), so a wallet-side fee adjustment
-(surfacing/deducting the fee at withdraw time) is a tracked follow-up, not yet built. The sandbox
-keeps a local runner for parity (§5.6); its `--allow-unprofitable` / unfunded-**SubsidyManager**
-posture is a sandbox-economics convenience, not the production trust model.
+oxide-hosted infrastructure the wallet only observes. Every withdrawal now offers a **flat processor
+tip** of `WITHDRAW_PROCESSOR_TIP` (`@obsidion/core/constants`; 0.1 token, the 18-dec asset of §2.4),
+at oxide's request; the prover tip stays zero. The tip is not additional spend — the L1 portal
+deducts it from the withdrawn amount, so the recipient lands `amount - tip`, and
+`OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, which makes a withdrawal below
+the tip revert. Surfacing the deduction in the UI and gating sub-tip amounts before dispatch are
+tracked follow-ups, not yet built. The sandbox keeps a local runner for parity (§5.6); its
+`--allow-unprofitable` / unfunded-**SubsidyManager** posture is a sandbox-economics convenience, not
+the production trust model.
 
 **The burn.** `TokenService.exitToL1Private` burns the balance on L2 and emits a public
 per-withdrawal log carrying
-`{l1Recipient, amount, processorTip=0, proverTip=0, randomness, signature}`. The token's `withdraw`
+`{l1Recipient, amount, processorTip=WITHDRAW_PROCESSOR_TIP, proverTip=0, randomness, signature}`. The token's `withdraw`
 is `#[authorize_once("from", "authwit_nonce")]` (oxide's delegated-operations model): a self-call
 (account entrypoint, `msg_sender == from`) passes `authwit_nonce = 0`, and any other caller consumes
 `from`'s authwit over the fresh-nonce'd call.
@@ -832,9 +835,9 @@ to the self-paid path.
 `Pool.processWithdrawals*`, which calls `OxidePortal.withdraw` per entry — releasing tokens to the
 recipient. Reward is `processorTip + subsidy`; oxide's hosted relayer covers finalization under its
 own economics (the withdrawal-fee arrangement above). `Pool.processWithdrawals*` is
-**permissionless**: any third party — including the sandbox's local runner, which finalizes zero-tip
-exits under `--allow-unprofitable` with its EOA eating the gas — may finalize a published
-withdrawal, and the recipient is made whole regardless of who processes.
+**permissionless**: any third party — including the sandbox's local runner, which runs under
+`--allow-unprofitable` with its EOA eating the gas rather than pricing off the tip — may finalize a
+published withdrawal, and the recipient is made whole regardless of who processes.
 
 **Client tracking is on-chain watching, not an HTTP job API** — the relayer is headless (no status
 endpoint). `WithdrawalTrackingService` (front-core) drives each record by reading chain, through
@@ -3253,7 +3256,7 @@ THROUGH that contract, so `deploySandboxOxide.ts` deploys the stateless `Operati
 (vendored `@oxide/l1-contracts` helper) alongside the other L1 contracts and publishes it in the
 manifest — a manifest without one kills the relayer at startup with
 `Invalid address string: undefined`. `--allow-unprofitable true` keeps the economics floor off, so
-it finalizes zero-tip exits by absorbing the gas on a local anvil key; `--disable-submission true`
+it finalizes an exit whatever its tip, absorbing the gas on a local anvil key; `--disable-submission true`
 gives a signerless boot/idle check. Modes default to `--modes deposits` (no enclave to back
 withdrawals until one is registered — override via `OXIDE_RELAYER_MODES`).
 

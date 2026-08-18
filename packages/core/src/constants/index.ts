@@ -238,6 +238,15 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
+/**
+ * What every withdrawal offers the processor that settles it on L1, in the 18-dec token above.
+ *
+ * The L1 portal deducts this from the withdrawn amount — the recipient lands `amount - tip` — and
+ * `OxideToken.withdraw` asserts `processor_tip + prover_tip <= amount`, so a withdrawal below the
+ * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
+ */
+export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
