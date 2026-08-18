@@ -64,7 +64,7 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
   await page.getByRole("button", { name: "Skip for now" }).click()
   // No setup tx — onboarding lands on home directly with the setup deferred.
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: flowTimeout })
+  await expect(page.getByTestId("wallet-card")).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )

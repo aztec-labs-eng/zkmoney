@@ -17,6 +17,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSponsoredLink, hasPendingDeposits } from "./sponsoredPaylink"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { startProvingRun, stopProvingRun } from "../../lib/provingActivity"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
 import { StageProgress } from "../../ui/StageProgress"
@@ -63,6 +64,7 @@ export function NewLinkScreen() {
 
   const create = async () => {
     setPhase("proving")
+    startProvingRun("Preparing paylink...", "/links/new")
     try {
       // The raw string goes through — parseEscrowAmount keeps full precision
       // at the token's decimals. The CTA gates on `ready`, so deps is present here.
@@ -74,6 +76,8 @@ export function NewLinkScreen() {
       showReportableError(e, "paylink:create")
       fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       setPhase("confirm")
+    } finally {
+      stopProvingRun()
     }
   }
 

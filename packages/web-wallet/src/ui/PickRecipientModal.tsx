@@ -61,6 +61,36 @@ export function PickRecipientModal({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-16)" }}>
+          {mode === "send" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                padding: 16,
+                borderRadius: "var(--radius-16)",
+                background: "var(--surface-card)",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Icon name="link" size={18} color="var(--accent-cyan)" />
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>Send money via paylink</div>
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+                    Generate a shareable paylink. You can pay anyone, no account needed.
+                  </div>
+                </div>
+              </div>
+              <PrimaryGradientButton
+                title="Create paylink"
+                buttonStyle="dark"
+                onClick={() => {
+                  onClose()
+                  navigate("/links/new")
+                }}
+              />
+            </div>
+          )}
           {mode === "request" && (
             <div
               style={{

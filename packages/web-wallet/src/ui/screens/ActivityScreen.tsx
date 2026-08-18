@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useSearchParams } from "react-router-dom"
 import { ActivityListSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -15,7 +16,9 @@ function matches(entry: ActivityEntry, filter: Filter): boolean {
 /** Activity page: the unified feed with direction/pending filter chips. */
 export function ActivityScreen() {
   const { entries, hydrated, detailModals } = useActivityEntries()
-  const [filter, setFilter] = useState<Filter>("All")
+  // Home's "View all" lands on the matching tab: ?tab=pending selects Pending, else the full list.
+  const [params] = useSearchParams()
+  const [filter, setFilter] = useState<Filter>(params.get("tab") === "pending" ? "Pending" : "All")
   const visible = entries.filter((e) => matches(e, filter))
 
   return (

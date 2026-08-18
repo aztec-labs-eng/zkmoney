@@ -48,10 +48,11 @@ import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
+import { AppShell, OnboardingLayout } from "./ui/AppShell"
+import { WalletShellLayout } from "./ui/WalletShell"
+import { PaymeScreen } from "./features/contacts/PaymeScreen"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
-import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 
@@ -179,9 +180,9 @@ function AssetGate({
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require a claimed identity — visitors without one go to /claim — and an unlocked
+ * MSK: after a refresh the key is memory-lost, so UnlockGate holds the surface (the whole shell)
+ * behind a passkey re-assert.
  */
 function WalletGate() {
   const location = useLocation()
@@ -268,16 +269,19 @@ export function App() {
                       />
                     }
                   >
-                    {/* Wallet surface: desktop sidebar shell; requires a claimed identity +
-                        unlocked MSK (WalletGate renders the unlock pane inside the shell). */}
-                    <Route element={<SidebarLayout />}>
-                      <Route element={<WalletGate />}>
-                        <Route index element={<HomeScreen />} />
+                    {/* Wallet surface: requires a claimed identity + unlocked MSK, then the app
+                        shell (nav, top bar, wallet card, rail). Every routed screen below renders
+                        as a modal over the shell; the index route is the shell itself. */}
+                    <Route element={<WalletGate />}>
+                      <Route element={<WalletShellLayout />}>
+                        <Route index element={null} />
                         <Route path="activity" element={<ActivityScreen />} />
                         <Route path="settings" element={<SettingsScreen />} />
                         <Route path="links/new" element={<NewLinkScreen />} />
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
-                        <Route path="receive" element={<ReceiveScreen />} />
+                        <Route path="deposit" element={<ReceiveScreen />} />
+                        <Route path="receive" element={<Navigate to="/deposit" replace />} />
+                        <Route path="payme/:tag" element={<PaymeScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
                         <Route path="connect" element={<ConnectReceiveScreen />} />
