@@ -135,8 +135,9 @@ resource "aws_iam_user_policy" "og_writer" {
     Version = "2012-10-17"
     Statement = [
       {
+        # DeleteObject releases the og/*.lock generation lease (src/api/og-image.ts).
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.og_images.arn}/og/*"
       },
       {

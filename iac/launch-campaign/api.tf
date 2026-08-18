@@ -80,9 +80,10 @@ resource "aws_iam_role_policy" "api_lambda" {
       },
       {
         # OG cards, same shape as the og_writer user's policy; the Lambda uses its role instead
-        # of static keys (the OG_IMAGE_S3_ACCESS_KEY_* env vars stay unset on it).
+        # of static keys (the OG_IMAGE_S3_ACCESS_KEY_* env vars stay unset on it). DeleteObject
+        # releases the og/*.lock generation lease (src/api/og-image.ts).
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${aws_s3_bucket.og_images.arn}/og/*"
       },
       {
