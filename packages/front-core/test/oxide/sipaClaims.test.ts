@@ -105,7 +105,7 @@ function makeDeps(store = makeStore()) {
     stealthPublicKey: { x: 1n, y: 2n },
     token: {
       address: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b" as Address,
-      symbol: "BOLD",
+      symbol: "DAI",
       decimals: 6,
     },
     l1ChainId: 11155111,
@@ -621,7 +621,11 @@ describe("syncSipaDeposits funding attribution", () => {
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readFundingTransfers.mockResolvedValue([transfer])
     mocks.readSweepEvents.mockResolvedValue([])
-    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 1_000_000n, fee: 100n, sweepable: true })
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 1_000_000n,
+      fee: 100n,
+      sweepable: true,
+    })
 
     await syncSipaDeposits(deps)
 
@@ -676,7 +680,11 @@ describe("syncSipaDeposits funding attribution", () => {
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
     mocks.readFundingTransfers.mockResolvedValue([transfer])
     mocks.readSweepEvents.mockResolvedValue([])
-    mocks.readSipaFundingStatus.mockResolvedValue({ balance: 1_000_000n, fee: 100n, sweepable: true })
+    mocks.readSipaFundingStatus.mockResolvedValue({
+      balance: 1_000_000n,
+      fee: 100n,
+      sweepable: true,
+    })
 
     await syncSipaDeposits(deps)
 
@@ -700,7 +708,11 @@ describe("syncSipaDeposits funding attribution", () => {
     })
     await syncSipaDeposits(deps)
     expect(onFundingWalletDetected).toHaveBeenCalledWith(
-      expect.objectContaining({ address: FUNDER, walletName: "Rainbow", walletProvider: "rainbow" }),
+      expect.objectContaining({
+        address: FUNDER,
+        walletName: "Rainbow",
+        walletProvider: "rainbow",
+      }),
     )
   })
 

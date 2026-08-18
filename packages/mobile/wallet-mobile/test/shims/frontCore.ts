@@ -418,7 +418,7 @@ export class TxLifecycleService {
 
 export function resolveAssetConstants() {
   return {
-    BOLD: { name: "BOLD", symbol: "BOLD", decimals: 18 },
+    DAI: { name: "DAI", symbol: "DAI", decimals: 18 },
     ANY: { name: "Unknown", symbol: "??", decimals: 18 },
   }
 }
@@ -426,8 +426,8 @@ export function resolveAssetConstants() {
 // Token identity — mirrors packages/front-core/src/utils/tokenIdentity.ts. Real
 // implementations rather than throwing stubs, because the notification and
 // paylink paths under test run their output through these.
-const WALLET_TOKEN_SYMBOL = "BOLD"
-const LEGACY_WALLET_TOKEN_SYMBOLS = ["USDC"]
+const WALLET_TOKEN_SYMBOL = "DAI"
+const LEGACY_WALLET_TOKEN_SYMBOLS = ["BOLD", "USDC"]
 
 export function isWalletTokenSymbol(symbol: string | undefined | null): boolean {
   if (!symbol) return false

@@ -4,6 +4,7 @@
  * `RequestDeliveryAdapter`, and `useDeclineRequest`; deps are injected so vitest covers it without
  * a client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { parseUnits } from "viem"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
 
@@ -26,7 +27,7 @@ export function newOutgoingRequest(
     id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     contactTag,
     amount,
-    asset: "BOLD",
+    asset: WALLET_TOKEN_SYMBOL,
     direction: "outgoing",
     status: "pending",
     createdAt: Date.now(),
@@ -175,4 +176,3 @@ export async function fulfillLinkRequest(
     console.warn("[requestFlow] link fulfilled signal failed", err)
   }
 }
-

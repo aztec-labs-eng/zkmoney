@@ -14,7 +14,7 @@ const BASE_NOTIFICATION: CreateAppNotificationInput = {
   domain: "bridge",
   sourceId: "bridge:deposit:0xabc:done",
   title: "Deposit complete",
-  description: "10 BOLD arrived",
+  description: "10 DAI arrived",
   timestampMs: 1_700_000_000_000,
   systemIcon: "checkmark.circle.fill",
   severity: "success",
@@ -100,9 +100,7 @@ describe("AppNotificationStore", () => {
     await store.createIfAbsent(notification({ id: "same-id", title: "Original" }))
     await store.markRead("same-id", 123)
 
-    const result = await store.createIfAbsent(
-      notification({ id: "same-id", title: "Replacement" }),
-    )
+    const result = await store.createIfAbsent(notification({ id: "same-id", title: "Replacement" }))
 
     expect(result.created).toBe(false)
     expect(store.list()).toHaveLength(1)

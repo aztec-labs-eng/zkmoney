@@ -23,6 +23,7 @@
  * `dev` manifest); the caller keeps the legacy flow wired otherwise.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -273,7 +274,7 @@ export function useSIPADepositFlow({
           stealthPublicKey: stealthKey.publicKey,
           token: {
             address: tuple.token as Address,
-            symbol: "BOLD",
+            symbol: WALLET_TOKEN_SYMBOL,
             decimals: TOKEN_DECIMALS,
           },
           l1ChainId: TARGET_CHAIN.id,
@@ -376,7 +377,7 @@ export function useSIPADepositFlow({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "BOLD",
+        tokenSymbol: WALLET_TOKEN_SYMBOL,
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -893,7 +894,7 @@ export function useSIPADepositFlow({
     balance:
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
     balanceLoading: walletConnect.balanceStatus === "loading",
-    currency: "BOLD",
+    currency: WALLET_TOKEN_SYMBOL,
     txStatus: walletConnect.txStatus,
     ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
     onAddFundsTap: handleDepositAddFunds,
@@ -903,7 +904,7 @@ export function useSIPADepositFlow({
 
   const manualTransferProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "BOLD",
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
     networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,

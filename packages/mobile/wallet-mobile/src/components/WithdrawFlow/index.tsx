@@ -17,6 +17,7 @@
  * unaware of the internal state machine.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { forwardRef, useEffect, useImperativeHandle } from "react"
 import { StyleSheet } from "react-native"
 
@@ -144,7 +145,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           recentWallets={recentWalletsJson}
           balance={resolvedBalanceDisplay}
           balanceRaw={balance}
-          tokenSymbol="BOLD"
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
           etaText={etaText}
           prefillAddress={prefillAddress}
           prefillAlias={prefillAlias}

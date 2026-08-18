@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
@@ -25,6 +26,7 @@ import { Asset, Transaction } from "src/types"
 import { useCachedRecords } from "./useCachedRecords"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, resolveAssetConstants, type AssetConstants } from "src/utils"
+import { canonicalTokenSymbol, isWalletTokenSymbol } from "src/utils/tokenIdentity"
 import { logger } from "src/utils/logger"
 
 export type LoadAssetsOptions = {
@@ -192,12 +194,16 @@ export const useAsset = (options?: UseAssetOptions) => {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
             // initialTokensToLoad carries DISPLAY symbols; map to the contract
-            // identity for address resolution ("BOLD" is the assertedToken's
-            // display symbol, not a ContractName).
-            const contractName: ContractName =
-              symbol === "BOLD" ? "assertedToken" : (symbol as ContractName)
+            // identity for address resolution. The ticker is the assertedToken's
+            // display symbol, not a ContractName, and superseded tickers resolve
+            // here too so a caller pinned to an older one still finds the token.
+            const contractName: ContractName = isWalletTokenSymbol(symbol)
+              ? "assertedToken"
+              : (symbol as ContractName)
             const addr = await ContractService.getInstance().getContractAddress(contractName)
-            const constEntry = assetConstants[symbol as keyof AssetConstants]
+            // Resolve the symbol before keying the table, so a caller pinned to a
+            // superseded ticker lands on the same entry the contract lookup found.
+            const constEntry = assetConstants[canonicalTokenSymbol(symbol) as keyof AssetConstants]
             if (addr && constEntry) {
               initialTokens.push({
                 address: addr.toString(),
@@ -437,15 +443,15 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!tokenAddr) return
-          const bold = assetConstants.BOLD
+          const walletAsset = assetConstants.DAI
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
                 address: tokenAddr.toString(),
-                symbol: bold.symbol,
-                decimals: bold.decimals,
-                name: bold.name,
+                symbol: walletAsset.symbol,
+                decimals: walletAsset.decimals,
+                name: walletAsset.name,
               },
             ],
           })
@@ -524,15 +530,15 @@ export const useAsset = (options?: UseAssetOptions) => {
         try {
           const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!tokenAddr) return
-          const bold = assetConstants.BOLD
+          const walletAsset = assetConstants.DAI
           await loadAssets({
             bypassLoadingCheck: true,
             tokensToUpdateBalance: [
               {
                 address: tokenAddr.toString(),
-                symbol: bold.symbol,
-                decimals: bold.decimals,
-                name: bold.name,
+                symbol: walletAsset.symbol,
+                decimals: walletAsset.decimals,
+                name: walletAsset.name,
               },
             ],
           })
@@ -785,7 +791,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     // map to the BOLD asset entry.
     const nameLower = token.name.toLowerCase()
     if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
-      return assetConstants.BOLD
+      return assetConstants.DAI
     }
 
     // 4. Default to unknown if no matches found
@@ -840,7 +846,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       // `TokenStorage.get().getTokens()` (empty because the asset list is
       // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
       // and clobbers `assets` to `[]`.
-      const symbol = "BOLD"
+      const symbol = WALLET_TOKEN_SYMBOL
       const constEntry = assetConstants[symbol as keyof AssetConstants]
       const tokenAddress = tokenService.tokenAddress?.toString()
       const tokensToUpdateBalance =

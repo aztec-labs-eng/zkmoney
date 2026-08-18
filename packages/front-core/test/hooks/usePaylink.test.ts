@@ -77,8 +77,8 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
     mockTokenService: { _id: "tokenService" } as unknown,
     mockAssets: [
       {
-        symbol: "BOLD",
-        name: "BOLD",
+        symbol: "DAI",
+        name: "DAI",
         address: "0xbold-address",
         decimals: 6,
         balance: 1000,
@@ -201,7 +201,7 @@ const stubPaylinkParams = () => ({
   // inside refundPaylink doesn't reject in the mocked SDK path.
   txHash: "0x" + "01".repeat(32),
   paylinkType: "paylinkDirect",
-  amount: 5_000_000n, // 5 BOLD at 6 decimals
+  amount: 5_000_000n, // 5 DAI at 6 decimals
 })
 
 // Result of a successful `createPaylinkContract` — the create paths read
@@ -219,8 +219,8 @@ const stubCreatedParams = (txHash: string) => ({
 // (called in the create path, NOT mocked) parses. mockAssets[0]'s
 // "0xbold-address" is not valid hex and only suits the claim/refund paths.
 const createAsset = {
-  symbol: "BOLD",
-  name: "BOLD",
+  symbol: "DAI",
+  name: "DAI",
   address: "0x" + "01".repeat(32),
   decimals: 6,
   balance: 1000,
@@ -268,8 +268,8 @@ const buildClaimResult = (txHash = "0xdeadbeef") => ({
 // row token snapshot). `address` must be a valid 32-byte hex — the create
 // flow runs it through the REAL `AztecAddress.fromString`.
 const stubAsset = () => ({
-  symbol: "BOLD",
-  name: "BOLD",
+  symbol: "DAI",
+  name: "DAI",
   address: "0x" + "01".repeat(32),
   decimals: 6,
   balance: 1000,

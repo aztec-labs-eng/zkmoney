@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -116,9 +117,9 @@ export default function SettingsScreen() {
         tokensToUpdateBalance: [
           {
             address: tokenAddress.toString(),
-            symbol: "BOLD",
+            symbol: WALLET_TOKEN_SYMBOL,
             decimals: TOKEN_DECIMALS,
-            name: "BOLD",
+            name: WALLET_TOKEN_SYMBOL,
           },
         ],
       })
@@ -214,8 +215,8 @@ export default function SettingsScreen() {
                 {balanceLoading
                   ? "Loading..."
                   : fpcBalance === "error"
-                    ? "Error"
-                    : (fpcBalance ?? "—")}
+                  ? "Error"
+                  : fpcBalance ?? "—"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -225,7 +226,7 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <StatusRow
-            label="BOLD Address"
+            label={`${WALLET_TOKEN_SYMBOL} Address`}
             value={
               tokenDebug
                 ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`

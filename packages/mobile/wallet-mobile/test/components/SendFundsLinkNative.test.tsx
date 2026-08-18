@@ -165,10 +165,10 @@ vi.mock("@obsidion/front-core", () => ({
   // Selection itself is covered by tokenIdentity's own specs; here it only has
   // to resolve the single fixture asset so the component under test gets one.
   selectWalletAsset: (assets: { symbol: string; address: string }[] | null) =>
-    assets?.find((a) => a.symbol === "BOLD") ?? null,
+    assets?.find((a) => a.symbol === "DAI") ?? null,
   useAssetContext: () => ({
-    assets: [{ symbol: "BOLD", decimals: 6, address: "0xBOLD", price: 1 }],
-    tokenService: { tokenAddressOrNull: { toString: () => "0xBOLD" } },
+    assets: [{ symbol: "DAI", decimals: 6, address: "0xTOKEN", price: 1 }],
+    tokenService: { tokenAddressOrNull: { toString: () => "0xTOKEN" } },
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },

@@ -24,7 +24,7 @@ const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
     recoveryAddress: "0x3",
     l1ChainId: 11155111,
     amount: "0",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "broadcast",
     startTime: 1,
     ...patch,

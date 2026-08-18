@@ -11,8 +11,8 @@ vi.mock("src/contexts", () => ({
 const { useBalance } = await import("../../src/hooks/useBalance")
 
 const asset = (over: Partial<Asset>): Asset => ({
-  name: "BOLD",
-  symbol: "BOLD",
+  name: "DAI",
+  symbol: "DAI",
   address: "0xaaa",
   decimals: 18,
   balance: 0,

@@ -36,7 +36,11 @@ class FakeXmtpSender implements IXmtpSender {
   }
 }
 
-const token = { address: "0x00000000000000000000000000000000000000000000000000000000deadbeef", symbol: "BOLD", decimals: 6 }
+const token = {
+  address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
+  symbol: "DAI",
+  decimals: 6,
+}
 
 function announceInput(overrides: Record<string, unknown> = {}) {
   return {

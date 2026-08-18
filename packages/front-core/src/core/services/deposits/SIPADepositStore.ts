@@ -50,7 +50,7 @@ export interface SIPADepositRecord {
   networkId?: string
   /** Decimal display amount (gross before the sweep, net once known). */
   amount: string
-  /** Token ticker for display ("BOLD"). */
+  /** Token ticker for display. */
   tokenSymbol: string
   /** Current phase. */
   phase: SIPADepositPhase

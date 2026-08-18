@@ -24,11 +24,13 @@ const asset = (over: Partial<Asset>): Asset => ({
 
 describe("isWalletTokenSymbol", () => {
   it("accepts the current symbol and every legacy alias", () => {
+    expect(isWalletTokenSymbol("DAI")).toBe(true)
     expect(isWalletTokenSymbol("BOLD")).toBe(true)
     expect(isWalletTokenSymbol("USDC")).toBe(true)
   })
 
   it("is case-insensitive, matching the existing asset-key scan", () => {
+    expect(isWalletTokenSymbol("dai")).toBe(true)
     expect(isWalletTokenSymbol("bold")).toBe(true)
     expect(isWalletTokenSymbol("Usdc")).toBe(true)
   })
@@ -104,20 +106,21 @@ describe("selectWalletAsset", () => {
 
 describe("canonicalTokenSymbol", () => {
   it("maps a legacy symbol onto the current one", () => {
-    expect(canonicalTokenSymbol("USDC")).toBe("BOLD")
+    expect(canonicalTokenSymbol("USDC")).toBe("DAI")
+    expect(canonicalTokenSymbol("BOLD")).toBe("DAI")
   })
 
   it("accepts a bare symbol string, which is all a bridge record carries", () => {
-    expect(canonicalTokenSymbol("usdc")).toBe("BOLD")
+    expect(canonicalTokenSymbol("usdc")).toBe("DAI")
   })
 
   it("leaves the current symbol untouched", () => {
-    expect(canonicalTokenSymbol("BOLD")).toBe("BOLD")
+    expect(canonicalTokenSymbol("DAI")).toBe("DAI")
   })
 
   it("resolves the legacy display names the asset matcher already handles", () => {
-    expect(canonicalTokenSymbol("ANY", { name: "USDC" })).toBe("BOLD")
-    expect(canonicalTokenSymbol("ANY", { name: "USD Coin" })).toBe("BOLD")
+    expect(canonicalTokenSymbol("ANY", { name: "USDC" })).toBe("DAI")
+    expect(canonicalTokenSymbol("ANY", { name: "USD Coin" })).toBe("DAI")
   })
 
   it("passes through a symbol that is not this token", () => {

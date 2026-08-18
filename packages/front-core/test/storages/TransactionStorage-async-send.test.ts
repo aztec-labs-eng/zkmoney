@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueueStatus } from "@obsidion/sdk"
-import {
-  AccountStorage,
-  NetworkStorage,
-  TransactionStorage,
-} from "../../src/core"
+import { AccountStorage, NetworkStorage, TransactionStorage } from "../../src/core"
 import { TransactionTracker } from "../../src/core/services/transactions/TransactionTracker"
 import type { Transaction, TokenInTxService } from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -25,11 +21,11 @@ const setup = () => {
 }
 
 const sampleToken = (overrides: Partial<TokenInTxService> = {}): TokenInTxService => ({
-  name: "BOLD",
+  name: "DAI",
   decimals: 6,
   logo: "https://example.com/bold.png",
   price: 1,
-  symbol: "BOLD",
+  symbol: "DAI",
   address: "0xtoken",
   amount: 5,
   hasUnknownAmount: false,

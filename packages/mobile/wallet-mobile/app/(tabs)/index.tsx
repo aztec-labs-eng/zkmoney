@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import {
   View,
@@ -189,9 +190,9 @@ function HomeWithAccount() {
           tokensToUpdateBalance: [
             {
               address: tokenAddr.toString(),
-              symbol: "BOLD",
+              symbol: WALLET_TOKEN_SYMBOL,
               decimals: TOKEN_DECIMALS,
-              name: "BOLD",
+              name: WALLET_TOKEN_SYMBOL,
             },
           ],
         })
@@ -220,9 +221,9 @@ function HomeWithAccount() {
         tokensToUpdateBalance: [
           {
             address: tokenAddr.toString(),
-            symbol: "BOLD",
+            symbol: WALLET_TOKEN_SYMBOL,
             decimals: TOKEN_DECIMALS,
-            name: "BOLD",
+            name: WALLET_TOKEN_SYMBOL,
           },
         ],
       })
@@ -542,9 +543,9 @@ function HomeWithAccount() {
           tokensToUpdateBalance: [
             {
               address: tokenAddr.toString(),
-              symbol: "BOLD",
+              symbol: WALLET_TOKEN_SYMBOL,
               decimals: TOKEN_DECIMALS,
-              name: "BOLD",
+              name: WALLET_TOKEN_SYMBOL,
             },
           ],
         })

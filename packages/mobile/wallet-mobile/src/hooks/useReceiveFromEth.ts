@@ -19,6 +19,7 @@
  * `ReceiveFromEthNative` with a `visible` prop.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Linking, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -262,7 +263,7 @@ export function useReceiveFromEth({
         recoveryAddress: "",
         l1ChainId: TARGET_CHAIN.id,
         amount: "0",
-        tokenSymbol: "BOLD",
+        tokenSymbol: WALLET_TOKEN_SYMBOL,
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
@@ -667,7 +668,7 @@ export function useReceiveFromEth({
   // ── Grouped props for the four native screens ───────────────────────────────
   const addressProps = {
     depositAddress: sipaAddress ?? "",
-    tokenSymbol: "BOLD",
+    tokenSymbol: WALLET_TOKEN_SYMBOL,
     networkName,
     isGenerating,
     ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
@@ -688,7 +689,7 @@ export function useReceiveFromEth({
     walletName: connectedWalletName,
     walletAddress: connectedAddressDisplay,
     balance: formatBalanceDisplay(walletConnect.balance),
-    currency: "BOLD",
+    currency: WALLET_TOKEN_SYMBOL,
     networkName,
     txStatus: walletConnect.txStatus,
     ...depositFeeProps(depositFeeFloor, TOKEN_DECIMALS),
@@ -718,7 +719,7 @@ export function useReceiveFromEth({
     dateText: detailDate,
     estimatedTime: "3 mins",
     statusRemaining: "Processing…",
-    currency: "BOLD",
+    currency: WALLET_TOKEN_SYMBOL,
     networkName,
     onClose: () => onClose(),
   }

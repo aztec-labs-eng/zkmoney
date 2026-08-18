@@ -25,8 +25,9 @@ export const CONTRACT_SERVICE_VERSION = "0.0.3"
 
 export const DEFAULT_CONTRACTS = {
   // The oxide-owned consolidated token+bridge contract. This is the ONLY
-  // token contract identity — "BOLD" survives strictly as a display symbol
-  // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
+  // token contract identity — the ticker is strictly a display symbol
+  // (WALLET_TOKEN_SYMBOL below), never a ContractName, and does not move
+  // when the ticker does.
   assertedToken: "assertedToken",
   oidcKeyRegistry: "oidcKeyRegistry",
   sponsorFPC: "sponsorFPC",
@@ -219,7 +220,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   },
 }
 
-// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, BOLD on
+// Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient
 // network, so this stays outside the eager-evaluation ordering contract for the
@@ -246,7 +247,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
  * cards, withdrawal destinations). It is a display identity, never a `ContractName` —
  * `assertedToken` is the contract, and it does not move when the ticker does.
  */
-export const WALLET_TOKEN_SYMBOL = "BOLD"
+export const WALLET_TOKEN_SYMBOL = "DAI"
 
 /**
  * Symbols this token has previously been called, newest first.
@@ -255,7 +256,7 @@ export const WALLET_TOKEN_SYMBOL = "BOLD"
  * than migrated, which is the only option for messages already delivered. Renaming the token
  * means prepending the outgoing symbol here in the same change.
  */
-export const LEGACY_WALLET_TOKEN_SYMBOLS = ["USDC"] as const
+export const LEGACY_WALLET_TOKEN_SYMBOLS = ["BOLD", "USDC"] as const
 
 // ── Local config ─────────────────────────────────────────────────────
 

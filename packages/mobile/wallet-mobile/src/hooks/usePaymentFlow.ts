@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, AppState, type AppStateStatus } from "react-native"
 import { useFocusEffect } from "expo-router"
@@ -891,7 +892,10 @@ export function usePaymentFlow({
         const recipientAddress = resolveResult.l2Address
 
         const expectedRecipient = expectedRecipientRef.current
-        if (expectedRecipient && recipientAddress.toLowerCase() !== expectedRecipient.toLowerCase()) {
+        if (
+          expectedRecipient &&
+          recipientAddress.toLowerCase() !== expectedRecipient.toLowerCase()
+        ) {
           Alert.alert(
             "Request no longer valid",
             `@${flowContact.tag}.zk.money no longer matches the account this request was created for.`,
@@ -915,7 +919,7 @@ export function usePaymentFlow({
         // BOLD identity from constants + the token service's address — the
         // loaded `boldAsset` is null for zero-balance accounts and until the
         // first balance fetch lands, and the send must not depend on it.
-        const bold = resolveAssetConstants(NETWORK as Network).BOLD
+        const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
         // `tokenAddress` is a throwing getter while the address is unset (a
         // state TokenService.create tolerates) — probe it so the registry
         // fallback still runs.
@@ -932,12 +936,12 @@ export function usePaymentFlow({
 
         const tokenInTx = {
           address: tokenAddress,
-          name: bold.name,
-          symbol: bold.symbol,
-          decimals: bold.decimals,
-          logo: bold.logo,
+          name: walletAsset.name,
+          symbol: walletAsset.symbol,
+          decimals: walletAsset.decimals,
+          logo: walletAsset.logo,
           amount: parseFloat(enteredAmount),
-          price: bold.price,
+          price: walletAsset.price,
         }
 
         // Synth row MUST exist before sendToken dispatches so the bridge in
@@ -972,9 +976,9 @@ export function usePaymentFlow({
 
         const tokenSDK: TokenSDK = {
           address: tokenAddress,
-          name: bold.name,
-          symbol: bold.symbol,
-          decimals: bold.decimals,
+          name: walletAsset.name,
+          symbol: walletAsset.symbol,
+          decimals: walletAsset.decimals,
         }
 
         // AWAIT sendToken so the modal stays mounted through prove + submit
@@ -1079,8 +1083,8 @@ export function usePaymentFlow({
               },
               token: {
                 address: tokenAddress,
-                symbol: bold.symbol,
-                decimals: bold.decimals,
+                symbol: walletAsset.symbol,
+                decimals: walletAsset.decimals,
               },
               networkId: rollupAddress ?? "",
               queue,
@@ -1257,7 +1261,7 @@ export function usePaymentFlow({
         if (!signedHandoffRef.current) {
           logger.warn(
             "[usePaymentFlow] send aborted before signature (likely declined passkey):",
-            error instanceof Error ? (error.stack ?? error.message) : error,
+            error instanceof Error ? error.stack ?? error.message : error,
           )
           bailToConfirmAsDeclined()
           return
@@ -1326,7 +1330,7 @@ export function usePaymentFlow({
   // on refreshes, but only its tag is load-bearing here — depending on the
   // stable string keeps the single-flight fingerprint from being re-armed by
   // incidental re-renders. The asset component of the fingerprint is the
-  // constant "BOLD" (single-asset wallet), so a slow balance fetch never
+  // constant WALLET_TOKEN_SYMBOL (single-asset wallet), so a slow balance fetch never
   // blocks or re-arms speculation.
   const contactTag = flowContact?.tag
 
@@ -1338,7 +1342,7 @@ export function usePaymentFlow({
     // a "speculative" gate that startSend then refuses to start, hanging the
     // Confirm tap that later resolves that dead gate.
     if (confirmInFlightRef.current || confirmContextRef.current !== null) return
-    armPrepare(fingerprint(contactTag, enteredAmount, "BOLD"))
+    armPrepare(fingerprint(contactTag, enteredAmount, WALLET_TOKEN_SYMBOL))
     return () => {
       teardownPrepare("left-confirm")
     }
@@ -1377,7 +1381,7 @@ export function usePaymentFlow({
       await addOutgoingRequest({
         contactTag: flowContact.tag,
         amount,
-        asset: "BOLD",
+        asset: WALLET_TOKEN_SYMBOL,
         amountAtomic,
         tokenDecimals: TOKEN_DECIMALS,
       })
@@ -1421,7 +1425,7 @@ export function usePaymentFlow({
       // Refresh balance + transactions before firing the page callback so the
       // page returns to a fresh state.
       refreshTransactions()
-      const bold = resolveAssetConstants(NETWORK as Network).BOLD
+      const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
       const tokenAddr = await ContractService.getInstance().getContractAddress("assertedToken")
       if (tokenAddr) {
         loadAssets({
@@ -1429,9 +1433,9 @@ export function usePaymentFlow({
           tokensToUpdateBalance: [
             {
               address: tokenAddr.toString(),
-              symbol: bold.symbol,
-              decimals: bold.decimals,
-              name: bold.name,
+              symbol: walletAsset.symbol,
+              decimals: walletAsset.decimals,
+              name: walletAsset.name,
             },
           ],
         })
@@ -1615,8 +1619,8 @@ export function usePaymentFlow({
     flowError.startsWith("Submitted; tracking failed")
       ? "submitted-tracking-failed"
       : flowError.startsWith("Cancel failed") || flowError.startsWith("[cancel-failed]")
-        ? "cancel-failed"
-        : "generic"
+      ? "cancel-failed"
+      : "generic"
 
   // "View in Activity" handler for the
   // submitted-tracking-failed failure UI. Dismisses the modal and routes

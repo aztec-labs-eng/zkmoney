@@ -15,6 +15,7 @@
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { useRouter } from "expo-router"
@@ -421,7 +422,7 @@ export function useWithdrawIntegration(
         recipient: checksummed,
         recipientAlias: alias || undefined,
         recipientProvenance: event.nativeEvent.provenance,
-        tokenSymbol: "BOLD",
+        tokenSymbol: WALLET_TOKEN_SYMBOL,
       })
       // Persist the named recipient so it appears under "Recent" next time
       // (the recentWithdrawWallets memo reads these l1WalletContacts). Only

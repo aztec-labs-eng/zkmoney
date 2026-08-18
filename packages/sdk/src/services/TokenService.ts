@@ -22,7 +22,11 @@ import {
   AssertedTokenContract,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
-import { emptyTransferMeta, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import {
+  emptyTransferMeta,
+  tokenDecimalsForNetwork,
+  WALLET_TOKEN_SYMBOL,
+} from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type {
@@ -73,8 +77,8 @@ export type VerifyTransferClaimsResult =
  * `fetchTokenInformation`, rather than reading the on-chain views.
  */
 const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
-  name: "BOLD",
-  symbol: "BOLD",
+  name: WALLET_TOKEN_SYMBOL,
+  symbol: WALLET_TOKEN_SYMBOL,
 }
 
 /**

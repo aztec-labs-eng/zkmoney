@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useState, useEffect, useCallback } from "react"
 import {
   QueueStatus,
@@ -504,8 +505,8 @@ export const usePaylinkEmail = () => {
         const decimals =
           boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
+          symbol: boldAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: boldAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: boldAsset?.address ?? "",
           logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
@@ -663,8 +664,8 @@ export const usePaylinkEmail = () => {
         const decimals =
           boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
+          symbol: boldAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: boldAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: boldAsset?.address ?? "",
           logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
@@ -842,8 +843,8 @@ export const usePaylinkEmail = () => {
         const decimals =
           boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
+          symbol: boldAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: boldAsset?.name ?? WALLET_TOKEN_SYMBOL,
           address: boldAsset?.address ?? "",
           logo: boldAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
