@@ -284,7 +284,7 @@ describe("ReceiveScreen — overspend gate", () => {
   it("blocks more than the wallet holds, allows up to it", async () => {
     await type("25")
     expect(cta("Deposit")!.disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds — your wallet holds 10 BOLD")
+    expect(container.textContent).toContain("Not enough funds — your wallet holds 10 DAI")
 
     await type("10")
     expect(cta("Deposit")!.disabled).toBe(false)

@@ -659,7 +659,7 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var currentUserHandle: String = ""
     @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     @Published var balance: Double = 0
-    /// True once the BOLD asset has loaded — distinguishes a genuine $0
+    /// True once the DAI asset has loaded — distinguishes a genuine $0
     /// balance from a still-loading one (which also reports 0).
     @Published var balanceLoaded: Bool = false
     @Published var errorMessage: String = ""

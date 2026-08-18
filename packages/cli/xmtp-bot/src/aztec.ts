@@ -48,7 +48,7 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (BOLD) address resolved from the address registry. */
+  /** Default token (DAI) address resolved from the address registry. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
@@ -58,7 +58,7 @@ export interface AztecWallet {
   account: Awaited<ReturnType<ObsidionWalletBackend["createAdminAccount"]>>["account"]
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 BOLD). Returns the L2 tx hash and the parsed atomic
+   * (e.g. "10" for 10 DAI). Returns the L2 tx hash and the parsed atomic
    * amount. Under codec 2.0 the recipient discovers the on-chain
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.
@@ -240,7 +240,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     }
     return {
       ownerAddressPreimage: account.getCompleteAddress(),
-      masterNullifierHidingKey: (await deriveKeys(identity.secretFr)).masterNullifierHidingSecretKey,
+      masterNullifierHidingKey: (await deriveKeys(identity.secretFr))
+        .masterNullifierHidingSecretKey,
     }
   }
 
@@ -354,4 +355,3 @@ export async function registerSenderThenVerify(
   })
   return result.ok
 }
-
