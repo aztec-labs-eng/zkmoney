@@ -71,46 +71,58 @@
       "address": {
         "testnet": "0x0188aa486dff608c4fa8118fbbd205e3b00a47ee36625d2e896de4237d7fc3cc",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x2ea1e43ffc618f464c23834ac12bcc3566b9b97928277da792bf3d81d32bf7ba"
       },
-      "artifactHash": "0x20a6661f2f007eef9b8e1adcec77a9cb320fe54382d53a8fcfae315019ebaf60"
+      "artifactHash": "0x20a6661f2f007eef9b8e1adcec77a9cb320fe54382d53a8fcfae315019ebaf60",
+      "artifactHashByNetwork": {
+        "sandbox": "0x153f4c0cf8c78f5d943aaa307706a90128eee86af5242b1eda55aeca7372591a"
+      }
     },
     "sponsorFPC": {
       "address": {
         "testnet": "0x073bfaaf32d90ef0ee6c0d9eacdccaea8753545d7d4e6e2c00a6dff901798ac6",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x057d39acad5c93e3580461d0eeb98f7be455e1f5ec0efc4188b85dc6901f98c0"
       },
-      "artifactHash": "0x2e94cb12d0d9172730bb1c4b815c7170c2c12711310a940fd43d06a54d53dfc9"
+      "artifactHash": "0x2e94cb12d0d9172730bb1c4b815c7170c2c12711310a940fd43d06a54d53dfc9",
+      "artifactHashByNetwork": {
+        "sandbox": "0x23356a841e64c479cdea5082584b14e94ac48cbc8fbf7b68f348cecd9506f4c3"
+      }
     },
     "obsidionFPC": {
       "address": {
         "testnet": "0x0730c0dfef8486302fa309ddc85baf6b597ae662307ba6420ebda080c52360b0",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x1a0df98258ecbfba79b8387a6846bd4ed083bfd795ffac8aa609e68a6c9a2fe9"
       },
-      "artifactHash": "0x029e2f38ae5cf1790b439f029a2cd90376e565faed06c8632454300d33950d62"
+      "artifactHash": "0x029e2f38ae5cf1790b439f029a2cd90376e565faed06c8632454300d33950d62",
+      "artifactHashByNetwork": {
+        "sandbox": "0x1a8e65c5f6d1de8819a8b2acd18fa0db9d4450da717d24149e4164c5cd284276"
+      }
     },
     "oidcKeyRegistry": {
       "address": {
         "testnet": "0x009ef20b80316ff817be5cc2806b13af6c8fff9e4f4ccfc573b74abd1b8212af",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x057ce54820728f073a4bad88104dfbdae8f4cbff1ea86b048a31490cc2912cdd"
       },
-      "artifactHash": "0x1b8fa4631c16c1268acefd5c36ebce8b15b3769c130792619f984f30bb3d518e"
+      "artifactHash": "0x1b8fa4631c16c1268acefd5c36ebce8b15b3769c130792619f984f30bb3d518e",
+      "artifactHashByNetwork": {
+        "sandbox": "0x0418908b0c4c46ded44d41bdeb9356dc96b67c5450e84d2bdcec40d2e2e4ccbd"
+      }
     },
     "assertedToken": {
       "address": {
         "testnet": "",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x2bf8b34265539ea718fceb1dedab9b7d98062e72b8d0418721e09e9ddeaf2978"
       },
       "artifactHash": ""
     },
     "l1Addresses": {
       "sandbox": {
-        "token": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
-        "portal": "0x5DD3FF86421efB63589300EdDb7900C63AF6e95e"
+        "token": "0x9d4454b023096f34b160d6b654540c56a1f81688",
+        "portal": "0x82e01223d51eb87e16a03e24687edf0f294da6f1"
       }
     },
     "passwordFPC": {
@@ -125,9 +137,90 @@
       "address": {
         "testnet": "",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x21fd039cfc2816ee01092d86e998dbe03698f70952b5d15c9a82317cf08e69fe"
       },
-      "artifactHash": ""
+      "artifactHash": "",
+      "artifactHashByNetwork": {
+        "sandbox": "0x0cea0639af2de5302f70709430a52f565aa83ddaab682f5de8f3bf7eda89bfd2"
+      },
+      "configHash": {
+        "sandbox": "0x1c78104009ad1b62447058370e08e2e5bf1be06e0965b1fed128eaf873676e01"
+      },
+      "policyManifest": {
+        "sandbox": {
+          "version": 1,
+          "depth": 6,
+          "root": "0x25cd0fe34e85cd22c4a3a3c390018cc7b7301fd9f1be42cf1a98feb4425fb507",
+          "entries": [
+            {
+              "kind": 1,
+              "target": "0x2bf8b34265539ea718fceb1dedab9b7d98062e72b8d0418721e09e9ddeaf2978",
+              "selector": "0x000000000000000000000000000000000000000000000000000000003f98eba2",
+              "maxFee": "6560600000000000000"
+            },
+            {
+              "kind": 1,
+              "target": "0x2bf8b34265539ea718fceb1dedab9b7d98062e72b8d0418721e09e9ddeaf2978",
+              "selector": "0x00000000000000000000000000000000000000000000000000000000c51a4345",
+              "maxFee": "6488240000000000000"
+            },
+            {
+              "kind": 1,
+              "target": "0x2bf8b34265539ea718fceb1dedab9b7d98062e72b8d0418721e09e9ddeaf2978",
+              "selector": "0x0000000000000000000000000000000000000000000000000000000089c860f7",
+              "maxFee": "0"
+            },
+            {
+              "kind": 2,
+              "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
+              "selector": "0x0000000000000000000000000000000000000000000000000000000030703924",
+              "maxFee": "6843680000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
+              "selector": "0x0000000000000000000000000000000000000000000000000000000099a06bfb",
+              "maxFee": "5701300000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
+              "selector": "0x00000000000000000000000000000000000000000000000000000000a09f2182",
+              "maxFee": "6843680000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
+              "selector": "0x00000000000000000000000000000000000000000000000000000000700d7360",
+              "maxFee": "6051150000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
+              "selector": "0x00000000000000000000000000000000000000000000000000000000cef6ba89",
+              "maxFee": "5701300000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
+              "selector": "0x00000000000000000000000000000000000000000000000000000000c7efd6af",
+              "maxFee": "726480000000000000"
+            },
+            {
+              "kind": 2,
+              "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
+              "selector": "0x000000000000000000000000000000000000000000000000000000004221afd4",
+              "maxFee": "283080000000000000"
+            },
+            {
+              "kind": 1,
+              "target": "0x06381d80978d6b547f577b88b93fccc5a8d6b6f7e2e9a7256c08ad1f9cfff175",
+              "selector": "0x000000000000000000000000000000000000000000000000000000003c0cd3b2",
+              "maxFee": "150000000000000000"
+            }
+          ]
+        }
+      }
     }
   }
 }
