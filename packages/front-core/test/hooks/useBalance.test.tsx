@@ -21,7 +21,7 @@ const asset = (over: Partial<Asset>): Asset => ({
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "bold.png",
+  logo: "dai.png",
   ...over,
 })
 

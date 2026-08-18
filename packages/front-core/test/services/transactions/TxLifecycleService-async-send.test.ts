@@ -33,7 +33,7 @@ const setup = () => {
 const sampleToken = (): TokenInTxService => ({
   name: "DAI",
   decimals: 6,
-  logo: "https://example.com/bold.png",
+  logo: "https://example.com/dai.png",
   price: 1,
   symbol: "DAI",
   address: "0xtoken",

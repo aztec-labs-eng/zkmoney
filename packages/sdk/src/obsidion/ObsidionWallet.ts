@@ -197,7 +197,7 @@ export interface ParkedWithdrawInputs {
 /**
  * Paylink-create parked inputs. Recipient-less for direct flavor; email
  * flavor carries the recipient email in `validationValue`. Token defaults to
- * BOLD today; `assetAddress` is omitted to keep the fingerprint stable when
+ * single-asset today; `assetAddress` is omitted to keep the fingerprint stable when
  * multi-asset paylinks land later (extending this interface remains
  * back-compat as long as the new field is part of `computeInputFingerprint`).
  */
@@ -1203,7 +1203,9 @@ export class ObsidionWallet extends BaseWallet {
           /* bench-only; ignore */
         }
         this.log.info(
-          `[LazySim] sendTx entry op=${opId} confirmGate=${opts.confirmGate !== undefined} simAnchorBlock=${simAnchorBlock}`,
+          `[LazySim] sendTx entry op=${opId} confirmGate=${
+            opts.confirmGate !== undefined
+          } simAnchorBlock=${simAnchorBlock}`,
         )
       }
 
@@ -1599,7 +1601,9 @@ export class ObsidionWallet extends BaseWallet {
                 .getNonEmptyNullifiers()
                 .map((n) => n.toString())
               this.log.info(
-                `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(", ")}]`,
+                `[LazySim] proven nullifiers op=${opId} count=${
+                  nullifiers.length
+                } [${nullifiers.join(", ")}]`,
               )
             } catch {
               /* bench-only; ignore */

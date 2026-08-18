@@ -125,7 +125,7 @@ function renderUseAsset() {
   return { result: result as { current: ReturnType<typeof useAsset> }, ...utils }
 }
 
-// Legacy pre-BOLD row shape, as persisted by older builds.
+// Legacy row shape, as persisted by older builds.
 function legacyUsdcRow(address: string, decimals: number) {
   return { address, name: "USD Coin", symbol: "USDC", decimals }
 }

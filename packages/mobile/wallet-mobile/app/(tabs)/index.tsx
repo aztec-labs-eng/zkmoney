@@ -157,7 +157,7 @@ function HomeWithAccount() {
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
   // own `loadAssets` when `tokenService` is first created, but on a fresh
   // app load that call can land before `ContractService` has resolved the
-  // BOLD address from the registry. The resulting `initialTokens` ends
+  // token address from the registry. The resulting `initialTokens` ends
   // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
   // return, and `assets` is set to `[]` — leaving the home-screen balance
   // stuck at $0.00 until the user pulls to refresh.

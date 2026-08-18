@@ -545,7 +545,7 @@ export function useReceiveFromEth({
         const floorHuman = formatUnits(depositFeeFloor, TOKEN_DECIMALS)
         showErrorModal({
           title: "Amount too small",
-          message: `Deposits must exceed the protocol fee of ${floorHuman} BOLD — smaller amounts can never be swept and would need manual recovery.`,
+          message: `Deposits must exceed the protocol fee of ${floorHuman} ${WALLET_TOKEN_SYMBOL} — smaller amounts can never be swept and would need manual recovery.`,
           context: "receive-from-eth:fee-floor",
         })
         return false

@@ -50,7 +50,7 @@ const WALLETCONNECT_ROW_ID = "walletconnect"
 export type WithdrawTxStatus = "pending" | "completed" | "failed"
 
 export interface UseWithdrawIntegrationOptions {
-  /** Current L2 balance in token units (BOLD). Passed through to the amount screen. */
+  /** Current L2 balance in token units. Passed through to the amount screen. */
   balance: number
   /**
    * expo-router path to route the external-wallet deep-link return back to (the

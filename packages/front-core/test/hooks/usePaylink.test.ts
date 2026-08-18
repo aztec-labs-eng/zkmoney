@@ -87,7 +87,7 @@ const { mockObsidionAccount, mockObsidionWallet, mockTokenService, mockAssets } 
         price: 1,
         change: 0,
         changeAmount: 0,
-        logo: "bold.png",
+        logo: "dai.png",
       },
     ],
   }),
@@ -229,7 +229,7 @@ const createAsset = {
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "bold.png",
+  logo: "dai.png",
 }
 
 const renderUsePaylink = () => {
@@ -278,7 +278,7 @@ const stubAsset = () => ({
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "bold.png",
+  logo: "dai.png",
 })
 
 // createPaylinkContract return stub. The hook reads txHash + stringifiable

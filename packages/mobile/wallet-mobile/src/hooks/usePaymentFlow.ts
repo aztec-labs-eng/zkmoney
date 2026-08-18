@@ -916,7 +916,7 @@ export function usePaymentFlow({
           hasSipaStealthKey: Boolean(resolveResult.sipaStealthPublicKey),
         })
 
-        // BOLD identity from constants + the token service's address — the
+        // Token identity from constants + the token service's address — the
         // loaded `walletAsset` is null for zero-balance accounts and until the
         // first balance fetch lands, and the send must not depend on it.
         const walletAsset = resolveAssetConstants(NETWORK as Network).DAI

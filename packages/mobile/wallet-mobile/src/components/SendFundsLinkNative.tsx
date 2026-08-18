@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { StyleSheet, Share, Alert } from "react-native"
 import { setSecureClipboardString } from "../../modules/secure-clipboard"
@@ -200,13 +201,14 @@ export function SendFundsLinkNative({
     teardownRow: () => {},
   })
 
-  // BOLD balance for the From card (best-effort; defaults to 0 while assets load).
+  // Wallet-token balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
-    const bold = selectWalletAsset(assets, activeTokenAddress)
-    if (!bold) return 0
+    const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+    if (!walletAsset) return 0
     const raw =
-      (bold as unknown as { balance?: number | string; formattedBalance?: string }).balance ??
-      (bold as unknown as { formattedBalance?: string }).formattedBalance ??
+      (walletAsset as unknown as { balance?: number | string; formattedBalance?: string })
+        .balance ??
+      (walletAsset as unknown as { formattedBalance?: string }).formattedBalance ??
       0
     const parsed = typeof raw === "number" ? raw : Number(raw)
     return Number.isFinite(parsed) ? parsed : 0
@@ -652,8 +654,8 @@ export function SendFundsLinkNative({
 
       const walletAsset = selectWalletAsset(assets, activeTokenAddress)
       if (!walletAsset) {
-        logger.log("[SendFundsLink] ERROR: BOLD not found in assets")
-        setErrorMessage("BOLD token not found")
+        logger.log("[SendFundsLink] ERROR: wallet token not found in assets")
+        setErrorMessage(`${WALLET_TOKEN_SYMBOL} token not found`)
         setLinkStep("amount")
         confirmInFlightRef.current = false
         return

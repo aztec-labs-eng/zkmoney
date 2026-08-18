@@ -107,10 +107,10 @@ export default function SettingsScreen() {
       const contractService = ContractService.getInstance()
       const tokenAddress = await contractService.getContractAddress("assertedToken")
       if (!tokenAddress) {
-        logger.warn("[Settings] BOLD address not found")
+        logger.warn("[Settings] token address not found")
         return
       }
-      logger.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
+      logger.log("[Settings] Refreshing balance at:", tokenAddress.toString())
       await loadAssets({
         bypassLoadingCheck: true,
         skipLocal: true,
