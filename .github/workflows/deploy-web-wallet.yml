@@ -28,7 +28,7 @@ on:
         type: boolean
 
 env:
-  AZTEC_VERSION: 5.1.0
+  AZTEC_VERSION: 5.2.0
   VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
 
 permissions:
@@ -333,6 +333,11 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_WALLET_PROJECT_ID }}
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          # Sent as `x-api-key` on every JSON-RPC request; required only when the node sits behind
+          # an API gateway (which 403s unauthenticated calls). It is VITE_-prefixed and ships in the
+          # public bundle, so use an origin-restricted or disposable gateway key. Unset targets an
+          # open node, so this is deliberately absent from the presence gate above.
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}

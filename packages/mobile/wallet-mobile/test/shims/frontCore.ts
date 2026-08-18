@@ -185,6 +185,13 @@ export type {
 export { depositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 export type { DepositAmounts } from "../../../../front-core/src/core/services/deposits/depositAmounts"
 
+// Withdrawal step ladder (pure table + index derivation).
+export {
+  WITHDRAWAL_STEPS,
+  withdrawalStepIndex,
+} from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
+export type { WithdrawalStep } from "../../../../front-core/src/core/services/bridge/withdrawalSteps"
+
 // Shared string/url helpers (pure).
 export { truncateMiddle } from "../../../../front-core/src/utils/shortenAddr"
 export { l2ExplorerTxEffectsBase } from "../../../../front-core/src/utils/explorer"

@@ -102,7 +102,7 @@ describe("ClaimFPC declared gas limits", () => {
     const budgets = deriveClaimFpcGasBudgets()
     expect(claimFpcCallGas({ name: "entrypoint_setup_intents_only" })).toEqual(budgets.mSetup)
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
-    expect(claimFpcCallGas({ name: "broadcast_sipa_with_proof" })).toEqual(budgets.mSipa)
+    expect(claimFpcCallGas({ name: "broadcast_sipa" })).toEqual(budgets.mSipa)
     expect(claimFpcCallGas({ name: "transfer" })).toEqual(budgets.mTransfer)
     expect(claimFpcCallGas({ name: "withdraw" })).toEqual(budgets.mWithdraw)
     expect(claimFpcCallGas({ name: "deposit" })).toEqual(budgets.mPaylinkDeposit)
@@ -121,7 +121,7 @@ describe("ClaimFPC declared gas limits", () => {
     const { base, mAuth, mSipa } = deriveClaimFpcGasBudgets()
     expect(claimFpcBatchGas([])).toEqual(base)
     expect(
-      claimFpcBatchGas([{ name: "authorize_intents" }, { name: "broadcast_sipa_with_proof" }]),
+      claimFpcBatchGas([{ name: "authorize_intents" }, { name: "broadcast_sipa" }]),
     ).toEqual({
       daGas: base.daGas + mAuth.daGas + mSipa.daGas,
       l2Gas: base.l2Gas + mAuth.l2Gas + mSipa.l2Gas,
@@ -179,7 +179,7 @@ describe("ClaimFPC declared gas limits", () => {
     // rejects txs the FPC would have paid for. Numbers are testnet's (txsLimits.gas l2 6_540_000).
     const declared = claimFpcSponsoredFee([
       { name: "entrypoint_setup_intents_only" },
-      { name: "broadcast_sipa_with_proof" },
+      { name: "broadcast_sipa" },
     ]).gasSettings.gasLimits
     const ceiling = maxPossibleFee(declared, CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS)
     const atTestnetFees = (l2Gas: number) =>

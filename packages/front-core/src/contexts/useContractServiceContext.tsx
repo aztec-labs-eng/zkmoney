@@ -299,7 +299,10 @@ export const ContractServiceProvider = ({
             contractsChanged.push(contract)
           }
         }
-        const artifactHash = contractData?.artifactHash
+        // This network's stamp only. The flat `artifactHash` records whichever network deployed
+        // last, so comparing against it flags a reset when another network redeployed and misses
+        // one when another network happens to share this artifact.
+        const artifactHash = contractData?.artifactHashByNetwork?.[contractService.getNetwork()]
         if (artifactHash) {
           const currentArtifactHash = await contractService.getArtifactHashForContract(contract)
           if (currentArtifactHash && currentArtifactHash !== artifactHash) {

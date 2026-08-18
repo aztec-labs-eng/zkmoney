@@ -14,10 +14,9 @@ use aztec::macros::aztec;
 /// witness set is reconstructible from the master secret + public L1 across rollup migrations.
 ///
 /// There are two entrypoints -- `subscribe_with_name_claim` (first tx) and `sponsor` (every later
-/// one) -- and everything they can pay for is a whitelisted call in their batch, including this
-/// contract's own `broadcast_sipa_with_proof`. Capability therefore composes through the whitelist
-/// rather than through new entrypoints, and each batched call is its own circuit, so a batch pays
-/// only for what it carries.
+/// one) -- and everything they can pay for is a whitelisted call in their batch. Capability
+/// therefore composes through the whitelist rather than through new entrypoints, and each batched
+/// call is its own circuit, so a batch pays only for what it carries.
 ///
 /// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No
 /// admin, no setters: the FPC self-limits by its fee-juice funding, and constants change by
@@ -62,20 +61,11 @@ pub contract ClaimFPC {
     };
     use compressed_string::FieldCompressedString;
     use fee_juice_interface::FeeJuice;
-    use fpc_lib::{assert_fresh_epoch_day, MAX_AUTHORIZATION_TTL_SECONDS};
-    use oxide_lib::recipient_commitment::compute_recipient_commitment;
-    use sipa_broadcaster_contract::SIPABroadcaster;
-    use std::verify_proof_with_type;
+    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
 
     global MAX_SPONSORED_CALLS: u32 = 4;
 
     global DOM_SEP__CLAIM_SUBSCRIPTION: u32 = 1236;
-    global DOM_SEP__SIPA_RESOLUTION: u32 = 1238;
-
-    // Recursive proof constants (matching paylink_email / obsidion_fpc).
-    global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 458;
-    global HONK_IDENTIFIER: u32 = 6;
 
     /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
     /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,
@@ -242,8 +232,8 @@ pub contract ClaimFPC {
 
     /// A follow-up sponsored batch. Identity is the SubscriptionNote itself (only the owner's PXE
     /// can produce it), and the note chain is also the rate limiter via `_consume_subscription`.
-    /// A batch carrying only `broadcast_sipa_with_proof` is how every SIPA broadcast past the
-    /// first one runs.
+    /// A batch carrying only the SIPABroadcaster's `broadcast_sipa` is how every SIPA broadcast
+    /// past the first one runs.
     #[external("private")]
     #[allow_phase_change]
     fn sponsor(
@@ -317,92 +307,6 @@ pub contract ClaimFPC {
             .call(self.context);
     }
 
-    /// Proof-gated SIPA self-broadcast, dispatched as a BATCHED CALL rather than an entrypoint of
-    /// its own: a user-side resolution proof (sipa_user_resolution, VK pinned in config) binds the
-    /// sponsored note content to a derivation only the recipient's stealth key can produce, and the
-    /// resolution is single-use (recipient-hash nullifier). No user signature is involved anywhere.
-    ///
-    /// Quota, fee payment and phase handling belong to the dispatching entrypoint, so this composes
-    /// with BOTH of them without either knowing anything about SIPA: `subscribe_with_name_claim`
-    /// bundles a first-ever broadcast with the subscription and account setup in ONE tx, `sponsor`
-    /// carries every later one. Being its own circuit is the point -- the recursive verify never
-    /// lands in the same circuit as subscribe's keccaks and secp256k1 verifies, so a batch without
-    /// a SIPA broadcast pays nothing for one.
-    ///
-    /// `#[only_self]` is the access control: reachable solely through a whitelisted dispatch from
-    /// one of this contract's own entrypoints, which have already gated on eligibility.
-    ///
-    /// `user` rides this call's own args, which the dispatching entrypoint sees only as an opaque
-    /// args_hash -- so the account whose quota paid and the account receiving the note need not be
-    /// the same. Deliberate: the proof binds `user` to a stealth key the sender must hold anyway,
-    /// and the quota spent is their own, so the looseness buys nothing an attacker wants.
-    ///
-    /// `deposit_pool` / `deposit_fee_store` are resolver metadata the proof does not cover; junk
-    /// values only hurt the user's own deposit.
-    #[external("private")]
-    #[only_self]
-    fn broadcast_sipa_with_proof(
-        user: AztecAddress,
-        message_secret: Field,
-        recovery_address: EthAddress,
-        deposit_pool: EthAddress,
-        deposit_fee_store: EthAddress,
-        user_pub_key: [Field; 4], // xlo, xhi, ylo, yhi -- the circuit's K1Point serialization
-        day: u32,
-        proof: [Field; PROOF_SIZE],
-        vkey: [Field; VKEY_SIZE],
-    ) {
-        let config = self.storage.config.read();
-
-        // Binds the sponsored note content to the proof: publics[0] is this hash.
-        let recipient_hash = compute_recipient_commitment(message_secret, user);
-
-        verify_proof_with_type(
-            vkey,
-            proof,
-            [
-                recipient_hash,
-                recovery_address.to_field(),
-                user_pub_key[0],
-                user_pub_key[1],
-                user_pub_key[2],
-                user_pub_key[3],
-                user.to_field(),
-                config.sipa_resolver_pub_key_x_lo,
-                config.sipa_resolver_pub_key_x_hi,
-                config.sipa_resolver_pub_key_y_lo,
-                config.sipa_resolver_pub_key_y_hi,
-                day as Field,
-            ],
-            config.sipa_vkey_hash,
-            HONK_IDENTIFIER,
-        );
-
-        // Tightens the tx expiration the entrypoint set (the context keeps the minimum).
-        assert_fresh_epoch_day(self.context, day);
-
-        // One broadcast per resolution (a resolution is single-use).
-        self.context.push_nullifier_unsafe(poseidon2_hash_with_separator(
-            [recipient_hash],
-            DOM_SEP__SIPA_RESOLUTION,
-        ));
-
-        // Resweepable, as oxide's own CCIP resolutions are: a self-broadcast address that receives
-        // a second deposit stays sweepable instead of needing the recovery flow. The flag is part
-        // of the SIPA's CREATE2 commitment, so clients must predict the address with it set
-        // (`SELF_BROADCAST_RESWEEPABLE`).
-        SIPABroadcaster::at(config.sipa_broadcaster)
-            .broadcast_sipa(
-                user,
-                message_secret,
-                recovery_address,
-                deposit_pool,
-                deposit_fee_store,
-                true,
-            )
-            .call(self.context);
-    }
-
     /// Pop the user's SubscriptionNote, spend one use (or refill), and re-insert. A stale-anchor
     /// game is impossible: the popped note only exists in anchors at or after its insertion, so
     /// elapsed chain time is genuine.
@@ -465,8 +369,8 @@ pub contract ClaimFPC {
     }
 
     /// Dispatch the whitelisted batch, in order. Nothing is special-cased: the account's
-    /// `authorize_intents` / `entrypoint_setup_intents_only` and this contract's own
-    /// `broadcast_sipa_with_proof` all ride it as whitelisted calls, built client-side.
+    /// `authorize_intents` / `entrypoint_setup_intents_only`, token spends, and the
+    /// SIPABroadcaster's `broadcast_sipa` all ride it as whitelisted calls, built client-side.
     #[internal("private")]
     fn _dispatch_calls(calls: [FunctionCall; MAX_SPONSORED_CALLS]) {
         for i in 0..MAX_SPONSORED_CALLS {

@@ -27,7 +27,6 @@
  *   TESTNET_ADDRESS_REGISTRY_URL     — override the registry endpoint.
  *   TESTNET_SKIP=1                   — skip every testnet suite.
  */
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -37,7 +36,12 @@ import {
 } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
-import { TESTNET_NODE_URL, SERVICE_PORTS, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  TESTNET_NODE_URL,
+  AZTEC_NODE_API_KEY,
+  SERVICE_PORTS,
+  DEFAULT_CONTRACTS,
+} from "@obsidion/core/constants"
 
 import {
   CONTRACT_SERVICE_VERSION,
@@ -49,6 +53,7 @@ import {
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCPaymentMethod,
   type TeeSigner,
+  createNode,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import type { MasterKeyProvider } from "../../src/obsidion/cancel/buildCancelTxRequest.js"
@@ -139,7 +144,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   console.log(`[setupTestnet] node: ${nodeUrl}`)
   console.log(`[setupTestnet] address registry: ${addressRegistryURL}`)
 
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   // PXE MUST run with `proverEnabled: true` for testnet — the node's
   // `TxProofValidator` uses a real BB circuit verifier that rejects the
   // test prover's fake proofs with `Invalid proof`. Mirrors

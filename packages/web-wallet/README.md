@@ -33,6 +33,7 @@ and the oxide profile; everything else overrides a default.
 | ------------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VITE_NETWORK`                                               | `sandbox`                            | `sandbox` \| `testnet` \| `mainnet`; unknown values throw                                                                                                                                                                          |
 | `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
+| `VITE_NODE_API_KEY`                                          | unset                                | `x-api-key` for a gateway-fronted node; unset targets an open node                                                                                                                                                                 |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
 | `VITE_REGISTRY_URL`                                          | `http://localhost:8082`              | address-registry base (`/addresses/*`, `/oxide/sandbox.json`)                                                                                                                                                                      |
 | `VITE_ADDRESS_REGISTRY_URL`                                  | `<registry>/addresses/latest.json`   | the pointer ContractService resolves                                                                                                                                                                                               |
@@ -102,7 +103,8 @@ origin), so those take absolute `VITE_*_URL`s and need no proxy.
 
 GitHub repo secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID` (zkpassport team id),
 `VERCEL_WEB_WALLET_PROJECT_ID`, `WEB_WALLET_BASIC_AUTH_USER` / `_PASS`, the two RPC endpoints
-`WEB_WALLET_NODE_URL` / `WEB_WALLET_L1_RPC_URL` (plus the existing `OXIDE_SUBMODULE_PAT`). GitHub
+`WEB_WALLET_NODE_URL` / `WEB_WALLET_L1_RPC_URL`, and `WEB_WALLET_NODE_API_KEY` when the node is
+behind an API gateway (plus the existing `OXIDE_SUBMODULE_PAT`). GitHub
 repo **variables** carry the rest of the network target: `WEB_WALLET_NETWORK`,
 `WEB_WALLET_REGISTRY_URL`, `WEB_WALLET_ACCOUNT_SERVICE_URL`, `WEB_WALLET_PASSKEY_RP_ID`. All six of
 the target's values are required, and the deploy job's first step fails the run when any is unset,
@@ -160,6 +162,7 @@ is a settings change plus a redeploy.
 | ---------------------------------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `WEB_WALLET_NETWORK`                     | var    | `VITE_NETWORK`                     | `testnet`                                                                                                              |
 | `WEB_WALLET_NODE_URL`                    | secret | `VITE_NODE_URL`                    | the v5 testnet node                                                                                                    |
+| `WEB_WALLET_NODE_API_KEY`                | secret | `VITE_NODE_API_KEY`                | the node gateway key; leave unset for an open node. It ships in the public bundle — use an origin-restricted or disposable key |
 | `WEB_WALLET_L1_RPC_URL`                  | secret | `VITE_L1_RPC_URL`                  | a Sepolia RPC                                                                                                          |
 | `WEB_WALLET_REGISTRY_URL`                | var    | `VITE_REGISTRY_URL`                | `https://addresses.staging.zk.money`                                                                                   |
 | `WEB_WALLET_ACCOUNT_SERVICE_URL`         | var    | `VITE_ACCOUNT_SERVICE_URL`         | `https://account.staging.zk.money`                                                                                     |
