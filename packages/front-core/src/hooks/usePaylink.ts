@@ -530,7 +530,7 @@ export const usePaylink = () => {
       setCurrentQueueId(queueId)
 
       try {
-        // Single-asset (BOLD): resolve token for the synth row from assets.
+        // Single-asset: resolve token for the synth row from assets.
         // Falls back to a minimal placeholder if assets aren't loaded yet
         // (the row's token field is presentation-layer; the cancel/terminalize
         // routing only needs the row to exist).

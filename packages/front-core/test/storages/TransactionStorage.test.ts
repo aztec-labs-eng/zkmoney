@@ -948,7 +948,7 @@ describe("TransactionStorage", () => {
       senderL2Address: "0xaliceL2",
       to: "self",
       token: sampleToken({
-        name: "Obsidion BOLD",
+        name: "Obsidion DAI",
         symbol: "DAI",
         decimals: 6,
         address: "0xtokencontract",

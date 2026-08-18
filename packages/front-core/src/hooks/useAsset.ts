@@ -373,7 +373,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   //
   // Subscribe to TransactionStorage updates, diff the set of
   // non-pending tx keys against the previous snapshot, and fire a
-  // scoped BOLD `loadAssets` whenever a new tx terminalizes (success
+  // scoped wallet-token `loadAssets` whenever a new tx terminalizes (success
   // or failed). Covers both send-side and receive-side paths because
   // either writes a terminal row to TransactionStorage. Debounced so
   // race terminalizations (which write both the original and the
@@ -481,7 +481,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   // so the transactions-side subscription above never fires for them. The
   // L2 burn confirms at phase `l2_mined`; everything after `submitting`
   // means the balance-changing on-chain effect has landed (or will land
-  // imminently). Fire a scoped BOLD `loadAssets` whenever a withdrawal
+  // imminently). Fire a scoped wallet-token `loadAssets` whenever a withdrawal
   // record transitions out of `submitting` for the first time. Reuses the
   // same `refreshDebounceRef` so a withdrawal terminal landing close to a
   // token-tx terminal collapses into one refresh.
@@ -788,7 +788,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
 
     // 3. Legacy persisted rows (written when the display symbol was "USDC")
-    // map to the BOLD asset entry.
+    // map to the wallet asset entry.
     const nameLower = token.name.toLowerCase()
     if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
       return assetConstants.DAI

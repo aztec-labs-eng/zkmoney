@@ -8,8 +8,8 @@ import {
 import type { Asset } from "../../src/types/tokens"
 
 const asset = (over: Partial<Asset>): Asset => ({
-  name: "BOLD",
-  symbol: "BOLD",
+  name: "DAI",
+  symbol: "DAI",
   address: "0xaaa",
   decimals: 18,
   balance: 0,
@@ -18,7 +18,7 @@ const asset = (over: Partial<Asset>): Asset => ({
   price: 1,
   change: 0,
   changeAmount: 0,
-  logo: "bold.png",
+  logo: "dai.png",
   ...over,
 })
 
