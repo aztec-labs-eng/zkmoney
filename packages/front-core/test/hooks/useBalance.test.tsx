@@ -25,11 +25,6 @@ const asset = (over: Partial<Asset>): Asset => ({
   ...over,
 })
 
-/** Stands in for a TokenService whose address may not have resolved yet. */
-const tokenService = (address: string | null) => ({
-  tokenAddressOrNull: address ? { toString: () => address } : null,
-})
-
 function render(ctx: Record<string, unknown>) {
   assetContext.value = ctx
   return renderHook(() => useBalance()).result.current
@@ -43,10 +38,10 @@ describe("useBalance", () => {
     const result = render({
       assets: [stale, live],
       liveAssetsLoaded: true,
-      tokenService: tokenService("0xlive"),
+      activeTokenAddress: "0xlive",
     })
 
-    expect(result.boldBalance).toBe("12.00")
+    expect(result.walletBalance).toBe("12.00")
     expect(result.balanceKnown).toBe(true)
   })
 
@@ -59,10 +54,10 @@ describe("useBalance", () => {
         asset({ address: "0xlive", balance: 12 }),
       ],
       liveAssetsLoaded: false,
-      tokenService: tokenService(null),
+      activeTokenAddress: null,
     })
 
-    expect(result.boldAsset).toBeNull()
+    expect(result.walletAsset).toBeNull()
     expect(result.balanceKnown).toBe(false)
     expect(result.assetsLoaded).toBe(false)
   })
@@ -73,11 +68,11 @@ describe("useBalance", () => {
     const result = render({
       assets: [],
       liveAssetsLoaded: true,
-      tokenService: tokenService("0xlive"),
+      activeTokenAddress: "0xlive",
     })
 
-    expect(result.boldAsset).toBeNull()
-    expect(result.boldBalance).toBe("0.00")
+    expect(result.walletAsset).toBeNull()
+    expect(result.walletBalance).toBe("0.00")
     expect(result.balanceKnown).toBe(true)
   })
 
@@ -85,18 +80,19 @@ describe("useBalance", () => {
     const result = render({
       assets: [asset({ address: "0xlive", balance: 7 })],
       liveAssetsLoaded: false,
-      tokenService: tokenService(null),
+      activeTokenAddress: null,
     })
 
-    expect(result.boldBalance).toBe("7.00")
+    expect(result.walletBalance).toBe("7.00")
     expect(result.balanceKnown).toBe(true)
     // Still not a live figure — overspend gating must keep distrusting it.
     expect(result.assetsLoaded).toBe(false)
   })
 
-  it("does not throw when the token service has no address yet", () => {
-    expect(() =>
-      render({ assets: null, liveAssetsLoaded: false, tokenService: tokenService(null) }),
-    ).not.toThrow()
+  it("reports nothing known on a fresh install with no cache", () => {
+    const result = render({ assets: null, liveAssetsLoaded: false, activeTokenAddress: null })
+
+    expect(result.walletAsset).toBeNull()
+    expect(result.balanceKnown).toBe(false)
   })
 })

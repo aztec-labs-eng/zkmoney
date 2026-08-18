@@ -23,7 +23,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
-  const { boldAsset } = useBalance()
+  const { walletAsset } = useBalance()
   const { loadAssets } = useAssetContext()
   const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
@@ -90,15 +90,15 @@ export default function SettingsScreen() {
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
         address: tokenAddress?.toString() ?? "not found",
-        symbol: boldAsset?.symbol ?? "—",
-        decimals: boldAsset?.decimals ?? 0,
-        balance: boldAsset?.balance?.toString() ?? "—",
+        symbol: walletAsset?.symbol ?? "—",
+        decimals: walletAsset?.decimals ?? 0,
+        balance: walletAsset?.balance?.toString() ?? "—",
         fpcAddress: fpcAddr?.toString() ?? "not found",
       })
     } catch (e) {
       logger.warn("[Settings] Token debug fetch failed:", e)
     }
-  }, [boldAsset])
+  }, [walletAsset])
 
   const handleRefreshBalance = useCallback(async () => {
     if (refreshingBalance) return

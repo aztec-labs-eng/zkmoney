@@ -176,8 +176,7 @@ export function SendFundsLinkNative({
     refundPaylink: refundDirectPaylink,
     paylinkService: directPaylinkService,
   } = directHook
-  const { assets, tokenService } = useAssetContext()
-  const activeTokenAddress = tokenService?.tokenAddressOrNull?.toString() ?? null
+  const { assets, activeTokenAddress } = useAssetContext()
   const currentWalletIdentity = useCurrentWalletIdentity()
   const senderName = currentWalletIdentity.name
   const senderHandle = currentWalletIdentity.handle
@@ -651,8 +650,8 @@ export function SendFundsLinkNative({
       const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
       const expirySecondsOverride = isTestExpiry ? PAYLINK_TEST_EXPIRY_SECONDS : undefined
 
-      const boldAsset = selectWalletAsset(assets, activeTokenAddress)
-      if (!boldAsset) {
+      const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+      if (!walletAsset) {
         logger.log("[SendFundsLink] ERROR: BOLD not found in assets")
         setErrorMessage("BOLD token not found")
         setLinkStep("amount")
@@ -752,7 +751,7 @@ export function SendFundsLinkNative({
           amount,
           expirationDays,
           validationValue,
-          boldAsset,
+          walletAsset,
           lazyOpts,
           expirySecondsOverride,
         )
@@ -761,7 +760,7 @@ export function SendFundsLinkNative({
           { queueId, operationId },
           amount,
           expirationDays,
-          boldAsset,
+          walletAsset,
           lazyOpts,
           expirySecondsOverride,
         )

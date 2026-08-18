@@ -103,11 +103,11 @@ interface AddOutgoingArgs {
  */
 function buildParkedProveInputsCandidate(args: {
   flowContact: SelectedContact | null
-  boldAsset: any
+  walletAsset: any
   enteredAmount: string
 }): ParkedProveInputs | null {
-  const { flowContact, boldAsset, enteredAmount } = args
-  if (!flowContact || !boldAsset) return null
+  const { flowContact, walletAsset, enteredAmount } = args
+  if (!flowContact || !walletAsset) return null
   const recipient = flowContact.address
   if (!recipient) return null
   const numericAmount = Number(enteredAmount)
@@ -116,14 +116,14 @@ function buildParkedProveInputsCandidate(args: {
   // values; here we have the SDK-friendly string form. The wallet only calls
   // `.toString()` on the address — it never inspects the runtime class —
   // so a type assertion is safe. Tests use the same shape.
-  const decimals = boldAsset?.decimals ?? TOKEN_DECIMALS
+  const decimals = walletAsset?.decimals ?? TOKEN_DECIMALS
   const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
   type SendInputs = Extract<ParkedProveInputs, { kind: "send" }>
   return {
     kind: "send",
     recipient: recipient as unknown as SendInputs["recipient"],
     amount: amountUnits,
-    assetAddress: boldAsset.address as unknown as SendInputs["assetAddress"],
+    assetAddress: walletAsset.address as unknown as SendInputs["assetAddress"],
     feeMethodKind: "zkapp-attest",
   }
 }
@@ -159,7 +159,7 @@ function safeIsRaceInPrep(txHash: string): boolean {
 // drift.
 interface UsePaymentFlowArgs {
   obsidionAccount: { getAddress: () => unknown } | null | undefined
-  boldAsset: any
+  walletAsset: any
   assetsLoaded: boolean
   tokenService: any
   sendToken: (
@@ -259,7 +259,7 @@ interface UsePaymentFlowArgs {
  */
 export function usePaymentFlow({
   obsidionAccount,
-  boldAsset,
+  walletAsset,
   assetsLoaded,
   tokenService,
   sendToken,
@@ -917,7 +917,7 @@ export function usePaymentFlow({
         })
 
         // BOLD identity from constants + the token service's address — the
-        // loaded `boldAsset` is null for zero-balance accounts and until the
+        // loaded `walletAsset` is null for zero-balance accounts and until the
         // first balance fetch lands, and the send must not depend on it.
         const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
         // `tokenAddress` is a throwing getter while the address is unset (a
@@ -1467,8 +1467,8 @@ export function usePaymentFlow({
   // same logic without TDZ-referencing this memo.
   const candidateInputs = useMemo<ParkedProveInputs | null>(() => {
     if (!wallet) return null
-    return buildParkedProveInputsCandidate({ flowContact, boldAsset, enteredAmount })
-  }, [wallet, flowContact, boldAsset, enteredAmount])
+    return buildParkedProveInputsCandidate({ flowContact, walletAsset, enteredAmount })
+  }, [wallet, flowContact, walletAsset, enteredAmount])
 
   const isParkedMatch = useMemo<boolean>(() => {
     if (!wallet || !candidateInputs) return false
@@ -1557,14 +1557,14 @@ export function usePaymentFlow({
   // ─── Derived ─────────────────────────────────────────────────────────────
 
   const balance = useMemo(() => {
-    const bal = (boldAsset as any)?.balance
+    const bal = (walletAsset as any)?.balance
     if (typeof bal === "number") return bal
     if (typeof bal === "string") {
       const n = parseFloat(bal)
       return Number.isFinite(n) ? n : 0
     }
     return 0
-  }, [boldAsset])
+  }, [walletAsset])
 
   const successCopy = useMemo(() => {
     if (flowMode === "request") {
@@ -1651,8 +1651,8 @@ export function usePaymentFlow({
     mode: flowMode,
     step: flowStep,
     balance,
-    // Assets-fetch completion, not `!!boldAsset`: a genuine $0 account never
-    // has a boldAsset (zero balances are filtered out) but must still see the
+    // Assets-fetch completion, not `!!walletAsset`: a genuine $0 account never
+    // has a walletAsset (zero balances are filtered out) but must still see the
     // insufficient-funds message instead of a silently disabled CTA.
     balanceLoaded: assetsLoaded,
     errorMessage: flowError,

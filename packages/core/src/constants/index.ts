@@ -239,17 +239,7 @@ export function tokenDecimalsForNetwork(network: Network): number {
   return decimals
 }
 
-/**
- * The wallet's single token identity. Every display symbol, asset-table key and metadata
- * constant derives from this rather than repeating the literal.
- *
- * L2 surfaces show USD, so this reaches the screen only on L1-related surfaces (deposit
- * cards, withdrawal destinations). It is a display identity, never a `ContractName` —
- * `assertedToken` is the contract, and it does not move when the ticker does.
- *
- * Records written under a previous ticker are not resolved: the wallet is pre-release, so
- * a stale row simply renders its old symbol until the install is cleared.
- */
+/** Display symbol for the wallet's single asset. Never a `ContractName` — that is `assertedToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
 // ── Local config ─────────────────────────────────────────────────────

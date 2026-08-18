@@ -80,6 +80,13 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
+  // Read through a nullable accessor: `tokenAddress` throws before the address
+  // resolves, and optional chaining does not guard a throwing getter.
+  const activeTokenAddress = useMemo(
+    () => tokenService?.tokenAddressOrNull?.toString() ?? null,
+    [tokenService],
+  )
+
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [assetsLoading, setAssetsLoading] = useState(false)
 
@@ -866,6 +873,8 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
+    /** The live token contract address, or null before it resolves. */
+    activeTokenAddress,
     /**
      * Connected TEE signer or `undefined` while loading / on connect
      * failure. Consumers that need to drive TEE-signed flows from a

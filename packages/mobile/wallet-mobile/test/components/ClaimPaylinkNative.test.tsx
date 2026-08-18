@@ -125,7 +125,7 @@ vi.mock("@obsidion/front-core", () => ({
     assets?.find((a) => a.symbol === "DAI") ?? null,
   useAssetContext: () => ({
     assets: [{ symbol: "DAI", decimals: 6, address: "0xTOKEN", price: 1 }],
-    tokenService: { tokenAddressOrNull: { toString: () => "0xTOKEN" } },
+    activeTokenAddress: "0xTOKEN",
   }),
   useAztecContext: () => ({
     obsidionWallet: { requestLocalCancel: mocks.requestLocalCancel },

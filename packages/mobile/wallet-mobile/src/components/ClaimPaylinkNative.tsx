@@ -109,8 +109,7 @@ export function ClaimPaylinkNative({
 
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
-  const { assets, tokenService } = useAssetContext()
-  const activeTokenAddress = tokenService?.tokenAddressOrNull?.toString() ?? null
+  const { assets, activeTokenAddress } = useAssetContext()
   const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
   const { oidcKeyRegistryService } = useOidcKeyRegistryContext()
@@ -445,8 +444,8 @@ export function ClaimPaylinkNative({
 
   const formatAmount = useCallback(
     (amount: bigint): string => {
-      const boldAsset = selectWalletAsset(assets, activeTokenAddress)
-      const decimals = boldAsset?.decimals ?? TOKEN_DECIMALS
+      const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+      const decimals = walletAsset?.decimals ?? TOKEN_DECIMALS
       const divisor = BigInt(10 ** decimals)
       const whole = amount / divisor
       const frac = amount % divisor

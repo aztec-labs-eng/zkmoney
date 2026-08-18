@@ -36,7 +36,7 @@ export function HomeScreen() {
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  const { boldBalance, boldAsset, balanceKnown } = useBalance()
+  const { walletBalance, walletAsset, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState<"send" | "request" | null>(null)
   const [pastedLink, setPastedLink] = useState("")
@@ -92,7 +92,7 @@ export function HomeScreen() {
                 color: "transparent",
               }}
             >
-              {hideBal ? "$••••••" : usdBalance(boldBalance)}
+              {hideBal ? "$••••••" : usdBalance(walletBalance)}
             </span>
           )}
           <GlassCircleButton
@@ -102,9 +102,9 @@ export function HomeScreen() {
             <Icon name={hideBal ? "eye-off" : "eye"} size={16} color="#fff" />
           </GlassCircleButton>
         </div>
-        {boldAsset && (
+        {walletAsset && (
           <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            {boldAsset.symbol}
+            {walletAsset.symbol}
           </span>
         )}
       </div>
