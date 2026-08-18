@@ -93,6 +93,10 @@ describe("GET /api/rewards", () => {
     ])
     expect(body.totalPoints).toBe(250)
     expect(body.queuePosition).toBe(1)
+
+    // The running total on the user row tracks the same sum.
+    const row = backend.db.database.prepare('SELECT points FROM "user"').get() as { points: number }
+    expect(row.points).toBe(250)
   })
 })
 
@@ -113,6 +117,35 @@ describe("queuePosition", () => {
     expect(await queuePosition(db, "tie-a")).toBe(3)
     expect(await queuePosition(db, "tie-b")).toBe(4)
     expect(await queuePosition(db, "nobody")).toBeNull()
+  })
+
+  it("passes one sign-up slot per QUEUE_SPREAD_FACTOR net points, ties to the earlier sign-up", async () => {
+    const { backend } = await signedInBackend()
+    const db = { kind: "sqlite" as const, database: backend.db.database }
+    const insertUser = backend.db.database.prepare(
+      `INSERT INTO "user" ("id", "name", "sign_in_identifier", "email_verified", "created_at", "updated_at")
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    )
+    // The OAuth user signed up first (rank 1, score 100); these follow at scores 200/300/400.
+    insertUser.run("q-1", "Q One", "q1@x.invalid", "2099-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z")
+    insertUser.run("q-2", "Q Two", "q2@x.invalid", "2099-01-02T00:00:00.000Z", "2099-01-02T00:00:00.000Z")
+    insertUser.run("q-3", "Q Three", "q3@x.invalid", "2099-01-03T00:00:00.000Z", "2099-01-03T00:00:00.000Z")
+    const setPoints = backend.db.database.prepare('UPDATE "user" SET points = ? WHERE id = ?')
+
+    // 150 points drops q-3's score to 250: past q-2 (300), not past q-1 (200).
+    setPoints.run(150, "q-3")
+    expect(await queuePosition(db, "q-3")).toBe(3)
+    expect(await queuePosition(db, "q-2")).toBe(4)
+
+    // Exactly 100 points ties q-1's score; the earlier sign-up keeps the spot.
+    setPoints.run(100, "q-2")
+    expect(await queuePosition(db, "q-1")).toBe(2)
+    expect(await queuePosition(db, "q-2")).toBe(3)
+
+    // One more point passes it.
+    setPoints.run(101, "q-2")
+    expect(await queuePosition(db, "q-2")).toBe(2)
+    expect(await queuePosition(db, "q-1")).toBe(3)
   })
 })
 
@@ -159,6 +192,11 @@ describe("awardReward invite-signup dedupe", () => {
     const actions = await listRewardActions(db, "inviter")
     expect(actions.map((a) => a.typeId)).toEqual(["invite-signup", "invite-signup"])
     expect(totalPoints(actions)).toBe(500)
+    // Two recorded awards bumped the running total; the deduped repeat did not.
+    const points = (userId: string) =>
+      (backend.db.database.prepare('SELECT points FROM "user" WHERE id = ?').get(userId) as { points: number }).points
+    expect(points("inviter")).toBe(500)
+    expect(points("friend-1")).toBe(0)
     // The invited users' identities never leave the server (dedupe stays DB-side).
     for (const action of actions) {
       expect(action).not.toHaveProperty("invitedUserId")

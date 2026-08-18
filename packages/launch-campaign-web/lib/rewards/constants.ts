@@ -29,6 +29,10 @@ export const REWARD_ACTION_TYPES: RewardActionType[] = [
 
 export const REWARD_ACTION_TYPE_IDS = REWARD_ACTION_TYPES.map((t) => t.id)
 
+/** Queue score points-per-signup-slot: a user's score is their sign-up rank times this, minus
+ * their reward points, ranked ascending. Every this-many net points earned passes one person. */
+export const QUEUE_SPREAD_FACTOR = 100
+
 /** Actions the client may self-report via POST /api/actions/:action. The rest are awarded
  * server-side (proof verification, signup attribution, contact-email save, push subscription
  * upload). */

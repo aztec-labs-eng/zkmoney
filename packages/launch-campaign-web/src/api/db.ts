@@ -15,7 +15,7 @@ if (net.getDefaultAutoSelectFamilyAttemptTimeout() < 2000) {
 }
 
 export type Db =
-  | { kind: "postgres"; pool: pg.Pool }
+  | { kind: "postgres"; pool: pg.Pool; inTransaction?: boolean }
   | { kind: "sqlite"; database: DatabaseSync }
 
 /** Neon databases get the serverless driver (WebSocket transport, suited to
@@ -89,7 +89,9 @@ export async function dbGet<T>(db: Db, sql: string, params: SqlParam[] = []): Pr
  * one. Postgres pins a dedicated connection (a pool's statements would interleave with other
  * requests); the PoolClient cast is safe because the helpers above only call `pool.query`.
  * SQLite uses a savepoint, which works standalone and nests inside any transaction an adapter
- * (better-auth) may already hold on the shared connection.
+ * (better-auth) may already hold on the shared connection. Nested calls on a Postgres handle
+ * that is already a transaction (`inTransaction`) use a savepoint too — its `pool` is really the
+ * pinned PoolClient, so grabbing a second connection would escape the outer transaction.
  */
 export async function dbTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   if (db.kind === "sqlite") {
@@ -103,8 +105,19 @@ export async function dbTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Prom
       throw error
     }
   }
+  if (db.inTransaction) {
+    await db.pool.query("savepoint db_transaction")
+    try {
+      const result = await fn(db)
+      await db.pool.query("release savepoint db_transaction")
+      return result
+    } catch (error) {
+      await db.pool.query("rollback to savepoint db_transaction").catch(() => {})
+      throw error
+    }
+  }
   const client = await db.pool.connect()
-  const tx: Db = { kind: "postgres", pool: client as unknown as pg.Pool }
+  const tx: Db = { kind: "postgres", pool: client as unknown as pg.Pool, inTransaction: true }
   try {
     await client.query("begin")
     const result = await fn(tx)

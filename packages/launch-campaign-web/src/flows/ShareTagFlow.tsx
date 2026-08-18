@@ -40,7 +40,7 @@ export function ShareTagFlow() {
           <p className="lcw-result__caption">▲ Moved up the queue!</p>
           <img className="lcw-result__badge" src={badgeSuccess} alt="" />
           <h2>You&rsquo;re getting closer to access!</h2>
-          <p>Every friend who joins using your link moves you up one spot.</p>
+          <p>Every friend who joins using your link moves you up the queue.</p>
           <GlassPill onClick={closeFlow}>
             Back to dashboard
             <span aria-hidden> →</span>
