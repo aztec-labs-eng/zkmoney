@@ -2,15 +2,15 @@
 
 Day-to-day operation and one-time bring-up of the staging launch campaign (AWS account 482881544723, profile `zkmoney-staging`). The concrete ids below are current as of August 2026; if a resource gets recreated, recover them from `./iac/scripts/tf.sh staging launch-campaign output` (`bastion_instance_id`, `rds_address`, `rds_master_secret_arn`).
 
-Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1); the `pnpm` helpers default `AWS_PROFILE` to `zkmoney-staging` on their own.
+Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1). The AWS-touching `pnpm` helpers refuse to run without an explicit `AWS_PROFILE`, so ambient credentials can never target the wrong account.
 
 ## Day-to-day
 
 CI does all of this on every push to `next` that touches the campaign paths (`deploy-launch-campaign.yml`; needs the `AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING` repo secret pointed at the `ci_deploy_role_arn` output). The manual equivalents, from `packages/launch-campaign-web`:
 
-- **Backend code**: `pnpm deploy:backend staging` builds both bundles, updates both Lambdas, and runs the migrations. `pnpm db:migrate:aws staging` reruns migrations alone.
+- **Backend code**: `AWS_PROFILE=zkmoney-staging pnpm deploy:backend staging` builds both bundles, updates both Lambdas, and runs the migrations. `AWS_PROFILE=zkmoney-staging pnpm db:migrate:aws staging` reruns migrations alone.
 - **Front end**: `pnpm deploy:staging` pulls the staging env, builds, deploys `--prebuilt --target=staging`, and aliases the deployment to launch.staging.zk.money.
-- **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills the API and push-worker secrets and recycles both Lambdas).
+- **Secrets**: edit `.env.secrets.staging`, then `AWS_PROFILE=zkmoney-staging pnpm secrets:push staging` (fills the API and push-worker secrets and recycles both Lambdas).
 - **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`.
 - **API logs**: `AWS_PROFILE=zkmoney-staging aws logs tail /aws/lambda/launch-campaign-api-staging --since 15m --follow`
 - **Ad-hoc psql**: the bastion tunnel from bring-up step 5 serves any later psql against `127.0.0.1:15432`.
@@ -110,8 +110,8 @@ echo "DATABASE_URL=postgres://campaign_app:$APP_PW@launch-campaign-staging.cn8kq
 One-time Vercel setup first: the staging custom environment needs `CAMPAIGN_API_ORIGIN=https://api.launch.staging.zk.money`, `BASIC_AUTH_USER`/`BASIC_AUTH_PASS`, and `VITE_ENABLE_DEV_TOOLS=true` (`vercel env ls staging` to check). Then, from `packages/launch-campaign-web`:
 
 ```sh
-pnpm secrets:push staging
-pnpm db:migrate:aws staging
+AWS_PROFILE=zkmoney-staging pnpm secrets:push staging
+AWS_PROFILE=zkmoney-staging pnpm db:migrate:aws staging
 pnpm deploy:staging
 ```
 

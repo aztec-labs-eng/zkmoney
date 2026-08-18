@@ -83,7 +83,7 @@ SQL
 
 # 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
 #    any deploy that ships new migration files). From packages/launch-campaign-web:
-pnpm db:migrate:aws <env>
+AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
 
 The same tunnel serves any later ad-hoc psql (step 0, then connect to `127.0.0.1:15432` as either role). `sslmode=require` and not `verify-full` because through the tunnel the hostname is `127.0.0.1`, which the RDS certificate can't match.

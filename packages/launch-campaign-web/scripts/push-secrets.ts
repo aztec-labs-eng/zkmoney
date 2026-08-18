@@ -1,9 +1,10 @@
 // Push the deployed secrets from a local dotenv file, then recycle the Lambdas so warm
 // environments stop serving the old values. Two secrets are covered: the API's
 // (launch-campaign-api-<env>, the whole file minus local-only keys) and the push worker's
-// (launch-campaign-push-<env>, just the delivery subset). Non-interactive; credentials come
-// from the ambient chain, AWS_PROFILE defaults to zkmoney-<env>:
-//   pnpm secrets:push dev
+// (launch-campaign-push-<env>, just the delivery subset). Non-interactive; refuses to run
+// without an explicit AWS_PROFILE (or injected env credentials), so ambient defaults can never
+// write another account's secrets:
+//   AWS_PROFILE=zkmoney-dev pnpm secrets:push dev
 // The file defaults to .env.secrets.<env> (gitignored). Keep it separate from the local-dev
 // .env: the deployed secret differs (https BETTER_AUTH_URL, Postgres DATABASE_URL, no local-only
 // keys). Passing a file explicitly works too: pnpm secrets:push dev .env
@@ -32,7 +33,10 @@ if (!["dev", "staging", "prod"].includes(env)) {
   console.error(`Usage: pnpm secrets:push <dev|staging|prod> [dotenv-file]`)
   process.exit(1)
 }
-process.env.AWS_PROFILE ??= `zkmoney-${env}`
+if (!process.env.AWS_PROFILE && !process.env.AWS_ACCESS_KEY_ID) {
+  console.error(`AWS_PROFILE is not set. Run: AWS_PROFILE=zkmoney-${env} pnpm secrets:push ${env}`)
+  process.exit(1)
+}
 
 const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))

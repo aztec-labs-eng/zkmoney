@@ -266,7 +266,7 @@ dotenv file and recycle the Lambda in one step), point the API domain's CNAME at
 Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
 
 ```shell
-pnpm deploy:backend <dev|staging|prod>   # AWS_PROFILE defaults to zkmoney-<env>
+AWS_PROFILE=zkmoney-<env> pnpm deploy:backend <dev|staging|prod>
 ```
 
 the local equivalent of CI's `deploy-backend-<env>` job (staging deploys automatically on pushes

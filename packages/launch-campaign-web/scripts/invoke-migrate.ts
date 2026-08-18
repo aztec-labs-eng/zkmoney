@@ -1,7 +1,7 @@
 // Run the deployed migrate invoke task (src/api/aws/db-admin.ts) on an environment's API Lambda:
 // applies the checked-in Postgres migrations with the DATABASE_URL from the campaign secret.
-// Credentials come from the ambient chain; AWS_PROFILE defaults to zkmoney-<env>.
-//   pnpm db:migrate:aws staging
+// Refuses to run without an explicit AWS_PROFILE (or injected env credentials).
+//   AWS_PROFILE=zkmoney-staging pnpm db:migrate:aws staging
 
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda"
 
@@ -10,7 +10,10 @@ if (!env || !["dev", "staging", "prod"].includes(env)) {
   console.error("Usage: pnpm db:migrate:aws <dev|staging|prod>")
   process.exit(1)
 }
-process.env.AWS_PROFILE ??= `zkmoney-${env}`
+if (!process.env.AWS_PROFILE && !process.env.AWS_ACCESS_KEY_ID) {
+  console.error(`AWS_PROFILE is not set. Run: AWS_PROFILE=zkmoney-${env} pnpm db:migrate:aws ${env}`)
+  process.exit(1)
+}
 
 const functionName = `launch-campaign-api-${env}`
 const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "eu-west-2" })
