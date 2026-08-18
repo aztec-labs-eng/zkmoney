@@ -537,7 +537,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [fpcAddress, user, broadcaster],
+      additionalScopes: [user],
       fee: claimFpcSponsoredFee(common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
