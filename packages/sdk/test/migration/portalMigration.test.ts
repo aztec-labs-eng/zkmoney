@@ -68,7 +68,7 @@ import {
 } from "../../src/index.js"
 import type { DepositSpendMetadataResolver } from "../../src/oxide/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { sendEmptyTxs, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
   initializePortalAndRegisterTeeForAssertedToken,
@@ -392,8 +392,10 @@ describe("same-rollup portal migration: portal A → portal B", () => {
       })
 
       // Finalization stand-in: production leaves this to oxide's relayer; the sandbox has none,
-      // so the test submits `withdrawPublished` itself, retrying until the burn's checkpoint
-      // proves. This is the only L1 signing in the flow — the service itself never signs.
+      // so the test submits `withdrawPublished` itself. Local-network checkpoints are proven
+      // synchronously; retrying every error by mining empty transactions would hide permanent
+      // witness/decoding failures as fake finality waits. This is the only L1 signing in the flow
+      // — the service itself never signs.
       const finalizeStandIn = async ({ burnTxHash }: { burnTxHash: string }): Promise<void> => {
         const finalizeCtx = {
           portal: stackA.l1Deployment.portal,
@@ -401,20 +403,11 @@ describe("same-rollup portal migration: portal A → portal B", () => {
           signer: teeSignerA,
           l2Token: tokenA.address,
         }
-        const standInDeadline = Date.now() + STEP_TIMEOUT
-        for (;;) {
-          try {
-            await withdrawPublished(
-              finalizeCtx,
-              { txHash: TxHash.fromString(burnTxHash), withdrawalIndex: 0 },
-              { waitForReceipt: true },
-            )
-            return
-          } catch (err) {
-            if (Date.now() >= standInDeadline) throw err
-            await sendEmptyTxs(wallet, holder, 1, sponsoredFeePaymentMethod)
-          }
-        }
+        await withdrawPublished(
+          finalizeCtx,
+          { txHash: TxHash.fromString(burnTxHash), withdrawalIndex: 0 },
+          { waitForReceipt: true },
+        )
       }
 
       // Relayer stand-in: production broadcasts via proof + ClaimFPC and oxide's relayer sweeps;
