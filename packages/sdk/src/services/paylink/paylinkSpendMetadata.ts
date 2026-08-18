@@ -1,12 +1,7 @@
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import {
-  buildPaylinkCompleteAddress,
-  derivePaylinkTaggingSecretKey,
-  type PaylinkKeyMaterial,
-} from "./paylinkKeys.js"
+import { deriveMasterFallbackSecretKey, deriveMasterNullifierHidingSecretKey } from "@aztec/stdlib/keys"
+import { buildPaylinkCompleteAddress, type PaylinkKeyMaterial } from "./paylinkKeys.js"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
@@ -27,10 +22,9 @@ import type {
  *                        note to its creation event. Overrides
  *                        `nullified.creationTxHash` (which may be `TxHash.zero()`
  *                        if the paylink contract hasn't synced the note yet).
- * @param paylinkKeys - Reconstructed key material. The link-only claim path has
- *                      `secret` + the tagging public key (no tagging secret); the
- *                      creator's refund path additionally carries the tagging
- *                      secret, which is what the escape door needs.
+ * @param paylinkKeys - Reconstructed key material. Both the nullifier-hiding key and
+ *                      the escape door's fallback key come from `secret`, so every
+ *                      path can build complete metadata.
  */
 export function makePaylinkSpendMetadataResolver(
   paylinkInstance: ContractInstanceWithAddress,
@@ -75,13 +69,10 @@ async function buildPaylinkSpendMetadata(input: {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
     masterNullifierHidingKey: deriveMasterNullifierHidingSecretKey(input.paylinkKeys.secretKey),
-    // The real tagging secret key on the creator/refund path (which carries the
-    // tagging secret), zero on the link-only claim path (a recipient holds just
-    // the tagging PUBLIC key). The TEE claim/refund spend ignores this field
-    // (it authorizes via nhk_m); it is the real key only for the creator-only
-    // escape-door path, so it's never fabricated from `secret`.
-    masterTaggingSecretKey: input.paylinkKeys.taggingSecret
-      ? derivePaylinkTaggingSecretKey(input.paylinkKeys.taggingSecret)
-      : GrumpkinScalar.ZERO,
+    // Second authorization factor for the creator-only escape-door refund, which the
+    // circuit verifies under the paylink's fbpk_m. Unlike the tagging key, fbsk_m is a
+    // pure function of the link's `secret`, so every path can derive it. The TEE
+    // claim/refund spend ignores this field — it authorizes via nhk_m alone.
+    masterFallbackSecretKey: deriveMasterFallbackSecretKey(input.paylinkKeys.secretKey),
   }
 }

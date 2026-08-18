@@ -889,7 +889,6 @@ function mergeRegistryFallback(params: {
   registry[params.contractVersion].assertedToken = registry[params.contractVersion]
     .assertedToken || {
     address: { testnet: "", mainnet: "", sandbox: "" },
-    artifactHash: "",
   }
   registry[params.contractVersion].assertedToken.address = {
     ...(registry[params.contractVersion].assertedToken.address || {}),
