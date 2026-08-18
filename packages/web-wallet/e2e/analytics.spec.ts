@@ -50,7 +50,7 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
   // no re-prompt — and by the time the landing re-renders, any wrongly fired
   // request would have been intercepted above.
   await page.reload()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await expect(share).toBeHidden()
   expect(attempts).toEqual([])
 })
