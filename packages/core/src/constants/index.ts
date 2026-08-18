@@ -523,7 +523,7 @@ export const GENERATIONS = [
     nodeUrl: "https://v5.testnet.rpc.aztec-labs.com",
     // Staging v5 band's portal. Verified against the manifest before pinning, per the v4 entry's
     // note: POOL() == current.pool and UNDERLYING() == shared.token.
-    portalAddress: "0x967EB6b1aA64D6d969734B6e7c1F57bAe38645D7",
+    portalAddress: "0xc24b4B7d2fAD35D88306B72a0ed4c71D3c36e974",
     erc20Address: "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     // Deploy sha of the staging v5 oxide cut (drift-WARN comparator when v5 is the active band).
     expectedGitSha: "e2a2d064a7ec671aa4134f9bfe800ee9e49cfc1e",
