@@ -17,9 +17,14 @@ vi.mock("@obsidion/front-core", async () => {
   const { depositAmounts } = await import(
     "../../../../../front-core/src/core/services/deposits/depositAmounts"
   )
+  const { WITHDRAWAL_STEPS, withdrawalStepIndex } = await import(
+    "../../../../../front-core/src/core/services/bridge/withdrawalSteps"
+  )
   return {
     isWithdrawalDelayed: () => delayFlags.delayed,
     depositAmounts,
+    WITHDRAWAL_STEPS,
+    withdrawalStepIndex,
   }
 })
 

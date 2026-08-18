@@ -61,7 +61,7 @@ function depositArgs(overrides: Record<string, unknown> = {}) {
     messageSecret: new Fr(1n),
     l2Recipient: { toString: () => "0xl2recipient" } as any,
     l2RecipientAddressPreimage: { fake: "preimage" } as any,
-    l2RecipientMasterTaggingSecretKey: { fake: "tsk" } as any,
+    l2RecipientMasterFallbackSecretKey: { fake: "tsk" } as any,
     messageLeafIndex: 9n,
     inboxSiblingPath: [new Fr(7n), new Fr(8n)],
     ...overrides,
@@ -98,7 +98,7 @@ describe("MigrationService.exitUnprocessedDeposit", () => {
         messageSecret: args.messageSecret,
         l2Recipient: args.l2Recipient,
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         messageLeafIndex: 9n,
       }),
     )

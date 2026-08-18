@@ -162,7 +162,7 @@ export interface DepositRefundInputs {
   sharedSecretSalt: Fr
   l2Recipient: AztecAddress
   l2RecipientAddressPreimage: CompleteAddress
-  l2RecipientMasterTaggingSecretKey: GrumpkinScalar
+  l2RecipientMasterFallbackSecretKey: GrumpkinScalar
   l2RecipientMasterNullifierHidingKey: GrumpkinScalar
   messageLeafIndex: bigint
   advanceChain?: () => Promise<void>
@@ -332,7 +332,7 @@ export class MigrationService {
     const { proof, finalization } = await frozenDepositApi.buildFrozenDepositRefundProof(
       portal as any,
       {
-        node,
+        chain: node,
         signer: teeSigner,
         l2Token: token.address,
         archive,
@@ -343,7 +343,7 @@ export class MigrationService {
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageKey: args.messageKey,
         messageLeafIndex: args.messageLeafIndex,
@@ -525,7 +525,7 @@ export class MigrationService {
     const { proof, finalization } = await unprocessedDepositApi.buildUnprocessedDepositRefundProof(
       portal as any,
       {
-        node,
+        chain: node,
         signer: teeSigner,
         l2Token: this.params.token.address,
         frozenArchive: archive,
@@ -536,7 +536,7 @@ export class MigrationService {
         sharedSecretSalt: args.sharedSecretSalt,
         l2Recipient: args.l2Recipient,
         l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-        l2RecipientMasterTaggingSecretKey: args.l2RecipientMasterTaggingSecretKey,
+        l2RecipientMasterFallbackSecretKey: args.l2RecipientMasterFallbackSecretKey,
         l2RecipientMasterNullifierHidingKey: args.l2RecipientMasterNullifierHidingKey,
         messageLeafIndex: args.messageLeafIndex,
       },
@@ -683,7 +683,7 @@ export class MigrationService {
     const request = await buildProcessRefundFrozenNotesRequest(
       {
         portal: this.exit.portal as never,
-        node: this.params.node,
+        chain: this.params.node,
         signer: this.exit.teeSigner,
         l2Token: this.params.token.address,
       },

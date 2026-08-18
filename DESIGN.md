@@ -3,7 +3,7 @@
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a
 small fleet of Express services and oxide-provided L1 contracts.
 
-- **Aztec SDK:** `v5.1.0`
+- **Aztec SDK:** `v5.2.0` — the tag `vendor/oxide` pins, mirrored exactly (§5.5)
 - **Default network:** testnet (`v4.testnet.rpc.aztec-labs.com`)
 - **Repo layout:** strict layered monorepo, six on-tree layers
   (`core → contracts → sdk → front-core → wallet-mobile`) plus backend services. The former
@@ -905,6 +905,8 @@ derived, non-terminal **`delayed`** presentation ("taking longer than usual", of
 again" re-poll — never a false-failure notification). This makes the path **trustless in liveness**:
 because finalization is driven by the public burn log against a permissionless Pool, the withdrawal
 completes whenever ANY processor runs — ours or a third party's — and the client only observes it.
+
+**Phase ladder in the UI.** The phases are user-visible on both clients, off one front-core table (`WITHDRAWAL_STEPS` + `withdrawalStepIndex`, `core/services/bridge/withdrawalSteps.ts`) so the rung labels and the phase that advances them can't drift apart. Mobile renders it as the tx-detail step list (`platform/bridge/txDetail.ts`); web renders it in `WithdrawalDetailModal` — opened from the activity row, held by `localId` so the ladder keeps advancing while the sheet is open — over the shared `StageProgress` list, with the derived `delayed` line and its "Check again" re-poll beneath. The ladder shows only while the record is in flight; terminal rows drop it for the burn / release transaction rows. `failed` has no rung of its own and parks inside the ladder — the record keeps no marker of how far it got.
 
 _Retired bespoke path (pre-revival, for reference): the withdrawal was symmetric to deposits but in
 reverse, gated by a `_teeSignature` seam on the L1 portal (passed as `"0x"`, so a future TEE
@@ -3235,7 +3237,14 @@ read out of `packages/backend/package.json`'s `@aztec/aztec.js`) selects both th
 `~/.aztec/versions/<v>/bin` toolchain and the builder copy in the pnpm store. The builder needs the
 store path because it is nobody's direct dependency (it arrives under `@aztec/pxe`), so there is no
 hoisted copy to resolve; a hardcoded version there survives a `pnpm bump` as a stale glob that
-resolves to nothing and fails the bring-up. **The embedded anvil gets its own port.**
+resolves to nothing and fails the bring-up. The lookup matches the version EXACTLY, by testing the
+two pnpm layouts (bare, and peer-suffixed) rather than globbing a trailing `*`: the store keeps
+prerelease siblings of the same release, and `5.2.0-nightly.<date>` sorts BEFORE `5.2.0_<peerhash>`
+(`-` < `_`), so a loose glob taking the first hit links the NIGHTLY builder while reporting the
+pinned version — the silent half of the same failure. Test candidates rather than passing both to
+`ls`, too: a literal path that does not exist is not removed the way an unmatched glob is, so `ls`
+exits non-zero over it and `set -e` plus `pipefail` kills the bring-up on what looks like a
+compile failure. **The embedded anvil gets its own port.**
 `aztec start --local-network` always spawns a bare anvil of its own (`aztec.sh`), and
 `--l1-rpc-urls` redirects only the node, not that spawn. Left on 8545 it races the P256-enabled
 anvil the script started: on linux it merely fails to bind, but on macOS a `127.0.0.1` bind wins
@@ -3557,7 +3566,7 @@ Postgres on the standard port. CI brings these up sequentially in `ci-sandbox.ym
 | `ci.yml` | push (main/alpha/next), PR (incl. `ready_for_review`) | **The only required status check.** A `detect` job resolves the PR's (or pushed commit's) changed-file list into domain flags via the GitHub API — the domain table itself lives in `.github/scripts/detect-domains.mjs`, which also runs as a CLI (`git diff --name-only origin/next... | node .github/scripts/detect-domains.mjs`) to check what a diff would trigger before pushing. It conditionally calls each suite below as a `workflow_call` sub-workflow (plus one inline job: `desktop-checks`, the `desktop`-flagged fast pass over `packages/web-wallet-desktop` — `npm ci --workspaces=false` with the Electron binary download skipped, syntax check, and the electron-free smoke test; installer builds stay on release-web-wallet-desktop.yml's tag/dispatch cadence), and a sentinel `gate` job `needs:` all of them with `if: always()`. Branch protection requires `ci / gate` and never an individual job name — GitHub resolves a skipped `needs` as passed, so a docs-only PR reports green with every suite skipped, and no matrix-interpolated job name has to be pinned. `gate` checks `detect`'s own result too: an errored `detect` skips every suite, which would otherwise read as green on a run that tested nothing. `detect` fails open — an edit under `scripts/` or `patches/`, a root manifest/lockfile change, or a diff past the changed-files page budget sets every flag except `mobile`, which keeps a narrower catch-all of its own (`ci-bb-rn.yml` plus the bb-rn helper scripts) because macos-15 minutes are the scarcest runner resource in the repo. `.github/**` is deliberately outside that list: a workflow or CI-script edit lands in nearly every PR of the CI stack and would otherwise book the full suite each time. The cost is that a CI-only PR exercises nothing — a change to a suite's own workflow has to be proven by a PR that also touches that suite's sources, or by `workflow_dispatch`. Documentation — `**/*.md`, `**/*.mdx`, and everything under the top-level `docs/` vault — is dropped before flags are computed, so a docs PR runs nothing but `detect` and `gate`. That exclusion cannot be a `paths-ignore` on the workflow: a filtered-out workflow never reports `ci / gate`, and branch protection then strands the required check at "Expected" and blocks the merge. Push events resolve the full `before...after` compare range rather than the tip commit — `next` permits rebase merges, which push N commits. The suites it calls carry no `pull_request`/`push` trigger of their own; a second trigger there would double every run. |
 | `ci-unit.yml` | via `ci.yml` (`app`/`sdk`/`mobile` flags) | Merged `ci-backend.yml` + `ci-core.yml` + `ci-mobile.yml` into one matrix — four suites over a single setup definition instead of three near-identical workflow files, three pnpm-store cache entries, and three sets of setup minutes. `address-registry` + `config-service` + `zkmoney-api` (former `ci-backend.yml`): matrix. `core-isolation` (former `ci-core.yml`): runs `scripts/verify-core-isolation.mjs` — walks compiled `dist/` and fails if `@obsidion/core` resolves into SDK/contracts or `@aztec/*/dest` runtime code. This is the structural guard on the layering rule. `mobile-wallet (vitest)` (former `ci-mobile.yml`): builds `@obsidion/core`, runs Vitest in `wallet-mobile`. Per-suite matrix flags (`needs_oxide`, `needs_foundry`, `build_core`, `build_oxide`, `run_mobile_install`) gate the setup steps each suite actually needs. |
 | `ci-drift-guards.yml` | via `ci.yml` (`drift_vk` and `drift_paylink` flags, passed as `workflow_call` inputs so each guard runs only for its own sources); daily schedule (the oxide-manifest job only); dispatch | Merged `ci-app-attest-vk-drift.yml` + `ci-paylink-freshness.yml` — both are drift guards over committed artifacts and constants, and both need the same Aztec toolchain, so combining them removes a redundant Aztec install. `vk-drift`: regenerates the circuit + VK and runs `git diff --exit-code` on `packages/core/src/constants/index.ts` and `packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json`. Catches the "fresh VK against stale bytecode" class of silent on-chain reverts in the FPC's recursive verifier. 30-min timeout because `Barretenberg.new({}).getVerificationKey` has wedged before. `paylink-drift` runs without compiling in CI. No paylink address is baked into bytecode: the token, OIDC registry, and zkJWT vkey hash are per-deposit note bindings. Default mode runs **Check C** (class ids recomputed from locally built artifacts == `EXPECTED_PAYLINK_CLASS_IDS`; it skips when no paylink artifacts exist and fails when only some exist) and **Check D** (`ZKJWT_VKEY_HASH` == the plain-Poseidon2 hash of the committed zkJWT vk and `ZKJWT_VK_BASE64` == those exact vk bytes). To fix Check C or D, run `pnpm run:deploy:testnet --version <version> --recompilePaylinks` from `packages/backend`. The `oxide-manifest-drift` job runs **Check B** on the daily schedule and on manual dispatch (registry `assertedToken` testnet address == the pinned live Oxide manifest's `l2Token`). Check B failures do not block pull requests or pushes. To fix Check B, run `pnpm sync` from `packages/backend/address-registry` and commit the updated registry. Do not recompile paylinks. |
-| `ci-bb-rn.yml` | via `ci.yml` (`mobile` flag); `workflow_dispatch` | macos-15. Asserts all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves `BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log + console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate** between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished frameworks (`BBRN.xcframework` + the per-generation `BBRN_v4`/`BBRN_v5` built by `build-generations.sh`) are cached as one unit under an exact-input key (hash of all tracked `native/Rust/**` + `native/Rust-v5/**` sources + the build scripts + barretenberg tag + Xcode version, with **no** `restore-keys`: any input change rebuilds from source, so a stale framework is never served, and the Rust toolchain/cargo-cache/build steps are skipped on a hit); and the simulator boot is kicked off in the background right after Xcode selection so it overlaps the builds (a `bootstatus` gate before install/launch preserves ordering). |
+| `ci-bb-rn.yml` | via `ci.yml` (`mobile` flag); `workflow_dispatch` | macos-15. Asserts all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves `BARRETENBERG_VERSION` from `Nargo.toml`, reducing a `-nightly.<date>` tag to its base release because barretenberg is fetched as a GitHub **release asset** and only stable tags publish one (the two carry an identical `barretenberg/` tree; `bbrn-resolve-bb-version.sh` and the mobile `build.sh` fallback both apply it); builds bb-rn.js TS + Rust slice for sim-arm64; boots iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log + console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate** between TS/WASM and iOS Rust. Two wall-clock optimizations: the finished frameworks (`BBRN.xcframework` + the per-generation `BBRN_v4`/`BBRN_v5` built by `build-generations.sh`) are cached as one unit under an exact-input key (hash of all tracked `native/Rust/**` + `native/Rust-v5/**` sources + the build scripts + barretenberg tag + Xcode version, with **no** `restore-keys`: any input change rebuilds from source, so a stale framework is never served, and the Rust toolchain/cargo-cache/build steps are skipped on a hit); and the simulator boot is kicked off in the background right after Xcode selection so it overlaps the builds (a `bootstatus` gate before install/launch preserves ordering). |
 | `ci-postgres.yml` | via `ci.yml` (`backend`/`sdk` flags) | One job: `account-service` (typecheck + store/unit vitest on a throwaway Docker Postgres, then the local-anvil e2e). The e2e starts `anvil --odyssey` for the EIP-7951 P-256 precompile at 0x100 and asserts the precompile is live before running — foundry is pinned (`foundry-toolchain` `version`) to a release that still ships `--odyssey` (later foundry removed it, which silently skipped the e2e green). |
 | `ci-sandbox.yml` | via `ci.yml` (`sdk`/`contracts`/`wallet`/`backend` flags — `backend` because `fpc-helpers` runs `packages/backend`'s unit and FPC suites) | `build-contracts` compiles Noir once, caches its own build for skip, and uploads `target/` as a run-scoped artifact; the six consumers each `needs: build-contracts` and fan out in parallel, downloading that artifact — `build-contracts` → {`contracts-unit`, `sdk-tests` (sandbox; sub-tests: alpha_account, OIDC key registry, token, paylink variants), `fpc-helpers` (the backend `test/fpc/` FPC deploy-helper suite via `pnpm test:fpc`, plus two sandbox-free steps that live here because they need this runner's artifacts + built sdk: the backend `pnpm test:unit` for the ClaimFPC config fingerprint, and the sdk `feePaymentMethod/` suite for the gas inventory — the derivation canary and the declared-limits arithmetic, which no sandbox run can catch since sandbox fees sit ~200,000x under testnet's), `front-core`, `web-wallet` (builds the front-core chain, then typechecks + Vitest-tests the browser wallet; no sandbox), `web-wallet-e2e` (brings up the full local stack via the shared `scripts/dev-env/sandbox-up.sh` (`pnpm sandbox:up` from `packages/web-wallet/`) — anvil+P256, `aztec start --local-network`, vendored-oxide compile, oxide/obsidion/ClaimFPC deploys, backend services + mock TEE, run with `--no-ticker` (the block ticker's ~72s/block warps race the chain clock ~9× wall speed and drift it past UTC midnight, tripping the App-Attest FPC day-freshness check of §2.2.2; these specs self-drive any blocks they need) — then runs the Playwright e2e (`onboarding`, `paylink`, `smoke`) against a `vite preview` prod build with Playwright's own bundled Chromium, cached in `~/.cache/ms-playwright`; in-browser proving is **off** via `VITE_PROVER_ENABLED=false` — the sandbox sequencer accepts unproven txs, so the flow runs in seconds, and real WASM proving is exercised locally, not per-PR)}. `sdk-tests` is a 4-shard matrix: the seven vitest invocations keep their exact commands, env, and services (each shard runs its own sandbox), but are distributed across parallel runners balanced by measured duration, so the job's wall time is the slowest group rather than the sum of all seven. The sdk claim-FPC suites (`test/fpc/`: NameClaim sponsorship, AssertedToken TEE paylink, and the SIPA self-broadcast suite, which witnesses the `sipa_user_resolution` circuit through noir_js and proves via bb.js) run in the `fpc-helpers` job instead — its runner has the same sandbox + sdk build, and it otherwise runs a single suite. The `fpc/` run includes the ClaimFPC Merkle-policy benchmark (`claimFpcBench.test.ts`: per-circuit gates via `profileTx`, metered DA/L2 gas, mined fee, per batch shape); the job publishes its markdown table to the run's step summary and uploads a `claim-fpc-benchmark` artifact only when the run actually rewrote `packages/sdk/benchmark/claim-fpc-merkle/` — the results are committed, so presence alone would let a skipped benchmark republish the committed table as a fresh measurement. `packages/sdk/benchmark/claim-fpc-baseline/` holds the pre-Merkle numbers the current results are diffed against. The `fpc/` run also includes the transfer-flow benchmark (`transferBench.test.ts`: the web wallet's simple L2 send — the ClaimFPC-sponsored TEE-attested transfer in its steady-state `sponsor` and folded first-send `subscribe_with_name_claim` shapes, plus a plain TestToken transfer isolating the asserted-note + `publish_da` cost; because those shapes are staged, the bench simulates and runs the finalizer itself and profiles the FINALIZED payload — capsules, `publish_da` and all — where a naive `profileTx` of the builder's payload would only see the preparatory sim shape). Same publish-if-rewritten mechanics into `packages/sdk/benchmark/transfer-flow/` and a `transfer-flow-benchmark` artifact. In `sdk-tests` and `fpc-helpers` the sandbox launches in the background and readiness is gated after install + SDK build, overlapping its warm-up with work that does not need it. |
 | `codex-pr-review.yml`        | PR carrying the `codex-review` label (opened/synchronize/reopened/ready_for_review/edited-base/labeled; skips drafts, fork PRs and Dependabot) | Advisory automated PR review, opt-in per PR via the `codex-review` label and split into two jobs so the model never holds write access: a read-only `review` job (`contents: read` + `pull-requests: read`) checks out the PR merge ref (falling back to the head ref), collects findings already posted by earlier runs (GraphQL review threads filtered to first comments authored by github-actions carrying the severity badge, including resolved threads, merged with the machine-readable `codex-findings-v1` record each published review embeds so summary-only findings are covered too; deduped by path + normalized title, size-capped, and degrading to an empty list on any failure rather than blocking the review), and runs `openai/codex-action` (pinned by SHA, `sandbox: read-only`, `drop-sudo`; `OPENAI_API_KEY` is a repository Actions secret) with a repo-specific prompt covering funds/privacy/fee-sponsoring-abuse priorities, Noir constraint safety, amount arithmetic and the layering import rule, returning findings as strict JSON; the prior findings are embedded in the prompt with an instruction to compare by substance and not re-report the same underlying issue (resolved or not), so re-reviews after new commits only surface genuinely new issues. A separate `publish` job (no OpenAI secret, `pull-requests: write`) parses that JSON, drops any finding whose path + normalized title exactly matches a previously posted finding as a safety net behind the prompt-level dedup, and posts one grouped review with inline comments plus the hidden `codex-findings-v1` record, rendering unparseable or unanchorable findings in the summary body so a malformed response can't read as a clean review; when everything was already reported, the summary says "no new issues" with the prior count rather than claiming a clean review. Per-PR concurrency cancels superseded runs; `allow-bot-users: claude[bot]` lets Claude-authored PRs be reviewed. Advisory only, never a merge gate.                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -3673,7 +3682,8 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 ```jsonc
 {
   "0.1.0": {
-    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" }, "artifactHash": "0x…" },
+    "adminAccount":     { "address": { "testnet": "0x…", "mainnet": "0x…" },
+                          "artifactHashByNetwork": { "testnet": "0x…", "mainnet": "0x…" } },
     "sponsorFPC":       { … },
     "obsidionFPC":      { … },
     "oidcKeyRegistry":  { … },
@@ -3685,14 +3695,20 @@ contract addresses. Schema (per version key, e.g. `"0.1.0"`):
 }
 ```
 
-`artifactHash` is a determinism check — the compiled artifact has to hash to the same value the
-registry recorded, or the deployer refuses. A deploy stamps two things: the flat `artifactHash`,
-which carries whichever network deployed last and is the shape already-released clients read, and
-`artifactHashByNetwork[network]`. Both the deploy-time drift check and `ContractService` prefer this
-network's entry and fall back to the flat hash on records without one, so a second network's deploy
-can no longer make the first look current. Only a real deploy stamps either — a skip has no evidence
-the live instance came from the current artifact, and a record that arrives without a hash stays
-drift-blind until a forced redeploy. Backend services read from `address-registry:8082` on boot and
+`artifactHashByNetwork` is a determinism check — the compiled artifact has to hash to the same value
+the registry recorded, or the deployer refuses. A hash describes a DEPLOYMENT, not a contract, so it
+is scoped per network exactly like `address`, `configHash` and `policyManifest`, and
+`artifactHashByNetwork[network]` is the only form: the deploy-time drift check, `ContractService`,
+and the wallet's patch-bump prompt all read this network's entry and nothing else. There is
+deliberately NO flat `artifactHash` companion — do not reintroduce one. Such a field can only carry
+whichever network deployed last, which records that *someone* deployed the current artifact rather
+than that this network did, so honoring it lets another chain's deployment vouch for this one and
+SKIPS a redeploy the artifact actually needs. A record without this network's stamp is therefore no
+evidence and reads as drift, which is the safe direction: a legacy record published before the
+scoped field redeploys once and earns its own stamp. Only a real deploy stamps it — a skip is no
+evidence the live instance came from the current artifact. Records still carrying the retired flat
+key are ignored, not migrated; which network its value belonged to is unknowable after the fact,
+and that unknowability is why it was removed. Backend services read from `address-registry:8082` on boot and
 resolve contracts by network + name.
 
 The top-level version key doubles as the per-generation selector: each generation resolves the slot
@@ -3750,6 +3766,21 @@ its recovery tx pays through `sponsorFPC`'s `fee_entrypoint_private`, which is n
 The Aztec SDK version is the centralized pinned value: every package references it, and `Nargo.toml`
 for every Noir contract pins the same tag.
 
+**That value is dictated by `vendor/oxide`, not chosen independently.** We track whatever Aztec tag the oxide pin carries — currently `v5.2.0`. This is a lockstep constraint, not a preference: both layers reject a near-miss, so the two sides cross together or not at all.
+
+- **Noir.** Crate identity is derived from the git tag string, not from content. Our contracts import `oxide_lib` and `oxide_token_contract`, so if our `Nargo.toml` tag differs from oxide's by even a suffix, the compiler sees two distinct `aztec` crates and rejects every crossing value — `Expected type AztecAddress, found type AztecAddress`.
+- **TypeScript.** `AztecAddress`, `Fr`, and `Capsule` carry a private `_branding` field, so two copies of `@aztec/stdlib` in the pnpm graph are nominally incompatible. Our code hands capsules and addresses to `@oxide/oxide-client`, so a version skew there fails at the boundary (`teeOperation.ts`) — and would be an `instanceof` hazard at runtime even if it compiled.
+
+Both failure modes were observed while oxide sat on `v5.2.0-nightly.20260814` and this tree tried to pin released `v5.2.0` — the `noir-projects/` trees of those two tags are byte-identical and it still failed on both counts. So an Aztec bump is never a local edit: it is a `vendor/oxide` bump that happens to carry one, and any Aztec version in the tree that disagrees with the pin's is a bug, not a rounding difference.
+
+Crossing from that nightly to stable `v5.2.0` moved no contract: their `noir-projects/` diff was tag-only, so every class id, the zkJWT vk, and the ClaimFPC address pins came back byte-identical. A version-only Aztec bump is expected to leave every snapshot untouched; one that moves a class id means something other than the version changed with it.
+
+**What the nargo `1.0.0-beta.25` toolchain cost.** Three consequences outlive the bump itself:
+
+- **`string_search` is vendored** (`packages/contracts/contracts/libs/string_search/`, Apache-2.0). The nargo `1.0.0-beta.25` that ships with the `v5.2.0` toolchain removed `as_slice()` on fixed-size arrays, which the released `noir_string_search` `v0.3.3` still calls, so `zkJWT` could not compile against it. Upstream fixed it on `main` but has cut no release since, and nargo git dependencies accept only a `tag` — not a `rev` — so there was nothing taggable to point at. The copy sits at `deef7410`; retire it for a normal git dependency once upstream tags a release containing `6fcc547`. Its sources feed the zkJWT verifying key, so editing them moves `ZKJWT_VKEY_HASH`, `ZKJWT_VK_BASE64`, and `PaylinkEmail`'s class id (Checks C/D).
+- **Artifact globals gained a level.** An `#[abi(...)]` global is now `{ name, value: { fields } }` rather than `{ fields }`. Readers must go through `.value` — this is shipped code, not just tests: `claimFpcGas.ts` reads ClaimFPC's declared gas this way, and a stale accessor throws the "rebuild the contracts" error rather than degrading quietly.
+- **A circuit failure is only a WARNING.** `build_contracts.sh` continues past a failed non-SSoT circuit compile, so a broken circuit surfaces far downstream as a missing artifact (`zkJWT.json` → the web-wallet typecheck) rather than at the build. A local `src/artifacts/target/` can also hold a passing artifact from an earlier toolchain and mask the failure entirely; the honest check is a clean `aztec-nargo compile` in the circuit directory, or CI, which starts empty.
+
 `pnpm bump` (in root `package.json`):
 
 ```
@@ -3760,13 +3791,25 @@ pnpm update-versions && pnpm install && pnpm build-contracts
   sed-rewrites:
   - every `Nargo.toml` `tag = 'aztec-packages-vX'` → vY,
   - every `package.json` `"@aztec/*": "X"` → vY,
-  - skipping `packages/mobile/*` (mobile is bumped separately because of the forks).
+  - skipping `packages/mobile/*` (mobile is bumped separately because of the forks), `vendor/`
+    (the submodule carries its own pin and moves by gitlink), and `.claude/` (live git worktrees,
+    which the unscoped `find .` would otherwise rewrite on unrelated branches).
 - `pnpm install` re-locks.
 - `pnpm build-contracts` recompiles all Noir + regenerates artifacts + re-runs codegen so TS
   bindings match.
 
-`AZTEC_VERSION` is also pinned as an env var in each CI workflow that needs the Aztec CLI installed
-(`ci-sandbox.yml`, `ci-postgres.yml`, `ci-drift-guards.yml`, `ci-reorg-e2e.yml`).
+The two seds differ in strictness: the `package.json` one matches a quoted `"vX"` exactly, but the
+`Nargo.toml` one is an unanchored substring replace. With a suffixed tag in play, `--oldVersion
+v5.2.0` would rewrite the `v5.2.0` inside `v5.2.0-nightly.20260814` and corrupt every tag. Pass the
+full current tag as `--oldVersion`, and when only the npm pins need to move, edit the `package.json`
+files without re-running the Nargo pass.
+
+`AZTEC_VERSION` is also pinned as an env var in every CI workflow that installs the Aztec CLI —
+`ci-sandbox.yml`, `ci-postgres.yml`, `ci-drift-guards.yml`, `ci-reorg-e2e.yml`,
+`deploy-contracts-staging.yml`, `deploy-backend-staging.yml`, `deploy-web-wallet.yml`,
+`release-web-wallet-desktop.yml`, `add-oidc-aud-staging.yml` — and all nine must move together with
+the pins above, since the drift guards diff committed artifacts against a fresh compile.
+`deploy-backend-prod.yml` is deliberately excluded: it stays on the v4 generation (`4.3.0`).
 
 **`vendor/oxide` pin.** The oxide submodule (`vendor/oxide`, remote `aztec-labs-eng/oxide`) is
 pinned to an explicit commit, not a moving branch: the vendored Noir/Solidity contract sources must
@@ -3806,11 +3849,25 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin (`f5ddda36`) is the deploy sha of oxide's live staging/testnet v5 cut, and
-`GENERATIONS[v5].expectedGitSha` matches it, so the drift WARN is silent and the class-id sentinels'
-on-chain leg (`VERIFY_ONCHAIN_CLASS_ID=1`) passes for both the token and the broadcaster — the pin's
-artifacts and the deployed bytecode are confirmed identical, not merely assumed. The pin bump and the
-sha sync landed in one change here rather than the usual two steps, because the roll was imminent.
+The current pin is `ded0b354` (oxide `main` tip), and `GENERATIONS[v5].expectedGitSha` moved with it
+in the same change rather than in the usual two steps, because the deploy of that cut is imminent.
+Until oxide actually rolls it, the sha runs *ahead* of the live manifest, so the boot-time drift WARN
+fires against the deployed staging/testnet v5 band and the class-id sentinels' on-chain leg
+(`VERIFY_ONCHAIN_CLASS_ID=1`) mismatches for the token — the pin's lineage changed
+`oxide_token_contract` Noir, moving its class id off the currently-deployed bytecode. Both are
+expected and non-blocking, and both go quiet once the deploy lands. Only the v5 entry moves: the two
+v4 shas (`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay
+put.
+
+This pin's lineage carried the Aztec `v5.2.0` bump (§5.5) alongside the usual contract drift. Two
+oxide API changes crossed into our tree with it: oxide moved the refund second-authorization factor
+from the master tagging key to the master fallback key (`SpendMetadata.masterTaggingSecretKey` →
+`masterFallbackSecretKey`), and the client's L1/L2 context now takes a `ChainDataSource` (`node` →
+`chain`) so a static snapshot can stand in for a live node. `OxideAccount` additionally gained
+ERC-1271 (`isValidSignature`, delegating to the UserOp path's `_rawSignatureValidation`): additive to
+the ABI we consume, but it changes the implementation bytecode, and accounts are ERC-1167 clones —
+already-deployed accounts are unaffected, while a counterfactual address computed against the prior
+implementation and not yet deployed resolves elsewhere.
 
 That roll was a **per-version upgrade, not a full redeploy** — the opposite shape from its
 predecessor, and the distinction is what sizes the cutover. Only `versions.v5.current` moved

@@ -39,6 +39,7 @@ import { rowTimestamp, shortAddr } from "../format"
 import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
+import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -57,9 +58,11 @@ const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefin
 function WithdrawalRow({
   record,
   onCheckAgain,
+  onOpen,
 }: {
   record: WithdrawalRecord
   onCheckAgain: (l2TxHash: string) => void
+  onOpen: () => void
 }) {
   const delayed = isWithdrawalDelayed(record)
   const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
@@ -73,6 +76,8 @@ function WithdrawalRow({
       amount={`-${record.amount} ${record.tokenSymbol}`}
       statusLabel={statusLabel}
       avatarIcon="wallet"
+      onClick={onOpen}
+      ariaLabel="Open withdrawal details"
       actions={
         delayed && record.l2TxHash
           ? [{ title: "Check again", onClick: () => onCheckAgain(record.l2TxHash!) }]
@@ -207,6 +212,9 @@ export function useActivityEntries(): ActivityEntriesState {
   const [requestsHydrated, setRequestsHydrated] = useState(false)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  // Held by id, not by value: the tracker advances the record while the sheet is
+  // open and the ladder has to follow it.
+  const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
 
@@ -291,6 +299,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
 
+  const withdrawalDetail =
+    items.find(
+      (item): item is Extract<ActivityItem, { kind: "bridge.withdrawal" }> =>
+        item.kind === "bridge.withdrawal" && item.record.localId === withdrawalDetailId,
+    )?.record ?? null
+
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       ts: row.timestampMs,
@@ -370,6 +384,7 @@ export function useActivityEntries(): ActivityEntriesState {
                 key={item.record.localId}
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
+                onOpen={() => setWithdrawalDetailId(item.record.localId)}
               />
             ),
           },
@@ -407,6 +422,13 @@ export function useActivityEntries(): ActivityEntriesState {
     detailModals: (
       <>
         {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {withdrawalDetail && (
+          <WithdrawalDetailModal
+            record={withdrawalDetail}
+            onClose={() => setWithdrawalDetailId(null)}
+            onCheckAgain={(hash) => void checkAgain(hash)}
+          />
+        )}
         {depositDetail && (
           <DepositDetailModal record={depositDetail} onClose={() => setDepositDetail(null)} />
         )}
