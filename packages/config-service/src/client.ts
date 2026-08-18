@@ -34,7 +34,16 @@ export interface FetchProfileOptions {
   now?: () => Date
   /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
-  /** The advisory oxide-entry pin check runs on every fetch; `false` disables it. */
+  /**
+   * Gate for the advisory oxide-entry pin check, which fetches a URL the DOCUMENT names — I/O that
+   * must never happen for a document the caller is about to reject. It therefore runs only when
+   * the identity the caller expects matches what the document declares: `expectedProfileId` (and
+   * `expectedNetwork`, when given) must equal the document's own values. A caller with no identity
+   * expectation — one for which the URL itself is the intent — vouches with
+   * `oxideEntryPinCheck: true`; `false` disables the check outright.
+   */
+  expectedProfileId?: string
+  expectedNetwork?: string
   oxideEntryPinCheck?: boolean
 }
 
@@ -148,8 +157,19 @@ export async function fetchConfigProfile(
   }
 
   // Fire-and-forget: the advisory must add no boot latency and no failure mode, so it is
-  // deliberately not awaited. checkOxideEntryPin never rejects.
-  if (options.oxideEntryPinCheck !== false) void checkOxideEntryPin(profile, fetchImpl)
+  // deliberately not awaited (checkOxideEntryPin never rejects). Gated on the caller's identity
+  // expectation matching the document — see FetchProfileOptions.
+  const identityMatches =
+    (options.expectedProfileId === undefined || options.expectedProfileId === profile.profileId) &&
+    (options.expectedNetwork === undefined || options.expectedNetwork === profile.network)
+  const identityKnown = options.expectedProfileId !== undefined
+  if (
+    options.oxideEntryPinCheck !== false &&
+    identityMatches &&
+    (identityKnown || options.oxideEntryPinCheck === true)
+  ) {
+    void checkOxideEntryPin(profile, fetchImpl)
+  }
 
   return profile
 }
@@ -163,18 +183,30 @@ export async function fetchConfigProfile(
  * is silence rather than noise. Checks the version `current` names — the advisory is about the
  * live world, not about a consumer's explicit pin.
  */
+/** Short: this is a probe, not a dependency. Aborting also settles the socket a hung connection
+ *  would otherwise hold, which in a short-lived CLI is the difference between exiting and hanging. */
+const ADVISORY_TIMEOUT_MS = 5_000
+
 export async function checkOxideEntryPin(
   profile: ConfigProfile,
   fetchImpl: typeof fetch = fetch,
   warn: (message: string) => void = console.warn,
 ): Promise<void> {
+  const controller = new AbortController()
+  const expiry = setTimeout(() => controller.abort(), ADVISORY_TIMEOUT_MS)
+  // In Node an armed timer holds the event loop open; the advisory must never be the last thing
+  // keeping a finished process alive. Browsers return a number, hence the guard.
+  ;(expiry as { unref?: () => void }).unref?.()
   try {
     const oxide = profile.versions[profile.current]?.oxide
     if (!oxide) return
     const recorded = oxide.expectedEntryTimestamp
     // The epoch instant is the not-yet-recorded sentinel.
     if (Date.parse(recorded) === 0) return
-    const response = await fetchImpl(oxide.manifestUrl, { headers: { accept: "application/json" } })
+    const response = await fetchImpl(oxide.manifestUrl, {
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    })
     if (!response.ok) return
     const manifest = (await response.json()) as {
       versions?: Record<string, { current?: { timestamp?: unknown } }>
@@ -190,6 +222,8 @@ export async function checkOxideEntryPin(
     }
   } catch {
     // Advisory: never surface a failure of the check itself.
+  } finally {
+    clearTimeout(expiry)
   }
 }
 

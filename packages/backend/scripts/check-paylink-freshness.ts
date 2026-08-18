@@ -59,6 +59,11 @@ export class DriftError extends Error {}
 /** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
 const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
+/** Mirrors the schema's pin grammar: zone-explicit (a zoneless string parses differently per
+ *  machine timezone — the sentinel must not depend on where CI runs) and at most millisecond
+ *  precision, which is all the instant comparison can distinguish. */
+const ISO_INSTANT_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/
+
 const ENTRY_PIN_FIX =
   "Compare the live entry's content against the deployment this build was validated for. A\n" +
   "  content-identical republish: record the live timestamp as the version's\n" +
@@ -250,10 +255,10 @@ export function checkOxideEntryTimestamp(args: {
   }
   // The script reads raw JSON, so a hand-edited value can be malformed — and malformed input is
   // its own loud failure, never a comparison input (the assertHexAddress rule).
-  if (Number.isNaN(Date.parse(expected))) {
+  if (!ISO_INSTANT_MS.test(expected)) {
     throw new DriftError(
-      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is not a parseable ` +
-        `instant (got ${JSON.stringify(expected)})`,
+      `staging profile versions["${args.liveId}"].oxide.expectedEntryTimestamp is not a ` +
+        `zone-explicit ISO instant (got ${JSON.stringify(expected)})`,
     )
   }
   if (isEntryTimestampSentinel(expected)) {
