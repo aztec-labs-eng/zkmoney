@@ -7,15 +7,15 @@
 name: Add OIDC aud (staging)
 
 env:
-  AZTEC_VERSION: 5.1.0
+  AZTEC_VERSION: 5.2.0
 
 on:
   workflow_dispatch:
     inputs:
       aud:
         description:
-          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app
-          type — iOS, Web — is its own client and needs its own entry)"
+          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app type —
+          iOS, Web — is its own client and needs its own entry)"
         required: true
         type: string
 
@@ -106,6 +106,8 @@ jobs:
             /obsidion/staging/common/ FPC_PASSWORD
             # Without this the script resolves the WRONG tier's OidcKeyRegistry.
             /obsidion/staging/common/ ADDRESS_REGISTRY_URL
+          OPTIONAL_PARAMS: |
+            /obsidion/staging/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
 
       - name: Add aud

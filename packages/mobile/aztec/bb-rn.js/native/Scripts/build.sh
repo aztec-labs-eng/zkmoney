@@ -70,6 +70,9 @@ if [ -z "$BARRETENBERG_VERSION" ]; then
   NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/alpha/alpha_account/Nargo.toml"
   if [ -f "$NARGO_TOML" ]; then
     BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
+    # Only stable tags publish the barretenberg release asset; a nightly tag 404s. Its base
+    # release carries an identical `barretenberg/` tree, so reduce to that.
+    BARRETENBERG_VERSION="${BARRETENBERG_VERSION%%-nightly.*}"
   fi
   if [ -z "$BARRETENBERG_VERSION" ]; then
     echo "❌ Error: BARRETENBERG_VERSION not set and could not be read from Nargo.toml"

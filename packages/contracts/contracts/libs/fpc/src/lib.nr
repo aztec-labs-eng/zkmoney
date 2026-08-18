@@ -78,12 +78,6 @@ pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64)
     );
 }
 
-/// Epoch day key (`timestamp / 86400`, ClaimFPC SIPA broadcast).
-pub fn assert_fresh_epoch_day(context: &mut PrivateContext, day: u32) {
-    let anchor_day = (context.get_anchor_block_header().timestamp() / SECONDS_IN_DAY) as u32;
-    assert_fresh_day_window(context, day == anchor_day, day == anchor_day + 1, day + 1 == anchor_day);
-}
-
 /// Verify an App Attest approval.
 ///
 /// The derived Grumpkin key signs Poseidon2(date, tx_index, tpk_m_hash) per-tx.

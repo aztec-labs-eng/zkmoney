@@ -214,8 +214,8 @@ export class IntraRollupMigrationService {
     /** Self-resolution nonce. Default: random (collisions negligible; see `randomSipaNonce`). */
     nonce?: number
     /**
-     * Publish the derived SIPA so the relayer learns it exists — in production the client's
-     * resolution proof + ClaimFPC `broadcast_sipa_with_proof` (the receive flow's publish leg).
+     * Publish the derived SIPA so the relayer learns it exists — in production the receive
+     * flow's ClaimFPC-sponsored `SIPABroadcaster.broadcast_sipa`.
      * Runs before the burn; the service then WAITS for the relayer's sweep rather than sweeping
      * itself. Required because a self-derived SIPA is invisible to the relayer by construction —
      * an unbroadcast one leaves the withdrawal stranded at the SIPA (tests inject their relayer
@@ -247,7 +247,7 @@ export class IntraRollupMigrationService {
 
     // Self-resolve the deployment-B SIPA — the same helper as the receive flow's deposit
     // addresses, so the address is standard-shaped: derived message secret, derived recovery
-    // key, and the resweepable flag the self-broadcast circuit commits to. Its baked-in args
+    // key, and the resweepable flag self-broadcast commits to. Its baked-in args
     // commit to B's pool, so funds arriving there can only enter portal B.
     const block = await node.getBlock("latest" as never)
     if (!block) throw new Error("IntraRollupMigrationService: no L2 block — is the node running?")

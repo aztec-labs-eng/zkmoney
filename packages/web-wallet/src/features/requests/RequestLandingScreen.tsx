@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { createPublicClient, formatUnits, type Address, type PublicClient } from "viem"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createNode } from "@obsidion/sdk"
 import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import {
   AuroraBackground,
@@ -42,8 +42,10 @@ const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
 }
 
 async function fetchRollupAddress(): Promise<string> {
-  const { rollupAddress } = await createAztecNodeClient(
-    getConfig().nodeUrl,
+  const config = getConfig()
+  const { rollupAddress } = await createNode(
+    config.nodeUrl,
+    config.nodeApiKey,
   ).getL1ContractAddresses()
   return rollupAddress.toString()
 }

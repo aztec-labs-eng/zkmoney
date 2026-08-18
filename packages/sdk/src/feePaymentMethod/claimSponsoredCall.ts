@@ -79,15 +79,6 @@ export interface ClaimFpcConfig {
   implementation_address: Fr
   /** Sponsored-tx allowance per refill window; the SubscriptionNote refills to this cap. */
   max_daily_tx: number
-  /** SIPA self-broadcast (`broadcast_sipa_with_proof`); limb order mirrors the circuit's K1Point
-   * serialization (lo, hi per coordinate). A zero vkey hash disables the leg; its fee ceiling is
-   * its BY_SELF whitelist entry. */
-  sipa_broadcaster: AztecAddress
-  sipa_resolver_pub_key_x_lo: Fr
-  sipa_resolver_pub_key_x_hi: Fr
-  sipa_resolver_pub_key_y_lo: Fr
-  sipa_resolver_pub_key_y_hi: Fr
-  sipa_vkey_hash: Fr
   /** Refill window in seconds (86400 in production). */
   refill_period: bigint
   /** The price the FPC sponsors at, per gas dimension. The circuit prices the contract's own
@@ -449,63 +440,4 @@ export async function buildClaimSubscribePayload(
  */
 export async function buildClaimSponsorPayload(opts: CommonOpts): Promise<ExecutionPayload> {
   return buildPayload(opts, "sponsor", [])
-}
-
-const SIPA_BROADCAST_FN = "broadcast_sipa_with_proof"
-
-export interface SipaBroadcastCallOpts {
-  fpcAddress: AztecAddress
-  fpcArtifact: ContractArtifact
-  user: AztecAddress
-  messageSecret: Fr
-  recoveryAddress: EthAddress
-  depositPool: EthAddress
-  depositFeeStore: EthAddress
-  /** xlo, xhi, ylo, yhi — the circuit's K1Point serialization. */
-  userPubKey: [Fr, Fr, Fr, Fr]
-  day: number
-  proof: Fr[]
-  vkey: Fr[]
-}
-
-/**
- * The `broadcast_sipa_with_proof` call — a batched leg of a sponsored tx, not an entrypoint. Feed it
- * to `innerCalls` of `buildClaimSubscribePayload` (first tx: one tx subscribes, sets the account up,
- * and broadcasts) or `buildClaimSponsorPayload` (every later one). It needs no class witness (BY_SELF
- * matches on the FPC's own address) and no authwit — eligibility is the proof plus the entrypoint's
- * subscription.
- *
- * Send the resulting payload with `{ from: NO_FROM, sendMessagesAs: user, additionalScopes: [fpc,
- * user, broadcaster] }` so the PXE can supply the subscription note and self-tag the minted SIPANote.
- */
-export async function buildSipaBroadcastCall(opts: SipaBroadcastCallOpts): Promise<FunctionCall> {
-  const abi = opts.fpcArtifact.functions.find((f) => f.name === SIPA_BROADCAST_FN)
-  if (!abi) throw new Error(`ClaimFPC artifact has no "${SIPA_BROADCAST_FN}" function`)
-  return FunctionCall.from({
-    name: abi.name,
-    to: opts.fpcAddress,
-    selector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-    type: FunctionType.PRIVATE,
-    isStatic: false,
-    hideMsgSender: false,
-    args: encodeArguments(abi, [
-      opts.user,
-      opts.messageSecret,
-      opts.recoveryAddress,
-      opts.depositPool,
-      opts.depositFeeStore,
-      opts.userPubKey,
-      opts.day,
-      opts.proof,
-      opts.vkey,
-    ]),
-    returnTypes: abi.returnTypes,
-  })
-}
-
-/** The BY_SELF whitelist selector for `broadcast_sipa_with_proof`, for config builders. */
-export async function sipaBroadcastSelector(fpcArtifact: ContractArtifact): Promise<Fr> {
-  const abi = fpcArtifact.functions.find((f) => f.name === SIPA_BROADCAST_FN)
-  if (!abi) throw new Error(`ClaimFPC artifact has no "${SIPA_BROADCAST_FN}" function`)
-  return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
 }

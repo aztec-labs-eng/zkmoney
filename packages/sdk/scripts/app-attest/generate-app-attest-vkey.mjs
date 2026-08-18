@@ -43,10 +43,6 @@ const CIRCUITS = {
     constName: "APP_ATTEST_VK_BASE64",
     consumers: "Mobile, sdk, and the SponsorZK fee path",
   },
-  sipa_user_resolution: {
-    constName: "SIPA_RESOLUTION_VK_BASE64",
-    consumers: "The web wallet's SIPA self-broadcast and the ClaimFPC deploy config",
-  },
 }
 
 function parseArgs(argv) {

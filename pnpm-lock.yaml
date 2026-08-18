@@ -25,35 +25,35 @@ importers:
         specifier: ^3.620.0
         version: 3.1063.0
       '@aztec/accounts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/bb.js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/constants':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/ethereum':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-contracts.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/standard-contracts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -281,11 +281,11 @@ importers:
         specifier: ^3.620.0
         version: 3.1063.0
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -358,29 +358,29 @@ importers:
   packages/cli/xmtp-bot:
     dependencies:
       '@aztec/accounts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/constants':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/ethereum':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-contracts.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
@@ -449,23 +449,23 @@ importers:
   packages/contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/wallet-sdk':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -480,11 +480,11 @@ importers:
   packages/core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
     devDependencies:
       '@types/node':
         specifier: ^18.19.83
@@ -527,32 +527,32 @@ importers:
   packages/front-core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/constants':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/entrypoints':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/ethereum':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/kv-store':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/simulator':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -771,47 +771,47 @@ importers:
   packages/sdk:
     dependencies:
       '@aztec/accounts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/constants':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/entrypoints':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/ethereum':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/kv-store':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/l1-artifacts':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-contracts.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/noir-protocol-circuits-types':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/protocol-contracts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/wallet-sdk':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@noble/ciphers':
         specifier: ^1.2.1
         version: 1.3.0
@@ -895,14 +895,14 @@ importers:
         version: 4.4.3
     devDependencies:
       '@aztec/bb.js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-noir_js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/standard-contracts':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-enclave
@@ -934,26 +934,26 @@ importers:
   packages/web-bench:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/bb.js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-acvm_js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-noirc_abi':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/pxe':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)(zod@4.4.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)(zod@4.4.3)
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -1050,26 +1050,26 @@ importers:
   packages/web-wallet:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/bb.js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/foundation':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/kv-store':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@aztec/noir-acvm_js':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/noir-noirc_abi':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@aztec/stdlib':
-        specifier: v5.1.0
-        version: 5.1.0(typescript@5.7.3)
+        specifier: v5.2.0
+        version: 5.2.0(typescript@5.7.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -1105,8 +1105,8 @@ importers:
         version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
     devDependencies:
       '@aztec/sqlite3mc-wasm':
-        specifier: v5.1.0
-        version: 5.1.0
+        specifier: v5.2.0
+        version: 5.2.0
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1
@@ -1612,10 +1612,11 @@ packages:
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
 
-  '@aztec/accounts@5.1.0':
-    resolution: {integrity: sha512-tBi+nx3VFbBmAGVjfTHOcsnqdyOjCq5gwDL9FdBZhKeuJVYQEL8ZJ0wInRh4J1VT5ZLCw7XahXHh4oPG/5aeuA==}
+  '@aztec/accounts@5.2.0':
+    resolution: {integrity: sha512-I0M4B17WPKq0RbSTg+ExfRet2r4/AGm1U20pW+VGCPNqcpiKM8w6KQQ9SgWHBC0/V0EI++oD6ctgwxFt0ue2WQ==}
     engines: {node: '>=20.10'}
 
+<<<<<<< HEAD
   '@aztec/accounts@5.2.0':
     resolution: {integrity: sha512-I0M4B17WPKq0RbSTg+ExfRet2r4/AGm1U20pW+VGCPNqcpiKM8w6KQQ9SgWHBC0/V0EI++oD6ctgwxFt0ue2WQ==}
     engines: {node: '>=20.10'}
@@ -1630,13 +1631,22 @@ packages:
 
   '@aztec/bb-prover@5.1.0':
     resolution: {integrity: sha512-QNbaL4+wtW3Jqr9yupGjpU1IuaMpvDWpjgSHBi2bD6RioUQuBozX+PyRxWS8EFvQFEc+sLtMhACi/HXzH2bnzA==}
+=======
+  '@aztec/aztec.js@5.2.0':
+    resolution: {integrity: sha512-vQg1KZEqukjPXvF1UDjEHNhqhDzW+LPHSUCZu9VgFZ3XkLmmEv3qMCPbrsam6/bZZQ7oy+m12xExXlXb9kqhlg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/bb-prover@5.2.0':
+    resolution: {integrity: sha512-R1zw2iv1hz332Yeg20rNSmaTxu2p0iolvG+Y8FvueMcYlY/tBJNv8I17IKw3o5+SC3WaGTnZPXIPSRn82l9+dg==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/bb.js@5.1.0':
-    resolution: {integrity: sha512-bNpeyTz7baK2jZ9gN5gEn6GsOU8ueuGWbgUML/6kHhvwAgx/SsN9XY4tRS202dZM+8aOadwJ4crn6PIq20J4tw==}
+  '@aztec/bb.js@5.2.0':
+    resolution: {integrity: sha512-XQRbl6TfHg7xXwf4b3cNSggtwsIxl2z2/zV49/Ahxa1Nc1D7x05NY0QL5mYSRdOJlGKZ3TUTH48lDWAwJSVulg==}
     hasBin: true
 
+<<<<<<< HEAD
   '@aztec/bb.js@5.2.0':
     resolution: {integrity: sha512-XQRbl6TfHg7xXwf4b3cNSggtwsIxl2z2/zV49/Ahxa1Nc1D7x05NY0QL5mYSRdOJlGKZ3TUTH48lDWAwJSVulg==}
     hasBin: true
@@ -1651,12 +1661,21 @@ packages:
 
   '@aztec/builder@5.1.0':
     resolution: {integrity: sha512-Omhysw8wTGr5g7c0wP9VAjGv9uYkfCdkHsQKZXLuxhfaXwqJgOhf6Zt9oGqKSjyGYXWnAB1d/J+q8+Zo/Aah2w==}
+=======
+  '@aztec/blob-lib@5.2.0':
+    resolution: {integrity: sha512-92na/AeGAXgAAFRVtQ3EnGyuWoeUhbupQt5+t9YprP8HQOYi+skSgmR/plWsZpUBcYQuwrr2LAJjGP/RLOtePA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/constants@5.1.0':
-    resolution: {integrity: sha512-E+mgxEgblFzJOo388rJ/0jlfBScn/WCSNRjwidptveSebUk/zrMvimZKUTODXTP/YnUvPxC8EU9FLbdraAm91A==}
+  '@aztec/builder@5.2.0':
+    resolution: {integrity: sha512-l8GLI8OhiKGuvG9wk16I8g1AQVRb6LsB+pcl7SfuCaRlShCm9qpfzZ2bSQAZauU9baqtClMb1XHpoVO0KQAcQg==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
 
+  '@aztec/constants@5.2.0':
+    resolution: {integrity: sha512-bID+0RCntIEBa+7j6Py53EY9sFMh+1SWPsj5IevYwlr9F38fdLDbb5uIpkuXWpJBCLRSmv1qnFMC6QZ3NLQZvw==}
+    engines: {node: '>=20.10'}
+
+<<<<<<< HEAD
   '@aztec/constants@5.2.0':
     resolution: {integrity: sha512-bID+0RCntIEBa+7j6Py53EY9sFMh+1SWPsj5IevYwlr9F38fdLDbb5uIpkuXWpJBCLRSmv1qnFMC6QZ3NLQZvw==}
     engines: {node: '>=20.10'}
@@ -1687,39 +1706,66 @@ packages:
 
   '@aztec/key-store@5.1.0':
     resolution: {integrity: sha512-bfMRcnVCbV9kKrk4IxQW7QVEz6rG7YHvT5+N2CUyk6wnuCYgn6GDBTxamA2XjJZ+ueD2Aj+Z3yPc+1/jdaBVRw==}
+=======
+  '@aztec/entrypoints@5.2.0':
+    resolution: {integrity: sha512-GDJTd/W0z1YUMdkQht+LeVE1BGN03cLwH/0W5x8th3Cso6pDl34HUNg1FcNhxyEOpmItDySBTfJ/Pg3OxO0aLQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/kv-store@5.1.0':
-    resolution: {integrity: sha512-wRXyUsn9H0qSHIFCqPkktgx7vJuv7mWy9Q3FF0lFucpyNcrgbe8JC7G9gVf0klWJOUCpq9hJ/h0MdJL3LgzhGw==}
+  '@aztec/ethereum@5.2.0':
+    resolution: {integrity: sha512-eDeJDelpGMxk5xjmTSusEXurOFZPNsz/gsmk8RCv/2tMKpGnc0+PBdTreo9OVj1MV3I+Ry27tssJKcIraqE+Lw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/l1-artifacts@5.1.0':
-    resolution: {integrity: sha512-izmhjc0GMNAknjRChN81qlqqSHTA9+C4z3/ao1Tsn9N21du4NLj/yhdZ824T+ZsTlBxQvYAWfURK9t6eBqOGfQ==}
+  '@aztec/foundation@5.2.0':
+    resolution: {integrity: sha512-cf3WsZlsfIype0828zJa0EN+VUgcQnks6E828QXfbpwdd6VXQ9DF+494tqNAkeNUF8Aq06LcobS0USO9cwycXA==}
+    engines: {node: '>=20.10'}
 
+  '@aztec/key-store@5.2.0':
+    resolution: {integrity: sha512-jkQextgwZQ+7sCOMh+mDv3eOkHYfHvwiVkLNzueNfmLP/4lXlgKFSXCM1znpWqhkz+OOm/UXZYBznXluUMBn1A==}
+>>>>>>> claude/portal-migration-detect-modal
+    engines: {node: '>=20.10'}
+
+  '@aztec/kv-store@5.2.0':
+    resolution: {integrity: sha512-ERFREI3XSmFAxk4yILk0sOkccwblzAwJ+YyIThpTu8EKm+R0zSSznm2lCJe5BQdA1Hv+O+D9nn90fjgrgfiRkw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/l1-artifacts@5.2.0':
+    resolution: {integrity: sha512-Bp+ukVUUfTBvHQ7kaXMgZ0EaXstsdsI784kZ1eJh9zD3x7kQVfgO9rn0WwMtpKBZyZjP7ybU9dJAkZFdkVAJfg==}
+
+<<<<<<< HEAD
   '@aztec/l1-artifacts@5.2.0':
     resolution: {integrity: sha512-Bp+ukVUUfTBvHQ7kaXMgZ0EaXstsdsI784kZ1eJh9zD3x7kQVfgO9rn0WwMtpKBZyZjP7ybU9dJAkZFdkVAJfg==}
 
   '@aztec/native@5.1.0':
     resolution: {integrity: sha512-PmjZa+gnDqWRzTYaFkuX7o+en9RwVNl6VXre/QFJBx0qUc6yS8tpYjCQK1WcLME15Lb7yi3i14xtW2DQ/CdHcQ==}
+=======
+  '@aztec/native@5.2.0':
+    resolution: {integrity: sha512-xISYd5I7uJjhvDJDcMYzBt5pjYBUhfefbBFEG15DsFN3oPjDuY/neeqv3J4HGTtQrwQjH8eEAJPGgYu+wygY+A==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-acvm_js@5.1.0':
-    resolution: {integrity: sha512-1tfJ2tYq5HukvmPTVtV63rUEdBcnB1B2GOpGsZhVLn0G3q02T+lMIjwNXsbATNT9+NNDNjkIc2dsvTnhamL1Yw==}
+  '@aztec/noir-acvm_js@5.2.0':
+    resolution: {integrity: sha512-/dbQAYJxXTtnuqWTKUpBcJXzsUMoWxHcW2r/yGNzhT/ojY+H0TiR+MgqLc7A2EO2XvqEDJFCzH5jAhR0T0/rKQ==}
 
+<<<<<<< HEAD
   '@aztec/noir-acvm_js@5.2.0':
     resolution: {integrity: sha512-/dbQAYJxXTtnuqWTKUpBcJXzsUMoWxHcW2r/yGNzhT/ojY+H0TiR+MgqLc7A2EO2XvqEDJFCzH5jAhR0T0/rKQ==}
 
   '@aztec/noir-contracts.js@5.1.0':
     resolution: {integrity: sha512-0s+FJMAvk36z+7+wUAdDDN77doimC9LPatTD2ZRNUkQrdlF6SDkGmjvjVQ4maYGTRSQO2atWTdbi4v8JcJr6cQ==}
+=======
+  '@aztec/noir-contracts.js@5.2.0':
+    resolution: {integrity: sha512-o47kPel3fRghnDBXo9ZY23Igq9fycNhf15h3zNajz7Zip9U4tRhh3PFkd2EmNVEDv17rsWOlPp7QowAo2SG2lA==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-noir_codegen@5.1.0':
-    resolution: {integrity: sha512-WZJkCqajUBNaQ4vgG6OZxVeytsEVhAZy11Rma33IOaR+qBk2akQjIFQmF438zUb86dIFzxCt4vOtJfYm2QajAA==}
+  '@aztec/noir-noir_codegen@5.2.0':
+    resolution: {integrity: sha512-qrxmFLSQm4r/+bX13uxg1WE/Cq6zc6ZParpwbqQjRpHKAJqzF+djXwq8jVuCy/cAy9mWPNssTi9DvELRzTJ0xQ==}
     hasBin: true
 
-  '@aztec/noir-noir_js@5.1.0':
-    resolution: {integrity: sha512-Kk6zG/kcPOTq14pZdN4YFQUVEX5xlAQT975O0COQzLY2uJhwgHyl32eRCKZx8RypQqXHQMgE1WwfNy9xziNlbQ==}
+  '@aztec/noir-noir_js@5.2.0':
+    resolution: {integrity: sha512-LutwCzyw4zqNaBlCezyDYMSaQdXDfY/hvVOrK8KkABTmptM/eRzFWQoQp1QazSBK8404mL1A/QRBn0oP+yKTRw==}
 
+<<<<<<< HEAD
   '@aztec/noir-noir_js@5.2.0':
     resolution: {integrity: sha512-LutwCzyw4zqNaBlCezyDYMSaQdXDfY/hvVOrK8KkABTmptM/eRzFWQoQp1QazSBK8404mL1A/QRBn0oP+yKTRw==}
 
@@ -1731,11 +1777,19 @@ packages:
 
   '@aztec/noir-protocol-circuits-types@5.1.0':
     resolution: {integrity: sha512-rGQQMg2JyCshNmj7HBFvqoFPFK/UhucDDV2JcOwZBnhY2cGSUk2iZxAmoWP/7Ul6kFERtgONR6bKkJF5ZgDFBQ==}
+=======
+  '@aztec/noir-noirc_abi@5.2.0':
+    resolution: {integrity: sha512-j3kHnuX7Y+XLqsAqodHxS1mXdW1gSb+8QVd3NOUDPuDX8nujI7Wr7Errjf6ni/20UBsk0Xj/ThklTIVkeC/3lg==}
+
+  '@aztec/noir-protocol-circuits-types@5.2.0':
+    resolution: {integrity: sha512-ZrWADr58Sm3sxt1Kx6XAxREW17BdatQfgPvol2d5ObsSWbkXiemGYWFePHevjDhoQxvNJnEdQVcHzwindEUU/g==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-types@5.1.0':
-    resolution: {integrity: sha512-hTpjC5+TkW74CkzcoEaJDKAspcwcfRS2E3j+K4Ifc+Z1D50X3z5nmeCznbtD/H/PC1eIDahZiB5FkSlyn9H8cg==}
+  '@aztec/noir-types@5.2.0':
+    resolution: {integrity: sha512-JKvWs69FnPNZ2z4NfVm/grNT50OFIhfC6qf+SzLIovsNwBP1SxZDFuJQ+wn5dvkjeXHA63YZF6ix+b6ot6XNnQ==}
 
+<<<<<<< HEAD
   '@aztec/noir-types@5.2.0':
     resolution: {integrity: sha512-JKvWs69FnPNZ2z4NfVm/grNT50OFIhfC6qf+SzLIovsNwBP1SxZDFuJQ+wn5dvkjeXHA63YZF6ix+b6ot6XNnQ==}
 
@@ -1749,21 +1803,30 @@ packages:
 
   '@aztec/pxe@5.1.0':
     resolution: {integrity: sha512-noxon1S/1jx0To8L9fsCEMBTJHPiOhm9/j3EWChBmUyKyTuVy873Y/t8RA8Ia55IhouWLHIbqgii72Y0oUlZiw==}
+=======
+  '@aztec/protocol-contracts@5.2.0':
+    resolution: {integrity: sha512-nH/rzvzetOZQ1og8F5OWP31w7R2Q8Gc6XKE1/xfRCmxaq/AvV7tJkkz9nphYPQK8E65IaCZmNeKwO/eMm2SJzw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/pxe@5.2.0':
+    resolution: {integrity: sha512-O3YyQrexfXBPiDzNFJW08A6jS7i7nroTEEzGVeDtNOVN9lcdwX4TaJLQf4iZ5fFtHdh3vZaXbT0dXksvLmUhOg==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/simulator@5.1.0':
-    resolution: {integrity: sha512-AWBIjDzdVRTXG2+6APwHG/a5GXUUyYuXx0alCklcnRb/wDRK3OAdOWXsn/eedpesPjv4hFQzSpvm41LFmWI4aA==}
+  '@aztec/simulator@5.2.0':
+    resolution: {integrity: sha512-49q3RTnLTqOO21snhKpNgM4vctVnu8aRfGSQuxuQ8eDaKV+4GBpdbbJPkCZDi4jY4edbI51g75eDFcsvw9w+5w==}
     engines: {node: '>=20.10'}
 
-  '@aztec/sqlite3mc-wasm@5.1.0':
-    resolution: {integrity: sha512-eaKewbxba3yybZjJuQPoXFBaPZ415j+VPYRQ3azWgSvj07UYwCE3LysxnxrdFySYvskNwabbEIxny1feD8TqtA==}
+  '@aztec/sqlite3mc-wasm@5.2.0':
+    resolution: {integrity: sha512-EfKdqEe/s8gi8YTzHSRoGGbc8i1qzhwyQ+ikxkkP2HFtkN6reyf/nD6XrPC1JoMJEqN8wCjSNAqDzOJrSh0YJg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/standard-contracts@5.1.0':
-    resolution: {integrity: sha512-Xi3uJnL94lszbDMZgDiLHWAjnc/GjlWizsMmsv/AaluWnGqUo0NcF6KJq3ylPhZY9Eiw9knc/rOaobBOZOcc0g==}
+  '@aztec/standard-contracts@5.2.0':
+    resolution: {integrity: sha512-ZOrnjgw/e+OJBKQeJBmwuCTmA5mjkMbMsBk9OyGNfDsn78lmV6c8WT2p3MlRioPcqYRM3lqYI+ZWbDow3fxw5A==}
     engines: {node: '>=20.10'}
 
+<<<<<<< HEAD
   '@aztec/standard-contracts@5.2.0':
     resolution: {integrity: sha512-ZOrnjgw/e+OJBKQeJBmwuCTmA5mjkMbMsBk9OyGNfDsn78lmV6c8WT2p3MlRioPcqYRM3lqYI+ZWbDow3fxw5A==}
     engines: {node: '>=20.10'}
@@ -1778,6 +1841,14 @@ packages:
 
   '@aztec/telemetry-client@5.1.0':
     resolution: {integrity: sha512-K0vpjtl658BtMti2ofj+kN7r9hVyOcFuKWvXphl0QqOaWS8112tJXUE3q5XxHkHIILPZ80Wc8odzC080SLyQSw==}
+=======
+  '@aztec/stdlib@5.2.0':
+    resolution: {integrity: sha512-9H4rZQ/dgqOIwY0t8ASW/91j2n3pPQpmjAkcO6HIPbaslZ83QQhplxA5x2TlljGJaAG8fGWlY1JBwKcqPvG4HQ==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/telemetry-client@5.2.0':
+    resolution: {integrity: sha512-6iZnZxoifN0oKmYO+UKIwC2pvRh5pYIvsfuX/fhJgrxJT8/pQJGf/nmbwjA7iOXeHcKU4khL3PAi90xQG6d/7g==}
+>>>>>>> claude/portal-migration-detect-modal
     engines: {node: '>=20.10'}
 
   '@aztec/viem@2.38.2':
@@ -1788,12 +1859,12 @@ packages:
       typescript:
         optional: true
 
-  '@aztec/wallet-sdk@5.1.0':
-    resolution: {integrity: sha512-uPIYN+JCY9S3zBV3aTxrABybiGbu8RqFOmqtMzvy5Go8duhk1HUTBvQM1JcS+4g2dj2AVHucAy3CdG0/OhY/jQ==}
+  '@aztec/wallet-sdk@5.2.0':
+    resolution: {integrity: sha512-fd/0QTyROp4AJihWQeX2+ldP2qZOQWWbB/SHuOJMYV5zHnWnDsO4EC5z/MDf31+NtX6006e63ltSdsuJWkRAiw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/world-state@5.1.0':
-    resolution: {integrity: sha512-jJb6fYoUBdX5dkae2ybxBGcodInH06b1DO0DB4z7B7UIeXQyRo/qX7oueT4m+cSAMjcc9xE9XQjCsVwqGDfg5g==}
+  '@aztec/world-state@5.2.0':
+    resolution: {integrity: sha512-TY92XBUOvx+PgNaA3z4vq76B4QcWSeinCcOW8X48rAf8YYoyxeCuDt0fzieFNV2pJm3J3dnlN0tvOSisfNwnVg==}
     engines: {node: '>=20.10'}
 
   '@babel/code-frame@7.29.7':
@@ -10900,13 +10971,13 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
-  '@aztec/accounts@5.1.0(typescript@5.7.3)':
+  '@aztec/accounts@5.2.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/aztec.js': 5.1.0(typescript@5.7.3)
-      '@aztec/entrypoints': 5.1.0(typescript@5.7.3)
-      '@aztec/ethereum': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/aztec.js': 5.2.0(typescript@5.7.3)
+      '@aztec/entrypoints': 5.2.0(typescript@5.7.3)
+      '@aztec/ethereum': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -10916,6 +10987,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/accounts@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aztec/aztec.js': 5.2.0(typescript@5.7.3)
@@ -10933,15 +11005,18 @@ snapshots:
       - utf-8-validate
 
   '@aztec/aztec.js@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/aztec.js@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/entrypoints': 5.1.0(typescript@5.7.3)
-      '@aztec/ethereum': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/l1-artifacts': 5.1.0
-      '@aztec/protocol-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/standard-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/entrypoints': 5.2.0(typescript@5.7.3)
+      '@aztec/ethereum': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/l1-artifacts': 5.2.0
+      '@aztec/protocol-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/standard-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       axios: 1.17.0
       tslib: 2.8.1
       viem: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.4.3)'
@@ -10954,6 +11029,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/aztec.js@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aztec/constants': 5.2.0
@@ -10977,17 +11053,20 @@ snapshots:
       - utf-8-validate
 
   '@aztec/bb-prover@5.1.0(typescript@5.7.3)(zod@4.4.3)':
+=======
+  '@aztec/bb-prover@5.2.0(typescript@5.7.3)(zod@4.4.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/bb.js': 5.1.0
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/noir-noirc_abi': 5.1.0
-      '@aztec/noir-protocol-circuits-types': 5.1.0(typescript@5.7.3)
-      '@aztec/noir-types': 5.1.0
-      '@aztec/simulator': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
-      '@aztec/telemetry-client': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/world-state': 5.1.0(typescript@5.7.3)
+      '@aztec/bb.js': 5.2.0
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/noir-noirc_abi': 5.2.0
+      '@aztec/noir-protocol-circuits-types': 5.2.0(typescript@5.7.3)
+      '@aztec/noir-types': 5.2.0
+      '@aztec/simulator': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/world-state': 5.2.0(typescript@5.7.3)
       commander: 12.1.0
       msgpackr: 1.11.14
       pako: 2.1.0
@@ -11002,7 +11081,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb.js@5.1.0':
+  '@aztec/bb.js@5.2.0':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -11011,6 +11090,7 @@ snapshots:
       pako: 2.1.0
       tslib: 2.8.1
 
+<<<<<<< HEAD
   '@aztec/bb.js@5.2.0':
     dependencies:
       comlink: 4.4.2
@@ -11021,14 +11101,18 @@ snapshots:
       tslib: 2.8.1
 
   '@aztec/blob-lib@5.1.0':
+=======
+  '@aztec/blob-lib@5.2.0':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
       '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
 
+<<<<<<< HEAD
   '@aztec/blob-lib@5.2.0':
     dependencies:
       '@aztec/constants': 5.2.0
@@ -11039,9 +11123,12 @@ snapshots:
       - supports-color
 
   '@aztec/builder@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/builder@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/foundation': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       commander: 12.1.0
     transitivePeerDependencies:
       - bufferutil
@@ -11051,13 +11138,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/constants@5.1.0':
+  '@aztec/constants@5.2.0':
     dependencies:
-      '@aztec/foundation': 5.1.0
+      '@aztec/foundation': 5.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
 
+<<<<<<< HEAD
   '@aztec/constants@5.2.0':
     dependencies:
       '@aztec/foundation': 5.2.0
@@ -11066,12 +11154,15 @@ snapshots:
       - supports-color
 
   '@aztec/entrypoints@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/entrypoints@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/protocol-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/standard-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/protocol-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/standard-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       tslib: 2.8.1
       zod: 4.4.3
     transitivePeerDependencies:
@@ -11082,6 +11173,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/entrypoints@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aztec/constants': 5.2.0
@@ -11100,11 +11192,14 @@ snapshots:
       - utf-8-validate
 
   '@aztec/ethereum@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/ethereum@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/blob-lib': 5.1.0
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/l1-artifacts': 5.1.0
+      '@aztec/blob-lib': 5.2.0
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/l1-artifacts': 5.2.0
       dotenv: 16.6.1
       lodash.chunk: 4.2.0
       lodash.pickby: 4.6.0
@@ -11117,6 +11212,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/ethereum@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aztec/blob-lib': 5.2.0
@@ -11136,8 +11232,11 @@ snapshots:
       - utf-8-validate
 
   '@aztec/foundation@5.1.0':
+=======
+  '@aztec/foundation@5.2.0':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/bb.js': 5.1.0
+      '@aztec/bb.js': 5.2.0
       '@koa/cors': 5.0.0
       '@noble/curves': 1.7.0
       '@noble/hashes': 1.8.0
@@ -11162,6 +11261,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+<<<<<<< HEAD
   '@aztec/foundation@5.2.0':
     dependencies:
       '@aztec/bb.js': 5.2.0
@@ -11190,11 +11290,14 @@ snapshots:
       - supports-color
 
   '@aztec/key-store@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/key-store@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/kv-store': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/kv-store': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -11204,14 +11307,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@5.1.0(typescript@5.7.3)':
+  '@aztec/kv-store@5.2.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/ethereum': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/native': 5.1.0
-      '@aztec/sqlite3mc-wasm': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/ethereum': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/native': 5.2.0
+      '@aztec/sqlite3mc-wasm': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       idb: 8.0.3
       lmdb: 3.5.5
       msgpackr: 1.11.14
@@ -11225,29 +11328,37 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/l1-artifacts@5.1.0':
+  '@aztec/l1-artifacts@5.2.0':
     dependencies:
       tslib: 2.8.1
 
+<<<<<<< HEAD
   '@aztec/l1-artifacts@5.2.0':
     dependencies:
       tslib: 2.8.1
 
   '@aztec/native@5.1.0':
+=======
+  '@aztec/native@5.2.0':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/bb.js': 5.1.0
-      '@aztec/foundation': 5.1.0
+      '@aztec/bb.js': 5.2.0
+      '@aztec/foundation': 5.2.0
       msgpackr: 1.11.14
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/noir-acvm_js@5.1.0': {}
+  '@aztec/noir-acvm_js@5.2.0': {}
 
+<<<<<<< HEAD
   '@aztec/noir-acvm_js@5.2.0': {}
 
   '@aztec/noir-contracts.js@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/noir-contracts.js@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/aztec.js': 5.1.0(typescript@5.7.3)
+      '@aztec/aztec.js': 5.2.0(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -11257,18 +11368,11 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-noir_codegen@5.1.0':
+  '@aztec/noir-noir_codegen@5.2.0':
     dependencies:
-      '@aztec/noir-types': 5.1.0
+      '@aztec/noir-types': 5.2.0
       glob: 13.0.6
       ts-command-line-args: 2.5.1
-
-  '@aztec/noir-noir_js@5.1.0':
-    dependencies:
-      '@aztec/noir-acvm_js': 5.1.0
-      '@aztec/noir-noirc_abi': 5.1.0
-      '@aztec/noir-types': 5.1.0
-      pako: 2.1.0
 
   '@aztec/noir-noir_js@5.2.0':
     dependencies:
@@ -11277,24 +11381,39 @@ snapshots:
       '@aztec/noir-types': 5.2.0
       pako: 2.1.0
 
-  '@aztec/noir-noirc_abi@5.1.0':
+<<<<<<< HEAD
+  '@aztec/noir-noir_js@5.2.0':
     dependencies:
-      '@aztec/noir-types': 5.1.0
+      '@aztec/noir-acvm_js': 5.2.0
+      '@aztec/noir-noirc_abi': 5.2.0
+      '@aztec/noir-types': 5.2.0
+      pako: 2.1.0
 
+  '@aztec/noir-noirc_abi@5.1.0':
+=======
+  '@aztec/noir-noirc_abi@5.2.0':
+>>>>>>> claude/portal-migration-detect-modal
+    dependencies:
+      '@aztec/noir-types': 5.2.0
+
+<<<<<<< HEAD
   '@aztec/noir-noirc_abi@5.2.0':
     dependencies:
       '@aztec/noir-types': 5.2.0
 
   '@aztec/noir-protocol-circuits-types@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/noir-protocol-circuits-types@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/blob-lib': 5.1.0
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/noir-acvm_js': 5.1.0
-      '@aztec/noir-noir_codegen': 5.1.0
-      '@aztec/noir-noirc_abi': 5.1.0
-      '@aztec/noir-types': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/blob-lib': 5.2.0
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/noir-acvm_js': 5.2.0
+      '@aztec/noir-noir_codegen': 5.2.0
+      '@aztec/noir-noirc_abi': 5.2.0
+      '@aztec/noir-types': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -11305,15 +11424,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-types@5.1.0': {}
+  '@aztec/noir-types@5.2.0': {}
 
+<<<<<<< HEAD
   '@aztec/noir-types@5.2.0': {}
 
   '@aztec/protocol-contracts@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/protocol-contracts@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       lodash.chunk: 4.2.0
       lodash.omit: 4.18.0
       tslib: 2.8.1
@@ -11325,6 +11448,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/protocol-contracts@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aztec/constants': 5.2.0
@@ -11342,21 +11466,24 @@ snapshots:
       - utf-8-validate
 
   '@aztec/pxe@5.1.0(typescript@5.7.3)(zod@4.4.3)':
+=======
+  '@aztec/pxe@5.2.0(typescript@5.7.3)(zod@4.4.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/bb-prover': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/bb.js': 5.1.0
-      '@aztec/builder': 5.1.0(typescript@5.7.3)
-      '@aztec/constants': 5.1.0
-      '@aztec/ethereum': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/key-store': 5.1.0(typescript@5.7.3)
-      '@aztec/kv-store': 5.1.0(typescript@5.7.3)
-      '@aztec/noir-protocol-circuits-types': 5.1.0(typescript@5.7.3)
-      '@aztec/noir-types': 5.1.0
-      '@aztec/protocol-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/simulator': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/standard-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/bb-prover': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/bb.js': 5.2.0
+      '@aztec/builder': 5.2.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/ethereum': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/key-store': 5.2.0(typescript@5.7.3)
+      '@aztec/kv-store': 5.2.0(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 5.2.0(typescript@5.7.3)
+      '@aztec/noir-types': 5.2.0
+      '@aztec/protocol-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/simulator': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/standard-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -11372,20 +11499,20 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@5.1.0(typescript@5.7.3)(zod@4.4.3)':
+  '@aztec/simulator@5.2.0(typescript@5.7.3)(zod@4.4.3)':
     dependencies:
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/native': 5.1.0
-      '@aztec/noir-acvm_js': 5.1.0
-      '@aztec/noir-noirc_abi': 5.1.0
-      '@aztec/noir-protocol-circuits-types': 5.1.0(typescript@5.7.3)
-      '@aztec/noir-types': 5.1.0
-      '@aztec/protocol-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/standard-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
-      '@aztec/telemetry-client': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/world-state': 5.1.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/native': 5.2.0
+      '@aztec/noir-acvm_js': 5.2.0
+      '@aztec/noir-noirc_abi': 5.2.0
+      '@aztec/noir-protocol-circuits-types': 5.2.0(typescript@5.7.3)
+      '@aztec/noir-types': 5.2.0
+      '@aztec/protocol-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/standard-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/world-state': 5.2.0(typescript@5.7.3)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -11398,20 +11525,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/sqlite3mc-wasm@5.1.0': {}
-
-  '@aztec/standard-contracts@5.1.0(typescript@5.7.3)':
-    dependencies:
-      '@aztec/foundation': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - bufferutil
-      - debug
-      - encoding
-      - supports-color
-      - typescript
-      - utf-8-validate
+  '@aztec/sqlite3mc-wasm@5.2.0': {}
 
   '@aztec/standard-contracts@5.2.0(typescript@5.7.3)':
     dependencies:
@@ -11426,16 +11540,33 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
+  '@aztec/standard-contracts@5.2.0(typescript@5.7.3)':
+    dependencies:
+      '@aztec/foundation': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec/stdlib@5.1.0(typescript@5.7.3)':
+=======
+  '@aztec/stdlib@5.2.0(typescript@5.7.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
       '@aws-sdk/client-s3': 3.1063.0
-      '@aztec/bb.js': 5.1.0
-      '@aztec/blob-lib': 5.1.0
-      '@aztec/constants': 5.1.0
-      '@aztec/ethereum': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/l1-artifacts': 5.1.0
-      '@aztec/noir-noirc_abi': 5.1.0
+      '@aztec/bb.js': 5.2.0
+      '@aztec/blob-lib': 5.2.0
+      '@aztec/constants': 5.2.0
+      '@aztec/ethereum': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/l1-artifacts': 5.2.0
+      '@aztec/noir-noirc_abi': 5.2.0
       '@google-cloud/storage': 7.19.0
       axios: 1.17.0
       json-stringify-deterministic: 1.0.12
@@ -11456,6 +11587,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
+<<<<<<< HEAD
   '@aztec/stdlib@5.2.0(typescript@5.7.3)':
     dependencies:
       '@aws-sdk/client-s3': 3.1063.0
@@ -11487,9 +11619,12 @@ snapshots:
       - utf-8-validate
 
   '@aztec/telemetry-client@5.1.0(typescript@5.7.3)(zod@4.4.3)':
+=======
+  '@aztec/telemetry-client@5.2.0(typescript@5.7.3)(zod@4.4.3)':
+>>>>>>> claude/portal-migration-detect-modal
     dependencies:
-      '@aztec/foundation': 5.1.0
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.1)
@@ -11532,14 +11667,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@5.1.0(typescript@5.7.3)(zod@4.4.3)':
+  '@aztec/wallet-sdk@5.2.0(typescript@5.7.3)(zod@4.4.3)':
     dependencies:
-      '@aztec/aztec.js': 5.1.0(typescript@5.7.3)
-      '@aztec/constants': 5.1.0
-      '@aztec/entrypoints': 5.1.0(typescript@5.7.3)
-      '@aztec/foundation': 5.1.0
-      '@aztec/pxe': 5.1.0(typescript@5.7.3)(zod@4.4.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
+      '@aztec/aztec.js': 5.2.0(typescript@5.7.3)
+      '@aztec/constants': 5.2.0
+      '@aztec/entrypoints': 5.2.0(typescript@5.7.3)
+      '@aztec/foundation': 5.2.0
+      '@aztec/pxe': 5.2.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -11549,16 +11684,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/world-state@5.1.0(typescript@5.7.3)':
+  '@aztec/world-state@5.2.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/bb.js': 5.1.0
-      '@aztec/constants': 5.1.0
-      '@aztec/foundation': 5.1.0
-      '@aztec/kv-store': 5.1.0(typescript@5.7.3)
-      '@aztec/native': 5.1.0
-      '@aztec/protocol-contracts': 5.1.0(typescript@5.7.3)
-      '@aztec/stdlib': 5.1.0(typescript@5.7.3)
-      '@aztec/telemetry-client': 5.1.0(typescript@5.7.3)(zod@4.4.3)
+      '@aztec/bb.js': 5.2.0
+      '@aztec/constants': 5.2.0
+      '@aztec/foundation': 5.2.0
+      '@aztec/kv-store': 5.2.0(typescript@5.7.3)
+      '@aztec/native': 5.2.0
+      '@aztec/protocol-contracts': 5.2.0(typescript@5.7.3)
+      '@aztec/stdlib': 5.2.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 5.2.0(typescript@5.7.3)(zod@4.4.3)
       msgpackr: 1.11.14
       tslib: 2.8.1
       zod: 4.4.3

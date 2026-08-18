@@ -74,10 +74,11 @@ the escrow, authorizes the funding transfer, and submits the deposit.
   assert initialization. `amount`/`token`/funder are transitively bound by the funding pull's
   authwit; the claim window only shapes the creator's own note.
 - The escrow's `secret` and `taggingSecret` are derived from the creator's master secret and a
-  `(day, n)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
-  `n` is the first free slot that day, probed via the candidate address's initialization nullifier
+  `(day, n, flavor)` nonce, under separate frozen domain separators (`deriveDeterministicPaylinkKeys`).
+  `n` is the first free slot that day for this flavor, probed via the candidate address's initialization nullifier
   and the local PXE; two devices racing the same slot revert on the duplicate init nullifier and
-  the retry lands on `n + 1`. Creation requires a master secret (or bring-your-own `paylinkKeys`).
+  the retry lands on `n + 1`. Flavor is mixed into the hash so a direct and an email paylink made on
+  the same day never share a secret. Creation requires a master secret (or bring-your-own `paylinkKeys`).
 - An **auth witness** built for the selected token authorizes the funding transfer (`sender →
   escrow`). `deposit` performs the private-to-private transfer internally
   (`OxideToken::at(token_address).transfer(sender, paylink, amount, 0)`), and nullifies the sender's
@@ -147,7 +148,7 @@ helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
   [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email links and cached proofs are not
   compatible.
 - **A creator can recover from the master secret alone.** `PaylinkService.recoverPaylinks` scans
-  the `(day, n)` grid, probes each candidate address's private initialization nullifier (public
+  the `(day, n, flavor)` grid, probes each candidate address's private initialization nullifier (public
   tree data), reads the deposit `txHash` from the hit block's tx effects, and returns everything
   `refundPaylink` needs — no link, no local state. Paylinks created before the nonce derivation
   landed have random secrets and are refundable only from the local paylink row or link.
