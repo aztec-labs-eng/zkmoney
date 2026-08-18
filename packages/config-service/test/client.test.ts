@@ -5,7 +5,7 @@ import {
   fetchConfigProfile,
   resolveVersion,
 } from "../src/client.js"
-import { parseConfigProfile } from "../src/schema.js"
+import { isSupportedVersion, parseConfigProfile } from "../src/schema.js"
 import { stagingDoc, withVersions } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
@@ -97,10 +97,11 @@ describe("fetch tolerates keys a build predates", () => {
 
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
     expect(profile.profileId).toBe("staging-v5")
-    expect(profile.versions["0.0.2"]?.nodeUrl).toBe("https://node.example")
-    expect(profile.versions["0.0.2"]?.contracts.sponsorFPC?.address).toBeDefined()
-    expect(profile.versions["0.0.2"]?.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
-    const claimFpc = profile.versions["0.0.2"]!.contracts.claimFpc!
+    const live = resolveVersion(profile, "0.0.2").version
+    expect(live.nodeUrl).toBe("https://node.example")
+    expect(live.contracts.sponsorFPC?.address).toBeDefined()
+    expect(live.oxide.manifestUrl).toBe("https://manifest.example/staging.json")
+    const claimFpc = live.contracts.claimFpc!
     expect("meta" in claimFpc && claimFpc.meta?.laterField).toBe("y")
     expect("somethingLater" in profile).toBe(false)
   })
@@ -303,5 +304,135 @@ describe("fetchConfigProfile timeout", () => {
     await expect(
       fetchConfigProfile(PROFILE_URL, { fetchImpl: hangs, timeoutMs: 5 }),
     ).rejects.toThrow(/no response within 5ms/)
+  })
+})
+
+describe("an entry schema this build does not speak", () => {
+  function withFutureCurrent() {
+    const doc = stagingDoc()
+    doc.versions["0.0.3"] = { schemaVersion: "2", somethingNew: true }
+    doc.current = "0.0.3"
+    return doc
+  }
+
+  it("refuses resolution with the typed app-update code, naming both schemas", async () => {
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    try {
+      resolveVersion(profile)
+      throw new Error("expected rejection")
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigProfileError)
+      expect((e as ConfigProfileError).code).toBe("UNSUPPORTED_VERSION_SCHEMA")
+      expect((e as ConfigProfileError).message).toContain('"2"')
+      expect((e as ConfigProfileError).message).toContain('"1"')
+      expect((e as ConfigProfileError).message).toContain("app update")
+    }
+  })
+
+  it("keeps a pinned older entry resolvable after current moves past this build", async () => {
+    // The reason the marker is per entry: the map is append-only, so a consumer pinned to the
+    // entry it shipped against must keep booting while newer entries speak a newer shape.
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
+    const pinned = resolveVersion(profile, "0.0.2")
+    expect(pinned.versionId).toBe("0.0.2")
+    expect(pinned.version.nodeUrl).toBe("https://node.example")
+  })
+
+  it("refuses to certify a hand-built entry the marker alone vouches for", () => {
+    // The parser never produces this; the resolver supports hand-built profiles, so the marker
+    // must not be the only thing standing between a bare object and a certified ConfigVersion.
+    const doc = withVersions("0.0.2")
+    doc.versions["0.0.2"] = { schemaVersion: "1" }
+    try {
+      resolveVersion(doc)
+      throw new Error("expected rejection")
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigProfileError)
+      expect((e as ConfigProfileError).code).toBe("INVALID_PROFILE")
+    }
+    expect(isSupportedVersion(doc.versions["0.0.2"])).toBe(false)
+  })
+
+  it("classifies a present-but-junk slot as invalid, not missing", () => {
+    // NOT_FOUND means the key is absent; a slot a hand-built profile filled with junk is present
+    // and invalid, and the guard itself must absorb it rather than crash.
+    for (const junk of [null, undefined, 0, "", false]) {
+      const doc = withVersions("0.0.2")
+      doc.versions["0.0.2"] = junk
+      try {
+        resolveVersion(doc)
+        throw new Error(`expected rejection for slot ${JSON.stringify(junk)}`)
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigProfileError)
+        expect((e as ConfigProfileError).code, `slot ${JSON.stringify(junk)}`).toBe("INVALID_PROFILE")
+      }
+      expect(isSupportedVersion(junk)).toBe(false)
+    }
+  })
+
+  it("classifies a malformed marker as invalid, never as an app-update ask", () => {
+    // Only a well-formed marker this build does not know earns "app update required" — junk a
+    // hand-built object can carry (the wire never produces it) must not wear that message.
+    for (const marker of [undefined, 1, "", "0", "01", "v2"]) {
+      const doc = withVersions("0.0.2")
+      doc.versions["0.0.2"] = { ...doc.versions["0.0.2"], schemaVersion: marker }
+      try {
+        resolveVersion(doc)
+        throw new Error(`expected rejection for marker ${JSON.stringify(marker)}`)
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigProfileError)
+        expect((e as ConfigProfileError).code, `marker ${JSON.stringify(marker)}`).toBe(
+          "INVALID_PROFILE",
+        )
+      }
+    }
+  })
+
+  it("an unknown key in one entry cannot mask a violation in another", async () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.1"].futureField = true
+    delete doc.versions["0.0.2"].l1RpcUrl
+    expect(await errorCode(fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) }))).toBe(
+      "INVALID_PROFILE",
+    )
+  })
+
+  it("prunes a legacy top-level schemaVersion — the envelope carries no marker", async () => {
+    const doc = stagingDoc()
+    doc.schemaVersion = "1"
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
+    expect("schemaVersion" in profile).toBe(false)
+    expect(resolveVersion(profile).versionId).toBe("0.0.2")
+  })
+
+  it("still prunes keys a build predates elsewhere in the document", async () => {
+    const doc = withFutureCurrent()
+    doc.somethingLater = true
+    const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
+    expect("somethingLater" in profile).toBe(false)
+    expect(resolveVersion(profile, "0.0.2").versionId).toBe("0.0.2")
+  })
+
+  it("keeps the advisory pin probe silent — an unreadable current pins nothing it can check", async () => {
+    const fetchImpl = vi.fn(fetchDoc(withFutureCurrent()))
+    const warn = vi.fn()
+    await checkOxideEntryPin(parseConfigProfile(withFutureCurrent()), fetchImpl as never, warn)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+
+    // A hand-built marker-"1" entry that fails the full shape is equally unreadable: the marker
+    // must not be enough to make the probe fetch a URL nothing validated.
+    const forged = withVersions("0.0.2")
+    forged.versions["0.0.2"] = {
+      schemaVersion: "1",
+      oxide: {
+        manifestUrl: "https://unvalidated.example/m.json",
+        stack: "v5",
+        expectedEntryTimestamp: "2026-08-10T09:00:00.000Z",
+      },
+    }
+    await checkOxideEntryPin(forged, fetchImpl as never, warn)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
   })
 })

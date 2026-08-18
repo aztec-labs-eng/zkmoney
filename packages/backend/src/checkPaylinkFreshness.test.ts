@@ -39,8 +39,8 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
   const doc = {
     current: "0.0.2",
     versions: {
-      "0.0.1": { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
-      "0.0.2": { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+      "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      "0.0.2": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
     },
   }
 
@@ -57,8 +57,8 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.9",
         versions: {
-          "0.0.9": { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
-          "0.1.0": { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+          "0.0.9": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          "0.1.0": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
         },
       }).manifestUrl,
     ).toBe("https://manifests.test/nine.json")
@@ -71,6 +71,7 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
         current: "0.0.1",
         versions: {
           "0.0.1": {
+            schemaVersion: "1",
             oxide: {
               manifestUrl: "https://manifests.test/m.json",
               stack: "v5",
@@ -82,12 +83,33 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
     ).toBe(stamp)
   })
 
+  it("refuses a live entry whose schema it does not read, rather than half-reading it", () => {
+    // Old-looking oxide fields inside a newer entry shape are exactly what must not be compared.
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: {
+          "0.0.2": {
+            schemaVersion: "2",
+            oxide: { manifestUrl: "https://manifests.test/m.json", stack: "v5" },
+          },
+        },
+      }),
+    ).toThrow(/entry schema "2"/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: { "0.0.2": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(DriftError)
+  })
+
   it("rejects version ids the schema would reject, rather than resolving through them", () => {
     for (const bad of ["v1", "0.0.03", "00.1.0", "0.0.3-rc.1", "garbage", "0.0"]) {
       expect(() =>
         resolveStagingOxidePointer({
           current: bad,
-          versions: { [bad]: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+          versions: { [bad]: { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
         }),
       ).toThrow(DriftError)
     }
@@ -96,8 +118,8 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
-          "0.0.01": { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          "0.0.01": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
         },
       }),
     ).toThrow(DriftError)
@@ -110,26 +132,26 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
     // No current, and a current naming a version the document does not carry.
     expect(() =>
       resolveStagingOxidePointer({
-        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
       }),
     ).toThrow(/current/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.9",
-        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
       }),
     ).toThrow(/0\.0\.9/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
-        versions: { "0.0.1": { oxide: { manifestUrl: "", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "", stack: "v5" } } },
       }),
     ).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
         },
       }),
     ).toThrow(DriftError)

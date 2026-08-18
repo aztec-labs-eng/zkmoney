@@ -38,7 +38,6 @@ type Json = Record<string, unknown>
  */
 function sandboxProfile(overrides: Json = {}): Json {
   return {
-    schemaVersion: "1",
     profileId: "sandbox",
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00Z",
@@ -51,6 +50,7 @@ function sandboxProfile(overrides: Json = {}): Json {
     current: "0.0.1",
     versions: {
       "0.0.1": {
+        schemaVersion: "1",
         deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "http://localhost:8080",
         l1RpcUrl: "http://localhost:8545",
@@ -75,7 +75,6 @@ function sandboxProfile(overrides: Json = {}): Json {
 /** A staging-shaped testnet document; `version` patches the live version. */
 function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
   return {
-    schemaVersion: "1",
     profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-12T00:00:00Z",
@@ -87,6 +86,7 @@ function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
     current: "0.0.1",
     versions: {
       "0.0.1": {
+        schemaVersion: "1",
         deployedAt: "2026-08-12T00:00:00Z",
         nodeUrl: "https://node.example",
         l1RpcUrl: "https://l1.example",

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
-import { isL2ContractEntry, NETWORK_L1_CHAIN_IDS, PROFILE_NETWORKS, parseConfigProfile } from "../src/schema.js"
+import {
+  isL2ContractEntry,
+  isSupportedVersion,
+  NETWORK_L1_CHAIN_IDS,
+  PROFILE_NETWORKS,
+  parseConfigProfile,
+} from "../src/schema.js"
 import { stagingDoc, withVersions } from "./fixture.js"
 
 describe("document rules", () => {
@@ -119,12 +125,13 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 
-  it("rejects unknown top-level keys and wrong schemaVersion", () => {
+  it("rejects unknown top-level keys", () => {
     const extra = stagingDoc()
     extra.contractServiceVersion = "0.0.3"
     expect(() => parseConfigProfile(extra)).toThrow()
+    // The entry-level marker is the only schemaVersion; the envelope carries none.
     const versioned = stagingDoc()
-    versioned.schemaVersion = "2"
+    versioned.schemaVersion = "1"
     expect(() => parseConfigProfile(versioned)).toThrow()
     // `class` was removed with the tier taxonomy; a document still carrying one is a schema bump.
     const classed = stagingDoc()
@@ -279,15 +286,17 @@ describe("contracts map", () => {
     expect(Array.isArray(shipped.entries)).toBe(true)
 
     const parsed = parseConfigProfile(doc)
-    const claimFpc = parsed.versions["0.0.2"]!.contracts.claimFpc!
+    const live = parsed.versions["0.0.2"]!
+    if (!isSupportedVersion(live)) throw new Error("expected a supported entry")
+    const claimFpc = live.contracts.claimFpc!
     expect(isL2ContractEntry(claimFpc) && claimFpc.meta!.policyManifest).toEqual(shipped)
   })
 })
 
 /**
  * The network vocabulary restates values @obsidion/core also carries, on purpose: these literals
- * govern what an already-published document may contain, so they move by a deliberate edit and a
- * schemaVersion bump rather than by following an app constant. Silent divergence is the hazard —
+ * govern what an already-published document may contain, so they move by a deliberate schema
+ * change rather than by following an app constant. Silent divergence is the hazard —
  * it would leave the validator and the wallet disagreeing about the same network.
  */
 describe("network vocabulary is pinned to @obsidion/core", () => {
@@ -299,5 +308,48 @@ describe("network vocabulary is pinned to @obsidion/core", () => {
     for (const network of PROFILE_NETWORKS) {
       expect(NETWORK_L1_CHAIN_IDS[network]).toBe(L1_CHAIN_ID_BY_NETWORK[network as Network])
     }
+  })
+})
+
+describe("per-entry schemaVersion", () => {
+  it("requires the marker on every version entry", () => {
+    const doc = stagingDoc()
+    delete doc.versions["0.0.2"].schemaVersion
+    expect(() => parseConfigProfile(doc)).toThrow(/schemaVersion/)
+  })
+
+  it("holds a supported entry to the full strict shape", () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.2"].futureField = true
+    expect(() => parseConfigProfile(doc)).toThrow(/futureField/)
+  })
+
+  it("admits only a positive decimal marker", () => {
+    for (const bad of ["0", "01", "v2", "1.0", "", 1]) {
+      const doc = stagingDoc()
+      doc.versions["0.0.2"].schemaVersion = bad
+      expect(() => parseConfigProfile(doc), `${JSON.stringify(bad)} must be rejected`).toThrow()
+    }
+  })
+
+  it("tolerates an entry of a schema this build does not speak, opaquely", () => {
+    // Nothing about a shape this build cannot read is checkable, so no shape rule fires on it —
+    // not the https rule, not the contracts rules — and its body passes through untouched.
+    const doc = stagingDoc()
+    doc.versions["0.0.3"] = {
+      schemaVersion: "2",
+      nodeUrl: "http://insecure.example",
+      contracts: {},
+      whatever: { nested: true },
+    }
+    const profile = parseConfigProfile(doc)
+    expect(profile.versions["0.0.3"]).toMatchObject({ schemaVersion: "2", whatever: { nested: true } })
+  })
+
+  it("current may name an entry the build cannot read — resolution is where that fails, not parse", () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.3"] = { schemaVersion: "2" }
+    doc.current = "0.0.3"
+    expect(() => parseConfigProfile(doc)).not.toThrow()
   })
 })

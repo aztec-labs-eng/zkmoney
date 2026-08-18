@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "fs"
 import { join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { isSupportedVersion } from "@obsidion/config-service"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 import { isEntryTimestampSentinel } from "./oxideEntryPin.ts"
 
@@ -72,7 +73,8 @@ export function createConfigServiceApp(options: ConfigServiceOptions = {}): expr
     if (existsSync(sandboxProfilePath)) {
       try {
         const { profile } = loadProfileFile(sandboxProfilePath)
-        const oxide = profile.versions[profile.current]?.oxide
+        const entry = profile.versions[profile.current]
+        const oxide = entry && isSupportedVersion(entry) ? entry.oxide : undefined
         const recorded = oxide?.expectedEntryTimestamp
         if (
           oxide &&

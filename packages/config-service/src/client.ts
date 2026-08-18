@@ -2,7 +2,10 @@ import { z } from "zod"
 import {
   type ConfigProfile,
   type ConfigVersion,
+  VERSION_ENTRY_SCHEMA_VERSION,
   formatProfileIssues,
+  isSupportedVersion,
+  isVersionSchemaMarker,
   parseConfigProfile,
 } from "./schema.js"
 
@@ -18,6 +21,7 @@ export type ConfigProfileErrorCode =
   | "INVALID_PROFILE"
   | "EXPIRED"
   | "VERSION_NOT_FOUND"
+  | "UNSUPPORTED_VERSION_SCHEMA"
 
 export class ConfigProfileError extends Error {
   constructor(
@@ -198,8 +202,10 @@ export async function checkOxideEntryPin(
   // keeping a finished process alive. Browsers return a number, hence the guard.
   ;(expiry as { unref?: () => void }).unref?.()
   try {
-    const oxide = profile.versions[profile.current]?.oxide
-    if (!oxide) return
+    const entry = profile.versions[profile.current]
+    // An entry schema this build does not speak may not carry an oxide pointer at all.
+    if (!entry || !isSupportedVersion(entry)) return
+    const oxide = entry.oxide
     const recorded = oxide.expectedEntryTimestamp
     // The epoch instant is the not-yet-recorded sentinel.
     if (Date.parse(recorded) === 0) return
@@ -239,17 +245,40 @@ export interface ResolvedVersion {
  *
  * `current` is validated as a key of `versions` at parse time, so the not-found path below is
  * reachable only through an override or a hand-built object.
+ *
+ * An entry whose own `schemaVersion` this build does not speak is tolerated at parse and refused
+ * here instead: resolution is where an entry stops being cargo and becomes the config a consumer
+ * acts on, and the typed code lets a consumer render "app update required" rather than "corrupt".
  */
 export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
   const versionId = versionIdOverride ?? profile.current
-  // Own keys only — a caller-supplied override must not reach the prototype chain.
-  const version = Object.hasOwn(profile.versions, versionId)
-    ? profile.versions[versionId]
-    : undefined
-  if (!version) {
+  // Own keys only — a caller-supplied override must not reach the prototype chain. Presence and
+  // validity stay separate questions: NOT_FOUND means the key is absent, while a present slot
+  // holding junk (a hand-built profile can hold anything) classifies below like any other entry.
+  if (!Object.hasOwn(profile.versions, versionId)) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",
       `version "${versionId}" is not in profile "${profile.profileId}" (${Object.keys(profile.versions).join(", ")})`,
+    )
+  }
+  const version = profile.versions[versionId]
+  if (!isSupportedVersion(version)) {
+    // The guard is full validation, so this branch classifies WHY: a well-formed marker this
+    // build does not know is the app-update case; anything else — a malformed marker, or a
+    // hand-built entry whose marker vouches for a shape nothing validated — is just invalid.
+    const marker = (version as { schemaVersion?: unknown } | null | undefined)?.schemaVersion
+    if (isVersionSchemaMarker(marker) && marker !== VERSION_ENTRY_SCHEMA_VERSION) {
+      throw new ConfigProfileError(
+        "UNSUPPORTED_VERSION_SCHEMA",
+        `version "${versionId}" of profile "${profile.profileId}" is entry schema ` +
+          `"${marker}"; this build reads "${VERSION_ENTRY_SCHEMA_VERSION}" — an app update is ` +
+          "required before it can be used",
+      )
+    }
+    throw new ConfigProfileError(
+      "INVALID_PROFILE",
+      `version "${versionId}" of profile "${profile.profileId}" is not a valid entry of schema ` +
+        `"${VERSION_ENTRY_SCHEMA_VERSION}"`,
     )
   }
   return { versionId, version }

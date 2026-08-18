@@ -136,3 +136,14 @@ describe("resolveWalletProfile", () => {
     }
   })
 })
+
+describe("a current entry the build cannot read", () => {
+  it("fails boot with the typed app-update error, not a parse failure", async () => {
+    const doc = stagingDoc()
+    doc.versions["0.0.3"] = { schemaVersion: "2" }
+    doc.current = "0.0.3"
+    const e = await rejection(resolveWalletProfile(input({ fetchImpl: fetchDoc(doc) })))
+    expect(e).toMatchObject({ name: "ConfigProfileError", code: "UNSUPPORTED_VERSION_SCHEMA" })
+    expect((e as Error).message).toContain("app update")
+  })
+})
