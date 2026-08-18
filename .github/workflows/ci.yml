@@ -37,6 +37,7 @@ jobs:
       contracts: ${{ steps.filter.outputs.contracts }}
       wallet:    ${{ steps.filter.outputs.wallet }}
       desktop:   ${{ steps.filter.outputs.desktop }}
+      desktop_download_page: ${{ steps.filter.outputs.desktop_download_page }}
       mobile:    ${{ steps.filter.outputs.mobile }}
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
@@ -190,6 +191,31 @@ jobs:
       - name: Smoke test
         run: npm test
 
+  # ── Stage 2: Desktop download page fast checks ────────────────────────────
+  # Typecheck + vite build of packages/desktop-download-web — the only per-PR CI that
+  # reaches the package; deploys live on deploy-desktop-download-web.yml.
+  desktop-download-page-checks:
+    name: Desktop Download Page Checks
+    needs: detect
+    if: needs.detect.outputs.desktop_download_page == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the pnpm version pinned by root package.json `packageManager`.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # `pnpm build` is vite + swc and never runs tsc, so typecheck explicitly.
+      - name: Typecheck
+        run: pnpm --filter "@obsidion/desktop-download-web" typecheck
+      - name: Build
+        run: pnpm --filter "@obsidion/desktop-download-web" build
+
   # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
   # that to a domain condition would leave the check unreported and block every PR outside
   # that domain. Draft PRs are the one exception: nothing can merge, so nothing needs
@@ -207,6 +233,7 @@ jobs:
       - mobile-tests
       - infra-checks
       - desktop-checks
+      - desktop-download-page-checks
     runs-on: ubuntu-latest
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
@@ -227,4 +254,5 @@ jobs:
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
+            desktop-download-page-checks ${{ needs.desktop-download-page-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

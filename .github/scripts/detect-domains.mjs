@@ -114,6 +114,12 @@ export function computeFlags(rawFiles) {
     // installer builds stay on release-web-wallet-desktop.yml's tag/dispatch cadence.
     desktop: all || any("packages/web-wallet-desktop/"),
 
+    // The desktop download page's typecheck + vite build (ci.yml's desktop-download-page-checks
+    // job) — the only per-PR CI that reaches the package; deploys live on
+    // deploy-desktop-download-web.yml. design-system is in scope because main.tsx bundles its
+    // CSS + fonts via relative imports.
+    desktop_download_page: all || any("packages/desktop-download-web/", "packages/design-system/"),
+
     // bb-rn parity on macos-15 (ci-bb-rn.yml) — the scarcest runner minutes in the repo, so this
     // list stays tight.
     mobile:
