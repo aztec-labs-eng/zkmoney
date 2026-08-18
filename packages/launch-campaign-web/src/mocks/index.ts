@@ -58,6 +58,23 @@ export const SHARE_POST_DRAFT =
 export const DEV_TOOLS_ENABLED =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === "true"
 
+/**
+ * Deployment tier, from VITE_CAMPAIGN_ENV in the Vercel project env ("prod" on production,
+ * "staging" on the staging environment, "dev" on preview). `pnpm dev` reports "local"; a built
+ * bundle missing the var counts as "dev" so nothing can accidentally pass for production.
+ */
+export type CampaignEnv = "local" | "dev" | "staging" | "prod"
+
+export const CAMPAIGN_ENV: CampaignEnv = import.meta.env.DEV
+  ? "local"
+  : import.meta.env.VITE_CAMPAIGN_ENV === "prod"
+    ? "prod"
+    : import.meta.env.VITE_CAMPAIGN_ENV === "staging"
+      ? "staging"
+      : "dev"
+
+export const IS_PRODUCTION = CAMPAIGN_ENV === "prod"
+
 export interface DevKnobs {
   /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
   lookup: "auto" | "not-found" | "one-role" | "two-roles"

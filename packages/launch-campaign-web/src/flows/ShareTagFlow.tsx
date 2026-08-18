@@ -7,6 +7,7 @@ import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { displayInviteUrl, useInviteUrl, useOgCardUrl } from "../invites"
+import { IS_PRODUCTION } from "../mocks"
 import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
@@ -63,7 +64,12 @@ export function ShareTagFlow() {
           ogImageUrl={ogCard.url}
           ogImagePending={ogCard.pending}
         />
-        <GradientButton className="lcw-share__cta" onClick={onShare} disabled={!ready}>
+        {/* Sharing outside production would post links to a gated environment. */}
+        <GradientButton
+          className="lcw-share__cta"
+          onClick={onShare}
+          disabled={!ready || !IS_PRODUCTION}
+        >
           Share on <XGlyph />
         </GradientButton>
         <p className="lcw-helper">
