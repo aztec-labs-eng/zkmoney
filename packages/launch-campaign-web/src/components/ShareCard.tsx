@@ -1,4 +1,4 @@
-import { useReducer, useState } from "react"
+import { useEffect, useReducer, useState } from "react"
 import cardBg from "../assets/card-bg.png"
 import coinLeft from "../assets/card-coin-left.png"
 import coinRight from "../assets/card-coin-right.png"
@@ -24,17 +24,26 @@ export function ShareCard({
   link,
   ogImageUrl,
   ogImagePending = false,
+  onCardSettled,
 }: {
   user: WaitlistUser
   link?: string
   ogImageUrl?: string | null
   /** True while the generated card may still arrive; keeps the spinner up instead of the canvas. */
   ogImagePending?: boolean
+  /** Fired once the card area reached its final visual: the OG image finished loading, or the
+   * canvas fallback is what's showing. Never fired while a spinner is up. */
+  onCardSettled?: () => void
 }) {
   const [, bump] = useReducer((n: number) => n + 1, 0)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const showOg = !!ogImageUrl && failedUrl !== ogImageUrl
   const ogLoaded = !!ogImageUrl && loadedOgUrls.has(ogImageUrl)
+
+  const settled = ogLoaded || (!showOg && !ogImagePending)
+  useEffect(() => {
+    if (settled) onCardSettled?.()
+  }, [settled, onCardSettled])
 
   return (
     <div className="lcw-sharecard">

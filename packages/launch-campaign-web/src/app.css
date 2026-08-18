@@ -560,6 +560,16 @@ button {
 
 /* ---- Verified (screen 2) ----------------------------------------------- */
 
+/* Reveal hold: the page renders (so the hidden share-card img loads) but nothing paints until
+   the card settles. display:contents keeps the children laying out against .lcw-screen. */
+.lcw-verified__page {
+  display: contents;
+}
+
+.lcw-verified__page--holding {
+  visibility: hidden;
+}
+
 .lcw-verified__content {
   position: relative;
   width: min(1280px, 100%);
