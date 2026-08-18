@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-ssm": "^3.620.0",
-    "@aztec/aztec.js": "v5.1.0",
-    "@aztec/stdlib": "v5.1.0",
+    "@aztec/aztec.js": "v5.2.0",
+    "@aztec/stdlib": "v5.2.0",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "dotenv": "^16.4.7",

@@ -27,10 +27,17 @@
  */
 
 import { parseArgs } from "node:util"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID, Network } from "@obsidion/sdk"
+import {
+  TESTNET_NODE_URL,
+  AZTEC_NODE_URL,
+  AZTEC_NODE_API_KEY,
+  L1_RPC_URL,
+  L1_CHAIN_ID,
+  Network,
+  createNode,
+} from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -151,7 +158,7 @@ async function main() {
 
   // 1. Initialize wallet
   console.log("📡 Connecting to Aztec node...")
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const proverEnabled = !isSandbox
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Prover: ${proverEnabled ? "enabled" : "disabled"}`)

@@ -1,5 +1,4 @@
 import { AztecSQLiteOPFSStore } from "@aztec/kv-store/sqlite-opfs"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { createLogger } from "@aztec/foundation/log"
 
 /**
@@ -9,14 +8,13 @@ import { createLogger } from "@aztec/foundation/log"
  * BrowserEmbeddedWallet. Replaces the lazy client's default IndexedDB store,
  * whose cursor iteration interleaves awaits and dies with
  * TransactionInactiveError under WASM main-thread load.
- *
- * An unreachable node rejects (after the client's built-in retries) and
- * surfaces as a boot error with a retry; the store name is always
- * rollup-scoped.
  */
-export async function createPxeStore(nodeUrl: string): Promise<AztecSQLiteOPFSStore> {
-  const { rollupAddress } = await createAztecNodeClient(nodeUrl).getL1ContractAddresses()
-  const rollup = rollupAddress.toString()
+export async function createPxeStore(rollupAddress: string): Promise<AztecSQLiteOPFSStore> {
   const log = createLogger("web-wallet:pxe:data")
-  return AztecSQLiteOPFSStore.open(log, `pxe_data_${rollup}`, false, `.aztec-kv-pxe-${rollup}`)
+  return AztecSQLiteOPFSStore.open(
+    log,
+    `pxe_data_${rollupAddress}`,
+    false,
+    `.aztec-kv-pxe-${rollupAddress}`,
+  )
 }

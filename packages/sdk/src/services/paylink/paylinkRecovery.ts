@@ -7,6 +7,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { computeSiloedPrivateInitializationNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { TxHash } from "@aztec/stdlib/tx"
+import type { ContractName } from "@obsidion/contracts"
 import {
   deriveDeterministicPaylinkKeys,
   MAX_PAYLINK_NONCES_PER_DAY,
@@ -30,29 +31,30 @@ export interface RecoveredPaylinkEscrow {
 }
 
 /**
- * Enumerate every escrow a creator ever made from the master secret alone: derive the `(day, n)`
- * key grid, compute each candidate's counterfactual address (zero `initHash`, keys as the only
- * variable input) and probe its private initialization nullifier — public tree data, no notes, no
- * logs, no local state.
+ * Enumerate every escrow a creator ever made from the master secret alone: derive the
+ * `(day, n, flavor)` key grid, compute each candidate's counterfactual address (zero `initHash`,
+ * keys as the only variable input) and probe its private initialization nullifier — public tree
+ * data, no notes, no logs, no local state.
  */
 // ponytail: cost is linear in days scanned (~64 derivations + 1 batched RPC per day, empty or not);
 // narrow the window with a per-account start day before this matters.
 export async function scanPaylinkEscrows(args: {
   node: PaylinkScanNode
   artifact: ContractArtifact
+  flavor: ContractName
   masterSecret: Fr
   fromDay: number
   toDay: number
   noncesPerDay?: number
 }): Promise<RecoveredPaylinkEscrow[]> {
-  const { node, artifact, masterSecret, fromDay, toDay } = args
+  const { node, artifact, flavor, masterSecret, fromDay, toDay } = args
   const noncesPerDay = args.noncesPerDay ?? MAX_PAYLINK_NONCES_PER_DAY
   const hits: RecoveredPaylinkEscrow[] = []
 
   for (let day = fromDay; day <= toDay; day++) {
     const candidates = await Promise.all(
       Array.from({ length: noncesPerDay }, async (_, n) => {
-        const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n)
+        const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, flavor)
         const instance = await getContractInstanceFromInstantiationParams(artifact, {
           salt: new Fr(0n),
           publicKeys: keys.publicKeys,

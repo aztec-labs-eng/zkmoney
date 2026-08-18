@@ -76,7 +76,6 @@ export function saveDeploymentProgress(
 
   const existingEntry = registry[options.version][contractName] || {
     address: { testnet: "", mainnet: "", sandbox: "" },
-    artifactHash: "",
   }
   const existingRecord = existingEntry as Record<string, unknown>
   const existingConfigHashes =
@@ -114,10 +113,7 @@ export function saveDeploymentProgress(
     },
     // Stamped only by a real deploy — a skip is no evidence the live instance matches.
     ...(artifactHash
-      ? {
-          artifactHash,
-          artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash },
-        }
+      ? { artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash } }
       : {}),
     // Only contracts with a deploy-time-immutable config carry one; omitting the key entirely
     // keeps the record shape unchanged for the rest.
@@ -168,9 +164,12 @@ export function getSavedArtifactHash(
     const entry = registry[options.version]?.[contractName] as
       | { artifactHash?: string; artifactHashByNetwork?: Partial<Record<NetworkType, string>> }
       | undefined
-    // A legacy record has only the flat hash, which may be another network's. Honoring it keeps
-    // drift detection alive there; that network gets its own stamp on its next real deploy.
-    return entry?.artifactHashByNetwork?.[options.network] || entry?.artifactHash || undefined
+    // This network's stamp only. A legacy record carries just the flat hash, which belongs to
+    // whichever network deployed last — honoring it can match this network's live instance against
+    // another chain's deployment and SKIP a redeploy the artifact actually needs. Absent reads as
+    // drift, so a legacy record redeploys once and earns its own stamp, which is the safe
+    // direction and completes the migration on its own.
+    return entry?.artifactHashByNetwork?.[options.network] || undefined
   } catch {
     return undefined
   }
