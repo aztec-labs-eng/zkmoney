@@ -201,6 +201,33 @@ describe("versions", () => {
     expect(() => parseConfigProfile(sentinel)).not.toThrow()
   })
 
+  it("requires the oxide gitSha pin on every version of a mainnet document", () => {
+    // Mainnet consumers enforce same-sha against the live manifest; a document omitting the pin
+    // would degrade that gate to schema-only. The fixture's 0.0.1 carries no pin — fine on
+    // testnet, the broken version on mainnet.
+    const missing = stagingDoc()
+    missing.network = "mainnet"
+    missing.shared.l1ChainId = 1
+    expect(() => parseConfigProfile(missing)).toThrow(/0\.0\.1.*oxide\.expectedGitSha/)
+
+    const pinned = stagingDoc()
+    pinned.network = "mainnet"
+    pinned.shared.l1ChainId = 1
+    pinned.versions["0.0.1"].oxide.expectedGitSha = "c".repeat(40)
+    expect(() => parseConfigProfile(pinned)).not.toThrow()
+
+    // Presence is what the document owes: the 40-zero sha is the not-yet-recorded sentinel and
+    // validates, leaving the fail-closed step to the manifest gate.
+    const sentinel = stagingDoc()
+    sentinel.network = "mainnet"
+    sentinel.shared.l1ChainId = 1
+    sentinel.versions["0.0.1"].oxide.expectedGitSha = "0".repeat(40)
+    expect(() => parseConfigProfile(sentinel)).not.toThrow()
+
+    // The check is mainnet-scoped: the same pin-less version validates on testnet.
+    expect(() => parseConfigProfile(stagingDoc())).not.toThrow()
+  })
+
   it("validates a vkey hash when present, and a version may omit the block entirely", () => {
     const doc = stagingDoc()
     for (const version of Object.values<any>(doc.versions)) {

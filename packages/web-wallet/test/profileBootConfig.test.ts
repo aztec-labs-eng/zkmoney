@@ -200,12 +200,12 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     await expect(boot(PROFILE_ENV, serve({}, 404))).rejects.toThrow(/profile not found/)
   })
 
-  it("a mainnet pointer with no same-sha pin", async () => {
+  it("a mainnet document with no same-sha pin — the schema refuses it", async () => {
     const env = { ...MAINNET_ENV, ...PROFILE_ENV, VITE_CONFIG_EXPECTED_PROFILE_ID: "mainnet" }
     const doc = mainnetProfile() as Record<string, any>
     delete doc.versions["0.0.1"].oxide.expectedGitSha
 
-    await expect(boot(env, serve(doc))).rejects.toThrow(/no expectedGitSha/)
+    await expect(boot(env, serve(doc))).rejects.toThrow(/oxide\.expectedGitSha/)
   })
 
   it("a mainnet document boots — the version supplies the pointer, the rollup gate stands down", async () => {
