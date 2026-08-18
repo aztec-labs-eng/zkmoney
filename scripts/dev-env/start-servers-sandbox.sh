@@ -168,7 +168,7 @@ fi
 # manifest can point at a dead deployment. Probe the manifest's portal for L1 code and redeploy
 # when it's gone. Skipped when L1 isn't answering — the deploy itself will fail loudly then.
 if [ "$NEEDS_DEPLOY" = "0" ]; then
-  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v4']?.current?.portal ?? '')" 2>/dev/null)
+  PORTAL=$(node -e "process.stdout.write(require('$MANIFEST_PATH').versions?.[process.env.OXIDE_VERSION || 'v5']?.current?.portal ?? '')" 2>/dev/null)
   if [ -n "$PORTAL" ]; then
     PORTAL_CODE=$(curl -s -m 3 -X POST http://localhost:8545 -H 'Content-Type: application/json' \
       -d "{\"jsonrpc\":\"2.0\",\"method\":\"eth_getCode\",\"params\":[\"$PORTAL\",\"latest\"],\"id\":1}" \

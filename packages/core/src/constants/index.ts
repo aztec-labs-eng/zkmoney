@@ -351,6 +351,12 @@ export const ADDRESS_REGISTRY_URL =
 // read by the migration exit. The manifest's other keys (vtest, mitch, alvaro)
 // are personal dev streams: never pin those, and never follow "latest".
 //
+// Local sandbox.json uses the same `versions.*` key `deploySandboxOxide.ts` writes.
+// ClaimFPC deploy, the web/mobile sandbox profile, and the fund/enclave scripts
+// must look up this key — a stale "v4" default against a v5 manifest is
+// `no entry for pinned version "v4"`.
+export const OXIDE_SANDBOX_VERSION_KEY = "v5"
+//
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
 // guard throws on it in non-dev builds. staging.json is the shipped manifest;
 // dev.json is reachable only via the local-smoke escape hatch in

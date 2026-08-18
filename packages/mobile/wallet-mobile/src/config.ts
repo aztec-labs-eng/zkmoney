@@ -12,7 +12,12 @@ import {
 // mocks @obsidion/sdk, so pulling the dev profile straight from the unmocked
 // leaf keeps the test from having to extend that mock. Established mobile
 // pattern (see appAttestCircuit.ts, paymentsChat.ts).
-import { GENERATIONS, OXIDE_DEV_ENV_PROFILE, OXIDE_ENV_PROFILES } from "@obsidion/core/constants"
+import {
+  GENERATIONS,
+  OXIDE_DEV_ENV_PROFILE,
+  OXIDE_ENV_PROFILES,
+  OXIDE_SANDBOX_VERSION_KEY,
+} from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import * as Device from "expo-device"
 import Constants from "expo-constants"
@@ -290,7 +295,7 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile {
     // cutover fetches :8182 and looks up versions.v4 → "no entry for pinned version".
     return {
       manifestUrl: localOxideManifestUrl,
-      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || "v4",
+      version: process.env.EXPO_PUBLIC_OXIDE_VERSION || GEN_CANONICAL?.stack || OXIDE_SANDBOX_VERSION_KEY,
       expectedGitSha: process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA || undefined,
     }
   }

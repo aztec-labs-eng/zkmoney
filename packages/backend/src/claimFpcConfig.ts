@@ -27,7 +27,7 @@ import {
   serializeClaimFpcPolicy,
   type ClaimFpcConfig,
 } from "@obsidion/sdk"
-import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
+import { OXIDE_ENV_PROFILES, OXIDE_SANDBOX_VERSION_KEY, Network } from "@obsidion/core/constants"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -327,7 +327,7 @@ export async function loadOxideTupleForDeploy(
   const override = process.env.OXIDE_MANIFEST_URL
   if (network === Network.SANDBOX && !override) {
     const manifest = JSON.parse(readFileSync(sandboxManifestPath, "utf8"))
-    const version = process.env.OXIDE_SANDBOX_VERSION || "v4"
+    const version = process.env.OXIDE_SANDBOX_VERSION || OXIDE_SANDBOX_VERSION_KEY
     return extractOxideEnvTuple(manifest, version).tuple
   }
 

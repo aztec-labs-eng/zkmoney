@@ -3,6 +3,7 @@ import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
   OXIDE_ENV_PROFILES,
+  OXIDE_SANDBOX_VERSION_KEY,
 } from "@obsidion/core/constants"
 import type { OxideEnvProfile } from "@obsidion/core/types"
 import type { PredicateScreeningConfig } from "@obsidion/front-core"
@@ -113,9 +114,7 @@ function resolveOxideProfile(
 ): OxideEnvProfile {
   const baked =
     network === Network.SANDBOX
-      ? // "v4" is the key `deploySandboxOxide.ts` writes into the local manifest's
-        // `versions` map — an oxide stream label, unrelated to the aztec version.
-        { manifestUrl: `${registryUrl}/oxide/sandbox.json`, version: "v4" }
+      ? { manifestUrl: `${registryUrl}/oxide/sandbox.json`, version: OXIDE_SANDBOX_VERSION_KEY }
       : OXIDE_ENV_PROFILES[network]
   const manifestUrl = env.VITE_OXIDE_MANIFEST_URL || baked?.manifestUrl
   const version = env.VITE_OXIDE_VERSION || baked?.version
