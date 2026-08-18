@@ -15,7 +15,6 @@
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
 import { dirname, resolve as resolvePath } from "path"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
@@ -45,6 +44,7 @@ import {
   getAppAttestRootCaHash,
   Network,
   L1_RPC_URL,
+  createNode,
 } from "@obsidion/sdk"
 import {
   ANVIL_TEST_MNEMONIC,
@@ -52,6 +52,7 @@ import {
   L1_CHAIN_ID,
   SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
+  AZTEC_NODE_API_KEY,
 } from "@obsidion/core/constants"
 import { FPCDeployer } from "./fpc/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./fpc/FeeJuiceBridgeHandler.js"
@@ -1218,7 +1219,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   logStep("A", "Initializing...")
 
   // Create Aztec node and wallet
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const nodeInfo = await node.getNodeInfo()
   // Trust the connected node's proof policy. Stock sandbox advertises simulated proofs; the
   // migration harness's v5 node verifies real proofs even though the deploy network is "sandbox".

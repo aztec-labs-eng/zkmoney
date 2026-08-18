@@ -2,7 +2,6 @@
 // resolving THIS tier's addresses, plus fee options. Mirrors jwk-cron's resolution — NETWORK
 // picks the network, AZTEC_NODE_URL/ADDRESS_REGISTRY_URL point at the tier, and off-sandbox
 // txs pay via the PasswordFPC (never the drainable SponsorFPC).
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { Account } from "@aztec/aztec.js/account"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -15,6 +14,8 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
   PasswordFPCPaymentMethod,
+  AZTEC_NODE_API_KEY,
+  createNode,
 } from "@obsidion/sdk"
 import { AZTEC_NODE_URL, NETWORK } from "../utils/constants.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
@@ -38,7 +39,7 @@ export async function placeholder(): Promise<Placeholder> {
   const network = NETWORK as Network
   console.log(`Network: ${network}, node: ${AZTEC_NODE_URL}`)
 
-  const node = createAztecNodeClient(AZTEC_NODE_URL)
+  const node = createNode(AZTEC_NODE_URL, AZTEC_NODE_API_KEY)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })

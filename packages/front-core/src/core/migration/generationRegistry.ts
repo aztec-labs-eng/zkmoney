@@ -8,9 +8,10 @@
 // registry (or chain-verify any fetched value) — this module only reports
 // WHICH generations are in play. Node RPC only; no contract calls.
 
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { GENERATIONS, CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import { createNode } from "@obsidion/sdk"
 import { getActiveGenerationNode } from "../activeGenerationNode.js"
+import { getNodeApiKey } from "../nodeApiKey.js"
 import type { GenerationManifestEntry } from "@obsidion/core/types"
 
 export interface GenerationDetection {
@@ -53,7 +54,7 @@ async function fetchRollupVersion(nodeUrl: string): Promise<number> {
   // Prefer the canonical generation's node (published by the wallet) — a fresh
   // v5 client speaks aztec_* and fails against a v4 node. Falls back to a
   // fresh client only pre-boot; callers already tolerate a probe failure.
-  const node = getActiveGenerationNode() ?? createAztecNodeClient(nodeUrl)
+  const node = getActiveGenerationNode() ?? createNode(nodeUrl, getNodeApiKey())
   const info = await node.getNodeInfo()
   return Number(info.rollupVersion)
 }

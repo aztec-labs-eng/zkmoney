@@ -14,8 +14,8 @@ on:
     inputs:
       aud:
         description:
-          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app
-          type — iOS, Web — is its own client and needs its own entry)"
+          "OAuth client id to allowlist (Google: <id>.apps.googleusercontent.com; each app type —
+          iOS, Web — is its own client and needs its own entry)"
         required: true
         type: string
 
@@ -112,5 +112,7 @@ jobs:
         working-directory: packages/backend/oidc-jwk-cron
         env:
           NETWORK: testnet
+          # `x-api-key` for a gateway-fronted node; unset targets an open node.
+          AZTEC_NODE_API_KEY: ${{ secrets.AZTEC_NODE_API_KEY }}
           AUD: ${{ inputs.aud }}
         run: pnpm exec tsx src/scripts/update_aud.ts "${AUD}"

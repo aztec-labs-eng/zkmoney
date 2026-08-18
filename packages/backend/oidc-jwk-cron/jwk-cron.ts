@@ -2,7 +2,7 @@
 // Singleton; initial sync at boot then hourly. Network-bound (Aztec) — no win to multi-replica.
 
 import cron from "node-cron"
-import { Network } from "@obsidion/core/constants"
+import { AZTEC_NODE_API_KEY, Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
@@ -52,7 +52,6 @@ async function main() {
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
-  const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
@@ -62,12 +61,13 @@ async function main() {
     NodeContractServiceStorage,
     CONTRACT_SERVICE_VERSION,
     PasswordFPCPaymentMethod,
+    createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
-  const node = createAztecNodeClient(AZTEC_NODE_URL)
+  const node = createNode(AZTEC_NODE_URL, AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
   // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node
