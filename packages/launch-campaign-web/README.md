@@ -245,8 +245,10 @@ ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label
 into previews, and removing and re-adding it re-triggers a deploy on any PR (the path filter still
 applies). The `launch-campaign-dev` label does the same and additionally aliases each of that PR's
 preview deploys to `launch.dev.zk.money`, the dev tier (last labeled PR deployed wins; the domain
-lives in `iac/dns`). For uncommitted work, `pnpm deploy:dev` does the same from a laptop: pull the
-preview env, build, deploy prebuilt, re-point the dev domain. Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
+lives in `iac/dns`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
+from a laptop: pull that environment's env, build, deploy prebuilt, re-point its domain (dev is
+the preview environment + launch.dev.zk.money, staging the staging custom environment +
+launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
 fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled environment.
 
 **Backend (AWS).** Independent of the Vercel deploys:
@@ -266,7 +268,7 @@ dotenv file and recycle the Lambda in one step), point the API domain's CNAME at
 Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
 
 ```shell
-AWS_PROFILE=zkmoney-<env> pnpm deploy:backend <dev|staging|prod>
+pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<env>
 ```
 
 the local equivalent of CI's `deploy-backend-<env>` job (staging deploys automatically on pushes

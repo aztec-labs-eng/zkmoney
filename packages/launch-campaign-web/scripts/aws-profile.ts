@@ -1,0 +1,19 @@
+/**
+ * Point the AWS SDK's default credential chain at the target environment's account. Injected env
+ * credentials win (CI's OIDC role), an explicitly exported AWS_PROFILE is honored (with a warning
+ * when it doesn't look like the target environment's), and otherwise the environment's standard
+ * SSO profile zkmoney-<env> is selected. Must run before any SDK client makes a request.
+ */
+export function selectAwsProfile(env: string): void {
+  if (process.env.AWS_ACCESS_KEY_ID) {
+    console.log("aws credentials: injected env keys")
+    return
+  }
+  const standard = `zkmoney-${env}`
+  if (!process.env.AWS_PROFILE) process.env.AWS_PROFILE = standard
+  if (process.env.AWS_PROFILE !== standard) {
+    console.warn(`aws profile: ${process.env.AWS_PROFILE} (exported; standard for ${env} is ${standard})`)
+  } else {
+    console.log(`aws profile: ${process.env.AWS_PROFILE}`)
+  }
+}

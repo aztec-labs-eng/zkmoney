@@ -1,10 +1,10 @@
 // Push the deployed secrets from a local dotenv file, then recycle the Lambdas so warm
 // environments stop serving the old values. Two secrets are covered: the API's
 // (launch-campaign-api-<env>, the whole file minus local-only keys) and the push worker's
-// (launch-campaign-push-<env>, just the delivery subset). Non-interactive; refuses to run
-// without an explicit AWS_PROFILE (or injected env credentials), so ambient defaults can never
-// write another account's secrets:
-//   AWS_PROFILE=zkmoney-dev pnpm secrets:push dev
+// (launch-campaign-push-<env>, just the delivery subset). Non-interactive; AWS_PROFILE defaults
+// to zkmoney-<env> from the environment argument (scripts/aws-profile.ts), so ambient defaults
+// can never write another account's secrets:
+//   pnpm secrets:push dev
 // The file defaults to .env.secrets.<env> (gitignored). Keep it separate from the local-dev
 // .env: the deployed secret differs (https BETTER_AUTH_URL, Postgres DATABASE_URL, no local-only
 // keys). Passing a file explicitly works too: pnpm secrets:push dev .env
@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs"
 import { parseEnv } from "node:util"
 import { LambdaClient, UpdateFunctionConfigurationCommand } from "@aws-sdk/client-lambda"
 import { PutSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager"
+import { selectAwsProfile } from "./aws-profile"
 
 // Never part of any deployed secret: the Lambda roles cover S3/SQS, SQLite and VITE_* are
 // local-only, PUSH_SQS_* is broadcast-CLI config, Terraform sets the OG bucket/region/CDN
@@ -35,10 +36,7 @@ if (!["dev", "staging", "prod"].includes(env)) {
   console.error(`Usage: pnpm secrets:push <dev|staging|prod> [dotenv-file]`)
   process.exit(1)
 }
-if (!process.env.AWS_PROFILE && !process.env.AWS_ACCESS_KEY_ID) {
-  console.error(`AWS_PROFILE is not set. Run: AWS_PROFILE=zkmoney-${env} pnpm secrets:push ${env}`)
-  process.exit(1)
-}
+selectAwsProfile(env)
 
 const values = parseEnv(readFileSync(file, "utf8")) as Record<string, string>
 const dropped = Object.keys(values).filter((key) => DROP.some((re) => re.test(key)))

@@ -3,9 +3,9 @@
 // updates, then run the bundled migrations. The environment argument is validated before
 // anything builds, so a missing argument fails instantly.
 // Infra changes (new resources, env vars, roles) still go through terraform (iac/launch-campaign).
-// Refuses to run without an explicit AWS_PROFILE (or injected env credentials), so ambient
-// defaults can never deploy to the wrong account.
-//   AWS_PROFILE=zkmoney-staging pnpm deploy:backend staging
+// Credentials come from the environment argument: AWS_PROFILE defaults to zkmoney-<env>
+// (scripts/aws-profile.ts), so the wrong account is never targeted by ambient defaults.
+//   pnpm deploy:backend staging
 
 import { execSync } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -15,16 +15,14 @@ import {
   UpdateFunctionCodeCommand,
   waitUntilFunctionUpdatedV2,
 } from "@aws-sdk/client-lambda"
+import { selectAwsProfile } from "./aws-profile"
 
 const [env] = process.argv.slice(2)
 if (!env || !["dev", "staging", "prod"].includes(env)) {
   console.error("Usage: pnpm deploy:backend <dev|staging|prod>")
   process.exit(1)
 }
-if (!process.env.AWS_PROFILE && !process.env.AWS_ACCESS_KEY_ID) {
-  console.error(`AWS_PROFILE is not set. Run: AWS_PROFILE=zkmoney-${env} pnpm deploy:backend ${env}`)
-  process.exit(1)
-}
+selectAwsProfile(env)
 
 execSync("pnpm build:api-lambda && pnpm build:push-lambda", { stdio: "inherit" })
 
