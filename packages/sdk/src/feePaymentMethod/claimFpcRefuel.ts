@@ -17,9 +17,9 @@ import {
 import { claimFpcRefuelGas } from "@obsidion/contracts"
 import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
 
-/** Versioned deploy salt ("claim_fpc_v1"). Bump the version to move the address — a config change
+/** Versioned deploy salt ("claim_fpc_v2"). Bump the version to move the address — a config change
  * still means a new instance, it just gets there via the salt instead of the constructor args. */
-export const CLAIM_FPC_SALT = new Fr(0x636c61696d5f6670635f7631n)
+export const CLAIM_FPC_SALT = new Fr(0x636c61696d5f6670635f7632n)
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
