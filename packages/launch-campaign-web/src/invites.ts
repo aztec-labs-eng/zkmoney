@@ -13,7 +13,6 @@ import {
 import { DEV_TOOLS_ENABLED, referralLink, type WaitlistUser } from "./mocks"
 
 export interface InviteLinkInfo {
-  code: string
   sourceType: InviteLinkSourceType
   url: string
   ogImageUrl: string | null

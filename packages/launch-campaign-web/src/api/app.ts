@@ -37,13 +37,7 @@ import {
 } from "./eligibility"
 import { createInlineBackgroundTasks, ensureInviteLinks, findInviteByCode, recordInviteVisit } from "./invites"
 import { isPushReceiptEvent, isValidSubscription, recordPushReceipt, savePushSubscription } from "./push"
-import {
-  awardReward,
-  CATEGORY_REWARD_TYPE,
-  listRewardActions,
-  queuePosition,
-  totalPoints,
-} from "./rewards"
+import { awardReward, CATEGORY_REWARD_TYPE, queuePosition } from "./rewards"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
@@ -114,19 +108,6 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
   }
 
   app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
-
-  app.get("/api/me", async (c) => {
-    const session = await auth.api.getSession({ headers: c.req.raw.headers })
-    if (!session) throw apiError(401, "Unauthorized")
-    return c.json({
-      user: session.user,
-      session: {
-        id: session.session.id,
-        createdAt: session.session.createdAt,
-        expiresAt: session.session.expiresAt,
-      },
-    })
-  })
 
   /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
    * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
@@ -205,7 +186,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     // A burned pair only exists because an identical proof once verified; replaying it must not
     // consume a full bb.js verification (a 1 GB Lambda invocation an attacker could loop on).
     if (await claimExists(db, category, canonicalNullifier)) {
-      return c.json({ verified: true, awarded: false, category: category as EligibleAddressCategoryId })
+      return c.json({ awarded: false })
     }
 
     const publicInputs = eligibilityPublicInputs({
@@ -232,7 +213,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
         typeId: CATEGORY_REWARD_TYPE[category as EligibleAddressCategoryId],
       })
     }
-    return c.json({ verified: true, awarded, category: category as EligibleAddressCategoryId })
+    return c.json({ awarded })
   })
 
   /** The signed-in user's invite links (one per source type), created on demand for accounts
@@ -248,7 +229,6 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     }
     return c.json({
       links: links.map((link) => ({
-        code: link.code,
         sourceType: link.sourceType,
         url: `${ctx.inviteBaseUrl}/${link.code}`,
         ogImageUrl: link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null,
@@ -256,24 +236,10 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     })
   })
 
-  /** Public, read-only invite lookup; never records a visit. */
-  app.get("/api/invites/:code", async (c) => {
-    const code = c.req.param("code")
-    const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
-    if (!link) throw apiError(404, "Unknown invite")
-    return c.json({ code: link.code, sourceType: link.sourceType })
-  })
-
-  /** The signed-in user's reward actions, point total, and queue position (sign-up rank for
-   * now; the points are the input to a future ranking). */
+  /** The signed-in user's queue position (scored sign-up rank; src/api/rewards.ts). */
   app.get("/api/rewards", async (c) => {
     const userId = await requireUserId(c)
-    const actions = await listRewardActions(db, userId)
-    return c.json({
-      actions,
-      totalPoints: totalPoints(actions),
-      queuePosition: await queuePosition(db, userId),
-    })
+    return c.json({ queuePosition: await queuePosition(db, userId) })
   })
 
   /** Client-asserted reward actions (share on X); the rest are awarded server-side. */
@@ -299,8 +265,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const body = (await c.req.json().catch(() => null)) as unknown
     if (!isValidSubscription(body)) throw apiError(400, "Invalid subscription payload")
     await savePushSubscription(db, userId, body, c.req.header("user-agent") ?? null)
-    const awarded = await awardReward(db, { userId, typeId: "enable-push-notifications" })
-    return c.json({ ok: true, awarded })
+    await awardReward(db, { userId, typeId: "enable-push-notifications" })
+    return c.json({ ok: true })
   })
 
   /** Self-reported receipts from the service worker (public/push-sw.js): delivered on show,

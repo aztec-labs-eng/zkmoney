@@ -21,10 +21,11 @@ import {
 afterEach(() => vi.unstubAllGlobals())
 
 interface LinkInfo {
-  code: string
   sourceType: string
   url: string
   ogImageUrl: string | null
+  /** Derived from url (the API returns only sourceType/url/ogImageUrl); tests need the bare code. */
+  code: string
 }
 
 async function myLinks(backend: TestBackend, cookie: string): Promise<LinkInfo[]> {
@@ -32,7 +33,8 @@ async function myLinks(backend: TestBackend, cookie: string): Promise<LinkInfo[]
     new Request(`${backend.baseURL}/api/invites/mine`, { headers: { cookie } }),
   )
   expect(res.status).toBe(200)
-  return ((await res.json()) as { links: LinkInfo[] }).links
+  const { links } = (await res.json()) as { links: Omit<LinkInfo, "code">[] }
+  return links.map((link) => ({ ...link, code: link.url.split("/").pop() ?? "" }))
 }
 
 async function signIn(

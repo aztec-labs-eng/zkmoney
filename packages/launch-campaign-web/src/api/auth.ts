@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
+import { customSession } from "better-auth/plugins"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
@@ -181,6 +182,29 @@ export function createAuth(config: AuthConfig) {
     secret: config.secret,
     database: config.db.kind === "postgres" ? config.db.pool : config.db.database,
     ...authSchemaOptions,
+    plugins: [
+      // get-session (the HTTP endpoint and server-side auth.api.getSession alike) answers with
+      // only what is consumed: the app shell reads name/image/handle and the invite counters,
+      // our endpoints read id and handle. The session record (token included), the synthetic
+      // email, and the X profile snapshot never leave the server.
+      customSession(async ({ user }) => {
+        const u = user as typeof user & {
+          handle?: string | null
+          inviteCountGeneral?: number | null
+          inviteCountShareOnX?: number | null
+        }
+        return {
+          user: {
+            id: u.id,
+            name: u.name,
+            image: u.image ?? null,
+            handle: u.handle ?? null,
+            inviteCountGeneral: u.inviteCountGeneral ?? 0,
+            inviteCountShareOnX: u.inviteCountShareOnX ?? 0,
+          },
+        }
+      }),
+    ],
     socialProviders: {
       twitter: {
         clientId: config.x.clientId,

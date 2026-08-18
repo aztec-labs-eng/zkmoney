@@ -153,7 +153,7 @@ describe("POST /api/eligibility/claim", () => {
     const claim1 = await proveClaim(signature, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)
     const first = await postClaim(backend, cookie, claim1)
     expect(first.status).toBe(200)
-    expect(await first.json()).toMatchObject({ verified: true, awarded: true, category: 1 })
+    expect(await first.json()).toEqual({ awarded: true })
 
     // An awarded category-1 claim marks the user a past zk.money user, and only that, plus the
     // matching reward action.
@@ -163,7 +163,7 @@ describe("POST /api/eligibility/claim", () => {
     // Same proof again: still verifies, awards nothing (nullifier burned for category 1).
     const replay = await postClaim(backend, cookie, claim1)
     expect(replay.status).toBe(200)
-    expect(await replay.json()).toMatchObject({ verified: true, awarded: false })
+    expect(await replay.json()).toEqual({ awarded: false })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 0 })
     expect(rewardTypes()).toEqual(["past-zkmoney-user"])
 
@@ -175,7 +175,7 @@ describe("POST /api/eligibility/claim", () => {
     )
     const second = await postClaim(backend, cookie, claim2)
     expect(second.status).toBe(200)
-    expect(await second.json()).toMatchObject({ verified: true, awarded: true, category: 2 })
+    expect(await second.json()).toEqual({ awarded: true })
     expect(userFlags()).toEqual({ past_zkmoney_user: 1, aztec_token_sale_participant: 1 })
     expect(rewardTypes()).toEqual(["aztec-token-sale-participant", "past-zkmoney-user"])
 

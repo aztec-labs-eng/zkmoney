@@ -107,10 +107,10 @@ describe("POST /api/push/subscriptions", () => {
 
     const first = await subscribe(backend, cookie)
     expect(first.status).toBe(200)
-    expect(await first.json()).toEqual({ ok: true, awarded: true })
+    expect(await first.json()).toEqual({ ok: true })
 
     const again = await subscribe(backend, cookie)
-    expect(await again.json()).toEqual({ ok: true, awarded: false })
+    expect(await again.json()).toEqual({ ok: true })
 
     const rows = backend.db.database
       .prepare('SELECT user_id, endpoint, p256dh, auth, user_agent FROM "push_subscription"')

@@ -35,12 +35,11 @@ function runRoutingExpectations(request: (path: string, init?: RequestInit) => P
     expectBackendResponse(res, await res.text())
   })
 
-  it("GET /api/invites/test-token parses the dynamic segment (unknown invite)", async () => {
-    const res = await request("/api/invites/test-token")
-    expect(res.status).toBe(404)
-    const body = await res.text()
-    expectBackendResponse(res, body)
-    expect(body).toContain("Unknown invite")
+  it("GET /api/invite-visit/test-token parses the dynamic segment (unknown invite)", async () => {
+    const res = await request("/api/invite-visit/test-token", { redirect: "manual" })
+    expect(res.status).toBe(302)
+    expect(res.headers.get("location")).toBeTruthy()
+    expectBackendResponse(res, await res.text())
   })
 
   it("POST /api/actions/test-action routes the dynamic segment behind auth", async () => {

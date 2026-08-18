@@ -110,9 +110,9 @@ describe("sign in with X (mocked OAuth)", () => {
     )
     expect(session.status).toBe(200)
     const sessionBody = (await session.json()) as {
-      user: { email: string; handle?: string }
+      user: { name: string; handle?: string }
     } | null
-    expect(sessionBody?.user.email).toBe(`${X_USER.id}@x.invalid`)
+    expect(sessionBody?.user.name).toBe(X_USER.name)
     expect(sessionBody?.user.handle).toBe(X_USER.username)
   })
 
@@ -174,40 +174,42 @@ describe("sign in with X (mocked OAuth)", () => {
   })
 })
 
-describe("/api/me", () => {
-  it("returns 401 without a session", async () => {
+describe("get-session response minimization", () => {
+  it("rejects protected endpoints without a session and for a forged token", async () => {
     const backend = await createTestBackend()
-    const res = await backend.handler(new Request(`${backend.baseURL}/api/me`))
-    expect(res.status).toBe(401)
-  })
-
-  it("returns 401 for a forged session token", async () => {
-    const backend = await createTestBackend()
-    const res = await backend.handler(
-      new Request(`${backend.baseURL}/api/me`, {
+    const bare = await backend.handler(new Request(`${backend.baseURL}/api/rewards`))
+    expect(bare.status).toBe(401)
+    const forged = await backend.handler(
+      new Request(`${backend.baseURL}/api/rewards`, {
         headers: { cookie: "better-auth.session_token=forged-token.forged-signature" },
       }),
     )
-    expect(res.status).toBe(401)
+    expect(forged.status).toBe(401)
   })
 
-  it("returns the current user with a valid session and never leaks the token", async () => {
+  it("returns exactly the consumed user fields, no session record or X snapshot", async () => {
     const backend = await createTestBackend()
     mockXOAuth()
     const jar = await signInWithMockedX(backend)
     const res = await backend.handler(
-      new Request(`${backend.baseURL}/api/me`, { headers: { cookie: jar.header() } }),
+      new Request(`${backend.baseURL}/api/auth/get-session`, {
+        headers: { cookie: jar.header() },
+      }),
     )
     expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      user: { email: string; name: string; handle?: string }
-      session: { id: string; expiresAt: string; token?: string }
-    }
-    expect(body.user.email).toBe(`${X_USER.id}@x.invalid`)
-    expect(body.user.name).toBe(X_USER.name)
-    expect(body.user.handle).toBe(X_USER.username)
-    expect(body.session.expiresAt).toBeTruthy()
-    expect(body.session.token).toBeUndefined()
+    const body = (await res.json()) as Record<string, unknown>
+    expect(Object.keys(body)).toEqual(["user"])
+    const user = body.user as Record<string, unknown>
+    expect(Object.keys(user).sort()).toEqual([
+      "handle",
+      "id",
+      "image",
+      "inviteCountGeneral",
+      "inviteCountShareOnX",
+      "name",
+    ])
+    expect(user.name).toBe(X_USER.name)
+    expect(user.handle).toBe(X_USER.username)
   })
 })
 
@@ -260,13 +262,14 @@ describe("contact email", () => {
     >[]
     expect(users[0].email).toBe("goose@example.com")
     expect(users[0].sign_in_identifier).toBe(`${X_USER.id}@x.invalid`)
+    // The saved address is server-side only; get-session never returns it.
     const session = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/get-session`, {
         headers: { cookie: jar.header() },
       }),
     )
-    const body = (await session.json()) as { user: { contactEmail?: string } } | null
-    expect(body?.user.contactEmail).toBe("goose@example.com")
+    const body = (await session.json()) as { user: Record<string, unknown> } | null
+    expect(body?.user).not.toHaveProperty("contactEmail")
   })
 })
 
@@ -290,10 +293,10 @@ describe("sign out", () => {
     const staleCookie = jar.header()
     jar.store(signOut)
     expect(jar.has("better-auth.session_token")).toBe(false)
-    const me = await backend.handler(
-      new Request(`${backend.baseURL}/api/me`, { headers: { cookie: staleCookie } }),
+    const rewards = await backend.handler(
+      new Request(`${backend.baseURL}/api/rewards`, { headers: { cookie: staleCookie } }),
     )
-    expect(me.status).toBe(401)
+    expect(rewards.status).toBe(401)
     const session = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/get-session`, {
         headers: { cookie: staleCookie },

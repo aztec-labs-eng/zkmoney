@@ -71,11 +71,14 @@ Routes:
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
   email (`contactEmail` in the API, set by the "Add your email" modal via
   `POST /api/auth/update-user`) and stays NULL until then.
-- `GET /api/me` — example protected route; 401 without a session, else the current user plus
-  session expiry (never the token).
-- `GET /api/invites/mine`, `GET /api/invites/:code`, `GET /invite/:code` — invite links (see
-  "Invite links" below).
-- `GET /api/rewards`, `POST /api/actions/:action` — reward actions (see "Reward actions" below).
+- `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
+- `GET /api/rewards` (the queue position), `POST /api/actions/:action` — reward actions (see
+  "Reward actions" below).
+
+Every JSON response carries only the fields the web app consumes; `get-session` in particular is
+shaped by a `customSession` plugin down to `{ user: { id, name, image, handle,
+inviteCountGeneral, inviteCountShareOnX } }` — the session record (token included), the synthetic
+email, and the X profile snapshot never leave the server.
 
 Sessions are Better Auth defaults: opaque tokens stored in the `session` table and sent in an
 HTTP-only `SameSite=Lax` cookie (`__Secure-` prefixed and `Secure` on https base URLs). No JWT or
@@ -209,7 +212,7 @@ Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invi
 - **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
-`GET /api/rewards` (session) returns the user's actions with per-type points and the total.
+`GET /api/rewards` (session) returns the user's queue position; the action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
 
 ## Invite links
 

@@ -63,7 +63,7 @@ describe("POST /api/actions/:action", () => {
 })
 
 describe("GET /api/rewards", () => {
-  it("lists the user's actions with points from the type table", async () => {
+  it("serves only the queue position; actions and points stay server-side", async () => {
     const { backend, cookie } = await signedInBackend()
     await post(backend, "/api/actions/share-tag-on-x", cookie)
     // The push reward arrives via the real subscription upload.
@@ -78,21 +78,22 @@ describe("GET /api/rewards", () => {
       }),
     )
 
+    // The endpoint serves only what the client consumes: the queue position.
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/rewards`, { headers: { cookie } }),
     )
     expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      actions: { typeId: string; points: number }[]
-      totalPoints: number
-      queuePosition: number | null
-    }
-    expect(body.actions.map((a) => a.typeId).sort()).toEqual([
+    expect(await res.json()).toEqual({ queuePosition: 1 })
+
+    // The actions themselves stay server-side, with points from the type table.
+    const db = { kind: "sqlite" as const, database: backend.db.database }
+    const userId = (backend.db.database.prepare('SELECT id FROM "user"').get() as { id: string }).id
+    const actions = await listRewardActions(db, userId)
+    expect(actions.map((a) => a.typeId).sort()).toEqual([
       "enable-push-notifications",
       "share-tag-on-x",
     ])
-    expect(body.totalPoints).toBe(250)
-    expect(body.queuePosition).toBe(1)
+    expect(totalPoints(actions)).toBe(250)
 
     // The running total on the user row tracks the same sum.
     const row = backend.db.database.prepare('SELECT points FROM "user"').get() as { points: number }

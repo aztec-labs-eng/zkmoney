@@ -164,7 +164,7 @@ export async function submitClaim(result: ProofResult): Promise<{ awarded: boole
     }),
   })
   if (!res.ok) throw new Error(`claim rejected: ${res.status}`)
-  const data = (await res.json()) as { verified: boolean; awarded: boolean }
+  const data = (await res.json()) as { awarded: boolean }
   return { awarded: data.awarded }
 }
 
