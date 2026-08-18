@@ -27,30 +27,25 @@ const entry = (over: Partial<Parameters<typeof writeCachedSipa>[1]> = {}) => ({
 
 describe("decideSipaCache", () => {
   it("derives when there is no entry", () => {
-    expect(decideSipaCache(null, DAY, false)).toBe("derive")
+    expect(decideSipaCache(null, false)).toBe("derive")
   })
 
   it("derives when the caller asked for a fresh address, published or not", () => {
-    expect(decideSipaCache(entry({ published: true }), DAY, true)).toBe("derive")
-    expect(decideSipaCache(entry(), DAY, true)).toBe("derive")
+    expect(decideSipaCache(entry({ published: true }), true)).toBe("derive")
+    expect(decideSipaCache(entry(), true)).toBe("derive")
   })
 
   it("never hands out a published address twice", () => {
     // Each address is single-use: reusing one links every sender who pays this wallet.
-    expect(decideSipaCache(entry({ published: true }), DAY, false)).toBe("derive")
-    expect(decideSipaCache(entry({ published: true, day: DAY - 9 }), DAY, false)).toBe("derive")
+    expect(decideSipaCache(entry({ published: true }), false)).toBe("derive")
+    expect(decideSipaCache(entry({ published: true, day: DAY - 9 }), false)).toBe("derive")
   })
 
-  it("finishes publishing an unpublished entry derived today", () => {
-    // Abandoning it would strand anything a sender already paid into it.
-    expect(decideSipaCache(entry(), DAY, false)).toBe("republish")
-  })
-
-  it("derives instead of republishing an unpublished entry from another day", () => {
-    // The FPC rejects a proof whose day isn't the anchor day, so yesterday's leftover can never
-    // become sweepable — handing it out again would be handing out a dead address.
-    expect(decideSipaCache(entry({ day: DAY - 1 }), DAY, false)).toBe("derive")
-    expect(decideSipaCache(entry({ day: DAY + 1 }), DAY, false)).toBe("derive")
+  it("finishes publishing an unpublished entry, whatever day it came from", () => {
+    // Abandoning it would strand anything a sender already paid into it; `(day, nonce)`
+    // regenerate the derivation exactly, so age is irrelevant.
+    expect(decideSipaCache(entry(), false)).toBe("republish")
+    expect(decideSipaCache(entry({ day: DAY - 1 }), false)).toBe("republish")
   })
 })
 
