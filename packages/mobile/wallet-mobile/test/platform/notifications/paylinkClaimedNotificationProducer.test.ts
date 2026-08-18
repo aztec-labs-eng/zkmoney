@@ -36,7 +36,7 @@ function paylinkRow(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransac
     emailPaymentAction: "Pay To Email",
     flavor: "email",
     token: {
-      name: "Obsidion BOLD",
+      name: "Obsidion DAI",
       symbol: "DAI",
       decimals: 6,
       logo: "x",
