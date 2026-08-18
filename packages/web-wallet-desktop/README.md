@@ -126,7 +126,8 @@ degrade in two ways:
   (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is transport
   only — the TEE must still pass attestation. Only
   non-trust-anchor endpoints are exposed: the config-profile and oxide-manifest URLs stay
-  non-editable until those documents are signed. A "Reset all to defaults" button clears every override. Users
+  non-editable — the profile is the wallet's address authority, and an editable pointer would swap
+  that authority rather than retarget a transport. A "Reset all to defaults" button clears every override. Users
   edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
   this package, not the wallet bundle, so it works even when the wallet can't boot). Reachable four
   ways — the app opens it automatically when the startup probe finds the effective L1 RPC

@@ -1,34 +1,31 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { loadConfig } from "../src/config/env"
+import { getConfig, loadConfig } from "../src/config/env"
 
-// Profile boot seeds these from the version's pointer before `loadConfig` runs; tests supply them
-// the same way.
-const oxideEnv = {
-  VITE_OXIDE_MANIFEST_URL: "https://example.test/staging.json",
-  VITE_OXIDE_VERSION: "v5",
-}
+describe("getConfig", () => {
+  it("throws before a profile boot has seeded it", () => {
+    // Nothing in this file runs resolveBootConfig, so the module-level cache is unseeded here.
+    expect(() => getConfig()).toThrow(/before resolveBootConfig/)
+  })
+})
 
-const sandboxEnv = { ...oxideEnv }
-const testnetEnv = { VITE_NETWORK: "testnet", ...oxideEnv }
+// loadConfig resolves the env half only; the oxide pointer comes from the profile version in
+// mergeProfileConfig (see profileBootConfig.test.ts).
+const sandboxEnv = {}
+const testnetEnv = { VITE_NETWORK: "testnet" }
 
 describe("loadConfig", () => {
   it("defaults to sandbox with the local stack", () => {
     const config = loadConfig(sandboxEnv)
     expect(config.network).toBe(Network.SANDBOX)
     expect(config.nodeUrl).toBe("http://localhost:8080")
-    expect(config.oxideProfile.manifestUrl).toBe("https://example.test/staging.json")
     expect(config.l1ChainId).toBe(31337)
     expect(config.l1Chain.id).toBe(31337)
   })
 
   it("rejects an unknown network", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
-  })
-
-  it("throws without the oxide pointer", () => {
-    expect(() => loadConfig({ VITE_NETWORK: "testnet" })).toThrow(/No oxide manifest pointer/)
   })
 
   describe("enclaveUrl", () => {
@@ -78,7 +75,7 @@ describe("loadConfig", () => {
 
     it("refuses the bypass on mainnet", () => {
       expect(() =>
-        loadConfig({ ...oxideEnv, VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
+        loadConfig({ VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
       ).toThrow(/mainnet/)
     })
   })
@@ -133,27 +130,9 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened", () => {
-      // No build bakes an oxide pointer; supply one so the predicate check is what fires.
-      const mainnetEnv = {
-        VITE_NETWORK: "mainnet",
-        VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
-        VITE_OXIDE_VERSION: "v5",
-      }
+      const mainnetEnv = { VITE_NETWORK: "mainnet" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
-    })
-  })
-
-  it("resolves the oxide pointer from VITE_OXIDE_*", () => {
-    const config = loadConfig({
-      VITE_OXIDE_MANIFEST_URL: "https://example.test/manifest.json",
-      VITE_OXIDE_VERSION: "v9",
-      VITE_OXIDE_EXPECTED_GIT_SHA: "abc123",
-    })
-    expect(config.oxideProfile).toEqual({
-      manifestUrl: "https://example.test/manifest.json",
-      version: "v9",
-      expectedGitSha: "abc123",
     })
   })
 })

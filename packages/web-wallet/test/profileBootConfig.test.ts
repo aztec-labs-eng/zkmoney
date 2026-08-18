@@ -76,11 +76,9 @@ function mainnetProfile() {
   return profile
 }
 
-/** Mainnet refuses to build without screening, and bakes no oxide profile of its own. */
+/** Mainnet refuses to build without screening; the oxide pointer comes from the document alone. */
 const MAINNET_ENV = {
   VITE_NETWORK: "mainnet",
-  VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
-  VITE_OXIDE_VERSION: "v5",
   VITE_PREDICATE_API_KEY: "key",
   VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
   VITE_PREDICATE_CHAIN: "ethereum",
@@ -175,15 +173,20 @@ describe("profile mode", () => {
     expect(result.contractServiceOptions.config?.oxide).toEqual(pointer)
   })
 
-  it("VITE_OXIDE_* overrides the version pointer everywhere it is read", async () => {
+  it("the retired VITE_OXIDE_* vars are unread — the version pointer stands alone", async () => {
     const result = await boot(
-      { ...PROFILE_ENV, VITE_OXIDE_MANIFEST_URL: "http://env-oxide.test/dev.json" },
+      {
+        ...PROFILE_ENV,
+        VITE_OXIDE_MANIFEST_URL: "http://env-oxide.test/dev.json",
+        VITE_OXIDE_VERSION: "vtest",
+        VITE_OXIDE_EXPECTED_GIT_SHA: "f".repeat(40),
+      },
       serve(sandboxProfile()),
     )
 
-    const overridden = { manifestUrl: "http://env-oxide.test/dev.json", version: "v5" }
-    expect(result.config.oxideProfile).toEqual(overridden)
-    expect(result.contractServiceOptions.oxideEnvProfile).toEqual(overridden)
+    const pointer = { manifestUrl: "http://profile-oxide.test/sandbox.json", version: "v5" }
+    expect(result.config.oxideProfile).toEqual(pointer)
+    expect(result.contractServiceOptions.oxideEnvProfile).toEqual(pointer)
   })
 })
 
@@ -221,12 +224,11 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     expect(result.contractServiceOptions.source).toBe("profile")
   })
 
-  it("an off-allowlist stream, even when the env is what supplies it", async () => {
-    // The effective pointer is what gets validated — checking the version and then letting
-    // VITE_OXIDE_* replace every checked field would gate nothing.
-    const env = { ...PROFILE_ENV, VITE_OXIDE_VERSION: "vtest" }
+  it("an off-allowlist stream", async () => {
+    const doc = sandboxProfile() as Record<string, any>
+    doc.versions["0.0.1"].oxide.stack = "vtest"
 
-    await expect(boot(env, serve(sandboxProfile()))).rejects.toThrow(/not parity-verified/)
+    await expect(boot(PROFILE_ENV, serve(doc))).rejects.toThrow(/not parity-verified/)
   })
 
   it("a profile scoped to a rollup this build's runtime cannot speak", async () => {
@@ -263,8 +265,6 @@ describe("a deployed bundle's empty-string env", () => {
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
     VITE_ACCOUNT_SERVICE_URL: "",
-    VITE_OXIDE_MANIFEST_URL: "",
-    VITE_OXIDE_VERSION: "",
   }
 
   it("takes the profile's endpoints, not the empty strings", async () => {

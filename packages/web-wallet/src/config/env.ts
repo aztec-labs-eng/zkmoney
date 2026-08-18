@@ -102,29 +102,6 @@ export function l1ChainFor(chainId: number): Chain {
 }
 
 /**
- * The oxide pointer, from `VITE_OXIDE_*` alone. Profile boot seeds these from the version's
- * pointer before `loadConfig` runs (`versionOxideEnv`); an explicitly-set var still wins.
- */
-function resolveOxideProfile(
-  env: Record<string, string | undefined>,
-  network: Network,
-): OxideEnvProfile {
-  const manifestUrl = env.VITE_OXIDE_MANIFEST_URL
-  const version = env.VITE_OXIDE_VERSION
-  if (!manifestUrl || !version) {
-    throw new Error(
-      `No oxide manifest pointer for network "${network}" — set VITE_OXIDE_MANIFEST_URL ` +
-        `and VITE_OXIDE_VERSION. Tag resolution, onboarding and the token address all read it.`,
-    )
-  }
-  return {
-    manifestUrl,
-    version,
-    expectedGitSha: env.VITE_OXIDE_EXPECTED_GIT_SHA || undefined,
-  }
-}
-
-/**
  * Fail closed: the bypass defaults on only where the account-service itself is
  * a test-mode instance (sandbox). A testnet/mainnet build that never sets the
  * flag gets the real gate; mainnet refuses an explicit bypass.
@@ -238,17 +215,22 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
   return network
 }
 
+/**
+ * The env-resolved half of the config. The oxide pointer is deliberately absent: only the profile
+ * version supplies one, so `mergeProfileConfig` is what produces a complete `WebWalletConfig`.
+ */
+export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
+
 export function loadConfig(
   env: Record<string, string | undefined> = import.meta.env,
   runtime: RuntimeEndpoints = runtimeEndpoints(),
-): WebWalletConfig {
+): BaseWebWalletConfig {
   const network = resolveNetwork(env)
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
     nodeUrl: runtime.nodeUrl ?? env.VITE_NODE_URL ?? "http://localhost:8080",
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
-    oxideProfile: resolveOxideProfile(env, network),
     l1ChainId,
     l1Chain: l1ChainFor(l1ChainId),
     // Production ships "auth.zk.money" (via related-origins); localhost for dev/e2e.
@@ -274,12 +256,18 @@ export function loadConfig(
 let cached: WebWalletConfig | undefined
 
 /**
- * The process-wide config, resolved once. Every runtime consumer goes through
- * here — `loadConfig` stays pure for tests, and a future config service swaps
- * in behind this accessor without touching call sites.
+ * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
+ * pointer. Reading it earlier is a boot-order bug — no complete config exists yet — so this throws
+ * rather than handing out one the profile never filled.
  */
 export function getConfig(): WebWalletConfig {
-  return (cached ??= loadConfig())
+  if (!cached) {
+    throw new Error(
+      "getConfig() before resolveBootConfig() — the wallet boots from a config profile, and no " +
+        "config exists until it has resolved.",
+    )
+  }
+  return cached
 }
 
 /** Test injections; every default reads the build's own `import.meta.env`. */
@@ -308,24 +296,19 @@ export interface WebBootConfig {
  */
 function mergeProfileConfig(
   env: Record<string, string | undefined>,
-  base: WebWalletConfig,
+  base: BaseWebWalletConfig,
   boot: WalletProfileBoot,
   runtime: RuntimeEndpoints,
 ): WebWalletConfig {
   // No pointer means no token, portal or tag resolution. The leaf maps one from every version, so
-  // refuse rather than fall back to the baked profile and split oxide against the snapshot.
+  // refuse rather than boot a wallet whose oxide side has no source at all.
   const oxide = boot.snapshot.oxide
   if (!oxide) {
     const { profileId } = boot.profile
     throw new Error(`profile "${profileId}" version "${boot.versionId}" has no oxide pointer`)
   }
-  // Build the effective pointer FIRST, then validate that exact object: validating the version and
-  // then letting `VITE_OXIDE_*` replace every field it checked would gate nothing.
-  const oxideProfile = {
-    manifestUrl: env.VITE_OXIDE_MANIFEST_URL || oxide.manifestUrl,
-    version: env.VITE_OXIDE_VERSION || oxide.version,
-    expectedGitSha: env.VITE_OXIDE_EXPECTED_GIT_SHA || oxide.expectedGitSha,
-  }
+  // The version's pointer, alone: nothing outside the document supplies or overrides it.
+  const oxideProfile = { ...oxide }
   assertPointerUsable(oxideProfile, boot, base.network)
   return {
     ...base,
@@ -341,24 +324,6 @@ function mergeProfileConfig(
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
-  }
-}
-
-/**
- * `loadConfig` demands an oxide pointer and no build bakes one, so it cannot run until the
- * version has supplied it. The version's pointer stands in, and an explicit `VITE_OXIDE_*` still
- * wins — the same precedence `mergeProfileConfig` then applies.
- */
-function versionOxideEnv(
-  env: Record<string, string | undefined>,
-  boot: WalletProfileBoot,
-): Record<string, string | undefined> {
-  const oxide = boot.snapshot.oxide
-  if (!oxide) return env
-  return {
-    ...env,
-    VITE_OXIDE_MANIFEST_URL: env.VITE_OXIDE_MANIFEST_URL || oxide.manifestUrl,
-    VITE_OXIDE_VERSION: env.VITE_OXIDE_VERSION || oxide.version,
   }
 }
 
@@ -379,7 +344,7 @@ function compiledRollupVersion(network: Network): string | undefined {
 
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/
 
-function accountServiceFrom(boot: WalletProfileBoot, base: WebWalletConfig): string {
+function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig): string {
   const served = boot.version.accountServiceUrl
   // `|| "/svc/account"` because a deployed bundle's unset var arrives as "" and `loadConfig`
   // coalesces only on undefined — the proxy path is the default this is falling back to.
@@ -387,10 +352,11 @@ function accountServiceFrom(boot: WalletProfileBoot, base: WebWalletConfig): str
 }
 
 /**
- * The version's pointer decides which oxide deployment every consumer reads, so it is held to the
- * same invariants the baked pointer is: a parity-verified stream, and no dev/sandbox manifest in a
- * release build. Mobile applies these in its boot gate; a served document must not be trusted more
- * here than there.
+ * The version's pointer decides which oxide deployment every consumer reads, so it is held to
+ * release-guard invariants: a parity-verified stream, no dev/sandbox manifest on a durable
+ * network, and a mainnet pointer that pins oxide's cut. Mobile applies the same set in its boot
+ * gate. The leaf schema already refuses a sha-less mainnet document, so the missing-sha branch
+ * here is defense in depth against a schema regression.
  */
 function assertPointerUsable(
   oxide: OxideEnvProfile,
@@ -442,8 +408,7 @@ export async function resolveBootConfig(
     )
   }
 
-  // Read the network without building the whole config: `loadConfig` needs the oxide pointer the
-  // version supplies.
+  // resolveWalletProfile needs the network before any config is built.
   const network = resolveNetwork(env)
 
   const boot: WalletProfileBoot = await resolveWalletProfile({
@@ -464,8 +429,8 @@ export async function resolveBootConfig(
   }
 
   const runtime = input.runtime ?? runtimeEndpoints()
-  const config = loadConfig(versionOxideEnv(env, boot), runtime)
-  const merged = mergeProfileConfig(env, config, boot, runtime)
+  const base = loadConfig(env, runtime)
+  const merged = mergeProfileConfig(env, base, boot, runtime)
   return seed({
     config: merged,
     contractServiceOptions: {

@@ -37,7 +37,6 @@ default.
 | `VITE_NODE_URL`                                              | `http://localhost:8080`              | Aztec node                                                                                                                                                                                                                         |
 | `VITE_NODE_API_KEY`                                          | unset                                | `x-api-key` for a gateway-fronted node; unset targets an open node                                                                                                                                                                 |
 | `VITE_L1_RPC_URL`                                            | `http://localhost:8545`              | Sepolia RPC for testnet                                                                                                                                                                                                            |
-| `VITE_OXIDE_MANIFEST_URL` / `_VERSION` / `_EXPECTED_GIT_SHA` | the profile's oxide pointer          | overrides the pointer the config profile serves                                                                                                                                                                                    |
 | `VITE_ACCOUNT_SERVICE_URL`                                   | `/svc/account`                       | vite proxy; 5060 is a browser-restricted port                                                                                                                                                                                      |
 | `VITE_ACCOUNT_SERVICE_TEST_MODE`                             | `true` on sandbox, `false` elsewhere | fails closed: only sandbox defaults to the synthetic keyId a test-mode service accepts; explicit `true` is refused on mainnet                                                                                                      |
 | `VITE_ENCLAVE_URL`                                           | manifest's `enclaveUrl`              | sandbox defaults to the `/svc/enclave` proxy (its mock TEE is CORS-free); set it explicitly for any other tier whose enclave serves no CORS                                                                                         |
@@ -203,9 +202,9 @@ The two RPC endpoints are secrets because a keyed provider carries its API key i
 git and the run logs, never from anyone who loads the app. Use keys that are origin-restricted or
 cheap to rotate; keyless public endpoints work too.
 
-`VITE_ENCLAVE_URL`, `VITE_OXIDE_*` and `VITE_ACCOUNT_SERVICE_TEST_MODE` are deliberately unset: the
-profile's oxide pointer already names oxide's `staging.json`, the enclave is dialed at the
-manifest's own `enclaveUrl`, and test mode fails closed off sandbox.
+`VITE_ENCLAVE_URL` and `VITE_ACCOUNT_SERVICE_TEST_MODE` are deliberately unset: the enclave is
+dialed at the manifest's own `enclaveUrl`, and test mode fails closed off sandbox. No `VITE_OXIDE_*`
+variables exist — the oxide pointer comes solely from the resolved profile version.
 
 
 Only the **production** alias can onboard. `rpId` has to equal the origin's host, so a preview's
