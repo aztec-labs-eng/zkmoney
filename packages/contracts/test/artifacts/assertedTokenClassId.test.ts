@@ -28,7 +28,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
-const EXPECTED_CLASS_ID = "0x13a1ee36ab021efd19a98829539db3a81cc11f9119799430235ea0b79bf47a28"
+const EXPECTED_CLASS_ID = "0x1880067b74c4ef688c9e9f568569a2860471d837417f28a9d3c2240ef61dbb21"
 
 const TESTNET_NODE_URL = "https://v5.testnet.rpc.aztec-labs.com"
 const LIVE_ASSERTED_TOKEN_ADDRESS =

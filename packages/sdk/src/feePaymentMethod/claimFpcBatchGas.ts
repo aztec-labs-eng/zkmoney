@@ -37,7 +37,7 @@ export type SponsorableCall = Pick<FunctionCall, "name"> & { args?: readonly unk
 const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFpcGasBudgets>> = {
   entrypoint_setup_intents_only: "mSetup",
   authorize_intents: "mAuth",
-  broadcast_sipa_with_proof: "mSipa",
+  broadcast_sipa: "mSipa",
   transfer: "mTransfer",
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",

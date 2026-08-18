@@ -20,6 +20,12 @@ fi
 # character classes keep this parsing under both BSD and GNU sed.
 BBVER=$(sed -n '/^aztec[[:space:]]*=[[:space:]]*[{]/s/.*tag[[:space:]]*=[[:space:]]*"v\{0,1\}\([^"]*\)"[^}]*[}].*/\1/p' "${NARGO}")
 
+# Barretenberg comes from a GitHub *release* asset, and only stable tags publish one — a
+# nightly tag 404s. Fall back to its base release, whose `barretenberg/` tree is identical
+# (the nightly and the release differ only in yarn-project). Keep the two in lockstep: if a
+# nightly ever diverges from its base release here, this reduction stops being sound.
+BBVER="${BBVER%%-nightly.*}"
+
 if [ -z "${BBVER}" ] || ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)*$' <<< "${BBVER}"; then
   echo "::error::Could not parse strict semver-ish BARRETENBERG_VERSION from ${NARGO} aztec dep (got '${BBVER}')"
   exit 1

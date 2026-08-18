@@ -81,13 +81,14 @@ const findFn = (a: ContractArtifact, name: string): ContractFunction | undefined
 const findFnNames = (a: ContractArtifact): string[] => a.functions.map((f) => f.name)
 
 const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
+  // Each storage global is `{ name: "STORAGE_LAYOUT_<Contract>", value: { fields: [...] } }`.
   const allContracts = a.outputs?.globals?.storage ?? []
   const bridge = allContracts.find((entry) => {
-    const cn = entry.fields.find((f) => f.name === "contract_name")?.value?.value
+    const cn = entry.value?.fields?.find((f) => f.name === "contract_name")?.value?.value
     return cn === "OxideToken"
   })
   if (!bridge) throw new Error("OxideToken storage entry not found in artifact")
-  return bridge.fields.find((f) => f.name === "fields")?.value?.fields ?? []
+  return bridge.value?.fields?.find((f) => f.name === "fields")?.value?.fields ?? []
 }
 
 const slotOf = (entries: StorageSlotEntry[], fieldName: string): number => {
