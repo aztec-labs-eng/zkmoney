@@ -135,7 +135,12 @@ describe("awardReward invite-signup dedupe", () => {
     expect(await award("friend-2", "friend2")).toBe(true)
 
     const actions = await listRewardActions(db, "inviter")
-    expect(actions.map((a) => a.invitedUserHandle).sort()).toEqual(["friend1", "friend2"])
+    expect(actions.map((a) => a.typeId)).toEqual(["invite-signup", "invite-signup"])
     expect(totalPoints(actions)).toBe(500)
+    // The invited users' identities never leave the server (dedupe stays DB-side).
+    for (const action of actions) {
+      expect(action).not.toHaveProperty("invitedUserId")
+      expect(action).not.toHaveProperty("invitedUserHandle")
+    }
   })
 })

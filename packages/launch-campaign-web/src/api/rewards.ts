@@ -47,13 +47,14 @@ export async function awardReward(db: Db, award: RewardAward): Promise<boolean> 
   return changes > 0
 }
 
+/** What /api/rewards serves back to the inviter. The invited user's id and handle stay
+ * server-side on purpose: they exist for dedupe and ops, and returning them would tell the
+ * inviter exactly who followed a (possibly publicly posted) invite link. */
 export interface RewardActionRow {
   typeId: RewardActionTypeId
   label: string
   points: number
   email: string | null
-  invitedUserId: string | null
-  invitedUserHandle: string | null
   createdAt: string
 }
 
@@ -61,7 +62,6 @@ export async function listRewardActions(db: Db, userId: string): Promise<RewardA
   return dbAll<RewardActionRow>(
     db,
     `select ra."type_id" as "typeId", rat."label", rat."points", ra."email",
-            ra."invited_user_id" as "invitedUserId", ra."invited_user_handle" as "invitedUserHandle",
             ra."created_at" as "createdAt"
      from "reward_action" ra
      join "reward_action_type" rat on rat."id" = ra."type_id"
