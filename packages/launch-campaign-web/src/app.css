@@ -209,6 +209,9 @@ button {
   height: 8px;
   border-radius: 50%;
   background: var(--accent-green);
+  /* Static shadow + opacity-only keyframes: the glow fades with the dot on the compositor.
+     Animating box-shadow instead forces a repaint every display frame, pinning the GPU. */
+  box-shadow: 0 0 6px rgba(86, 231, 157, 0.8);
   animation: lcw-blink 2.6s ease-in-out infinite;
 }
 
@@ -216,11 +219,9 @@ button {
   0%,
   100% {
     opacity: 1;
-    box-shadow: 0 0 6px rgba(86, 231, 157, 0.8);
   }
   50% {
     opacity: 0.25;
-    box-shadow: none;
   }
 }
 
