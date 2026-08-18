@@ -5,7 +5,6 @@ import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
 import { useApp } from "../state/app"
 import { useQueuePosition } from "../state/useQueuePosition"
-import { useQueueStats } from "../state/useQueueStats"
 
 type RowStatus =
   | { kind: "cta"; label: string; icon: ReactNode; highlight?: boolean; onClick: () => void }
@@ -62,7 +61,6 @@ const shareBoxIcon = (
 /** Screen 3: queue position + the four queue-jump action rows. */
 export function QueueActions() {
   const { user, verifiedRoles, tagShared, openFlow } = useApp()
-  const stats = useQueueStats()
   const position = useQueuePosition()
   if (!user) return null
 
@@ -84,8 +82,9 @@ export function QueueActions() {
             {position === null ? "…" : `#${position.toLocaleString("en-US")}`}
           </p>
           {/* "You moved up +X spots today!" is hidden until movement tracking is real. */}
+          {/* Fixed until a real wait estimate exists. */}
           <p className="lcw-queue__wait">
-            Estimated wait: <b>~{stats.estimatedWaitDays} days</b>
+            Estimated wait: <b>~1 day</b>
           </p>
         </div>
         <div className="lcw-queue__actions-wrapper">
