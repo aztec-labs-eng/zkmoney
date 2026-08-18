@@ -211,12 +211,12 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x21fd039cfc2816ee01092d86e998dbe03698f70952b5d15c9a82317cf08e69fe",
+    address: "0x0b9b5a14ece65448946777fd516bb4ad44c31b7f88cebd78f9a700cb26612349",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x266d2c75549646d91c7f872dfe448b57e5096949569e8da55ef658bcb9284635",
+    address: "0x01e8e955f4a6440094ea15dea267ae6ada5719920bdbdddf3de64ebcda585cf7",
   },
 }
 
