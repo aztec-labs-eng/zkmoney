@@ -20,6 +20,7 @@ import { ObsidionAccount } from "../obsidion/alpha/account/ObsidionAccount.js"
 import {
   DEFAULT_CONTRACTS,
   AssertedTokenContract,
+  OxideTupleUnresolvedError,
   type Transfer as TransferEvent,
 } from "@obsidion/contracts"
 import { emptyTransferMeta, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -121,7 +122,10 @@ export class TokenService extends ServiceContractBase {
       try {
         const address = await service.getContractAddress()
         service.contractAddress = address
-      } catch {
+      } catch (error) {
+        // A manifest outage or configuration fault, not "token not deployed" — an addressless
+        // service would fail every flow generically until restart, so surface it to the caller.
+        if (error instanceof OxideTupleUnresolvedError) throw error
         // Token not deployed yet — that's OK for deploy scenarios
       }
     }

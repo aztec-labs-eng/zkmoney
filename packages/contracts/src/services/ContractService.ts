@@ -60,6 +60,13 @@ function sameOxideProfile(a: OxideEnvProfile | null, b: OxideEnvProfile | null):
 }
 
 /**
+ * A mainnet profile-mode read needed the oxide manifest's tuple and none resolved. Distinct from
+ * "contract not deployed", which catch-all callers may legitimately swallow: this one is an
+ * outage or a configuration fault, and either way the read must surface, not degrade.
+ */
+export class OxideTupleUnresolvedError extends Error {}
+
+/**
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
@@ -613,7 +620,23 @@ export class ContractService {
 
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     if (this.config) {
-      return (await this.configAddressMap()).get(contract)
+      const address = (await this.configAddressMap()).get(contract)
+      // Mainnet has no state where the token address is legitimately unknowable: the profile
+      // leaves assertedToken to the manifest, so absent means no oxide tuple resolved. Fail
+      // here, where the cause is — the generic "no address" errors downstream fire far from it.
+      // Mirrors the L1 guard in getL1Addresses; other networks degrade softly so non-token
+      // flows survive a manifest outage, and enumeration stays soft everywhere.
+      if (
+        address === undefined &&
+        contract === DEFAULT_CONTRACTS.assertedToken &&
+        this.network === Network.MAINNET
+      ) {
+        throw new OxideTupleUnresolvedError(
+          "mainnet assertedToken is unresolved: no oxide tuple (manifest unreachable or " +
+            "incompatible, or no pointer configured) and nothing cached",
+        )
+      }
+      return address
     }
 
     // Oxide-owned contracts (assertedToken/BOLD → manifest l2Token) are
