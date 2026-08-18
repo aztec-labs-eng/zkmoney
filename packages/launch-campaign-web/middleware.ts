@@ -1,7 +1,8 @@
 // Vercel Edge Middleware: gates the whole site behind HTTP basic auth when BASIC_AUTH_USER is
 // set, and routes the dedicated invite domain (invite.zk.money/<code>) to the AWS-hosted invite
-// landing page. Returning undefined lets the request through. The API app applies the same
-// basic-auth check itself (src/api/app.ts), so direct hits on the API domain are covered too.
+// landing page. Returning undefined lets the request through. This middleware is the ONLY basic
+// auth enforcement: the AWS API runs ungated (its data endpoints carry session auth), so the
+// gate is a pre-launch curtain over the site origin, not an access control.
 // Shared invite links and their OG card images skip the gate (isPublicInvitePath): link-preview
 // crawlers fetch them anonymously. The root landing page additionally accepts the credentials as
 // ?user=&pass= query params (checkRootQueryAuth), so its own OG card can be previewed too.

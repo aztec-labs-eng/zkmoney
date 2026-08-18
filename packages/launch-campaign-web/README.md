@@ -374,15 +374,13 @@ completed actions that nothing tracks. Until the real services land
 
 ## Basic auth
 
-Optional site-wide HTTP basic auth, applied in two places with the same shared check
-(`lib/basicAuth.ts`): the Vercel middleware (`middleware.ts`) gates the front-end origin, and the
-API app (`src/api/app.ts`) gates the backend, so hitting the AWS API domain directly is covered
-too. Off by default; enable by setting `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` in BOTH the Vercel
-project env (middleware; snapshots per deployment, so rotating needs a redeploy) and the API's
-Secrets Manager document (Lambda). The browser sends the credentials it holds for the site origin
-along on `/api` fetches, and the rewrite proxies the Authorization header through, so one prompt
-covers both. Unset or empty `BASIC_AUTH_USER` disables the gate; local `pnpm dev` runs without the
-middleware, so setting the vars in `.env` gates only the API routes there.
+Optional site-wide HTTP basic auth, enforced in exactly one place: the Vercel middleware
+(`middleware.ts`, shared check in `lib/basicAuth.ts`) gates the front-end origin. Off by default;
+enable by setting `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` in the Vercel project env (snapshots
+per deployment, so rotating needs a redeploy). The AWS API deliberately runs ungated: its data
+endpoints carry Better Auth session auth of their own, so the gate is a pre-launch curtain over
+the site, not an access control, and hitting the API domain directly bypasses it by design.
+Local `pnpm dev` runs without the middleware, so nothing gates locally.
 
 Shared invite links stay reachable without credentials even while the gate is on
 (`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy

@@ -444,29 +444,14 @@ describe("basic auth skips shared-invite surfaces", () => {
     }
   })
 
-  it("the API gate exempts the landing page and card routes, and only those", async () => {
+  it("the API itself never gates: basic auth is front-end middleware only", async () => {
     vi.stubEnv("BASIC_AUTH_USER", "user")
     vi.stubEnv("BASIC_AUTH_PASS", "pass")
     const backend = await createTestBackend()
 
-    // Unknown codes redirect rather than challenge: the request got past the gate.
-    for (const path of ["/invite/k7mv2xq", "/api/invite-visit/k7mv2xq"]) {
-      const res = await backend.handler(new Request(`${backend.baseURL}${path}`))
-      expect(res.status).toBe(302)
-    }
-    // Card store: 404 (no disk store configured), not 401.
-    const card = await backend.handler(new Request(`${backend.baseURL}/api/og-images/og/x.png`))
-    expect(card.status).toBe(404)
-
-    // A non-exempt route challenges without credentials and answers with them.
-    const gated = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/root`))
-    expect(gated.status).toBe(401)
-    expect(gated.headers.get("WWW-Authenticate")).toContain("Basic")
-    const authed = await backend.handler(
-      new Request(`${backend.baseURL}/api/eligibility/root`, {
-        headers: { authorization: `Basic ${Buffer.from("user:pass").toString("base64")}` },
-      }),
-    )
-    expect(authed.status).toBe(200)
+    const res = await backend.handler(new Request(`${backend.baseURL}/api/eligibility/root`))
+    expect(res.status).toBe(200)
+    const landing = await backend.handler(new Request(`${backend.baseURL}/invite/k7mv2xq`))
+    expect(landing.status).toBe(302)
   })
 })

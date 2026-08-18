@@ -103,7 +103,7 @@ SQL
 echo "DATABASE_URL=postgres://campaign_app:$APP_PW@launch-campaign-staging.cn8kq0wyyyz2.eu-west-2.rds.amazonaws.com:5432/launch_campaign?sslmode=no-verify"
 ```
 
-**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; `BASIC_AUTH_USER`/`BASIC_AUTH_PASS` must match the Vercel staging env or the two gates drift).
+**Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the basic auth pair lives only in the Vercel staging env, the API ignores it).
 
 ### 6. Secrets, migrations, front end
 

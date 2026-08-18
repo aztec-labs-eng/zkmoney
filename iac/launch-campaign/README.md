@@ -50,7 +50,7 @@ aws secretsmanager put-secret-value \
 
 Or from a dotenv file, `pnpm secrets:push <env>` in `packages/launch-campaign-web` (reads `.env.secrets.<env>`, strips local-only keys, pushes, and recycles the Lambda so warm environments pick the change up). The same run also fills the worker's `launch-campaign-push-<env>` secret with the delivery subset (`DATABASE_URL`, the VAPID triple, `DEBUG`) and recycles the worker.
 
-Terraform sets the infrastructure-derived config directly on the function (`OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, and `OG_IMAGE_PUBLIC_BASE_URL` when the CDN is enabled); function env wins over same-named secret keys. The secret carries the rest. Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key), `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3).
+Terraform sets the infrastructure-derived config directly on the function (`OG_IMAGE_BUCKET`, `OG_IMAGE_S3_REGION`, and `OG_IMAGE_PUBLIC_BASE_URL` when the CDN is enabled); function env wins over same-named secret keys. The secret carries the rest. Keys (see `packages/launch-campaign-web/.env.example` for semantics): `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`, `X_CLIENT_ID`, `X_CLIENT_SECRET`, `DATABASE_URL`, `INVITE_LINK_BASE_URL`, `INVITE_COOKIE_DOMAIN`, `XAI_API_KEY`, `XAI_IMAGE_MODEL`, `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (env validation requires the pair together; the API itself serves only the public key) (omit what an environment doesn't use; the `OG_IMAGE_S3_ACCESS_KEY_*` pair stays out, the Lambda role covers S3, and `BASIC_AUTH_*` stays out too: the basic auth gate is Vercel-middleware-only, the API runs ungated).
 
 ## The database (staging/prod: RDS; dev: Neon)
 
@@ -96,7 +96,7 @@ Vercel only needs what the front-end build and the edge middleware read:
 | ----------------------- | ---------------------------------------------------------------------------------- |
 | `CAMPAIGN_API_ORIGIN`   | `https://<api_domain>` (DNS CNAME -> `api_custom_domain_target` output)            |
 | `INVITE_LINK_BASE_URL`  | the invite domain (middleware); also goes in the API secret                        |
-| `BASIC_AUTH_USER/_PASS` | the gate (middleware); also goes in the API secret so direct API hits are covered |
+| `BASIC_AUTH_USER/_PASS` | the gate (middleware only; the API runs ungated and ignores these)                |
 
 ## Access keys for out-of-AWS writers
 
