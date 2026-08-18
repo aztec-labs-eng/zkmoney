@@ -139,24 +139,20 @@ const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
 
 export type PaylinkFlavor = "direct" | "email" | "zk"
 
-// Wire-fixed: append new flavors, never renumber — a changed byte splits every existing funnel.
-const PAYLINK_FLAVOR_BYTE: Record<PaylinkFlavor, number> = { direct: 0, email: 1, zk: 2 }
-
 const ROLLUP_ADDRESS_BYTES = 20
 const TAGGING_PUBLIC_KEY_BYTES = 64
 
 /**
  * Funnel join key, client stage. Creator and claimant both hold the link's tagging public key (it
  * rides the bearer fragment and never appears on-chain), so both derive the same value — and only
- * link holders can. Flavor is an input because deterministic paylink key derivation is
- * flavor-blind (a direct and an email link can share a tagging key); the rollup address because
- * the same key material recurs across networks. This stage keeps the raw key off the wire; the
- * server's pepper breaks the stored pid back to this hash.
+ * link holders can. The key already separates flavors, since flavor is an input to the
+ * deterministic derivation; the rollup address is mixed in because the same key material recurs
+ * across networks. This stage keeps the raw key off the wire; the server's pepper breaks the
+ * stored pid back to this hash.
  */
 export async function paylinkPh(input: {
   /** Active network's rollup address, `0x` + 40 hex. */
   rollupAddress: string
-  flavor: PaylinkFlavor
   /** The paylink inline codec's 64-byte (x ‖ y) point encoding. */
   taggingPublicKey: { toBuffer(): Uint8Array }
 }): Promise<string> {
@@ -167,13 +163,12 @@ export async function paylinkPh(input: {
     throw new Error("tagging public key must be the 64-byte inline-codec point")
   }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
-  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + 1 + TAGGING_PUBLIC_KEY_BYTES)
+  const bytes = new Uint8Array(prefix.length + ROLLUP_ADDRESS_BYTES + TAGGING_PUBLIC_KEY_BYTES)
   bytes.set(prefix)
   for (let i = 0; i < ROLLUP_ADDRESS_BYTES; i++) {
     bytes[prefix.length + i] = parseInt(addr.slice(2 + 2 * i, 4 + 2 * i), 16)
   }
-  bytes[prefix.length + ROLLUP_ADDRESS_BYTES] = PAYLINK_FLAVOR_BYTE[input.flavor]
-  bytes.set(keyBytes, prefix.length + ROLLUP_ADDRESS_BYTES + 1)
+  bytes.set(keyBytes, prefix.length + ROLLUP_ADDRESS_BYTES)
   const digest = await crypto.subtle.digest("SHA-256", bytes)
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
 }

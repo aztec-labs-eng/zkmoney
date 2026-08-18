@@ -283,7 +283,7 @@ function emitPaylinkStage(
   amount: bigint,
   decimals: number,
 ): void {
-  void paylinkPh({ rollupAddress: deps.rollupAddress, flavor, taggingPublicKey })
+  void paylinkPh({ rollupAddress: deps.rollupAddress, taggingPublicKey })
     .then((ph) =>
       firePaylinkEvent({
         stage,
