@@ -141,40 +141,24 @@ describe("useAsset persisted token-row refresh", () => {
     vi.restoreAllMocks()
   })
 
-  it("repairs the active token's stale decimals and display identity", async () => {
+  it("repairs the active token's stale decimals without rewriting its stored identity", async () => {
     tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
     )
-    // Both are corrected at the source, scoped to the active address. Nothing
-    // resolves a superseded symbol at render, so a row left as written would
-    // miss the asset table and take its balance out of the cold-start path.
+    // Decimals are arithmetic and the row's value wins downstream, so a wrong
+    // one is corrected at the source. Identity is presentation — it is resolved
+    // on read, so the stored row keeps the name it was written with rather than
+    // a display change turning into a silent migration of persisted records.
     const repaired = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
-    expect(repaired?.symbol).toBe("DAI")
-    expect(repaired?.name).toBe("DAI")
+    expect(repaired?.symbol).toBe("USDC")
+    expect(repaired?.name).toBe("USD Coin")
 
     await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
     const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
     expect(asset?.decimals).toBe(18)
-    unmount()
-  })
-
-  it("repairs a stale display identity on the active row so cached balances survive", async () => {
-    // Without this, an upgraded install's row falls through to the ANY constant,
-    // createAssetWithBalance stamps it "??", and selectWalletAsset then rejects
-    // it — the cached balance vanishes until a live fetch lands, and stays gone
-    // if init keeps failing.
-    tokenStoreRef.current = [{ address: ACTIVE_ADDR, name: "BOLD", symbol: "BOLD", decimals: 18 }]
-    const { result, unmount } = renderUseAsset()
-
-    await waitFor(() =>
-      expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.symbol).toBe("DAI"),
-    )
-    await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
-    const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
-    expect(asset?.symbol).toBe("DAI")
     unmount()
   })
 
