@@ -44,7 +44,7 @@ export function WalletCard({
 
   const populated = Number.parseFloat(walletBalance) > 0 || entries.length > 0
   const loaded = hydrated && balanceKnown
-  const visible = entries.filter((e) => (tab === "pending" ? e.pending : !e.pending))
+  const visible = entries.filter((e) => (tab === "pending" ? e.actionable : !e.actionable))
 
   return (
     <section className="wws-wallet" data-testid="wallet-card">

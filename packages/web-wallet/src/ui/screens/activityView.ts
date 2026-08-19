@@ -23,14 +23,22 @@ import {
   type TxContactDirectory,
 } from "@obsidion/front-core"
 
+/** ULT-673 card statuses. Failed rows render as cancelled; there is no separate error card. */
+export type ActivityCardStatus = "processing" | "completed" | "cancelled" | "active"
+export type ActivityCardKind = "send" | "receive" | "paylinkSend" | "paylinkReceive"
+
 export interface ActivityRowView {
   id: string
-  /** Saved-contact name when the counterparty resolves; mobile-parity fallback label otherwise. */
-  counterparty: string
+  kind: ActivityCardKind
+  cardStatus: ActivityCardStatus
+  /** Fixed per type: contact/counterparty name or the canonical paylink card title. */
+  title: string
+  /** In-progress verb, ".zk.money", "Cancelled", or the created-at line on active cards. */
+  subLabel?: string
+  /** Status chip on active cards ("Unclaimed" for an awaiting-claim creator paylink). */
+  chip?: string
   /** Attached when the counterparty resolves — drives the gradient-initial avatar. */
   contact?: ContactRow
-  /** Chain-link glyph for paylink rows. */
-  avatarIcon?: string
   timestamp: string
   /** Epoch ms — sort key for interleaving with the bridge feed. */
   timestampMs: number
@@ -91,13 +99,14 @@ export function depositAttribution(record: SIPADepositRecord): {
   }
 }
 
+// CLAIM_BACK rows are hidden: a refund flips the creator's PAY row to cancelled,
+// which is the one visible record of a cancelled paylink.
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
   "faucet",
   PaylinkActionEnum.PAY,
   PaylinkActionEnum.CLAIM,
-  PaylinkActionEnum.CLAIM_BACK,
 ])
 
 function isVisibleActivityRow(
@@ -109,12 +118,6 @@ function isVisibleActivityRow(
 
 function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
-}
-
-function paylinkLabel(action: string): string {
-  if (action === PaylinkActionEnum.PAY) return "Sent via link"
-  if (action === PaylinkActionEnum.CLAIM) return "Received via link"
-  return "Refunded via link"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
@@ -130,7 +133,13 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
-/** Projects TransactionStorage rows to enriched activity rows, newest first. */
+/** Whether the counterparty is a tag/contact (drives the completed ".zk.money" sub-label). */
+function isTagCounterparty(raw: string | undefined, contact: ContactRow | undefined): boolean {
+  if (contact) return true
+  return !!raw && !isZeroAddress(raw) && !validateAddress(raw)
+}
+
+/** Projects TransactionStorage rows to Transaction Card view models, newest first. */
 export function buildActivityRows(
   transactions: Transaction[],
   directory: TxContactDirectory,
@@ -142,11 +151,8 @@ export function buildActivityRows(
     .map((tx) => {
       const isSend = tx.action === "send"
       const isFaucet = tx.action === "faucet"
-      const isPaylink =
-        tx.action === PaylinkActionEnum.PAY ||
-        tx.action === PaylinkActionEnum.CLAIM ||
-        tx.action === PaylinkActionEnum.CLAIM_BACK
       const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY
+      const isPaylinkClaim = tx.action === PaylinkActionEnum.CLAIM
       const paylink =
         isPaylinkCreate && "paylink" in tx && typeof tx.paylink === "string"
           ? tx.paylink
@@ -159,27 +165,70 @@ export function buildActivityRows(
           : undefined
 
       let contact: ContactRow | undefined
-      let counterparty: string
-      if (isPaylink) {
-        counterparty = paylinkLabel(tx.action)
+      let title: string
+      let tagLike = false
+      let kind: ActivityCardKind
+      if (isPaylinkCreate) {
+        kind = "paylinkSend"
+        title = "Sent via paylink"
+      } else if (isPaylinkClaim) {
+        kind = "paylinkReceive"
+        title = "Received via paylink"
       } else if (isFaucet) {
-        counterparty = "Faucet drip"
+        kind = "receive"
+        title = "Faucet drip"
       } else if (isSend) {
+        kind = "send"
         contact = to ? resolveContactByCounterparty(to, directory) : undefined
-        counterparty = sendLabel(to, contact)
+        title = sendLabel(to, contact)
+        tagLike = isTagCounterparty(to, contact)
       } else {
+        kind = "receive"
         contact =
           from || senderL2 ? resolveContactForTx(from ?? "", senderL2, directory) : undefined
-        counterparty = receiveLabel(from, contact)
+        title = receiveLabel(from, contact)
+        tagLike = isTagCounterparty(from, contact)
       }
 
-      const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
+      const paylinkStatus = isPaylinkCreate
+        ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
+        : undefined
+
+      // A refunded or expired creator paylink is a cancelled card; awaiting-claim is the
+      // actionable active card. Failed rows are terminal and render as cancelled.
+      let cardStatus: ActivityCardStatus
+      if (tx.status === "pending") cardStatus = "processing"
+      else if (tx.status === "failed") cardStatus = "cancelled"
+      else if (paylinkStatus === "awaitingClaim") cardStatus = "active"
+      else if (paylinkStatus === "refunded" || paylinkStatus === "expired") cardStatus = "cancelled"
+      else cardStatus = "completed"
+
+      const timestamp = `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`
+      let subLabel: string | undefined
+      if (cardStatus === "processing") {
+        subLabel = isPaylinkCreate
+          ? "Preparing..."
+          : kind === "send"
+          ? "Sending..."
+          : "Receiving..."
+      } else if (cardStatus === "cancelled") {
+        subLabel = "Cancelled"
+      } else if (cardStatus === "active") {
+        subLabel = timestamp
+      } else if (tagLike) {
+        subLabel = ".zk.money"
+      }
+
+      const outgoing = isSend || isPaylinkCreate
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
-        counterparty,
+        kind,
+        cardStatus,
+        title,
+        subLabel,
+        chip: cardStatus === "active" ? "Unclaimed" : undefined,
         contact,
-        avatarIcon: isPaylink ? "link" : undefined,
-        timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        timestamp,
         timestampMs: tx.timestamp,
         // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
         amount: outgoing
@@ -189,9 +238,7 @@ export function buildActivityRows(
           tx.status === "pending" ? "Pending" : tx.status === "failed" ? "Failed" : undefined,
         txHash: tx.txHash || undefined,
         paylink,
-        paylinkStatus: isPaylinkCreate
-          ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
-          : undefined,
+        paylinkStatus,
       }
     })
 }

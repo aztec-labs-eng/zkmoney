@@ -273,7 +273,8 @@ export function WalletShellLayout() {
         </div>
       </div>
 
-      {isHome ? (
+      {/* Activity draws its own modal chrome (overlay + labeled dialog), so it renders bare. */}
+      {isHome || active === "activity" ? (
         <Outlet />
       ) : (
         <div className="ww-screen-overlay" onClick={() => navigate("/")}>

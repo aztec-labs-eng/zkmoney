@@ -48,7 +48,7 @@ export function NewLinkScreen() {
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const trimmedEmail = email.trim()
-  // Same shape check as onboarding's EmailStep; the SDK enforces the 64-byte cap at create.
+  // Minimal address-shape check; the SDK enforces the 64-byte cap at create.
   const validEmail =
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) &&
     new TextEncoder().encode(trimmedEmail).length <= 64

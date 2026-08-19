@@ -1,23 +1,36 @@
 # accounts/nonprod
 
-DNSSEC signing for `staging.zk.money` (`dnssec.tf`) + the three CI OIDC roles for the staging tier
-(`oidc.tf`): `github-actions-staging` (deploy-only), `github-actions-infra-staging` (read-write
-Terraform apply), and `github-actions-infra-staging-plan` (read-only Terraform plan). Same
-account/app rationale as prod (`iac/accounts/prod` vs the deployment root): a small,
-rarely-changing account/DNS/IAM-governance layer, separate from the large service layer in
-`iac/deployment` (run as staging).
+DNSSEC signing for `staging.zk.money` (`dnssec.tf`) and the staging tier's two CI OIDC roles
+(`oidc.tf`). Account/DNS/IAM governance for the Non-Production account, separate from the service
+layer in `iac/deployment`.
 
-The infra-apply/plan roles' policies cover **both** this root's state and the staging tier's — a resource's
-ARN doesn't depend on which root's `*.tf` file declared it, so one shared pair of roles/policies
-scoped by AWS service family + `local.name_prefix` (duplicated here from the backend-tier module's naming — trivial
-string derivation) covers both without needing per-root roles. Two of this root's policy statements
-are `Resource "*"` rather than scoped to a live ARN, because the referenced resource
-(the address registry's CloudFront distribution, the CloudFront WAF ACL) lives in
-the staging tier's state and both have AWS-assigned opaque IDs — no deterministic ARN pattern to build the way the
-rest of this file's statements do, and no `terraform_remote_state` read either (see `oidc.tf`'s
-comments on `oidc_address_registry` and the `Wafv2` statement).
+## The two roles
+
+Split on whether a pull request can assume them.
+
+- **`github-actions-admin-staging`** — `AdministratorAccess` plus a no-op `AllowAll` permissions
+  boundary, trust `environment:staging`. Every credentialed staging job runs under it: terraform
+  apply, backend deploy, contracts deploy, config-profile publish, `add_aud`. It is gated by the
+  `staging` environment's deployment branch policy (repo settings, not IaC) and CODEOWNERS on
+  `/iac/`. `max_session_duration` is 2h, which the contracts deploy needs to restore, update and
+  publish one registry slot under one credential set.
+- **`github-actions-plan-staging`** — 19 enumerated read statements scoped by AWS service family to
+  what `iac/deployment` touches as staging, trust plain `pull_request`. An `environment:` would
+  replace that subject and break the assume, so the plan job carries none.
+
+The plan policy covers the staging tier only; this root's own resources are absent from it. Two
+statements are `Resource "*"` rather than a live ARN because the resource has an AWS-assigned opaque
+id and lives in the tier's state with no `terraform_remote_state` read into it. It carries
+`s3:PutObject`/`DeleteObject` on the state prefix despite being read-only: S3-native locking writes
+a sibling `terraform.tfstate.tflock` that plan cannot acquire otherwise.
+
+The plan role can read `obsidion-tfstate-staging`, which holds seeded SecureString values while the
+staging tier runs `create_secret_parameters = true`.
 
 ## Apply
+
+From a workstation — this root has no CI job. A change that widens either role must be applied
+before the PR that needs it merges, or the `iac/deployment` job fails with `AccessDenied`.
 
 ```sh
 cd iac/accounts/nonprod
@@ -25,14 +38,15 @@ cp terraform.tfvars.example terraform.tfvars
 # Edit terraform.tfvars
 
 terraform init
-terraform apply -target=module.oidc -target=module.oidc_infra -target=module.oidc_infra_plan
+terraform apply -target=module.admin -target=module.plan
 terraform apply
 ```
 
 After apply:
 
-- Paste `terraform output oidc_role_arn` into GitHub Actions secret `AWS_DEPLOY_ROLE_STAGING`.
-- Paste `terraform output oidc_infra_role_arn` into `AWS_DEPLOY_ROLE_STAGING_INFRA`.
-- Paste `terraform output oidc_infra_plan_role_arn` into `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN`.
+- `terraform output admin_role_arn` → the **`staging` environment** secret
+  `AWS_DEPLOY_ROLE_STAGING`.
+- `terraform output plan_role_arn` → the **repository** secret `AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN`,
+  repo-level because the plan job carries no environment.
 - Once known, read `ens_anchor_zone_ds_record` and set `staging_subzone_ds_record` in
   `iac/accounts/prod`'s tfvars, then apply that root to publish the DS in the parent zone.

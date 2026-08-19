@@ -60,15 +60,17 @@ export function computeFlags(rawFiles) {
     ) ||
     exact("pnpm-lock.yaml")
 
-  // Terraform roots get their own catch-all for the opposite reason to mobile's: `all` is true
-  // for a lockfile or `patches/` edit, and these flags assume an AWS role and run a plan.
+  // Terraform gets its own catch-all for the opposite reason to mobile's: `all` is true for a
+  // lockfile or `patches/` edit, and `iac` assumes an AWS role and runs a plan.
   const allIac =
     blind ||
     any(
       "iac/modules/",
       ".github/workflows/ci-infra.yml",
       ".github/workflows/deploy-infra.yml",
-      ".github/scripts/tf-",
+      ".github/scripts/tf-check.sh",
+      ".github/scripts/tf-plan.sh",
+      ".github/scripts/tf-apply.sh",
     )
 
   return {
@@ -163,13 +165,9 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    // One per terraform root+env. ci-infra.yml and deploy-infra.yml carry a job per flag, named
-    // so tf-root.sh can derive the path (and environment flag) from the job id. The two app
-    // flags both key on the joint iac/deployment root — one flagged root, two tiers.
-    iac_accounts_nonprod: allIac || any("iac/accounts/nonprod/"),
-    iac_staging_app: allIac || any("iac/deployment/"),
-    iac_accounts_prod: allIac || any("iac/accounts/prod/"),
-    iac_prod_app: allIac || any("iac/deployment/"),
+    // Any terraform change. Wider than the root CI applies, because `check` validates the
+    // account roots too — credential-free, and the only coverage they get.
+    iac: allIac || any("iac/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact

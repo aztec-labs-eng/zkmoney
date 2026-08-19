@@ -250,14 +250,15 @@ export function App() {
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
                 <Route path="request" element={<RequestLandingScreen />}>
                   <Route element={<AccountGate />}>
-                    <Route index element={<OnboardingScreen />} />
+                    <Route index element={<OnboardingScreen embedded />} />
                   </Route>
                 </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
-                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
+                      wizard is full-bleed (it carries its own invitation chrome). */}
+                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
                   <Route element={<OnboardingLayout />}>
-                    <Route path="claim/:handle?" element={<OnboardingScreen />} />
                     <Route path="enter" element={<EnterAppScreen />} />
                   </Route>
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}

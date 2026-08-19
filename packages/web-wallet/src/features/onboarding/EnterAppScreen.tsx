@@ -13,7 +13,7 @@ import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { OnboardingFrame } from "./OnboardingFrame"
-import { PasskeyBenefits } from "./steps/PasskeyStep"
+import { PasskeyBenefits } from "./steps/PasskeyBenefits"
 
 type Phase = "start" | "confirm" | "unclaimed"
 

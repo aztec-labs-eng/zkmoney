@@ -1,14 +1,12 @@
-# The prod app-deploy admin role, relocated from the old iac/envs/prod/app root so all of the
-# account's IAM lives here (mirroring staging, whose roles are all in accounts/nonprod). The
-# import blocks below adopt the live resources — the role was state-rm'd from the app root, never
-# destroyed. Delete them after the adopting apply.
+# The prod admin role: every credentialed prod job — terraform apply (deploy-infra.yml's
+# apply-prod-app) and backend deploy (deploy-backend-prod.yml). The `production` environment's
+# required reviewers are the human gate, which is what lets one admin role cover both.
 #
 # GitHub stamps the production-environment OIDC subject only after required-reviewer approval — a
 # bare `refs/tags/v*` subject would let any tag-push job that omits `environment:` assume this role.
 
-# Not an actual ceiling — a no-op AllowAll boundary that satisfies whatever guardrail requires
-# broad roles to carry one (same shape as aws_iam_policy.admin_boundary in oidc_roles.tf; the TF
-# address differs from the old root's `admin_boundary` only to dodge that collision).
+# Not an actual ceiling — a no-op AllowAll boundary matching the staging admin role's, pending a
+# real restriction.
 resource "aws_iam_policy" "deploy_admin_boundary" {
   name        = "github-actions-admin-prod-boundary"
   description = "Permissions boundary for the prod GitHub OIDC admin role."

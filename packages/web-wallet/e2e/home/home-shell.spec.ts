@@ -209,8 +209,14 @@ test("home shell: nav, top bar, wallet card, rail, share @tag", async ({ context
   await page.getByRole("tab", { name: "Pending" }).click()
   await page.getByRole("button", { name: "View all" }).click()
   await expect(page).toHaveURL(/\/activity\?tab=pending$/)
-  await expect(page.locator(".ww-screen-panel").getByText("Activity", { exact: true })).toBeVisible()
-  await closeScreenModal(page)
+  // Activity draws its own labeled dialog (not the generic screen panel) with Pending preselected.
+  const activityDialog = page.getByRole("dialog", { name: "Activity" })
+  await expect(activityDialog.getByTestId("activity-tab-pending")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await activityDialog.getByRole("button", { name: "Close" }).click()
+  await expect(activityDialog).toHaveCount(0)
 
   // ── Logout: destructive confirm, then back to /claim.
   await page.getByTestId("left-nav").getByRole("button", { name: "Logout" }).click()

@@ -40,6 +40,7 @@ import {
 } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
+import { getDeployAdminAccount } from "../src/adminAccount.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
@@ -166,7 +167,7 @@ async function main() {
   // 2. Recover admin account (registers with PXE)
   console.log("👤 Loading admin account...")
   const adminSecret = Fr.fromString(adminSecretKeyStr)
-  const adminAccount = await wallet.getAdminAccount(adminSecret, Fr.ONE)
+  const adminAccount = await getDeployAdminAccount(wallet, adminSecret)
   const adminAddress = adminAccount.getAddress()
   console.log(`   Admin: ${adminAddress.toString()}`)
 
