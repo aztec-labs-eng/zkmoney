@@ -1,0 +1,260 @@
+/**
+ * The contracts slice is the deployment's published provenance: which class every client should
+ * accept and which address it lives at. A wrong artifact mapping is invisible on-chain and wrong
+ * forever in the document, so the mapping itself is asserted rather than the output it happens to
+ * produce.
+ */
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import {
+  SchnorrAccountContractArtifact,
+  SchnorrInitializerlessAccountContractArtifact,
+} from "@aztec/accounts/schnorr"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
+import type { ContractName } from "@obsidion/core/types"
+import {
+  ADMIN_ACCOUNT_ARTIFACT,
+  buildManifestSlice,
+  manifestArtifacts,
+  manifestClassIds,
+  resolveManifestHandoff,
+  writeManifestEnvelope,
+} from "../src/manifestSlice.js"
+import type { ManifestSliceInput } from "../src/manifestSlice.js"
+
+/** A stand-in that carries only the contract it came from, so the mapping is what gets asserted. */
+const tagged = (contract: ContractName) => ({ tag: contract } as unknown as ContractArtifact)
+
+const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntries(
+  (
+    [
+      "sponsorFPC",
+      "obsidionFPC",
+      "oidcKeyRegistry",
+      "passwordFPC",
+      "claimFpc",
+      "paylinkDirect",
+      "paylinkEmail",
+      "obsidionAccountAlpha",
+      "assertedToken",
+    ] as const
+  ).map((contract) => [contract, tagged(contract)]),
+)
+
+const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes * 2, "0")
+const CLASS = (n: number) => hex(n, 32)
+const L2 = (n: number) => hex(0xa0 + n, 32)
+const FACTORY = hex(0xf1, 20)
+
+const CLASS_IDS: Record<string, string> = {
+  adminAccount: CLASS(1),
+  sponsorFPC: CLASS(2),
+  obsidionFPC: CLASS(3),
+  oidcKeyRegistry: CLASS(4),
+  passwordFPC: CLASS(5),
+  claimFpc: CLASS(6),
+  paylinkDirect: CLASS(7),
+  paylinkEmail: CLASS(8),
+  alphaAccount: CLASS(9),
+}
+
+const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
+
+const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
+  accountFactory: FACTORY,
+  classIds: CLASS_IDS,
+  addresses: {
+    adminAccount: L2(1),
+    sponsorFPC: L2(2),
+    obsidionFPC: L2(3),
+    oidcKeyRegistry: L2(4),
+    claimFpc: L2(5),
+    passwordFPC: L2(6),
+  },
+  claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+  zkJwtVkeyHash: hex(0x2e, 32),
+  ...overrides,
+})
+
+describe("manifest artifact mapping", () => {
+  it("takes the admin's class id from the initializerless account artifact, not the ordinary one", async () => {
+    expect(ADMIN_ACCOUNT_ARTIFACT).toBe(SchnorrInitializerlessAccountContractArtifact)
+
+    const initializerless = await manifestClassIds({ adminAccount: ADMIN_ACCOUNT_ARTIFACT })
+    const ordinary = await manifestClassIds({ adminAccount: SchnorrAccountContractArtifact })
+
+    expect(initializerless.adminAccount).not.toEqual(ordinary.adminAccount)
+  })
+
+  it("maps every manifest entry to its own contract's artifact", () => {
+    expect(manifestArtifacts(CATALOG)).toEqual({
+      adminAccount: ADMIN_ACCOUNT_ARTIFACT,
+      sponsorFPC: tagged("sponsorFPC"),
+      obsidionFPC: tagged("obsidionFPC"),
+      oidcKeyRegistry: tagged("oidcKeyRegistry"),
+      passwordFPC: tagged("passwordFPC"),
+      claimFpc: tagged("claimFpc"),
+      paylinkDirect: tagged("paylinkDirect"),
+      paylinkEmail: tagged("paylinkEmail"),
+      alphaAccount: tagged("obsidionAccountAlpha"),
+    })
+  })
+
+  it("reaches for no asserted-token artifact — that address is oxide's, never copied", () => {
+    const artifacts = manifestArtifacts(CATALOG)
+
+    expect(Object.keys(artifacts)).not.toContain("assertedToken")
+    expect(Object.values(artifacts)).not.toContainEqual(tagged("assertedToken"))
+  })
+
+  it("fails loudly when a catalog artifact is missing", () => {
+    const { claimFpc: _dropped, ...incomplete } = CATALOG
+    expect(() => manifestArtifacts(incomplete)).toThrow(/claimFpc/)
+  })
+})
+
+describe("manifest slice", () => {
+  it("emits addresses, class ids and ClaimFPC's flat meta for a testnet deployment", () => {
+    expect(buildManifestSlice(testnetInput())).toEqual({
+      contracts: {
+        accountFactory: { address: FACTORY },
+        adminAccount: { address: L2(1), classId: CLASS(1) },
+        sponsorFPC: { address: L2(2), classId: CLASS(2) },
+        obsidionFPC: { address: L2(3), classId: CLASS(3) },
+        oidcKeyRegistry: { address: L2(4), classId: CLASS(4) },
+        claimFpc: {
+          address: L2(5),
+          classId: CLASS(6),
+          meta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
+        },
+        passwordFPC: { address: L2(6), classId: CLASS(5) },
+        paylinkDirect: { classId: CLASS(7) },
+        paylinkEmail: { classId: CLASS(8) },
+        alphaAccount: { classId: CLASS(9) },
+      },
+      vkeys: { zkJwtVkeyHash: hex(0x2e, 32) },
+    })
+  })
+
+  it("gives the class-only entries a class id and no address", () => {
+    const { contracts } = buildManifestSlice(testnetInput())
+
+    for (const name of ["paylinkDirect", "paylinkEmail", "alphaAccount"]) {
+      expect(contracts[name]).not.toHaveProperty("address")
+      expect(contracts[name]).toHaveProperty("classId")
+    }
+  })
+
+  it("omits a contract this run did not deploy", () => {
+    const { passwordFPC: _absent, ...addresses } = testnetInput().addresses
+    const { contracts } = buildManifestSlice(testnetInput({ addresses }))
+
+    expect(contracts).not.toHaveProperty("passwordFPC")
+    expect(contracts).toHaveProperty("claimFpc")
+  })
+
+  it("omits ClaimFPC's meta entirely when neither field is present", () => {
+    const { contracts } = buildManifestSlice(testnetInput({ claimFpcMeta: {} }))
+
+    expect(contracts.claimFpc).not.toHaveProperty("meta")
+  })
+
+  it("never emits the oxide-owned token", () => {
+    const { contracts } = buildManifestSlice(testnetInput())
+
+    expect(Object.keys(contracts)).not.toContain("assertedToken")
+  })
+
+  it("refuses an address for anything it does not publish an instance of", () => {
+    const poisoned = testnetInput({
+      addresses: { ...testnetInput().addresses, assertedToken: L2(9) },
+      classIds: { ...CLASS_IDS, assertedToken: CLASS(10) },
+    })
+
+    expect(() => buildManifestSlice(poisoned)).toThrow(/assertedToken/)
+  })
+
+  it("fails loudly when a deployed contract has no class id", () => {
+    const { claimFpc: _missing, ...classIds } = CLASS_IDS
+
+    expect(() => buildManifestSlice(testnetInput({ classIds }))).toThrow(/claimFpc/)
+  })
+})
+
+describe("manifest handoff", () => {
+  it("leaves a deploy with neither option ledger-only", () => {
+    expect(resolveManifestHandoff({})).toBeUndefined()
+  })
+
+  it("refuses half a handoff", () => {
+    expect(() => resolveManifestHandoff({ manifestSlicePath: "/run/contracts.json" })).toThrow(
+      /pair/,
+    )
+    expect(() => resolveManifestHandoff({ sourceCommit: "a".repeat(40) })).toThrow(/pair/)
+  })
+
+  it("carries both through when the pipeline supplies them", () => {
+    expect(
+      resolveManifestHandoff({
+        manifestSlicePath: "/run/contracts.json",
+        sourceCommit: "a".repeat(40),
+      }),
+    ).toEqual({ slicePath: "/run/contracts.json", gitSha: "a".repeat(40) })
+  })
+})
+
+describe("manifest envelope", () => {
+  let dir: string
+
+  const oxide = {
+    manifestUrl: "https://env.example/manifest.json",
+    stack: "v5",
+    timestamp: "2026-08-19T12:00:00Z",
+  }
+
+  const envelope = () => ({
+    network: "testnet",
+    slot: "0.0.3",
+    gitSha: "a".repeat(40),
+    oxide,
+    ...buildManifestSlice(testnetInput()),
+  })
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "manifest-slice-"))
+  })
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it("carries the run's identity and oxide provenance beside the slice", () => {
+    const path = join(dir, "run", "contracts.json")
+    writeManifestEnvelope(path, envelope())
+
+    const written = JSON.parse(readFileSync(path, "utf8"))
+    expect(written).toMatchObject({
+      network: "testnet",
+      slot: "0.0.3",
+      gitSha: "a".repeat(40),
+      oxide,
+    })
+    expect(written.contracts.accountFactory).toEqual({ address: FACTORY })
+    expect(written.vkeys.zkJwtVkeyHash).toEqual(hex(0x2e, 32))
+  })
+
+  it("keeps the oxide block out of the slice the publisher merges", () => {
+    const slice = buildManifestSlice(testnetInput())
+
+    expect(Object.keys(slice)).toEqual(["contracts", "vkeys"])
+    expect(Object.keys(envelope())).toContain("oxide")
+  })
+
+  it("creates the parent directory and leaves no staging file behind", () => {
+    const runDir = join(dir, "nested", "run")
+    writeManifestEnvelope(join(runDir, "contracts.json"), envelope())
+
+    expect(readdirSync(runDir)).toEqual(["contracts.json"])
+    expect(existsSync(join(runDir, "contracts.json.tmp"))).toBe(false)
+  })
+})

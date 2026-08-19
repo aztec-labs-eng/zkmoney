@@ -27,6 +27,11 @@
  *   FPC_PASSWORD            PasswordFPC constructor password (testnet/mainnet)
  *   CLAIM_FPC_PASSWORD      ClaimFPC configure password (testnet/mainnet)
  *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
+ *   MANIFEST_SLICE_PATH     Absolute path for the deployment manifest's contracts envelope
+ *   DEPLOY_SOURCE_COMMIT    Commit the profile entry is keyed by
+ *
+ * MANIFEST_SLICE_PATH and DEPLOY_SOURCE_COMMIT are a pair, set by the deployment pipeline. Without
+ * them the run is ledger-only, which is what the direct `run:deploy:*` commands do.
  *
  * Paylink recompilation moved to its own command: `pnpm recompile:paylinks`.
  */
@@ -124,6 +129,8 @@ async function main() {
       l1ChainId: values.l1ChainId ? parseInt(values.l1ChainId, 10) : undefined,
       adminSecretKey: values.adminSecretKey ? Fr.fromString(values.adminSecretKey) : undefined,
       registryPath: values.registryPath,
+      manifestSlicePath: process.env.MANIFEST_SLICE_PATH || undefined,
+      sourceCommit: process.env.DEPLOY_SOURCE_COMMIT || undefined,
     })
   } catch (error) {
     console.error("\n❌ Deployment failed:", error)
