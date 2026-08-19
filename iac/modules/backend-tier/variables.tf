@@ -81,16 +81,6 @@ variable "waf_description" {
 
 # ─── Secrets ─────────────────────────────────────────────────────────────────
 
-variable "create_secret_parameters" {
-  description = "When true, Terraform creates SSM SecureString shells (value=REPLACE) for each declared key. Set false for tiers holding funded/high-value keys: the seeder creates every parameter out-of-band and no secret value ever enters Terraform state."
-  type        = bool
-}
-
-variable "declare_deploy_secrets" {
-  description = "Declare the contract-deploy secret bundle (deploy.ts keys) plus common/ADDRESS_REGISTRY_URL. Staging deploys contracts from CI; prod's contract deploy is a runbook phase that seeds its own material."
-  type        = bool
-}
-
 # ─── L2 network ──────────────────────────────────────────────────────────────
 
 variable "l2_network" {
