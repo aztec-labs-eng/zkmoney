@@ -218,6 +218,14 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
     address: "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
   },
+  // Mainnet deliberately reuses the staging password: the address preimage carries no chain id
+  // (same artifact + salt + hash → same address on every network), so oxide's skim pool targets
+  // ONE address on both networks. The mainnet deploy must be handed the staging
+  // CLAIM_FPC_PASSWORD, or the pin guard refuses the divergent counterfactual.
+  [Network.MAINNET]: {
+    passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
+    address: "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
+  },
 }
 
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on

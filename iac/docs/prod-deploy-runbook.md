@@ -76,7 +76,8 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
 - **todo** — 2b. Build + push images: no standalone build dispatch exists — the Phase-7
   `deploy-new-version.yml` run builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls
   in one dispatch. Services keep crashlooping until that run lands (2a's circuit-breaker note).
-  Note the run's 8-char SHA for 2c.
+  To pre-push earlier, `scripts/deployctl backend deploy --target prod --build-only` from a
+  workstation with prod credentials and Docker. Note the 8-char SHA for 2c.
 - **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
   'account_service_track_deployed_image=false'` so Terraform writes the real image into the task-def.
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the

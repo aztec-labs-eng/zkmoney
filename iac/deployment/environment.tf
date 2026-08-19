@@ -73,7 +73,12 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
   enable_zkmoney_api    = true
   enable_paylink        = true
-  enable_config_service = var.environment == "prod" ? false : true
+  # The store stands up on every tier, including prod: creating the bucket and its distribution is
+  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
+  enable_config_service = true
+  # Flip per tier when the wallet host stands up (staging rehearsal first) — see
+  # docs/deploy-runbook.md Part 3.
+  enable_web_wallet = true
 
   # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
   enable_account_service_profile = var.environment == "prod" ? false : true
@@ -107,6 +112,8 @@ module "backend_tier" {
 
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
+
+  web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
   # Which document to fetch is an operator knob; which identity the tier accepts is a property of

@@ -72,8 +72,11 @@ export type WebWalletConfig = {
 
 const XMTP_ENVS = ["local", "dev", "production"] as const
 
-function resolveXmtpEnv(env: Record<string, string | undefined>): WebWalletConfig["xmtpEnv"] {
-  const raw = env.VITE_XMTP_ENV ?? "dev"
+function resolveXmtpEnv(
+  env: Record<string, string | undefined>,
+  network: Network,
+): WebWalletConfig["xmtpEnv"] {
+  const raw = env.VITE_XMTP_ENV ?? (network === Network.MAINNET ? "production" : "dev")
   if (!(XMTP_ENVS as readonly string[]).includes(raw)) {
     throw new Error(`Unknown VITE_XMTP_ENV "${raw}" (expected ${XMTP_ENVS.join("|")})`)
   }
@@ -143,12 +146,14 @@ function resolveEnclaveUrl(
 }
 
 /**
- * Screening arms on the key+hash pair; the chain then becomes mandatory too. Committed env files
- * may carry `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone (the credentials come from CI or
- * `.env.local`) — those are inert, not a misconfiguration. Predicate serves no CORS headers, so
- * the default base is the same-origin `/svc/predicate` proxy (vite dev/preview; the vercel.json
- * rewrite on a deployed slot — its destination is what picks the Predicate tier there).
- * `VITE_PREDICATE_BASE_URL` overrides for a direct dial.
+ * Screening arms on the verification hash; the chain then becomes mandatory too. The API key is
+ * optional: the AWS slot's same-origin `/svc/predicate` proxy injects it server-side, while a
+ * direct dial (dev `.env.local`, the Vercel slot's pass-through rewrite) bakes it via
+ * `VITE_PREDICATE_API_KEY`. A committed `VITE_PREDICATE_CHAIN`/`_BASE_URL` alone is inert, not a
+ * misconfiguration. Predicate serves no CORS headers, so the default base is the same-origin
+ * `/svc/predicate` proxy (vite dev/preview; the deployed slot's CDN behavior/rewrite — its
+ * upstream is what picks the Predicate tier there). `VITE_PREDICATE_BASE_URL` overrides for a
+ * direct dial.
  */
 function resolvePredicateConfig(
   env: Record<string, string | undefined>,
@@ -157,23 +162,28 @@ function resolvePredicateConfig(
   const apiKey = env.VITE_PREDICATE_API_KEY
   const verificationHash = env.VITE_PREDICATE_VERIFICATION_HASH
   const chain = env.VITE_PREDICATE_CHAIN
-  if (!apiKey && !verificationHash) {
+  if (!verificationHash) {
     if (network === Network.MAINNET) {
       throw new Error(
-        "Mainnet requires L1 address screening — set VITE_PREDICATE_API_KEY, " +
-          "VITE_PREDICATE_VERIFICATION_HASH and VITE_PREDICATE_CHAIN",
+        "Mainnet requires L1 address screening — set VITE_PREDICATE_VERIFICATION_HASH and " +
+          "VITE_PREDICATE_CHAIN (plus VITE_PREDICATE_API_KEY when no key-injecting proxy fronts the API)",
+      )
+    }
+    if (apiKey) {
+      throw new Error(
+        "Partial Predicate config — VITE_PREDICATE_API_KEY is set without " +
+          "VITE_PREDICATE_VERIFICATION_HASH",
       )
     }
     return undefined
   }
-  if (!apiKey || !verificationHash || !chain) {
+  if (!chain) {
     throw new Error(
-      "Partial Predicate config — VITE_PREDICATE_API_KEY, VITE_PREDICATE_VERIFICATION_HASH " +
-        "and VITE_PREDICATE_CHAIN must all be set",
+      "Partial Predicate config — VITE_PREDICATE_VERIFICATION_HASH requires VITE_PREDICATE_CHAIN",
     )
   }
   return {
-    apiKey,
+    apiKey: apiKey || undefined,
     verificationHash,
     chain,
     baseUrl: env.VITE_PREDICATE_BASE_URL || "/svc/predicate",
@@ -225,6 +235,12 @@ export function loadConfig(
   runtime: RuntimeEndpoints = runtimeEndpoints(),
 ): BaseWebWalletConfig {
   const network = resolveNetwork(env)
+  // The endpoints below fall back to localhost, and the profile overwrites every one of them —
+  // except the passkey relying party, which no document carries. A mainnet build that omits it
+  // would bind credentials to "localhost", so it fails here rather than at a user's first passkey.
+  if (network === Network.MAINNET && !env.VITE_PASSKEY_RP_ID) {
+    throw new Error("Mainnet build is missing VITE_PASSKEY_RP_ID")
+  }
   const l1ChainId = l1ChainIdForNetwork(network)
   return {
     network,
@@ -246,7 +262,7 @@ export function loadConfig(
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
-    xmtpEnv: resolveXmtpEnv(env),
+    xmtpEnv: resolveXmtpEnv(env, network),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),
   }

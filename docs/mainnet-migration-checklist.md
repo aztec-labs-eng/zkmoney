@@ -30,8 +30,10 @@ and the operator-side deploys remain.
 
 - **Manifest supply** → Design B: the mainnet oxide profile is **env-supplied**
   (`EXPO_PUBLIC_OXIDE_*_MAINNET`), not a bundled default. There is no baked mainnet manifest URL.
-- **Version + gitSha** → **v4, same gitSha** as the pinned cut. No new cut ⇒ no re-vendor, no
-  re-pin, no class-id regen, no allowlist widening. The `v4` version string is already allowlisted.
+- **Version + gitSha** → **v5** (decided 2026-08-19; the earlier v4-same-sha answer is retired —
+  the launch ships the v5 stack only). The mainnet profile pins oxide's v5 mainnet cut; its gitSha
+  and manifest values are value-fills at cutover, and the vendor pin must sit on an
+  interface-identical cut (DESIGN.md §5.5).
 - **Manifest-drift tolerance** → same-sha means no drift; mainnet keeps `manifest-incompatible`
   **fatal** (a wrong manifest fails closed rather than degrading to empty registry rows with real
   funds).

@@ -201,6 +201,19 @@ variable "paylink_store_lambda_zip_path" {
   default     = null
 }
 
+# ─── web wallet ──────────────────────────────────────────────────────────────
+
+variable "enable_web_wallet" {
+  description = "Stand up the web-wallet host (S3 + CloudFront + generic /svc proxy Lambda)."
+  type        = bool
+}
+
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
+  type        = string
+  default     = null
+}
+
 # ─── config service ──────────────────────────────────────────────────────────
 
 variable "enable_config_service" {

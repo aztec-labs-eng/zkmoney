@@ -15,6 +15,18 @@ describe("getConfig", () => {
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 
+// Mainnet bakes nothing: every pointer is env-supplied and the gitSha gate demands a sha.
+const mainnetEnv = {
+  VITE_NETWORK: "mainnet",
+  VITE_NODE_URL: "https://node.example",
+  VITE_L1_RPC_URL: "https://l1.example",
+  VITE_REGISTRY_URL: "https://addresses.example",
+  VITE_PASSKEY_RP_ID: "wallet.zk.money",
+  VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
+  VITE_OXIDE_VERSION: "v5",
+  VITE_OXIDE_EXPECTED_GIT_SHA: "abc123",
+}
+
 describe("loadConfig", () => {
   it("defaults to sandbox with the local stack", () => {
     const config = loadConfig(sandboxEnv)
@@ -75,8 +87,28 @@ describe("loadConfig", () => {
 
     it("refuses the bypass on mainnet", () => {
       expect(() =>
-        loadConfig({ VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
-      ).toThrow(/mainnet/)
+        loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
+      ).toThrow(/not valid on mainnet/)
+    })
+  })
+
+  describe("mainnet fails closed on missing pointers", () => {
+    const screened = {
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+    }
+
+    it("requires the passkey relying party, which no profile supplies", () => {
+      // The endpoints below it all fall back to localhost and are then overwritten by the resolved
+      // profile; the rpId is the one value a document never carries, so it stays a build input.
+      expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
+        /Mainnet build is missing VITE_PASSKEY_RP_ID/,
+      )
+    })
+
+    it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
+      expect(loadConfig({ ...mainnetEnv, ...screened }).xmtpEnv).toBe("production")
+      expect(loadConfig(testnetEnv).xmtpEnv).toBe("dev")
     })
   })
 
@@ -129,10 +161,28 @@ describe("loadConfig", () => {
       expect(config.predicate).toBeUndefined()
     })
 
-    it("mainnet refuses to build unscreened", () => {
-      const mainnetEnv = { VITE_NETWORK: "mainnet" }
+    it("arms key-less on hash+chain — the CDN's /svc proxy owns the key", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+        VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+      })
+      expect(config.predicate).toEqual({
+        apiKey: undefined,
+        verificationHash: "x-managed-policy-abc",
+        chain: "ethereum-sepolia",
+        baseUrl: "/svc/predicate",
+      })
+    })
+
+    it("mainnet refuses to build unscreened, with or without a client-side key", () => {
+      // A mainnet build must also carry the passkey relying party, which no document supplies —
+      // set here so this case fails on screening rather than on that.
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_RP_ID: "zk.money" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
+      const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete
+      expect(loadConfig({ ...mainnetEnv, ...keyless }).predicate).toBeDefined()
     })
   })
 })

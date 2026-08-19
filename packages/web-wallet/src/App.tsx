@@ -1,4 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { Network } from "@obsidion/sdk"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -224,6 +225,9 @@ export function App({ boot }: { boot: WebBootConfig }) {
           nodeUrl: services.config.nodeUrl,
           nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
+          // NetworkStorage only builds the mainnet row when this is set; without it a
+          // mainnet build has no current network and getNetwork() throws at boot.
+          enableMainnet: services.config.network === Network.MAINNET,
         }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}
@@ -245,15 +249,14 @@ export function App({ boot }: { boot: WebBootConfig }) {
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
                 <Route path="request" element={<RequestLandingScreen />}>
                   <Route element={<AccountGate />}>
-                    <Route index element={<OnboardingScreen embedded />} />
+                    <Route index element={<OnboardingScreen />} />
                   </Route>
                 </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
-                  {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
-                      wizard is full-bleed (it carries its own invitation chrome). */}
-                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
                   <Route element={<OnboardingLayout />}>
+                    <Route path="claim/:handle?" element={<OnboardingScreen />} />
                     <Route path="enter" element={<EnterAppScreen />} />
                   </Route>
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}

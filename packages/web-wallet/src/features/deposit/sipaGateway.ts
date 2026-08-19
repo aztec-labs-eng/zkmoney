@@ -480,15 +480,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
-    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
-    // registered it (`register`). The setup call's WebAuthn assertion has to happen while the
-    // click that started this is still recent — browsers only honour `credentials.get()` inside a
-    // live user-activation window — so the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext(
-      { wallet, account: keys.account, contractService },
-      { register: true },
-    )
+    // The setup call's WebAuthn assertion has to happen while the click that started this is still
+    // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
+    // the subscribe leg is collected before anything slow.
+    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
+      wallet,
+      account: keys.account,
+      contractService,
+    })
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
