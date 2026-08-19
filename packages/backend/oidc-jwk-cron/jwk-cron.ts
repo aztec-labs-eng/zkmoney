@@ -13,7 +13,9 @@ import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" })
 
-async function runOnce(syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>) {
+async function runOnce(
+  syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>,
+) {
   try {
     const result = await syncFn()
     logger.log("JWK sync complete:", result)
@@ -70,6 +72,7 @@ async function main() {
     createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
+  const { getDeployAdminAccount } = await import("../src/adminAccount.js")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
@@ -77,7 +80,7 @@ async function main() {
   // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
   const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
-  // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
+  // ObsidionWalletBackend.create + getDeployAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node
   // outage at task startup doesn't crashloop. The cron is one-shot in
   // staging (ONE_SHOT=true), so a 10x exponential-backoff retry that
@@ -85,13 +88,13 @@ async function main() {
   const { wallet, adminAccount, networkId } = await retryWithBackoff(
     async () => {
       const w = await ObsidionWalletBackend.create(node, { proverEnabled })
-      const acc = await w.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
+      const acc = await getDeployAdminAccount(w, Fr.fromString(adminSecretKey))
       const blockHash = (await w.node.getBlock(BlockNumber(1)))?.hash
       const id = blockHash ? BigInt(blockHash.toString()).toString() : ""
       return { wallet: w, adminAccount: acc, networkId: id }
     },
     {
-      description: "ObsidionWalletBackend.create + getAdminAccount",
+      description: "ObsidionWalletBackend.create + getDeployAdminAccount",
       onRetry: (err, attempt, nextDelayMs) => {
         const msg = err instanceof Error ? err.message : String(err)
         logger.warn(

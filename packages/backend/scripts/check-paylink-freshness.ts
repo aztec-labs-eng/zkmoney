@@ -44,9 +44,7 @@ import { isEntryTimestampSentinel } from "../config-service/src/oxideEntryPin.js
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
-const RECOMPILE_FIX =
-  "cd packages/backend && pnpm run:deploy:testnet --version " +
-  `${CONTRACT_SERVICE_VERSION} --recompilePaylinks`
+const RECOMPILE_FIX = "cd packages/backend && pnpm recompile:paylinks"
 
 export class DriftError extends Error {}
 

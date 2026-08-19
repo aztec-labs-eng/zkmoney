@@ -36,22 +36,22 @@ pnpm script:remove-jwk      # Remove specific JWK key
 ```bash
 cd packages/backend
 
-# Deploy everything
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0
-
-# Deploy only OIDC key registry
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry
-
-# Force redeploy
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry --force
+# Deploy the whole contract graph (--version defaults to the slot clients read)
+pnpm exec tsx scripts/deploy.ts --network testnet
 ```
+
+There is no per-contract scoping and no force flag: the run always walks the whole graph, and
+addresses are deterministic in (artifact, config, slot), so re-runs no-op and artifact/config
+changes redeploy exactly the contracts they touch.
 
 Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
 ```
-ADMIN_SECRET_KEY=0x...                                   # required; deployer refuses to start without it
-L1_PRIVATE_KEY=...                                       # required for testnet/mainnet
-L1_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<key>    # required for testnet/mainnet
-USE_HARDCODED_ARTIFACT=true
+ADMIN_SECRET_KEY=0x...                                          # required; deployer refuses to start without it
+L1_PRIVATE_KEY=...                                              # required for testnet/mainnet
+GOOGLE_CLIENT_ID=...                                            # OidcKeyRegistry auds
+FPC_PASSWORD=...                                                # PasswordFPC (testnet/mainnet)
+CLAIM_FPC_PASSWORD=...                                          # ClaimFPC configure (testnet/mainnet)
+L1_RPC_URL_TESTNET=https://eth-sepolia.g.alchemy.com/v2/<key>   # optional; falls back to public Sepolia
 ```
 
 > **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic

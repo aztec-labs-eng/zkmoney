@@ -180,53 +180,19 @@ REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
 # CONTRACT_SERVICE_VERSION slot and every ContractService stamps the same constant as its local
 # version, so a slot deployed under any other key is invisible to the wallet.
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
-run_deploy() {
-  (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-    USE_HARDCODED_ARTIFACT=true \
-    GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
-    pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION")
-}
-
-fpc_addr() { node -e "console.log(require('$REGISTRY_JSON')['$DEPLOY_VERSION']?.sponsorFPC?.address?.sandbox ?? '')" 2>/dev/null; }
-fpc_before=$(fpc_addr)
-
+# One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
+# oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
-if ! run_deploy > "$LOG_DIR/obsidion-deploy.log" 2>&1; then
-  # First cold run: sponsorFPC deploys with zero fee juice, then everything
-  # paying through it fails "Insufficient fee payer balance". Fund + retry once.
-  say "deploy incomplete — funding sponsorFPC and retrying"
-  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1
-  run_deploy > "$LOG_DIR/obsidion-deploy-retry.log" 2>&1 || {
-    echo "obsidion deploy failed twice (see $LOG_DIR/obsidion-deploy-retry.log)"; exit 1; }
-elif [ "$(fpc_addr)" != "$fpc_before" ]; then
-  # Fresh sponsorFPC starts at zero fee juice; fund it even when the deploy
-  # itself sailed through on the canonical bootstrap payer.
-  say "fresh sponsorFPC — funding fee juice"
-  (cd "$BACKEND_DIR" && OXIDE_SANDBOX_VERSION_OBSIDION="$DEPLOY_VERSION" pnpm sandbox:fund-sponsor-fpc) > "$LOG_DIR/fund-fpc.log" 2>&1 || {
-    echo "sponsorFPC funding failed (see $LOG_DIR/fund-fpc.log)"; exit 1; }
-fi
+(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
+  GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
+  pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
+  echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 node -e "
 const j = require('$REGISTRY_JSON')['$DEPLOY_VERSION']
-const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','assertedToken'].filter(k => !j?.[k]?.address?.sandbox)
+const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','claimFpc','assertedToken'].filter(k => !j?.[k]?.address?.sandbox)
 if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
 "
 say "obsidion contracts OK"
-
-# ── 4b. ClaimFPC (claim-gated sponsorship; real Registry/factory constants) ─
-# The same `run:deploy` path testnet uses, scoped to this one contract. Idempotent: skips a live
-# instance whose config fingerprint still matches, and skips funding a funded one.
-#
-# MUST carry the same artifact env as run_deploy above. ClaimFPC's immutable config bakes the
-# whitelisted class ids and selectors, which are read off the artifacts — so a run that resolves
-# artifacts differently builds a materially different config from the one step 4 just deployed, and
-# the fingerprint reports drift that is really a flag mismatch. Without the flag there is no
-# artifact source left for a cold PXE, and resolution fails outright.
-say "deploying ClaimFPC"
-(cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
-  USE_HARDCODED_ARTIFACT=true \
-  pnpm sandbox:deploy-claim-fpc) > "$LOG_DIR/claim-fpc.log" 2>&1 || {
-  echo "ClaimFPC deploy failed (see $LOG_DIR/claim-fpc.log)"; exit 1; }
-say "ClaimFPC OK"
 
 # ── 5. Backend services ─────────────────────────────────────────────────────
 if wait_http http://localhost:8083/health 1 && wait_http http://localhost:5060/health 2; then

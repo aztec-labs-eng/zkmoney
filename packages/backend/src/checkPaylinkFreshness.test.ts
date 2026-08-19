@@ -176,7 +176,7 @@ describe("checkVkeyHash (Check D)", () => {
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("D")
     expect(drifts[0].message).toContain("ZKJWT_VKEY_HASH")
-    expect(drifts[0].fix).toContain("recompilePaylinks")
+    expect(drifts[0].fix).toContain("recompile:paylinks")
   })
 
   it("throws on a malformed vk (empty or not a 32-byte multiple), never an inequality", async () => {

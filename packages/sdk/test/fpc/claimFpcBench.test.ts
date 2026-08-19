@@ -120,7 +120,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   const sendOptsBase = () => ({
     from: NO_FROM,
     sendMessagesAs: user.getAddress(),
-    additionalScopes: [fpc.fpcAddress, user.getAddress()],
+    additionalScopes: [user.getAddress()],
   })
 
   // Padded limits: capture reports actual simulated gas, so headroom never distorts the

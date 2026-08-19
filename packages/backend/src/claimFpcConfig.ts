@@ -1,7 +1,7 @@
 /**
  * ClaimFPC's `configure` config — the only genuinely ClaimFPC-specific part of its deploy.
- * Everything else (idempotency, fee-juice funding, registry recording) rides the shared
- * `deployIfNeeded` / `FPCManager` machinery.
+ * Everything else (idempotency, fee-juice funding, registry recording) rides the deploy
+ * framework's step graph in src/deploy.ts.
  *
  * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
  * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone

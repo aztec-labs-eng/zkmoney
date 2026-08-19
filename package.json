@@ -38,6 +38,8 @@
       "react-dom": "19.2.0",
       "zod": "^4.4.3"
     },
-    "patchedDependencies": {}
+    "patchedDependencies": {
+      "@aztec/aztec": "patches/@aztec__aztec.patch"
+    }
   }
 }

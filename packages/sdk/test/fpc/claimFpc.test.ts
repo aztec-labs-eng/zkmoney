@@ -269,7 +269,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("subscribe[account_setup,test_token.transfer]", payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          additionalScopes: [user.getAddress()],
           fee: sponsoredFeeFor("subscribe[account_setup,test_token.transfer]"),
         }),
       )
@@ -307,7 +307,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents,test_token.transfer]", payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          additionalScopes: [user.getAddress()],
           fee: sponsoredFeeFor("sponsor[authorize_intents,test_token.transfer]"),
         }),
       )
@@ -340,7 +340,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const sendOpts = {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc2.fpcAddress, user.getAddress()],
+        additionalScopes: [user.getAddress()],
         // Every send below — the subscribe included — carries [authorize_intents, transfer].
         fee: claimFpcSponsoredFee([{ name: "authorize_intents" }, { name: "transfer" }]),
       }
@@ -450,7 +450,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents]", payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          additionalScopes: [user.getAddress()],
           fee: sponsoredFeeFor("sponsor[authorize_intents]"),
         }),
       )
@@ -489,7 +489,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           {
             from: NO_FROM,
             sendMessagesAs: user.getAddress(),
-            additionalScopes: [fpc.fpcAddress, user.getAddress()],
+            additionalScopes: [user.getAddress()],
             // `noop` is a test-only whitelist entry with no inventory marginal, so the batch
             // declares the bare entrypoint overhead — which is all this tx spends.
             fee: claimFpcSponsoredFee([]),
@@ -572,7 +572,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         wallet.sendTx(payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress()],
+          additionalScopes: [user.getAddress()],
         }),
       ).rejects.toThrow(/invalid policy merkle proof/i)
     },
@@ -614,7 +614,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         wallet.sendTx(payload, {
           from: NO_FROM,
           sendMessagesAs: user2.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user2.getAddress()],
+          additionalScopes: [user2.getAddress()],
         }),
       ).rejects.toThrow(/invalid NameClaim signature/i)
     },
@@ -688,7 +688,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents,paylink_direct.deposit]", payload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          additionalScopes: [user.getAddress(), instance.address],
           fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_direct.deposit]"),
         }),
       )
@@ -734,7 +734,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents,paylink_direct.claim]", claimPayload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          additionalScopes: [user.getAddress(), instance.address],
           fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_direct.claim]"),
         }),
       )
@@ -843,7 +843,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents,paylink_email.deposit]", depositPayload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          additionalScopes: [user.getAddress(), instance.address],
           fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_email.deposit]"),
         }),
       )
@@ -894,7 +894,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         withClaimFpcGasRecord("sponsor[authorize_intents,paylink_email.claim]", claimPayload, {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
-          additionalScopes: [fpc.fpcAddress, user.getAddress(), instance.address],
+          additionalScopes: [user.getAddress(), instance.address],
           fee: sponsoredFeeFor("sponsor[authorize_intents,paylink_email.claim]"),
         }),
       )
