@@ -222,7 +222,7 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
   if (!raw || typeof raw !== "object")
     throw new Error(
       "ClaimFPC policy manifest is missing — deploy it with " +
-        "`pnpm run:deploy -n <network> --includes claimFpc`",
+        "`pnpm run:deploy -n <network>` from packages/backend",
     )
   const manifest = raw as Partial<ClaimFpcPolicyManifest>
   if (manifest.version !== CLAIM_FPC_POLICY_VERSION) {

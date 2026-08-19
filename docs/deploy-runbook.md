@@ -7,8 +7,9 @@ title: Contract deployment runbook (operator)
 Two on-chain deploy jobs for the **mainnet** (chain 1) bring-up, run locally by a single funded
 operator EOA (the one that holds the funds):
 
-1. **L2 Obsidion contracts** — the admin account, the App-Attest `obsidionFPC`, and the OIDC key
-   registry, via the unified deployer (`pnpm run:deploy:mainnet`).
+1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
+   OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
+   deployer (`pnpm run:deploy:mainnet`).
 2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
    account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
    Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float.
@@ -59,8 +60,11 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 
 ## Part 1 — L2 Obsidion contracts (`run:deploy:mainnet`)
 
-Run from `packages/backend`. The deployer is idempotent: it skips anything already at its registry
-address and saves progress after each contract, so a crash is safe to re-run.
+Run from `packages/backend`. The deployer is idempotent against the chain: every address is
+deterministic in (artifact, config, slot salt), so a re-run of a live slot no-ops, a crash is safe
+to re-run, and an artifact or config change redeploys exactly the contracts it touches. Bridge-claim
+resume state lands in `packages/backend/address-registry/.deploy-state/<network>/state.json`
+(gitignored), so an interrupted fee-juice bridge resumes on the next run.
 
 ### 1.1 Configure
 
@@ -70,7 +74,19 @@ Set in the environment (we hand you the secret values):
 export ADMIN_SECRET_KEY=0x...         # L2 admin account secret (we provide)
 export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-juice bridge
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
+export FPC_PASSWORD=...               # PasswordFPC password (we provide)
+export CLAIM_FPC_PASSWORD=...         # ClaimFPC configure password (we provide)
 ```
+
+The admin account is an initializerless Schnorr account — no deploy tx; its address derives from
+`ADMIN_SECRET_KEY` (salt 0, message-signing key). A slot deployed with the pre-declarative tooling
+holds contracts owned by a differently-derived admin at addresses this tooling does not derive, so
+the first run against such a slot ROTATES its Obsidion-owned contracts in place: fresh instances at
+the deterministic addresses, registry rows overwritten, floats re-bridged. ClaimFPC is the
+exception — its fixed-salt pinned address carries over, live instance kept. The old instances stay
+on-chain unmanaged: their fee-juice floats strand (fee juice is non-transferable) and email
+paylinks bound to the replaced OidcKeyRegistry stop resolving on the next key rotation. Deploy into
+a fresh slot instead when the old deployment must stay intact.
 
 > **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
 > gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
@@ -87,24 +103,27 @@ pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mai
 
 ### 1.3 Deploy
 
-The launch deploys the smallest working set — the admin account, the App-Attest `obsidionFPC` (the
-runtime fee payer), and the `oidcKeyRegistry` (seeded once with the current Google/Apple JWK sets):
+The run always walks the whole contract graph — `sponsorFPC`, the App-Attest `obsidionFPC` (the
+runtime fee payer), `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
+current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical `PublicChecks`
+class + instance, and the fee-juice funding steps. There is no per-contract scoping and no force
+flag — the on-chain inventory decides what actually deploys:
 
 ```sh
-pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --includes obsidionFPC,oidcKeyRegistry
+pnpm run:deploy:mainnet --version 0.0.2 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
 ```
 
 The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
 key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
 doesn't touch them (their registry slots are filled by `sync-from-oxide`).
 
-- **No `sponsorFPC`** — it is an ungated (drainable) FPC, and on device the runtime fee payer is
-  `obsidionFPC`, not `sponsorFPC`, so mainnet skips it. The admin pays every deploy directly from
-  its bridged fee juice (`initFPC` tolerates the missing `sponsorFPC` on mainnet).
-- **No `passwordFPC`** — it only funds the oidc-jwk-cron JWK sync, which is not run at launch
-  (provider keys don't rotate within the window), so `FPC_PASSWORD` is not required.
+- **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and on
+  device the runtime fee payer is `obsidionFPC`, not `sponsorFPC`, so mainnet bridges no float into
+  it. The admin pays every deploy directly from its bridged fee juice.
+- **`passwordFPC`** funds the oidc-jwk-cron JWK sync; it deploys (and is funded) on testnet and
+  mainnet, so `FPC_PASSWORD` is required.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`); re-enabling
-  it means deploying `sponsorFPC` or repointing recovery to `obsidionFPC`.
+  it means funding `sponsorFPC` or repointing recovery to `obsidionFPC`.
 
 `GOOGLE_CLIENT_ID` (the mainnet OAuth client id) is required — `oidcKeyRegistry` bakes it as an
 allowed `aud` and fetches live Google/Apple JWKS at deploy, so the deploy host needs egress to those
