@@ -45,7 +45,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
 - **todo** — Seed the Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-prod-secrets.sh` after
+  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-secrets.sh prod` after
   creating the sponsorship policy in the Pimlico dashboard — it is the spend cap.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
@@ -88,11 +88,11 @@ The address registry (S3 + CloudFront) is created here but **populated by the co
 
 ## Phase 3 — Seed the remaining SSM secrets
 
-Run the seeder. Prod's `service-secret` module is `create_parameters = false`, so Terraform never
+Run the seeder. The `service-secret` module computes IAM patterns only, so Terraform never
 creates or reads these values — the seeder is their sole owner (values never enter tfstate). It can
 run any time after the Phase-1 KMS keys exist; there are no TF shells to collide with.
 
-    iac/scripts/seed-prod-secrets.sh
+    iac/scripts/seed-secrets.sh prod
 
 It's idempotent — every param is skipped if already set, so the admin key from Phase 1 is left
 alone (nothing is categorically excluded; the skip is just a consequence of the value already
@@ -100,17 +100,17 @@ existing). It:
 
 - **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
   freshly generated value to a 0600 file;
-- **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL` +
-  `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — leave the contract addresses blank until Phase 5, then
-  re-run to fill them — and the Pimlico credentials
-  (`OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
+- **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
+  Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
+  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
+- leaves `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` to `.github/scripts/sync-oxide-pins.sh prod` (run it
+  once the oxide env manifest carries the mainnet stack);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
-expected-key manifest (`iac/scripts/secrets-expected/prod.txt`) — required now that prod has no
-`REPLACE` shells to scan — and fails on any missing or unseeded required key. `DATABASE_URL` and the
-Phase-5 contract addresses (`OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}`) are deferred (reported as
-info, never block the gate).
+tier's required keys from `iac/secrets/manifest.json` — required now that prod has no `REPLACE`
+shells to scan — and fails on any missing or unseeded required key. Only `DATABASE_URL` is
+deferred (reported as info, never blocks the gate).
 
 ## Phase 4 — Bootstrap the databases
 

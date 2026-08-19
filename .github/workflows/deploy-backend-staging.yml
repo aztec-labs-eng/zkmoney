@@ -201,7 +201,7 @@ jobs:
       # without this, deploys against an unseeded tier crash later at task boot with confusing
       # Fr.fromString errors.
       - name: Validate staging secrets
-        run: iac/scripts/validate-staging-secrets.sh
+        run: TIER=staging iac/scripts/validate-secrets.sh
 
       - uses: docker/setup-buildx-action@v3
 
