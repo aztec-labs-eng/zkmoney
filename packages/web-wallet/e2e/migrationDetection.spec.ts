@@ -50,8 +50,9 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorModal(page, "Link created")
 
-  // Balance lands as real notes ($100 deposit − $5 escrowed).
-  await page.getByRole("button", { name: "Go to wallet" }).click()
+  // Balance lands as real notes ($100 deposit − $5 escrowed). The success screen has no
+  // "Go to wallet" — close the new-link modal to land back on home.
+  await page.getByRole("button", { name: "Close" }).click()
   await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
 
   // Steady state: the real sandbox manifest has history: [] — no modal.
