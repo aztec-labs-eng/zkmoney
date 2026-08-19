@@ -5,7 +5,7 @@
 locals {
   # One definition, as with account-service: the published fact is only as truthful as the record it
   # is derived from, so both read this.
-  zkmoney_api_host = "zkmoney.${var.service_domain_suffix}"
+  zkmoney_api_host = "api.${var.service_domain_suffix}"
 }
 
 module "zkmoney_api" {
