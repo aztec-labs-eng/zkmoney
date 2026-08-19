@@ -351,7 +351,7 @@ export function ContactDetailScreen() {
             title="Deposit"
             buttonStyle="dark"
             style={{ flex: 1 }}
-            onClick={() => navigate("/receive")}
+            onClick={() => navigate("/deposit")}
           />
           <PrimaryGradientButton
             title="Withdraw"

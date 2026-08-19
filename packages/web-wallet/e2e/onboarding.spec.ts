@@ -51,6 +51,6 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   })
   await page.getByRole("textbox", { name: "Your @tag" }).fill(handle)
   await page.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByTestId("wallet-card")).toBeVisible({ timeout: 600_000 })
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

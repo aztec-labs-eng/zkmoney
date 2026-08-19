@@ -139,7 +139,7 @@ test("activity modal: transaction cards, tabs, date groups, in-place actions", a
   await page.reload()
   // The MSK is memory-only, so a refreshed session lands on the unlock gate.
   await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 360_000 })
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: FLOW_TIMEOUT })
+  await expect(page.getByTestId("wallet-card")).toBeVisible({ timeout: FLOW_TIMEOUT })
 
   // Home's list renders the same shared card component.
   await expect(page.getByTestId("transaction-card").first()).toBeVisible()
