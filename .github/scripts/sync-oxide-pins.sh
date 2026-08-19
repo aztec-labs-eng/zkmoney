@@ -44,6 +44,9 @@ while IFS=$'\x1f' read -r path source; do
   value="$(derive "${source#oxide:}")"
   [[ "${value}" =~ ^0x[0-9a-fA-F]{40}$ ]] ||
     { echo "derived ${path} is not an L1 address (stack ${OXIDE_STACK}): '${value}'" >&2; exit 1; }
+  # A zero address is a manifest placeholder, never a deployed contract — refuse to pin it.
+  [[ "${value}" != "0x0000000000000000000000000000000000000000" ]] ||
+    { echo "derived ${path} is the zero address (stack ${OXIDE_STACK}) — refusing to write it" >&2; exit 1; }
 
   param="${SSM_PREFIX}/${path}"
   current="$(aws ssm get-parameter --name "${param}" --with-decryption \

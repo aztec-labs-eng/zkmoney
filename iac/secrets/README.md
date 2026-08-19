@@ -7,7 +7,7 @@ SecureString); nothing here is mirrored into GitHub. Three consumers, one surfac
 | Piece | Role |
 | --- | --- |
 | `iac/scripts/seed-secrets.sh <env> [--rotate <path>]` | Human-run, writes SSM directly. Prompts or generates each entry; a parameter already holding a real value is skipped — overwriting a live value needs an explicit `--rotate <path>`, one key per run, so a routine seeding can never rotate anything. |
-| `.github/scripts/sync-oxide-pins.sh <target>` | The one deploy-time writer, for `derived` entries only (`OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — public addresses from the oxide env manifest, precedence mirroring `extractOxideEnvTuple`). Runs in `deployctl all deploy`'s gate phase and by hand after an oxide stack move; a changed pin prints `PIN MOVED` in the log. |
+| `.github/scripts/sync-oxide-pins.sh <target>` | The one deploy-time writer, for `derived` entries only (`OXIDE_ACCOUNT_REGISTRY` on both tiers; `OXIDE_ACCOUNT_FACTORY` on staging — public addresses from the oxide env manifest, precedence mirroring `extractOxideEnvTuple`; a zero address is refused). Runs in `deployctl all deploy`'s gate phase and by hand after an oxide stack move; a changed pin prints `PIN MOVED` in the log. Prod's `OXIDE_ACCOUNT_FACTORY` is deliberately NOT derived: mainnet's oxide manifest carries only a zero placeholder, so the value is our self-deployed factory recorded in address-registry `l1Addresses.mainnet.factory` and seeded/rotated by the operator. |
 | `iac/scripts/validate-secrets.sh` | Pre-roll gate: every required manifest key exists, nothing holds `REPLACE`/empty. Fails closed. |
 
 `class` marks an entry public (`var`) or sensitive (`secret`) for readers of this manifest; the

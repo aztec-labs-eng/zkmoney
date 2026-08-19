@@ -80,6 +80,7 @@ if [ -n "$unseeded" ]; then
   printf '%s' "$unseeded"
 fi
 echo
-echo "Seed with iac/scripts/seed-secrets.sh ${TIER} (OXIDE_ACCOUNT_* pins: sync-oxide-pins.sh)."
+echo "Seed with iac/scripts/seed-secrets.sh ${TIER} (derived OXIDE_ACCOUNT_* pins: sync-oxide-pins.sh;"
+echo "prod's OXIDE_ACCOUNT_FACTORY is operator-seeded from address-registry l1Addresses.mainnet.factory)."
 echo "An unseeded tier crashes at task boot with confusing Fr.fromString errors — fail fast here."
 exit 1
