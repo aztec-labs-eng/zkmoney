@@ -11,6 +11,11 @@
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
 #        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
 #        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
+#
+# The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
+#   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
+#   DEPLOY_SOURCE_COMMIT  commit the profile entry is keyed by
+# They are a pair; without them the deploy is ledger-only.
 
 set -euo pipefail
 

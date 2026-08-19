@@ -28,6 +28,14 @@ export interface DeployOptions {
   googleClientId?: string
   /** Path to deployed-contracts.json registry file */
   registryPath?: string
+  /**
+   * Absolute path for the deployment manifest's contracts envelope. Paired with `sourceCommit`:
+   * both absent is a ledger-only deploy, both present also emits the envelope the profile
+   * publisher merges.
+   */
+  manifestSlicePath?: string
+  /** Commit the profile entry is keyed by; the publisher refuses an envelope from another one. */
+  sourceCommit?: string
 }
 
 /**

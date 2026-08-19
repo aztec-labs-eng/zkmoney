@@ -13,9 +13,10 @@
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
 #       $NODE_URL/$L1_RPC_URL (SSM fallback); $PAYLINK_DOMAIN
-#   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from
-#       emit-manifest-contracts.ts; oxide block from $OXIDE_* ($OXIDE_STACK also pins the
-#       emitter's tuple version, so the recorded stack and the emitted accountFactory agree)
+#   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
+#       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
+#       asserted against the envelope's own provenance so the recorded stack and the emitted
+#       accountFactory can only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
 
 set -euo pipefail
@@ -49,7 +50,6 @@ if [ "${ACTION}" = preflight ]; then
       contracts)
         : "${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — the contracts publish will fail}"
         : "${OXIDE_STACK:?OXIDE_STACK unset — the contracts publish will fail}"
-        : "${OXIDE_EXPECTED_ENTRY_TIMESTAMP:?OXIDE_EXPECTED_ENTRY_TIMESTAMP unset — the contracts publish will fail}"
         ;;
       *) echo "unknown layer '${layer}' (infra|contracts)" >&2; exit 1 ;;
     esac
@@ -63,8 +63,10 @@ fi
 SHA="${3:?full commit sha required}"
 SLOT_ARG="${4:-}"
 
+READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
+
 { read -r CS_BUCKET; read -r CS_DISTRIBUTION; } < <(
-  "${HERE}/read-ssm-facts.sh" -o "${TARGET}" config-service/bucket config-service/distribution-id
+  "${READ_SSM_FACTS}" -o "${TARGET}" config-service/bucket config-service/distribution-id
 )
 
 # Fetch the store's copy into $1. 0 = fetched, 1 = store has no object; anything else is fatal —
@@ -186,7 +188,7 @@ case "${ACTION}" in
     L1_RPC_URL_VAL="$(env_or_ssm L1_RPC_URL common/L1_RPC_URL)"
     PAYLINK_VAL="${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — cannot publish}"
     { read -r ACCOUNT_URL; read -r ZKMONEY_URL; } < <(
-      "${HERE}/read-ssm-facts.sh" "${TARGET}" \
+      "${READ_SSM_FACTS}" "${TARGET}" \
         services/account-service/url services/zkmoney-api/url
     )
     doc="$(echo "${doc}" | jq --arg ver "${ver}" \
@@ -201,21 +203,47 @@ case "${ACTION}" in
     SLOT="$("${HERE}/resolve-contract-slot.sh" "${SLOT_ARG}")"
     OXIDE_MANIFEST="${OXIDE_MANIFEST_URL:?OXIDE_MANIFEST_URL unset — cannot publish}"
     OXIDE_STACK_VAL="${OXIDE_STACK:?OXIDE_STACK unset — cannot publish}"
-    OXIDE_TS="${OXIDE_EXPECTED_ENTRY_TIMESTAMP:?OXIDE_EXPECTED_ENTRY_TIMESTAMP unset — cannot publish}"
+    SLICE_FILE="${MANIFEST_SLICE_PATH:?MANIFEST_SLICE_PATH unset — the deploy writes the envelope this action merges}"
+    [ -f "${SLICE_FILE}" ] ||
+      { echo "no contracts envelope at ${SLICE_FILE} — did the contract deploy run?" >&2; exit 1; }
 
-    # OXIDE_MANIFEST_URL steers the emitter's tuple fetch; OXIDE_VERSION pins it to the SAME
-    # stack the oxide block records, instead of the emitter's baked profile fallback.
-    slice="$(cd packages/backend &&
-      OXIDE_MANIFEST_URL="${OXIDE_MANIFEST}" OXIDE_VERSION="${OXIDE_STACK_VAL}" \
-        pnpm --silent exec tsx \
-        scripts/emit-manifest-contracts.ts --network "${NETWORK}" --version "${SLOT}")"
+    # Shape before identity: an envelope with a null or empty contracts map matches every
+    # provenance field and still composes a version the profile schema rejects. Slurped, because
+    # a concatenated file's later document would otherwise decide the exit status while the
+    # merge below reads the first one.
+    jq -se '
+      length == 1
+      and (.[0] |
+        (.network | type == "string" and length > 0)
+        and (.slot | type == "string" and length > 0)
+        and (.gitSha | type == "string" and length > 0)
+        and (.oxide.manifestUrl | type == "string" and length > 0)
+        and (.oxide.stack | type == "string" and length > 0)
+        and (.oxide.timestamp | type == "string" and length > 0)
+        and (.contracts | type == "object" and length > 0)
+        and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}$")))
+    ' "${SLICE_FILE}" >/dev/null 2>&1 ||
+      { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }
 
-    doc="$(echo "${doc}" | jq --arg ver "${ver}" --argjson slice "${slice}" \
-      --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" \
-      --arg ots "${OXIDE_TS}" '
+    # The envelope must describe THIS deployment, and the oxide entry it pins is the one the
+    # deploy actually read — not a separately configured expectation nobody compared to anything.
+    drift="$(jq -rs --arg n "${NETWORK}" --arg s "${SLOT}" --arg sha "${SHA}" \
+      --arg url "${OXIDE_MANIFEST}" --arg stack "${OXIDE_STACK_VAL}" '.[0] |
+      [ if .network != $n then "network \(.network) != \($n)" else empty end,
+        if .slot != $s then "slot \(.slot) != \($s)" else empty end,
+        if .gitSha != $sha then "gitSha \(.gitSha) != \($sha)" else empty end,
+        if .oxide.manifestUrl != $url then "oxide.manifestUrl \(.oxide.manifestUrl) != \($url)" else empty end,
+        if .oxide.stack != $stack then "oxide.stack \(.oxide.stack) != \($stack)" else empty end
+      ] | join("; ")' "${SLICE_FILE}")"
+    [ -z "${drift}" ] ||
+      { echo "contracts envelope at ${SLICE_FILE} describes another deployment: ${drift}" >&2; exit 1; }
+
+    doc="$(echo "${doc}" | jq --arg ver "${ver}" --slurpfile envelope "${SLICE_FILE}" \
+      --arg omanifest "${OXIDE_MANIFEST}" --arg ostack "${OXIDE_STACK_VAL}" '
       .versions[$ver] += ({
         oxide: {manifestUrl: $omanifest, stack: $ostack,
-                expectedEntryTimestamp: $ots}} + $slice)')"
+                expectedEntryTimestamp: $envelope[0].oxide.timestamp}}
+        + {contracts: $envelope[0].contracts, vkeys: $envelope[0].vkeys})')"
     ;;
 esac
 
