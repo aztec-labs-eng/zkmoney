@@ -13,6 +13,11 @@ locals {
     "backend/cluster"                  = module.backend_tier.ecs_cluster_name
     "backend/services"                 = join(",", module.backend_tier.backend_services)
     "backend/buildcache-url"           = coalesce(module.backend_tier.buildcache_url, "NONE")
+    "config-service/bucket"            = coalesce(module.backend_tier.config_service_bucket, "NONE")
+    "config-service/distribution-id"   = coalesce(module.backend_tier.config_service_distribution_id, "NONE")
+    "web-wallet/bucket"                = coalesce(module.backend_tier.web_wallet_bucket, "NONE")
+    "web-wallet/distribution-id"       = coalesce(module.backend_tier.web_wallet_distribution_id, "NONE")
+    "web-wallet/proxy-function"        = coalesce(module.backend_tier.web_wallet_proxy_function, "NONE")
     "services/account-service/url"     = module.backend_tier.account_service_url
     "services/zkmoney-api/url"         = module.backend_tier.zkmoney_api_url
   }

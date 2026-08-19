@@ -81,16 +81,6 @@ variable "waf_description" {
 
 # ─── Secrets ─────────────────────────────────────────────────────────────────
 
-variable "create_secret_parameters" {
-  description = "When true, Terraform creates SSM SecureString shells (value=REPLACE) for each declared key. Set false for tiers holding funded/high-value keys: the seeder creates every parameter out-of-band and no secret value ever enters Terraform state."
-  type        = bool
-}
-
-variable "declare_deploy_secrets" {
-  description = "Declare the contract-deploy secret bundle (deploy.ts keys) plus common/ADDRESS_REGISTRY_URL. Staging deploys contracts from CI; prod's contract deploy is a runbook phase that seeds its own material."
-  type        = bool
-}
-
 # ─── L2 network ──────────────────────────────────────────────────────────────
 
 variable "l2_network" {
@@ -207,6 +197,19 @@ variable "paylink_get_lambda_zip_path" {
 
 variable "paylink_store_lambda_zip_path" {
   description = "Path to the pre-built paylink-store Lambda zip (same stub semantics)."
+  type        = string
+  default     = null
+}
+
+# ─── web wallet ──────────────────────────────────────────────────────────────
+
+variable "enable_web_wallet" {
+  description = "Stand up the web-wallet host (S3 + CloudFront + generic /svc proxy Lambda)."
+  type        = bool
+}
+
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
   default     = null
 }

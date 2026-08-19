@@ -113,6 +113,6 @@ output "config_service_distribution_id" {
 }
 
 output "config_service_profiles_base_url" {
-  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
+  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://cdn.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }

@@ -5,8 +5,8 @@ const DEFAULT_TIMEOUT_MS = 5_000
 const BLOCKED_TTL_MS = 60_000
 
 export interface PredicateScreeningConfig {
-  /** Predicate `x-api-key`. */
-  apiKey: string
+  /** Predicate `x-api-key`. Omit when `baseUrl` points at a proxy that injects the key server-side. */
+  apiKey?: string
   /** Managed policy id (`x-managed-policy-…`) sent as `verification_hash`; defines what counts as blocked. */
   verificationHash: string
   /** Predicate chain name, e.g. `ethereum-mainnet`, `ethereum-sepolia`. */
@@ -73,7 +73,10 @@ export class PredicateScreeningService implements AddressScreener {
   private async attest(address: string): Promise<{ verdict: ScreeningVerdict; expiresAt: number }> {
     const response = await fetch(`${this.baseUrl}/v2/attestation`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": this.config.apiKey },
+      headers: {
+        "Content-Type": "application/json",
+        ...(this.config.apiKey ? { "x-api-key": this.config.apiKey } : {}),
+      },
       body: JSON.stringify({
         verification_hash: this.config.verificationHash,
         from: address,

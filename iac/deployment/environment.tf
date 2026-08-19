@@ -57,12 +57,9 @@ module "backend_tier" {
   # The live tiers carry different strings and WAFv2 updates on description change — verbatim.
   waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: paylink, account-service, zkmoney-api"
 
-  # Prod secret values are NEVER managed by Terraform: the seeder and rds-bootstrap.sh create
-  # every parameter out-of-band, so no value enters TF state (the declared bundles only compute
-  # ARN patterns for task-role IAM). Staging gets REPLACE shells, seeding gated by
-  # validate-staging-secrets.sh, and declares the deploy.ts bundle (contracts deploy from CI).
-  create_secret_parameters = var.environment == "prod" ? false : true
-  declare_deploy_secrets   = var.environment == "prod" ? false : true
+  # Secret values are NEVER managed by Terraform: GitHub Environments hold them
+  # (iac/secrets/manifest.json is the surface) and sync-secrets.sh writes SSM, so no value
+  # enters TF state. The secrets modules compute IAM path/ARN patterns only.
 
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
   # Sepolia on staging. Unset, config.ts defaults to 31337 (which would also bypass auth).
@@ -74,7 +71,10 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = true
   enable_zkmoney_api    = true
   enable_paylink        = true
-  enable_config_service = false
+  enable_config_service = true
+  # Flip per tier when the wallet host stands up (staging rehearsal first) — see
+  # docs/deploy-runbook.md Part 3.
+  enable_web_wallet = false
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
@@ -106,5 +106,18 @@ module "backend_tier" {
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
+  web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
+
   config_service_bucket_name = var.config_service_bucket_name
+}
+
+# One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
+# parameters stay live in SSM — sync-secrets.sh owns them now — they only leave Terraform state.
+# Delete this block once the forgetting apply has run on staging.
+removed {
+  from = module.backend_tier.module.secrets.aws_ssm_parameter.this
+
+  lifecycle {
+    destroy = false
+  }
 }

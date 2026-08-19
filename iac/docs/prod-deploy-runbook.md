@@ -7,11 +7,11 @@ title: Prod tier deploy runbook
 Bring up the prod tier: mainnet-shape ECS/Fargate + ALB + RDS + CloudFront + WAF, in a separate
 AWS account, `eu-west-2`. It mirrors the staging tier
 ([staging-deploy-runbook.md](./staging-deploy-runbook.md)) — if staging works, prod works. The
-branch / tag / security model is in [ci-and-release-strategy.md](./ci-and-release-strategy.md).
+branch / tag / security model is in DESIGN.md §4 (CI and release management).
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
 you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
-is triggered from a branch — the final prod roll runs from a `v*` tag via `deploy-backend-prod.yml`.
+is triggered from a branch — the final prod roll is a `deploy-new-version.yml` dispatch (target: prod) from `main`'s tip.
 
 ## Phase 0 — Prerequisites
 
@@ -45,7 +45,7 @@ The prod root's first slice — account-service's KMS signing keys plus the SSM 
   `/obsidion/prod/account-service/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY` param can be deleted with
   `aws ssm delete-parameter`.
 - **todo** — Seed the Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
-  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-prod-secrets.sh` after
+  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`) via `iac/scripts/seed-secrets.sh prod` after
   creating the sponsorship policy in the Pimlico dashboard — it is the spend cap.
 
 > The KMS-signing PoC keys (`module.eoa` / `module.eoa_byok`) are gone from the config; the apply
@@ -73,11 +73,11 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
-- **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
-  **`build_only: true`** (empty `services` = account-service only while oidc-jwk-cron is
-  deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
-  roll is the Phase-7 `v*`-tag run).
-  Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
+- **todo** — 2b. Build + push images: no standalone build dispatch exists — the Phase-7
+  `deploy-new-version.yml` run builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls
+  in one dispatch. Services keep crashlooping until that run lands (2a's circuit-breaker note).
+  To pre-push earlier, `scripts/deployctl backend deploy --target prod --build-only` from a
+  workstation with prod credentials and Docker. Note the 8-char SHA for 2c.
 - **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
   'account_service_track_deployed_image=false'` so Terraform writes the real image into the task-def.
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
@@ -88,11 +88,11 @@ The address registry (S3 + CloudFront) is created here but **populated by the co
 
 ## Phase 3 — Seed the remaining SSM secrets
 
-Run the seeder. Prod's `service-secret` module is `create_parameters = false`, so Terraform never
+Run the seeder. The `service-secret` module computes IAM patterns only, so Terraform never
 creates or reads these values — the seeder is their sole owner (values never enter tfstate). It can
 run any time after the Phase-1 KMS keys exist; there are no TF shells to collide with.
 
-    iac/scripts/seed-prod-secrets.sh
+    iac/scripts/seed-secrets.sh prod
 
 It's idempotent — every param is skipped if already set, so the admin key from Phase 1 is left
 alone (nothing is categorically excluded; the skip is just a consequence of the value already
@@ -100,17 +100,17 @@ existing). It:
 
 - **generates** `common/ADMIN_SECRET_KEY` and `common/FPC_PASSWORD` if unset, backing up any
   freshly generated value to a 0600 file;
-- **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL` +
-  `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` — leave the contract addresses blank until Phase 5, then
-  re-run to fill them — and the Pimlico credentials
-  (`OXIDE_ACCOUNT_PIMLICO_API_KEY`, `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
+- **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
+  Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
+  `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
+- leaves `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` to `.github/scripts/sync-oxide-pins.sh prod` (run it
+  once the oxide env manifest carries the mainnet stack);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
-expected-key manifest (`iac/scripts/secrets-expected/prod.txt`) — required now that prod has no
-`REPLACE` shells to scan — and fails on any missing or unseeded required key. `DATABASE_URL` and the
-Phase-5 contract addresses (`OXIDE_ACCOUNT_{REGISTRY,FACTORY,PAYMASTER}`) are deferred (reported as
-info, never block the gate).
+tier's required keys from `iac/secrets/manifest.json` — required now that prod has no `REPLACE`
+shells to scan — and fails on any missing or unseeded required key. Only `DATABASE_URL` is
+deferred (reported as info, never blocks the gate).
 
 ## Phase 4 — Bootstrap the databases
 
@@ -134,9 +134,10 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 
 - **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
   `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
-  `deploy-contracts-prod.yml` yet (only dev / staging) — build it from
-  `deploy-contracts-staging.yml`, or run `deploy.ts --network mainnet` by hand and upload. Services
-  read the registry via the `address_registry_url` output.
+  `deploy-contracts-prod.yml` yet (only staging) — build it from `deploy-contracts-staging.yml`, or
+  run `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand
+  (the same full-graph deploy + registry upload the staging workflow runs). Services read the
+  registry via the `address_registry_url` output.
 
 ## Phase 6 — On-chain wiring (account-service)
 
@@ -151,9 +152,11 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
   — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
   Pimlico credentials are seeded.
-- **todo** — Reset the stale `main` to `next`, promote, and tag `v-X.Y.Z` on `main`.
-- **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
-  (the `production` environment) before building + rolling — the first actual service roll.
+- **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
+  no tag is cut).
+- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `skip_contracts: true`) from `main`;
+  it **pauses for reviewer approval** (the `production` environment) before building + rolling —
+  the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
 - **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the
@@ -186,12 +189,10 @@ Reverse the deferral in this order:
    The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
    secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
-2. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment the
-   `oidc-jwk-cron` entries in `IMAGES`, `SERVICE_MAP`, and the `plan-roll` `SERVICES` matrix,
-   and drop it from `VALID_HINT`. Update DESIGN.md §4.3's `deploy-backend-prod.yml` row so it
-   no longer describes oidc-jwk-cron as deferred.
+2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
+   so the flipped flag adds `oidc-jwk-cron` on the next deploy.
 3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
-   `build_only` dispatch to push the image, then the normal `v*`-tag roll (register-only for
+   `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
    scheduled tasks).
 
 Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment

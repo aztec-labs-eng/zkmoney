@@ -8,6 +8,18 @@ const testnetEnv = {
   // testnet has a shipped OXIDE_ENV_PROFILES entry; no overrides needed.
 }
 
+// Mainnet bakes nothing: every pointer is env-supplied and the gitSha gate demands a sha.
+const mainnetEnv = {
+  VITE_NETWORK: "mainnet",
+  VITE_NODE_URL: "https://node.example",
+  VITE_L1_RPC_URL: "https://l1.example",
+  VITE_REGISTRY_URL: "https://addresses.example",
+  VITE_PASSKEY_RP_ID: "wallet.zk.money",
+  VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
+  VITE_OXIDE_VERSION: "v5",
+  VITE_OXIDE_EXPECTED_GIT_SHA: "abc123",
+}
+
 describe("loadConfig", () => {
   it("defaults to sandbox with the local stack", () => {
     const config = loadConfig({})
@@ -67,8 +79,31 @@ describe("loadConfig", () => {
 
     it("refuses the bypass on mainnet", () => {
       expect(() =>
-        loadConfig({ VITE_NETWORK: "mainnet", VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
-      ).toThrow(/mainnet/)
+        loadConfig({ ...mainnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" }),
+      ).toThrow(/not valid on mainnet/)
+    })
+  })
+
+  describe("mainnet fails closed on missing pointers", () => {
+    const screened = {
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum-mainnet",
+    }
+
+    it("names every missing pointer instead of falling back to localhost", () => {
+      expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
+        /Mainnet build is missing VITE_NODE_URL, VITE_L1_RPC_URL, VITE_REGISTRY_URL, VITE_PASSKEY_RP_ID/,
+      )
+    })
+
+    it("requires the oxide expectedGitSha (the fatal same-sha gate needs a sha)", () => {
+      const { VITE_OXIDE_EXPECTED_GIT_SHA: _sha, ...noSha } = mainnetEnv
+      expect(() => loadConfig({ ...noSha, ...screened })).toThrow(/VITE_OXIDE_EXPECTED_GIT_SHA/)
+    })
+
+    it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
+      expect(loadConfig({ ...mainnetEnv, ...screened }).xmtpEnv).toBe("production")
+      expect(loadConfig(testnetEnv).xmtpEnv).toBe("dev")
     })
   })
 
@@ -119,15 +154,25 @@ describe("loadConfig", () => {
       expect(config.predicate).toBeUndefined()
     })
 
-    it("mainnet refuses to build unscreened", () => {
-      // Mainnet has no baked oxide profile; supply one so the predicate check is what fires.
-      const mainnetEnv = {
-        VITE_NETWORK: "mainnet",
-        VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
-        VITE_OXIDE_VERSION: "v5",
-      }
+    it("arms key-less on hash+chain — the CDN's /svc proxy owns the key", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+        VITE_PREDICATE_CHAIN: "ethereum-sepolia",
+      })
+      expect(config.predicate).toEqual({
+        apiKey: undefined,
+        verificationHash: "x-managed-policy-abc",
+        chain: "ethereum-sepolia",
+        baseUrl: "/svc/predicate",
+      })
+    })
+
+    it("mainnet refuses to build unscreened, with or without a client-side key", () => {
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
+      const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete
+      expect(loadConfig({ ...mainnetEnv, ...keyless }).predicate).toBeDefined()
     })
   })
 
