@@ -21,7 +21,8 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   infra plan        --target staging|prod [--root app|account] [--pr <number>]
                     terraform plan; --pr also upserts the plan comment
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
-  contracts deploy  --target staging|prod [--contracts <csv>] [--slot <version>] [--dry-run] [--force]
+  contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
+                    always the full contract graph; the on-chain inventory decides what deploys
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -33,7 +34,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" root="" pr="" dry_run=false services="" contracts="" slot="" build_only=false roll_only=false force=false
+target="" root="" pr="" dry_run=false services="" slot="" build_only=false roll_only=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -41,11 +42,9 @@ while [ $# -gt 0 ]; do
     --pr) pr="${2:?--pr needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --services) services="${2:?--services needs a value}"; shift 2 ;;
-    --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --build-only) build_only=true; shift ;;
     --roll-only) roll_only=true; shift ;;
-    --force) force=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -86,7 +85,7 @@ case "${layer} ${action}" in
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
-    [ -z "${services}${contracts}${slot}" ] && [ "${build_only}${roll_only}${force}" = falsefalsefalse ] ||
+    [ -z "${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
       die "'infra ${action}' takes only ${allowed_args}"
     root="${root:-app}"
     case "${root}" in
@@ -108,7 +107,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "apply-${job}"
     ;;
   "backend deploy")
-    [ -z "${root}${pr}" ] && [ "${dry_run}${force}" = falsefalse ] && [ -z "${contracts}${slot}" ] ||
+    [ -z "${root}${pr}${slot}" ] && [ "${dry_run}" = false ] ||
       die "'backend deploy' takes only --target, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] ||
       die "--build-only and --roll-only are mutually exclusive"
@@ -125,15 +124,13 @@ case "${layer} ${action}" in
     ;;
   "contracts deploy")
     [ -z "${root}${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
-      die "'contracts deploy' takes only --target, --contracts, --slot, --dry-run, and --force"
+      die "'contracts deploy' takes only --target, --slot, and --dry-run"
     need pnpm
     check_aws_account
     if [ "${dry_run}" != true ]; then require_clean_tracked_worktree; fi
     args=("${target}")
-    [ -z "${contracts}" ] || args+=(--contracts "${contracts}")
     [ -z "${slot}" ] || args+=(--slot "${slot}")
     [ "${dry_run}" != true ] || args+=(--dry-run)
-    [ "${force}" != true ] || args+=(--force)
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
   *)

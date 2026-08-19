@@ -134,9 +134,10 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 
 - **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
   `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
-  `deploy-contracts-prod.yml` yet (only dev / staging) — build it from
-  `deploy-contracts-staging.yml`, or run `deploy.ts --network mainnet` by hand and upload. Services
-  read the registry via the `address_registry_url` output.
+  `deploy-contracts-prod.yml` yet (only staging) — build it from `deploy-contracts-staging.yml`, or
+  run `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand
+  (the same full-graph deploy + registry upload the staging workflow runs). Services read the
+  registry via the `address_registry_url` output.
 
 ## Phase 6 — On-chain wiring (account-service)
 

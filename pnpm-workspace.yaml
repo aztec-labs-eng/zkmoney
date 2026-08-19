@@ -17,6 +17,7 @@ packages:
   - packages/paylink-web
   - packages/auth-web
   - packages/launch-campaign-web
+  - packages/desktop-download-web
   - packages/recovery-kit-web
   - packages/design-system
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
