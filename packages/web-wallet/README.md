@@ -90,7 +90,9 @@ expected hangs the PXE boot), no CSP, and per-file-class cache headers set at up
 (`web-wallet/PROXY_ROUTES`, seeded via `iac/scripts/seed-secrets.sh` from
 `iac/secrets/manifest.json`): `/svc/predicate/v2/attestation` forwards to Predicate with the
 `x-api-key` injected server-side (`web-wallet/PREDICATE_API_KEY` — the key never ships in the
-bundle), `/svc/analytics/*` forwards to zkmoney-api. Predicate needs the proxy because its API
+bundle), `/svc/analytics/*` forwards to zkmoney-api with `x-metrics-key` injected the same way
+(`web-wallet/ZKMONEY_METRICS_KEY`, paired with `zkmoney-api/METRICS_KEY` on the verifying side).
+Predicate needs the proxy because its API
 sends no CORS headers at all; the allowlist is deliberately exact paths so the app origin never
 becomes an open proxy. (Predicate's production API serves every chain, Sepolia included, so the
 route never changes at network cutover — only `VITE_PREDICATE_CHAIN` and the policy do.)

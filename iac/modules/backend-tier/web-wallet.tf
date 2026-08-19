@@ -12,7 +12,7 @@ module "web_wallet" {
   aliases               = ["wallet.${var.service_domain_zone}"]
   acm_certificate_arn   = aws_acm_certificate_validation.edge.certificate_arn
   secrets_path_prefix   = module.secrets["web-wallet"].path_prefix
-  runtime_secret_arns   = [module.secrets["web-wallet"].arn_pattern]
+  runtime_secret_arns   = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
   proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 }
 
