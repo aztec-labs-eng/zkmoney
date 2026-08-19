@@ -31,7 +31,7 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   // once the PXE is up, which is why the wipe above has to leave a clean store behind it.
   await page.goto("/")
   const retry = page.getByRole("button", { name: "Retry" })
-  const signUp = page.getByRole("button", { name: /Sign up with/ })
+  const signUp = page.getByRole("button", { name: /Unlock access/ })
   for (let i = 0; i < 5 && !(await signUp.isVisible()); i++) {
     await expect(signUp.or(retry)).toBeVisible({ timeout: 120_000 })
     if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
