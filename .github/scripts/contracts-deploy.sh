@@ -9,6 +9,8 @@
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
+#        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
+#        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
 
 set -euo pipefail
 
@@ -17,11 +19,12 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-slot="" dry_run=false
+slot="" dry_run=false preflight=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
+    --preflight) preflight=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -63,6 +66,9 @@ while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
 done < "${env_file}"
 rm -f "${env_file}"
+
+[ "${preflight}" != true ] ||
+  { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
 
 REGISTRY_FILE=packages/backend/address-registry/deployed-contracts.json
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
