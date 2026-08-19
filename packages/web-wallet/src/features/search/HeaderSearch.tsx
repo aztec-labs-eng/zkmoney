@@ -51,7 +51,7 @@ export function HeaderSearch() {
   }
 
   return (
-    <div className="ww-search" ref={rootRef} role="search">
+    <div className="ww-search" ref={rootRef} role="search" data-testid="topbar-search">
       <div className="ww-search__field">
         <Icon name="search" size={15} color="#BFC2D7" />
         <input

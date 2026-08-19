@@ -42,7 +42,7 @@ test("header search: contact matching, full-tag lookup, not-found empty state", 
   })
   await page.reload()
   await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 360_000 })
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: FLOW_TIMEOUT })
+  await expect(page.getByTestId("wallet-card")).toBeVisible({ timeout: FLOW_TIMEOUT })
 
   const search = page.getByPlaceholder("Search tag")
   const dropdown = page.getByTestId("search-dropdown")
@@ -76,9 +76,10 @@ test("header search: contact matching, full-tag lookup, not-found empty state", 
   await nonContact.click()
   await expect(page).toHaveURL(new RegExp(`/contacts/${tagA}$`), { timeout: 120_000 })
 
-  // Selecting a saved contact opens its conversation view too.
-  await page.goto("/")
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: FLOW_TIMEOUT })
+  // Selecting a saved contact opens its conversation view too. The conversation renders as a
+  // modal over the shell — close it via the backdrop (a full navigation would drop the MSK).
+  await page.locator(".ww-screen-overlay").click({ position: { x: 8, y: 8 } })
+  await expect(page.getByTestId("wallet-card")).toBeVisible()
   await search.fill("liam")
   await page.getByTestId("search-contact-row").first().click()
   await expect(page).toHaveURL(/\/contacts\/liam$/)
