@@ -17,13 +17,3 @@ output "dnssec_kms_key_arn" {
   description = "us-east-1 KMS key backing the KSK. Never delete while the DS record is published."
   value       = aws_kms_key.dnssec.arn
 }
-
-output "oidc_role_arn" {
-  description = "Core-infra apply role ARN. No workflow assumes it — this root is applied from a workstation."
-  value       = module.oidc.role_arn
-}
-
-output "oidc_plan_role_arn" {
-  description = "Core-infra plan role ARN (read-only). No workflow assumes it; kept as a human's read-only credential for this account."
-  value       = module.oidc_plan.role_arn
-}

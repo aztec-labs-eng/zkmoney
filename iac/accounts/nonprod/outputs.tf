@@ -3,17 +3,12 @@ output "ens_anchor_zone_ds_record" {
   value       = aws_route53_key_signing_key.service.ds_record
 }
 
-output "oidc_role_arn" {
-  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING."
-  value       = module.oidc.role_arn
+output "admin_role_arn" {
+  description = "Paste into the `staging` environment secret AWS_DEPLOY_ROLE_STAGING."
+  value       = module.admin.role_arn
 }
 
-output "oidc_infra_role_arn" {
-  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING_INFRA (environment-scoped to `staging`)."
-  value       = module.oidc_infra.role_arn
-}
-
-output "oidc_infra_plan_role_arn" {
-  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN (repo-level, not environment-scoped)."
-  value       = module.oidc_infra_plan.role_arn
+output "plan_role_arn" {
+  description = "Paste into the repository secret AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN (repo-level, not environment-scoped — the plan job carries no environment)."
+  value       = module.plan.role_arn
 }
