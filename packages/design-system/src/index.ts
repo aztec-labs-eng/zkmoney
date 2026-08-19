@@ -43,10 +43,12 @@ export {
   type TransactionKindChipProps,
 } from "./components/TransactionKindChip"
 export {
-  ActivityListRow,
-  type ActivityListRowProps,
-  type TransactionRowAction,
-} from "./components/ActivityListRow"
+  TransactionCard,
+  type TransactionCardAction,
+  type TransactionCardKind,
+  type TransactionCardProps,
+  type TransactionCardStatus,
+} from "./components/TransactionCard"
 export {
   SettingsRow,
   ContactRow,

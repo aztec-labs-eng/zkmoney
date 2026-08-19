@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
-import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
+import { GradientInitialAvatar, TransactionCard, avatarColors } from "@obsidion/web-ds"
 import {
   ActivityFeed,
   SIPADepositStore,
@@ -8,6 +8,7 @@ import {
   RequestStorage,
   buildPaidLinkRows,
   buildRequestRows,
+  buildRequestShareUrl,
   depositAmounts,
   globalEventEmitter,
   isWithdrawalDelayed,
@@ -36,7 +37,12 @@ import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { rowTimestamp, shortAddr } from "../format"
-import { buildActivityRows, isUnfundedSipaDeposit, type ActivityRowView } from "./activityView"
+import {
+  buildActivityRows,
+  isUnfundedSipaDeposit,
+  linkFragmentOf,
+  type ActivityRowView,
+} from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
 import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
@@ -46,16 +52,15 @@ function getActivityFeed(): ActivityFeed {
   return ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore())
 }
 
-const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
-  submitting: "Pending",
-  l2_mined: "Finalizing",
-  awaiting_proven: "Finalizing",
-  finalizing_l1: "Finalizing",
-  done: undefined,
-  failed: "Failed",
+function withdrawalCardStatus(
+  phase: WithdrawalRecord["phase"],
+): "processing" | "completed" | "cancelled" {
+  if (phase === "done") return "completed"
+  if (phase === "failed") return "cancelled"
+  return "processing"
 }
 
-function WithdrawalRow({
+function WithdrawalCard({
   record,
   onCheckAgain,
   onOpen,
@@ -65,17 +70,21 @@ function WithdrawalRow({
   onOpen: () => void
 }) {
   const delayed = isWithdrawalDelayed(record)
-  const statusLabel = delayed ? "Pending" : WITHDRAWAL_PHASE_LABEL[record.phase]
+  const status = withdrawalCardStatus(record.phase)
   return (
-    <ActivityListRow
-      counterparty={record.recipientAlias ?? shortAddr(record.recipient)}
-      counterpartyBadge="Withdrawal"
-      timestamp={
-        delayed ? "Taking longer than usual" : rowTimestamp(record.endTime ?? record.startTime)
+    <TransactionCard
+      kind="withdrawal"
+      status={status}
+      title={record.recipientAlias ?? "External wallet"}
+      subLabel={
+        status === "processing"
+          ? delayed
+            ? "Taking longer than usual"
+            : "Sending..."
+          : shortAddr(record.recipient)
       }
       amount={`-${record.amount} ${record.tokenSymbol}`}
-      statusLabel={statusLabel}
-      avatarIcon="wallet"
+      timestamp={rowTimestamp(record.endTime ?? record.startTime)}
       onClick={onOpen}
       ariaLabel="Open withdrawal details"
       actions={
@@ -87,19 +96,21 @@ function WithdrawalRow({
   )
 }
 
-function DepositRow({ record, onOpen }: { record: SIPADepositRecord; onOpen: () => void }) {
-  const pending = record.phase !== "claimed"
+function DepositCard({ record, onOpen }: { record: SIPADepositRecord; onOpen: () => void }) {
+  const claimed = record.phase === "claimed"
   const amounts = depositAmounts(record)
   // Net zero means the L1 amount is not known yet, never a real zero — sub-fee-floor
   // deposits can't be swept. Show an unknown state instead of "+0".
   const known = amounts.netAtomic > 0n
+  const source = record.fundingFromAddress ?? record.walletAddress
   return (
-    <ActivityListRow
-      counterparty="Deposit"
-      timestamp={rowTimestamp(record.endTime ?? record.startTime)}
+    <TransactionCard
+      kind="deposit"
+      status={claimed ? "completed" : "processing"}
+      title="External wallet"
+      subLabel={claimed ? (source ? shortAddr(source) : undefined) : "Receiving..."}
       amount={known ? `+${amounts.netDisplay} ${record.tokenSymbol}` : "Detecting amount…"}
-      statusLabel={pending ? "Pending" : undefined}
-      avatarIcon="arrow-down-circle"
+      timestamp={rowTimestamp(record.endTime ?? record.startTime)}
       onClick={onOpen}
       ariaLabel="Open deposit details"
     />
@@ -110,10 +121,14 @@ function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
-export function RequestRow({
+/**
+ * Actionable pending-request card. Decline/Send only on the incoming request (the other
+ * person initiated it); anything the user created offers Cancel/Remind.
+ */
+export function RequestCard({
   row,
   reminded,
+  busy,
   onDecline,
   onSend,
   onCancel,
@@ -122,36 +137,38 @@ export function RequestRow({
 }: {
   row: RequestRowView
   reminded: boolean
+  busy: boolean
   onDecline: (id: string) => void
   onSend: (row: RequestRowView) => void
   onCancel: (id: string) => void
   onRemind: (id: string) => void
   onOpen?: () => void
 }) {
+  const isLink = row.kind === "outgoingLink"
   const actions =
     row.kind === "incoming"
       ? [
           { title: "Decline", onClick: () => onDecline(row.id) },
           { title: "Send", actionStyle: "gradient" as const, onClick: () => onSend(row) },
         ]
-      : row.kind === "outgoingContact"
-      ? [
+      : [
           { title: "Cancel", onClick: () => onCancel(row.id) },
           {
-            title: reminded ? "Reminder sent" : "Remind",
+            title: reminded ? (isLink ? "Link copied" : "Reminder sent") : "Remind",
             actionStyle: "gradient" as const,
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
-  const content = (
-    <ActivityListRow
-      counterparty={row.counterparty}
-      counterpartyBadge="Requested"
-      timestamp={rowTimestamp(row.timestampMs)}
+  return (
+    <TransactionCard
+      kind={isLink ? "paylinkRequest" : row.kind === "incoming" ? "send" : "receive"}
+      status="active"
+      title={isLink ? "Requested via paylink" : row.counterparty}
+      subLabel={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={row.statusLabel}
-      avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
+      chip={
+        row.kind === "incoming" ? "You owe" : row.kind === "outgoingContact" ? "Owes you" : "Unpaid"
+      }
       avatar={
         row.contactTag ? (
           <GradientInitialAvatar
@@ -162,17 +179,17 @@ export function RequestRow({
         ) : undefined
       }
       actions={actions}
+      actionsBusy={busy}
       onClick={onOpen}
       ariaLabel={onOpen ? "Open request link details" : undefined}
     />
   )
-  return content
 }
 
 export interface ActivityEntry {
   ts: number
-  direction: "in" | "out"
-  pending: boolean
+  /** True for cards awaiting the user's action — the Activity Pending tab's population. */
+  actionable: boolean
   node: ReactNode
 }
 
@@ -180,16 +197,20 @@ export interface ActivityEntriesState {
   entries: ActivityEntry[]
   /** True once every source has served its last-known state from storage. */
   hydrated: boolean
+  /** True when a persisted source failed to read back; `retry` re-runs the failed loads. */
+  loadFailed: boolean
+  retry: () => void
   detailModals: ReactNode
 }
 
 /**
  * The unified activity feed, newest first: L2 transactions (contact-enriched)
- * interleaved with SIPA deposits and L2→L1 withdrawals. Mounting also arms the
- * withdrawal chain watcher via useWithdrawals, so in-flight records left by a
- * closed tab resume advancing wherever the feed renders. `hydrated` gates the
- * empty state: until every persisted source has been read back, an empty feed
- * means "still loading", not "no activity".
+ * interleaved with SIPA deposits and L2→L1 withdrawals, every row rendered as
+ * the shared Transaction Card. Mounting also arms the withdrawal chain watcher
+ * via useWithdrawals, so in-flight records left by a closed tab resume
+ * advancing wherever the feed renders. `hydrated` gates the empty state: until
+ * every persisted source has been read back, an empty feed means "still
+ * loading", not "no activity".
  *
  * `TxDetailModal` and `RequestLinkDetailModal` live here so Home and Activity share one open/close
  * path instead of duplicating the state plumbing. A verified receive that fulfills an outgoing link
@@ -210,7 +231,12 @@ export function useActivityEntries(): ActivityEntriesState {
   const [transactionsHydrated, setTransactionsHydrated] = useState(false)
   const [requests, setRequests] = useState<PaymentRequest[]>([])
   const [requestsHydrated, setRequestsHydrated] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadNonce, setLoadNonce] = useState(0)
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
+  // Rows whose Decline / Cancel / Remind is in flight — the card's action row disables.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set())
+  const [copiedLinkIds, setCopiedLinkIds] = useState<ReadonlySet<string>>(new Set())
   const [detail, setDetail] = useState<ActivityRowView | null>(null)
   // Held by id, not by value: the tracker advances the record while the sheet is
   // open and the ladder has to follow it.
@@ -225,14 +251,17 @@ export function useActivityEntries(): ActivityEntriesState {
     const load = () =>
       TransactionStorage.get(storage)
         .getTransactions()
-        .then(setTransactions)
-        .catch(() => setTransactions([]))
+        .then((rows) => {
+          setTransactions(rows)
+          setLoadFailed(false)
+        })
+        .catch(() => setLoadFailed(true))
         .finally(() => setTransactionsHydrated(true))
     void load()
     const onUpdate = () => void load()
     globalEventEmitter.onTransactionsUpdated(onUpdate)
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
-  }, [])
+  }, [loadNonce])
 
   useEffect(() => {
     const store = RequestStorage.get()
@@ -240,14 +269,44 @@ export function useActivityEntries(): ActivityEntriesState {
       store
         .list()
         .then(setRequests)
-        .catch(() => setRequests([]))
+        .catch(() => setLoadFailed(true))
         .finally(() => setRequestsHydrated(true))
     void load()
     return store.subscribe(() => void load())
+  }, [loadNonce])
+
+  const retry = useCallback(() => {
+    setLoadFailed(false)
+    setLoadNonce((n) => n + 1)
   }, [])
 
-  const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
-  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  const markBusy = useCallback((id: string, busy: boolean) => {
+    setBusyIds((prev) => {
+      const next = new Set(prev)
+      if (busy) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+
+  const onDecline = useCallback(
+    (id: string) => {
+      markBusy(id, true)
+      void declineRequestById(id)
+        .catch(console.warn)
+        .finally(() => markBusy(id, false))
+    },
+    [markBusy],
+  )
+  const onCancel = useCallback(
+    (id: string) => {
+      markBusy(id, true)
+      void cancelRequestById(id)
+        .catch(console.warn)
+        .finally(() => markBusy(id, false))
+    },
+    [markBusy],
+  )
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
@@ -257,14 +316,44 @@ export function useActivityEntries(): ActivityEntriesState {
       }),
     [navigate],
   )
+
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
+
   const onRemind = useCallback(
     (id: string) => {
+      const request = requestsById.get(id)
+      // Link requests have no XMTP channel — reminding re-shares the link itself.
+      if (request?.kind === "link") {
+        const url = buildRequestShareUrl(
+          request,
+          loadWalletIdentity()?.handle ?? "",
+          location.origin,
+        )
+        if (!url) return
+        void navigator.clipboard
+          .writeText(url)
+          .then(() => setRemindedIds((prev) => new Set(prev).add(id)))
+          .catch(console.warn)
+        return
+      }
+      markBusy(id, true)
       void remindRequestById(id, tokenService?.tokenAddress?.toString())
         .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
         .catch(console.warn)
+        .finally(() => markBusy(id, false))
     },
-    [tokenService],
+    [tokenService, requestsById, markBusy],
   )
+
+  const onCopyPaylink = useCallback((id: string, url: string) => {
+    void navigator.clipboard
+      .writeText(url)
+      .then(() => setCopiedLinkIds((prev) => new Set(prev).add(id)))
+      .catch(console.warn)
+  }, [])
 
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
@@ -272,10 +361,6 @@ export function useActivityEntries(): ActivityEntriesState {
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
-  const requestsById = useMemo(
-    () => new Map(requests.map((request) => [request.id, request])),
-    [requests],
-  )
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
@@ -308,13 +393,13 @@ export function useActivityEntries(): ActivityEntriesState {
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
       ts: row.timestampMs,
-      direction: row.direction,
-      pending: true,
+      actionable: true,
       node: (
-        <RequestRow
+        <RequestCard
           key={row.id}
           row={row}
           reminded={remindedIds.has(row.id)}
+          busy={busyIds.has(row.id)}
           onDecline={onDecline}
           onSend={onSend}
           onCancel={onCancel}
@@ -325,40 +410,36 @@ export function useActivityEntries(): ActivityEntriesState {
     })),
     ...paidLinkRows.map((row) => ({
       ts: row.timestampMs,
-      direction: "in" as const,
-      pending: false,
+      actionable: false,
       node: (
-        <ActivityListRow
+        <TransactionCard
           key={row.id}
-          counterparty={row.counterparty}
-          counterpartyBadge="Requested"
-          timestamp={rowTimestamp(row.timestampMs)}
+          kind="paylinkRequest"
+          status="completed"
+          title="Requested via paylink"
           amount={row.amount}
-          statusLabel="Paid"
-          avatarIcon="link"
+          timestamp={rowTimestamp(row.timestampMs)}
           onClick={() => openLinkDetail(row.id)}
           ariaLabel="Open request link details"
         />
       ),
     })),
-    ...rows.map((row) => ({
-      ts: row.timestampMs,
-      direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
-      pending: row.statusLabel === "Pending",
-      node: (
-        <button
-          key={row.id}
-          type="button"
-          className="zkm-btn-reset zkm-pressable"
-          style={{ width: "100%", display: "block", textAlign: "inherit" }}
-          onClick={() => setDetail(row)}
-        >
-          <ActivityListRow
-            counterparty={row.counterparty}
-            timestamp={row.timestamp}
+    ...rows.map((row) => {
+      const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
+      const unclaimedPaylink = row.cardStatus === "active" && row.paylink
+      return {
+        ts: row.timestampMs,
+        actionable: row.cardStatus === "active",
+        node: (
+          <TransactionCard
+            key={row.id}
+            kind={row.kind}
+            status={row.cardStatus}
+            title={row.title}
+            subLabel={row.subLabel}
             amount={row.amount}
-            statusLabel={row.statusLabel}
-            avatarIcon={row.avatarIcon}
+            timestamp={row.timestamp}
+            chip={row.chip}
             avatar={
               row.contact ? (
                 <GradientInitialAvatar
@@ -368,19 +449,37 @@ export function useActivityEntries(): ActivityEntriesState {
                 />
               ) : undefined
             }
+            onClick={() => setDetail(row)}
+            ariaLabel="Open transaction details"
+            actions={
+              unclaimedPaylink
+                ? [
+                    // The reclaim proof and its eligibility window live with the link view.
+                    {
+                      title: "Cancel",
+                      onClick: () => fragment && navigate(`/link#${fragment}`),
+                    },
+                    {
+                      title: copiedLinkIds.has(row.id) ? "Link copied" : "Remind",
+                      actionStyle: "gradient" as const,
+                      onClick: () =>
+                        !copiedLinkIds.has(row.id) && onCopyPaylink(row.id, row.paylink!),
+                    },
+                  ]
+                : []
+            }
           />
-        </button>
-      ),
-    })),
+        ),
+      }
+    }),
     ...items.flatMap((item): ActivityEntry[] => {
       if (item.kind === "bridge.withdrawal") {
         return [
           {
             ts: bridgeItemTime(item),
-            direction: "out",
-            pending: item.record.phase !== "done" && item.record.phase !== "failed",
+            actionable: false,
             node: (
-              <WithdrawalRow
+              <WithdrawalCard
                 key={item.record.localId}
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
@@ -400,10 +499,9 @@ export function useActivityEntries(): ActivityEntriesState {
         return [
           {
             ts: bridgeItemTime(item),
-            direction: "in",
-            pending: item.record.phase !== "claimed",
+            actionable: false,
             node: (
-              <DepositRow
+              <DepositCard
                 key={item.record.sipaAddress}
                 record={item.record}
                 onOpen={() => setDepositDetail(item.record)}
@@ -419,6 +517,8 @@ export function useActivityEntries(): ActivityEntriesState {
   return {
     entries,
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
+    loadFailed,
+    retry,
     detailModals: (
       <>
         {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
