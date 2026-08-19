@@ -86,7 +86,8 @@ describe("resolveBenchConfig", () => {
   })
 
   it("pins a version for both the node URL and the snapshot, while current points elsewhere", async () => {
-    const doc = sandboxProfile()
+    // Loosely typed: the fixture literal's type carries only "0.0.1", and this test appends.
+    const doc = sandboxProfile() as Record<string, any>
     doc.versions["0.0.2"] = {
       ...doc.versions["0.0.1"],
       nodeUrl: "http://localhost:7777",

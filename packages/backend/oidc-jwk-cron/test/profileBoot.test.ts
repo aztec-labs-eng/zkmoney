@@ -132,6 +132,9 @@ describe("resolveProfileBoot", () => {
 
   it("names both networks when the profile is for another chain", async () => {
     const doc = profileDoc({ network: "mainnet", shared: { ...(profileDoc().shared as object), l1ChainId: 1 } })
+    // A mainnet document must carry the oxide pin to parse at all; this test is about identity.
+    const versions = doc.versions as Record<string, { oxide: Record<string, unknown> }>
+    versions["0.0.1"].oxide.expectedGitSha = "c".repeat(40)
     await expect(resolveProfileBoot(ENV, serving(doc) as never)).rejects.toThrow(
       /network "mainnet" but NETWORK is "testnet"/,
     )

@@ -4,6 +4,7 @@ import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
+import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -897,15 +898,6 @@ function mergeRegistryFallback(params: {
   atomicWrite(params.registryPath, `${JSON.stringify(registry, null, 2)}\n`)
 }
 
-function envFile(entries: Record<string, string | undefined>): string {
-  return (
-    Object.entries(entries)
-      .filter((entry): entry is [string, string] => Boolean(entry[1]))
-      .map(([key, value]) => `${key}=${value}`)
-      .join("\n") + "\n"
-  )
-}
-
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -1039,28 +1031,23 @@ deployment and only writes config from those supplied addresses.`)
   if (values.writeEnv) {
     atomicWrite(
       resolve("account-service/.env.sandbox"),
-      envFile({
-        ENABLED_SERVICES: "domain,paymaster,bundler",
-        IS_TEST_MODE: "true",
-        PORT: port(5060),
-        OXIDE_ACCOUNT_CHAIN_ID: chainId,
-        OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
-        OXIDE_ACCOUNT_REGISTRY: outputs.registry,
-        OXIDE_ACCOUNT_FACTORY: outputs.accountFactory,
-        OXIDE_ACCOUNT_PAYMASTER: outputs.paymaster,
-        OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
-          DEFAULT_DOMAIN_OWNER_KEY,
-        ),
-        OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-          DEFAULT_PAYMASTER_SIGNER_KEY,
-        ),
-        OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY",
-          DEFAULT_BUNDLER_KEY,
-        ),
-      }),
+      envFile(
+        accountServiceSandboxEnv({
+          port: port(5060),
+          configServiceBaseUrl: `${hostUrl}:${SERVICE_PORTS.configService}`,
+          l1RpcUrl,
+          paymaster: outputs.paymaster,
+          domainOwnerPrivateKey: env(
+            "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
+            DEFAULT_DOMAIN_OWNER_KEY,
+          ),
+          paymasterSignerPrivateKey: env(
+            "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
+            DEFAULT_PAYMASTER_SIGNER_KEY,
+          ),
+          bundlerPrivateKey: env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY),
+        }),
+      ),
     )
     atomicWrite(
       resolve("oxide-relayer/.env.sandbox"),

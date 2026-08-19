@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { resolveProfileConfig, selectAccountFactory } from "../src/profileBoot.js"
 import { configProfile, PROFILE_ACCOUNT_FACTORY, routedFetch } from "./fixtures/configProfile.js"
@@ -66,15 +66,33 @@ describe("resolveProfileConfig — refusals", () => {
     },
   )
 
-  it("refuses mainnet before fetching anything", async () => {
-    const fetchImpl = vi.fn(bothDocuments()) as unknown as typeof fetch
+  it("resolves mainnet like any tier — the factory from the profile's L1 entry", async () => {
+    const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
+    const manifest = oxideManifest({ shared: { chainId: "1" } })
 
-    await expect(resolveProfileConfig(env({ NETWORK: "mainnet" }), { fetchImpl })).rejects.toThrow(
-      /not available on mainnet/,
-    )
-    // Gated on the trusted env value, so the untrusted document never gets a say in whether its own
-    // gate applies — and is never even retrieved.
-    expect(fetchImpl).not.toHaveBeenCalled()
+    const config = await resolveProfileConfig(env({ NETWORK: "mainnet" }), {
+      fetchImpl: bothDocuments(profile, manifest),
+    })
+
+    expect(config.chainId).toBe(1n)
+    expect(config.factory).toBe(PROFILE_ACCOUNT_FACTORY)
+    // prod.json leaves ensDomain zero by design; the constant overlay supplies it.
+    expect(config.ensDomain).toBe("zk.money")
+  })
+
+  it("refuses a mainnet manifest off the profile's pinned sha", async () => {
+    // Mainnet's one fatal manifest gate: the profile's expectedGitSha against the live gitSha.
+    const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
+    const manifest = oxideManifest({
+      shared: { chainId: "1" },
+      current: { gitSha: "f".repeat(40) },
+    })
+
+    await expect(
+      resolveProfileConfig(env({ NETWORK: "mainnet" }), {
+        fetchImpl: bothDocuments(profile, manifest),
+      }),
+    ).rejects.toThrow(/same-sha/)
   })
 
   it("refuses a profile whose network disagrees with NETWORK", async () => {

@@ -115,17 +115,6 @@ export async function resolveProfileConfig(
   required(env, "CONFIG_EXPECTED_PROFILE_ID")
   const network = required(env, "NETWORK") as Network
 
-  // Gated on the trusted env value, before anything is fetched: the document must not decide
-  // whether its own gate applies. Mainnet needs an independently-baked manifest URL/sha pair to
-  // check a document against, and this service has none — a profile's own expectedGitSha only
-  // confirms itself.
-  if (network === Network.MAINNET) {
-    throw new Error(
-      "account-service: profile mode is not available on mainnet — it needs an independently " +
-        "baked manifest URL/gitSha pair before a served document can be trusted there",
-    )
-  }
-
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
   // The leaf's advisory pin probe is gated on the same identity this boot enforces fatally below;
   // it also rides the retrying fetch, so the manifest is probed once more than loadOxideManifest's

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import type { AddressInfo } from "node:net"
 import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
-import { loadConfig, type AccountServiceConfig } from "../src/config.js"
+import { loadConfig, type AccountServiceConfig, type ProfileSuppliedConfig } from "../src/config.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import {
   ENTRYPOINT,
@@ -28,20 +28,28 @@ function resetEnv(): void {
 beforeEach(resetEnv)
 afterEach(resetEnv)
 
+// The profile side of each scenario; the env side stays whatever the case sets.
+function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): ProfileSuppliedConfig {
+  return {
+    chainId: 31337n,
+    l1RpcUrl: "http://127.0.0.1:8545",
+    registry: REGISTRY as ProfileSuppliedConfig["registry"],
+    factory: ADDR as ProfileSuppliedConfig["factory"],
+    ensDomain: "oxidestaging.eth",
+    ...overrides,
+  }
+}
+
 describe("loadConfig — a1 fields + custody gate", () => {
   it("populates every self-mode a1 field when paymaster + bundler are enabled", () => {
     process.env.IS_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
     process.env.ENABLED_SERVICES = "domain,paymaster,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
     process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
     process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = KEY
 
-    const config = loadConfig()
+    const config = loadConfig(profileFixture())
     expect(config.l1RpcUrl).toBe("http://127.0.0.1:8545")
     expect(config.factory).toBe(ADDR)
     expect(config.paymaster).toBe(ADDR)
@@ -55,91 +63,62 @@ describe("loadConfig — a1 fields + custody gate", () => {
 
   it("rejects a raw bundler key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
     process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
     process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY/)
+    expect(() => loadConfig(profileFixture())).toThrow(/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY/)
   })
 
   it("rejects a raw paymaster-signer key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
     process.env.ENABLED_SERVICES = "domain,paymaster"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
     process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY/)
+    expect(() => loadConfig(profileFixture())).toThrow(/OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY/)
   })
 
   it("allows a raw key under ALLOW_RAW_KEYS outside test mode", () => {
     process.env.ALLOW_RAW_KEYS = "true"
     process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
     process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
     process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).not.toThrow()
-  })
-
-  it("requires OXIDE_ACCOUNT_FACTORY when the a1 stack is enabled (the allowlist initCode check)", () => {
-    process.env.IS_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_FACTORY/)
+    expect(() => loadConfig(profileFixture())).not.toThrow()
   })
 
   it("refuses IS_TEST_MODE on a public chain without ALLOW_TEST_MODE", () => {
     process.env.IS_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "1"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+    expect(() => loadConfig(profileFixture({ chainId: 1n }))).toThrow(/IS_TEST_MODE/)
   })
 
   it("allows IS_TEST_MODE on a public chain under an explicit ALLOW_TEST_MODE override", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.ALLOW_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "11155111"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).not.toThrow()
+    expect(() => loadConfig(profileFixture({ chainId: 11155111n }))).not.toThrow()
   })
 
   it("refuses IS_TEST_MODE on a deployed tier (NODE_ENV=staging) even on a non-public chain", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.NODE_ENV = "staging"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+    expect(() => loadConfig(profileFixture({ chainId: 31337n }))).toThrow(/IS_TEST_MODE/)
   })
 
   it("allows IS_TEST_MODE on a deployed tier under an explicit ALLOW_TEST_MODE override", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.ALLOW_TEST_MODE = "true"
     process.env.NODE_ENV = "staging"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).not.toThrow()
+    expect(() => loadConfig(profileFixture({ chainId: 31337n }))).not.toThrow()
   })
 
   it("refuses IS_TEST_MODE on an unlisted public chain even with NODE_ENV unset", () => {
     process.env.IS_TEST_MODE = "true"
     delete process.env.NODE_ENV // a minimal container default — must not read as local/CI
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "84532" // Base Sepolia: public, not in the dev allowlist
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
+    // Base Sepolia: public, not in the dev allowlist.
+    expect(() => loadConfig(profileFixture({ chainId: 84532n }))).toThrow(/IS_TEST_MODE/)
   })
 })
 

@@ -83,10 +83,11 @@ const contractName = z
  *
  * The address widths tell them apart on their own: 20 bytes is L1, 32 is L2.
  *
- * Wallets enforce the served L2 class, and what makes that sound is a rollout rule: no production
- * surface activates profile mode until clients verify a signature against a baked trust root.
- * Below that tier the bucket writer already controls the addresses, so enforcing the class grants
- * no authority they lack.
+ * Wallets enforce the served L2 class. The trust model is document authority: a consumer verifies
+ * identity (its expected profileId and network) and the served document is then the authority for
+ * its content — the store's writer already controls the addresses on every tier, so enforcing the
+ * class grants no authority they lack. Mobile alone additionally requires a mainnet document's
+ * oxide pointer to equal its baked pair.
  *
  * `meta` is the deliberate exception to strict-object-everywhere: it is per-contract config with no
  * other home, and its shape is owned by whoever consumes it, not by this schema. Consumers must
@@ -164,9 +165,10 @@ const versionSchema = z.strictObject({
   /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied: everything oxide publishes is fetched from its own manifest.
-  // `expectedGitSha` sits with the pointer it qualifies. Advisory against the live manifest — a
-  // client warns when it has moved off the pin and never adopts — but optional only in the schema:
-  // a mainnet consumer requires one and holds the whole pointer to its own baked pair.
+  // `expectedGitSha` sits with the pointer it qualifies: drift from the live manifest is a warning
+  // off mainnet and fatal on it. Optional in the field, but the document check requires it on
+  // mainnet documents — a missing pin there would silently degrade the same-sha gate to
+  // schema-only.
   oxide: z.strictObject({
     manifestUrl: httpUrl,
     stack: nonEmpty,
@@ -386,6 +388,18 @@ export const configProfileSchema = baseSchema.check((ctx) => {
         message: `version "${id}" accountFactory is the zero address`,
         input: factory.address,
         path: ["versions", id, "contracts", "accountFactory", "address"],
+      })
+    }
+    // Mainnet consumers compare the live manifest's gitSha to this pin fatally; a document that
+    // omitted it would silently degrade that gate to schema-only. Presence is what the document
+    // owes — the 40-zero sha stays the not-yet-recorded sentinel, and a boot against it fails
+    // closed at the manifest gate rather than here.
+    if (p.network === "mainnet" && !version.oxide.expectedGitSha) {
+      ctx.issues.push({
+        code: "custom",
+        message: `version "${id}" has no oxide.expectedGitSha — a mainnet document must pin the oxide cut`,
+        input: version.oxide,
+        path: ["versions", id, "oxide", "expectedGitSha"],
       })
     }
   }
