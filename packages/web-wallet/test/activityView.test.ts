@@ -40,7 +40,7 @@ function directory(rows: ContactRow[]) {
   }
 }
 
-const token = { name: "Bold", symbol: "BOLD", amount: 25, price: 1 }
+const token = { name: "Dai", symbol: "DAI", amount: 25, price: 1 }
 
 const send = (to: string, over: Partial<Transaction> = {}): Transaction =>
   ({
@@ -67,7 +67,7 @@ const receive = (from: string, over: Record<string, unknown> = {}): Transaction 
 describe("buildActivityRows — counterparty enrichment", () => {
   it("shows the saved contact name and attaches the contact for a send to a saved address", () => {
     const [row] = buildActivityRows([send(L2_ADDR)], directory([alice]))
-    expect(row.counterparty).toBe("Alice")
+    expect(row.title).toBe("Alice")
     expect(row.contact).toBe(alice)
     expect(row.amount).toBe("-$25.00")
   })
@@ -78,8 +78,8 @@ describe("buildActivityRows — counterparty enrichment", () => {
     const [decorated] = buildActivityRows([receive("@alice.zk.money")], dir)
     expect(bare.contact).toBe(alice)
     expect(decorated.contact).toBe(alice)
-    expect(bare.counterparty).toBe("Alice")
-    expect(decorated.counterparty).toBe("Alice")
+    expect(bare.title).toBe("Alice")
+    expect(decorated.title).toBe("Alice")
   })
 
   it("resolves a receive by senderL2Address when `from` carries an unsaved label", () => {
@@ -88,7 +88,7 @@ describe("buildActivityRows — counterparty enrichment", () => {
       directory([alice]),
     )
     expect(row.contact).toBe(alice)
-    expect(row.counterparty).toBe("Alice")
+    expect(row.title).toBe("Alice")
   })
 
   it("an L1 contact never matches an L2 counterparty (address shapes differ)", () => {
@@ -101,17 +101,17 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
   it("truncates an unsaved send address and passes an unsaved tag through raw", () => {
     const dir = directory([])
     const [addrRow] = buildActivityRows([send(OTHER_L2)], dir)
-    expect(addrRow.counterparty).toBe("0x0c0c...0c0c0c")
+    expect(addrRow.title).toBe("0x0c0c...0c0c0c")
     const [tagRow] = buildActivityRows([receive("bob")], dir)
-    expect(tagRow.counterparty).toBe("bob")
+    expect(tagRow.title).toBe("bob")
   })
 
   it("labels a zero-address receive Faucet and an unknown-address receive Private Money", () => {
     const dir = directory([])
     const [faucet] = buildActivityRows([receive(ZERO_L2)], dir)
-    expect(faucet.counterparty).toBe("Faucet")
+    expect(faucet.title).toBe("Faucet")
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
-    expect(unknown.counterparty).toBe("Private Money")
+    expect(unknown.title).toBe("Private Money")
   })
 })
 
@@ -127,11 +127,12 @@ describe("buildActivityRows — row projection", () => {
       ],
       directory([]),
     )
-    const paylink = rows.find((r) => r.counterparty === "Sent via link")
+    const paylink = rows.find((r) => r.title === "Sent via paylink")
     expect(paylink?.amount).toBe("-$25.00")
-    expect(paylink?.avatarIcon).toBe("link")
-    const faucet = rows.find((r) => r.counterparty === "Faucet drip")
+    expect(paylink?.kind).toBe("paylinkSend")
+    const faucet = rows.find((r) => r.title === "Faucet drip")
     expect(faucet?.amount).toBe("+$25.00")
+    expect(faucet?.kind).toBe("receive")
   })
 
   it("filters non-activity rows and sorts newest first", () => {
@@ -149,6 +150,82 @@ describe("buildActivityRows — row projection", () => {
     expect(pending.statusLabel).toBe("Pending")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
+  })
+
+  it("maps tx status to card status: processing / completed / cancelled", () => {
+    const dir = directory([alice])
+    const [processing] = buildActivityRows([send(L2_ADDR, { status: "pending" })], dir)
+    expect(processing.cardStatus).toBe("processing")
+    expect(processing.subLabel).toBe("Sending...")
+    const [completed] = buildActivityRows([send(L2_ADDR)], dir)
+    expect(completed.cardStatus).toBe("completed")
+    expect(completed.subLabel).toBe(".zk.money")
+    // Failed renders as cancelled — no separate error card.
+    const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], dir)
+    expect(failed.cardStatus).toBe("cancelled")
+    expect(failed.subLabel).toBe("Cancelled")
+  })
+
+  it("uses in-progress verbs per type and no .zk.money for raw-address counterparties", () => {
+    const dir = directory([])
+    const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], dir)
+    expect(receiving.subLabel).toBe("Receiving...")
+    const [preparing] = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.PAY,
+          emailPaymentAction: PaylinkActionEnum.PAY,
+          status: "pending",
+        } as never),
+      ],
+      dir,
+    )
+    expect(preparing.subLabel).toBe("Preparing...")
+    const [rawAddr] = buildActivityRows([send(OTHER_L2)], dir)
+    expect(rawAddr.subLabel).toBeUndefined()
+  })
+
+  it("an awaiting-claim creator paylink is the active Unclaimed card; refunded/expired are cancelled", () => {
+    const nowSec = 1_800_000_000
+    const pay = (over: object) =>
+      send(L2_ADDR, {
+        action: PaylinkActionEnum.PAY,
+        emailPaymentAction: PaylinkActionEnum.PAY,
+        paylink: "https://x/link#f",
+        ...over,
+      } as never)
+    const [active] = buildActivityRows(
+      [pay({ untilClaimable: nowSec + 60 })],
+      directory([]),
+      nowSec,
+    )
+    expect(active.cardStatus).toBe("active")
+    expect(active.chip).toBe("Unclaimed")
+    const [refunded] = buildActivityRows([pay({ isRefunded: true })], directory([]), nowSec)
+    expect(refunded.cardStatus).toBe("cancelled")
+    expect(refunded.subLabel).toBe("Cancelled")
+    const [expired] = buildActivityRows(
+      [pay({ untilClaimable: nowSec - 1 })],
+      directory([]),
+      nowSec,
+    )
+    expect(expired.cardStatus).toBe("cancelled")
+    const [claimed] = buildActivityRows([pay({ isClaimed: true })], directory([]), nowSec)
+    expect(claimed.cardStatus).toBe("completed")
+    expect(claimed.subLabel).toBeUndefined()
+  })
+
+  it("hides CLAIM_BACK rows — the cancelled PAY row is the visible refund record", () => {
+    const rows = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM_BACK,
+          emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+        } as never),
+      ],
+      directory([]),
+    )
+    expect(rows).toHaveLength(0)
   })
 
   it("exposes the claim URL and row-derived status on creator paylink rows only", () => {
@@ -170,8 +247,8 @@ describe("buildActivityRows — row projection", () => {
       directory([]),
       nowSec,
     )
-    const pay = rows.find((r) => r.counterparty === "Sent via link")!
-    const claim = rows.find((r) => r.counterparty === "Received via link")!
+    const pay = rows.find((r) => r.title === "Sent via paylink")!
+    const claim = rows.find((r) => r.title === "Received via paylink")!
     expect(pay.paylink).toBe("https://wallet.example/link#frag")
     expect(pay.paylinkStatus).toBe("awaitingClaim")
     expect(pay.txHash).toBe("0x" + "1".repeat(64))
@@ -226,7 +303,7 @@ describe("depositAttribution", () => {
     recoveryAddress: "0x3",
     l1ChainId: 11155111,
     amount: "25",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "claimed" as const,
     startTime: 1,
   }

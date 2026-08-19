@@ -24,8 +24,8 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | Step | What it did | How |
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
-| 1 | OIDC role + SSM secret shells (`/obsidion/staging/*` = `REPLACE`). `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. | `terraform apply -target=module.oidc -target=module.secrets` |
-| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, dev-copied shared values, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH) and `DEPLOYER_PRIVATE_KEY` (≥0.05). | `iac/scripts/seed-staging-secrets.sh` |
+| 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
+| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings; `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` come from `sync-oxide-pins.sh`, not the seeder). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
 | 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
@@ -33,7 +33,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 need it in Step 5a. It's printed under "Built images (sha …)".
 
 `DATABASE_URL` is still `REPLACE` at this point — that's expected.
-`validate-staging-secrets.sh` (the pre-roll gate inside `deploy-backend-staging`)
+`validate-secrets.sh` (the pre-roll gate inside `deploy-backend-staging`)
 allow-lists it as "deferred"; it gets populated in Step 5b.
 
 ---
@@ -121,17 +121,23 @@ aws ecs wait services-stable --region eu-west-2 \
 
 Trigger from the GitHub Actions UI (`workflow_dispatch`):
 
-- `version`: the registry slot, **`0.0.3`** on v5 — not a release number. It must
-  equal the clients' compiled-in `CONTRACT_SERVICE_VERSION`; any other value
-  deploys fine and is then invisible to them (DESIGN.md §3.1). Re-run the same
-  slot to add or replace a contract.
-- `includes`: empty (deploys all)
+- `version`: registry slot override — leave empty to deploy the checkout's
+  compiled-in `CONTRACT_SERVICE_VERSION` (**`0.0.3`** on v5), the slot clients
+  read; any other value deploys fine and is then invisible to them (DESIGN.md
+  §3.1). Not a release number. Re-run the same slot to add or replace a
+  contract. There is no per-contract scoping: the run always walks the full
+  contract graph, and the on-chain inventory decides what actually deploys.
 - `dry_run`: false
 
-The workflow installs Aztec + Foundry, compiles Noir, builds the SDK +
-vendored oxide L1 artifacts, runs `scripts/deploy.ts --network testnet --version
-<version>`, then uploads `addresses/<version>.json` + `addresses/latest.json` to
-the registry S3 bucket. The deployer pays L1 gas from
+The workflow installs Aztec + Foundry, compiles Noir, builds the SDK + vendored
+oxide L1 artifacts, then runs `scripts/deployctl contracts deploy --target
+staging [--slot <version>] [--dry-run]` — the same command a workstation runs.
+That one call loads the deploy secrets from SSM (the
+`/obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY` and `CLAIM_FPC_PASSWORD`
+params are required on every deploy — the graph always includes ClaimFPC),
+restores the slot object and bridge-claim resume state from the registry bucket,
+deploys, then uploads `addresses/<version>.json` + `addresses/latest.json` back
+to it. The deployer pays L1 gas from
 `/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
 
 > **Region gotcha.** Unlike every other staging workflow, this one configures
@@ -164,13 +170,13 @@ aws ecs update-service --region eu-west-2 \
 
 ### Recovering from a partial contracts failure
 
-If `deploy.ts` crashes after some contracts deployed but before
-`process.exit(0)`, the registry is never published and a naive re-run redeploys
-everything. Reconstruct `deployed-contracts.json` from the prior run's
-`✅ … deployed at: 0x…` log lines, upload as `addresses/0.0.3.json` +
-`addresses/latest.json`, then re-run — the script's idempotency picks up
-existing contracts via the registry. (The admin account is detected
-independently, via init-nullifier.)
+Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
+(artifact, config, slot), so contracts that already deployed no-op and the run
+picks up where it crashed. Bridge-claim resume state
+(`packages/backend/address-registry/.deploy-state/<network>/state.json`,
+gitignored) is round-tripped through the registry S3 bucket, so an interrupted
+fee-juice bridge resumes instead of double-spending. No manual registry
+reconstruction is needed.
 
 ---
 
@@ -272,7 +278,7 @@ are created — the operator signers come in as raw secrets in AS-3.
 
 The apply created seven `/obsidion/staging/account-service/*` `REPLACE` shells —
 the four L1-wiring values plus the three raw operator keys. **Until they're
-seeded, `validate-staging-secrets.sh` fails the `build-images` gate for _every_
+seeded, `validate-secrets.sh` fails the `build-images` gate for _every_
 staging deploy**, not just account-service — so seed them in the same window.
 The three `*_PRIVATE_KEY` values are secrets: read them from the staging key
 store into the shell, never paste them inline or into a shared log.
@@ -396,7 +402,7 @@ cd iac/deployment && TF_DATA_DIR=.terraform-staging terraform apply -var environ
 ```
 
 Apply creates the three shells holding `REPLACE`, and
-`validate-staging-secrets.sh` gates **every** staging deploy on there being none
+`validate-secrets.sh` gates **every** staging deploy on there being none
 — so seed them in the same window, exactly as in AS-3:
 
 ```sh
@@ -409,7 +415,7 @@ printf 'X client secret: ' >&2; read -rs V; echo
 put OXIDE_ACCOUNT_X_CLIENT_SECRET "$V"; unset V
 put OXIDE_ACCOUNT_X_REDIRECT_URI '<wallet origin>/auth/x/callback'
 
-iac/scripts/validate-staging-secrets.sh   # must print ✓ before re-rolling
+TIER=staging iac/scripts/validate-secrets.sh   # must print ✓ before re-rolling
 ```
 
 Then re-roll per AS-8 and smoke the endpoint the wallet actually calls — it 404s
@@ -452,7 +458,7 @@ A `/health` 200 means all three passed. A crash-loop past AS-8 means one didn't
 > **FREEZE incident switch.** On a suspected key compromise the fast first
 > response is `FREEZE` — every mutating handler 503s while `/health` + info stay
 > live. It's an ad-hoc SSM param (deliberately not in the Terraform bundle, so it
-> never trips `validate-staging-secrets.sh`):
+> never trips `validate-secrets.sh`):
 >
 > ```sh
 > aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
@@ -491,7 +497,7 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    create it itself.
 3b. **Seed the pepper** — the apply creates
    `/obsidion/staging/zkmoney-api/ANALYTICS_PEPPER` as a `REPLACE` shell, and
-   `validate-staging-secrets.sh` blocks every deploy until it is set (the
+   `validate-secrets.sh` blocks every deploy until it is set (the
    service also refuses to boot on a missing, sentinel, or under-32-char value).
    Seed it before rolling an image that carries `/paylink-events`:
 

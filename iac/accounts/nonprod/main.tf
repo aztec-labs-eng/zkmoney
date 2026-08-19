@@ -40,10 +40,8 @@ provider "aws" {
 data "aws_caller_identity" "current" {}
 
 # Must match the backend-tier module's naming for the staging tier (iac/deployment,
-# environment=staging) — oidc.tf's ARN patterns are built from these.
+# environment=staging) — the plan role's ARN patterns are built from these.
 locals {
   env         = "staging"
   name_prefix = "obsidion-${local.env}"
-
-  config_service_bucket_name = coalesce(var.config_service_bucket_name, "${local.name_prefix}-config-service")
 }

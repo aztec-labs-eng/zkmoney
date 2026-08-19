@@ -12,10 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TxStatus } from "@aztec/stdlib/tx"
 import type { Address, Hex } from "viem"
-import type {
-  WithdrawalFinalizationReader,
-  WithdrawalPortalContext,
-} from "@obsidion/sdk"
+import type { WithdrawalFinalizationReader, WithdrawalPortalContext } from "@obsidion/sdk"
 
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
@@ -66,7 +63,9 @@ function stubDerivation() {
   }))
 }
 
-function makeReader(overrides: Partial<WithdrawalFinalizationReader> = {}): WithdrawalFinalizationReader {
+function makeReader(
+  overrides: Partial<WithdrawalFinalizationReader> = {},
+): WithdrawalFinalizationReader {
   return {
     isSpent: vi.fn(async () => false),
     resolveL1TxHash: vi.fn(async () => undefined),
@@ -95,7 +94,7 @@ function submittingRecord(localId: string): WithdrawalRecord {
     recipient: RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "1.0",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "submitting",
     startTime: 1_700_000_000_000,
   }
@@ -193,7 +192,10 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       await store.create(submittingRecord("w1"))
       await store.markMined("w1", L2TX_1, 100, "1000000")
 
-      const reader = makeReader({ isSpent: vi.fn(async () => true), resolveL1TxHash: vi.fn(async () => undefined) })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => undefined),
+      })
       const node = makeNode(TxStatus.PROVEN)
       const tracker = WithdrawalTrackingService.get({
         store,
@@ -209,7 +211,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       await tracker.syncOnce()
       expect(store.get("w1")?.phase).toBe("l2_mined")
       expect(store.get("w1")?.withdrawalId).toBeUndefined()
-      expect((node.getTxReceipt as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled()
+      expect(node.getTxReceipt as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
 
       // Tick 2: derivation succeeds → advances; Tick 3: isSpent → done.
       await tracker.syncOnce()
@@ -301,7 +303,9 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       }
       expect(isWithdrawalDelayed({ ...base, phase: "submitting" }, now)).toBe(false)
       expect(isWithdrawalDelayed({ ...base, phase: "done", phaseEnteredAt: past }, now)).toBe(false)
-      expect(isWithdrawalDelayed({ ...base, phase: "failed", phaseEnteredAt: past }, now)).toBe(false)
+      expect(isWithdrawalDelayed({ ...base, phase: "failed", phaseEnteredAt: past }, now)).toBe(
+        false,
+      )
     })
 
     it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed", async () => {
@@ -344,7 +348,7 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
 
       expect(store.get("w1")?.phase).toBe("submitting")
       expect(mockFetch).not.toHaveBeenCalled()
-      expect((node.getTxReceipt as ReturnType<typeof vi.fn>)).not.toHaveBeenCalled()
+      expect(node.getTxReceipt as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
     })
   })
 
@@ -396,7 +400,10 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
 
       await store.create(submittingRecord("pre1"))
 
-      const reader = makeReader({ isSpent: vi.fn(async () => true), resolveL1TxHash: vi.fn(async () => undefined) })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => undefined),
+      })
       const tracker = WithdrawalTrackingService.get({
         store,
         node: makeNode(TxStatus.PROVEN),

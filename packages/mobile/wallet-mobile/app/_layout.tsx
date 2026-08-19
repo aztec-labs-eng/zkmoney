@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, Alert, AppState, type AppStateStatus, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -85,6 +86,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
+  NODE_API_KEY,
   L1_RPC_URL,
   OXIDE_ENV_OVERRIDE,
   toDeviceUrl,
@@ -473,7 +475,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     <ObsidionAppProvider
       useAuthenticator={useAuthenticator}
       assetOptions={{
-        initialTokensToLoad: ["BOLD"],
+        initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
         // The hook background-connects this signer and fans it into
         // TokenService + PaylinkService (via AssetContext). The source
         // encapsulates the enclave-vs-sandbox decision (see above).
@@ -869,6 +871,7 @@ export default function RootLayout() {
           networkConfig={{
             activeNetwork: NETWORK,
             nodeUrl: NODE_URL || undefined,
+            nodeApiKey: NODE_API_KEY,
             l1RpcUrl: L1_RPC_URL || undefined,
             enableMainnet: ENABLE_MAINNET,
           }}

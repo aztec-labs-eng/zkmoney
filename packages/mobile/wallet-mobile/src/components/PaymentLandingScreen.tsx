@@ -133,7 +133,7 @@ export interface PaymentLandingScreenProps {
 export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress, obsidionWallet } = useAztecContext()
-  const { boldAsset, totalBalanceUsd, assetsLoaded } = useBalance()
+  const { walletAsset, totalBalanceUsd, assetsLoaded } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
@@ -698,7 +698,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
-    boldAsset,
+    walletAsset,
     assetsLoaded,
     tokenService,
     sendToken,
@@ -1055,7 +1055,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           tokenAddr = (await loadOxideManifestTuple()).l2Token?.toLowerCase()
         } catch {}
         if (tokenAddr && packet.tokenAddress.toLowerCase() !== tokenAddr) {
-          Alert.alert("Wrong token", "This payment request is for a token this wallet doesn't hold.")
+          Alert.alert(
+            "Wrong token",
+            "This payment request is for a token this wallet doesn't hold.",
+          )
           router.setParams({ openRequest: undefined })
           return
         }

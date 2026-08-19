@@ -39,8 +39,8 @@ TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 
 `iac/scripts/tf.sh <env> deployment <cmd>` wraps exactly this (data dir, backend, `-var environment`).
 
-CI does the same via `.github/scripts/tf-apply.sh` / `tf-plan.sh` (the job id → root + env
-mapping is `tf-root.sh`). Reading outputs for the runbooks:
+CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
+to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
 TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_instance_id

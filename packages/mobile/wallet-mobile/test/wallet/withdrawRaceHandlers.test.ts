@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import type { Address, Hash } from "viem"
-import type { TxRaceRecord, WithdrawalRecord, WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
+import type {
+  TxRaceRecord,
+  WithdrawalRecord,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
+} from "@obsidion/front-core"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -15,7 +20,7 @@ const sampleWithdrawal = (overrides: Partial<WithdrawalRecord> = {}): Withdrawal
   recipient: VALID_RECIPIENT,
   recipientProvenance: "saved-recipient",
   amount: "1.0",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   phase: "l2_mined",
   startTime: 1_700_000_000_000,
   ...overrides,
@@ -91,10 +96,7 @@ describe("withdrawRaceHandlers — handleWithdrawRaceTerminal", () => {
       { storage, tracker },
     )
 
-    expect(storageCalls.cancelByLocalId).toHaveBeenCalledWith(
-      "wdraw_replaced",
-      "via-on-chain-race",
-    )
+    expect(storageCalls.cancelByLocalId).toHaveBeenCalledWith("wdraw_replaced", "via-on-chain-race")
     expect(trackerCalls.watch).not.toHaveBeenCalled()
   })
 
@@ -267,11 +269,9 @@ describe("withdrawRaceHandlers — replayTerminalRaceRecords", () => {
     // it sits between the inner load try/catch and the switch's per-branch
     // try/catch, so its throw propagates out of `handleWithdrawRaceTerminal`
     // and into the replay's outer catch.
-    ;(storage.getByL2TxHash as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      () => {
-        throw new Error("getByL2TxHash exploded")
-      },
-    )
+    ;(storage.getByL2TxHash as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
+      throw new Error("getByL2TxHash exploded")
+    })
 
     const records: TxRaceRecord[] = [
       makeRaceRecord({ terminalState: "mined-as-replacement" }),

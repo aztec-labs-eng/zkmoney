@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -86,12 +87,11 @@ function createAppServices() {
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
-    // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
-    // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
+    // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
       // every loadAssets short-circuits to an empty asset list — no balance.
-      initialTokensToLoad: ["BOLD"],
+      initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
@@ -222,6 +222,7 @@ export function App() {
         networkConfig={{
           activeNetwork: services.config.network,
           nodeUrl: services.config.nodeUrl,
+          nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
         }}
         storageAdapter={services.storageAdapter}
@@ -248,14 +249,15 @@ export function App() {
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
                 <Route path="request" element={<RequestLandingScreen />}>
                   <Route element={<AccountGate />}>
-                    <Route index element={<OnboardingScreen />} />
+                    <Route index element={<OnboardingScreen embedded />} />
                   </Route>
                 </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
-                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
+                      wizard is full-bleed (it carries its own invitation chrome). */}
+                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
                   <Route element={<OnboardingLayout />}>
-                    <Route path="claim/:handle?" element={<OnboardingScreen />} />
                     <Route path="enter" element={<EnterAppScreen />} />
                   </Route>
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}

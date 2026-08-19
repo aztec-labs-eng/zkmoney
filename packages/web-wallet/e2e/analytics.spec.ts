@@ -48,12 +48,10 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
 
   // Decline persisted: reload re-runs the funnel-entry effect with asked=true,
   // no re-prompt — and by the time the landing re-renders, any wrongly fired
-  // request would have been intercepted above.
+  // request would have been intercepted above. The reload re-parses the whole
+  // production bundle, which takes ~15s on a loaded CI runner — hence the fat window.
   await page.reload()
-  // The landing sits behind AccountGate, so this waits out a full PXE re-boot:
-  // ~15s on CI runners (vs ~3s from a fresh context, since the reload interrupts
-  // the first boot mid-flight). Budget it like a boot, not like a render.
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 30_000 })
   await expect(share).toBeHidden()
   expect(attempts).toEqual([])
 })

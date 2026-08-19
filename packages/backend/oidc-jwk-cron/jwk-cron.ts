@@ -12,7 +12,9 @@ import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" })
 
-async function runOnce(syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>) {
+async function runOnce(
+  syncFn: () => Promise<{ synced: Record<string, number>; skipped: string[] }>,
+) {
   try {
     const result = await syncFn()
     logger.log("JWK sync complete:", result)
@@ -52,7 +54,6 @@ async function main() {
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
-  const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { OidcKeyRegistryServer } = await import("./src/services/OidcKeyRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
@@ -62,14 +63,18 @@ async function main() {
     NodeContractServiceStorage,
     CONTRACT_SERVICE_VERSION,
     PasswordFPCPaymentMethod,
+    createNode,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
+  const { getDeployAdminAccount } = await import("../src/adminAccount.js")
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
-  const node = createAztecNodeClient(AZTEC_NODE_URL)
+  // Read here, not from the @obsidion/core constant: that one snapshots process.env at module
+  // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
+  const node = createNode(AZTEC_NODE_URL, process.env.AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
-  // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
+  // ObsidionWalletBackend.create + getDeployAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node
   // outage at task startup doesn't crashloop. The cron is one-shot in
   // staging (ONE_SHOT=true), so a 10x exponential-backoff retry that
@@ -77,13 +82,13 @@ async function main() {
   const { wallet, adminAccount, networkId } = await retryWithBackoff(
     async () => {
       const w = await ObsidionWalletBackend.create(node, { proverEnabled })
-      const acc = await w.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
+      const acc = await getDeployAdminAccount(w, Fr.fromString(adminSecretKey))
       const blockHash = (await w.node.getBlock(BlockNumber(1)))?.hash
       const id = blockHash ? BigInt(blockHash.toString()).toString() : ""
       return { wallet: w, adminAccount: acc, networkId: id }
     },
     {
-      description: "ObsidionWalletBackend.create + getAdminAccount",
+      description: "ObsidionWalletBackend.create + getDeployAdminAccount",
       onRetry: (err, attempt, nextDelayMs) => {
         const msg = err instanceof Error ? err.message : String(err)
         logger.warn(

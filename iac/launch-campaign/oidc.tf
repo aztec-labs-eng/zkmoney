@@ -1,14 +1,16 @@
 # CI deploy identity: GitHub Actions assumes a per-env role via OIDC to push new Lambda code
 # (deploy-launch-campaign.yml's deploy-backend-dev / deploy-backend-staging jobs). Code-only on
 # purpose: the role can update and invoke the two functions and nothing else, so CI never touches
-# Terraform state; infra changes stay operator-applied through tf.sh. Dev's role trusts
-# pull_request runs (the launch-campaign-deploy-dev label gates the job); staging's trusts only
-# pushes to next. Prod has no role.
+# Terraform state; infra changes stay operator-applied through tf.sh. Both subjects are the
+# default-branch ref: staging's job runs on pushes to next, and dev's runs off a workflow_run
+# (CI — Vercel Pages completion), whose token also carries the default branch as its ref — only
+# workflow definitions merged to next can assume either role; the launch-campaign-deploy-dev
+# label gates the dev job. Prod has no role.
 
 locals {
   ci_deploy_enabled = contains(["dev", "staging"], var.environment)
   ci_deploy_subjects = {
-    dev     = "repo:${var.github_repo}:pull_request"
+    dev     = "repo:${var.github_repo}:ref:refs/heads/next"
     staging = "repo:${var.github_repo}:ref:refs/heads/next"
   }
   # One provider per URL per account: the dev account gets it created here; the staging account

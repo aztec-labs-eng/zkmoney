@@ -9,7 +9,7 @@ import { parseUnits } from "viem"
 // it wins in createAssetWithBalance and mis-scales paylink escrow amounts by
 // 10^12) and/or the legacy "USDC" display identity. These tests render useAsset
 // with a seeded stale row and assert the row is actually REWRITTEN to 18-dp
-// BOLD (a test that only checked the resolved asset value could pass without
+// the current identity (a test that only checked the resolved asset value could pass without
 // the refresh existing), scoped to the active assertedToken address only.
 // ---------------------------------------------------------------------------
 
@@ -125,7 +125,7 @@ function renderUseAsset() {
   return { result: result as { current: ReturnType<typeof useAsset> }, ...utils }
 }
 
-// Legacy pre-BOLD row shape, as persisted by older builds.
+// Legacy row shape, as persisted by older builds.
 function legacyUsdcRow(address: string, decimals: number) {
   return { address, name: "USD Coin", symbol: "USDC", decimals }
 }
@@ -141,18 +141,24 @@ describe("useAsset persisted token-row refresh", () => {
     vi.restoreAllMocks()
   })
 
-  it("rewrites the active token's stale persisted row to 18-dp BOLD before setAssets", async () => {
+  it("repairs the active token's stale decimals without rewriting its stored identity", async () => {
     tokenStoreRef.current = [legacyUsdcRow(ACTIVE_ADDR, 6)]
     const { result, unmount } = renderUseAsset()
 
     await waitFor(() =>
       expect(tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)?.decimals).toBe(18),
     )
-    const migrated = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
-    expect(migrated?.symbol).toBe("BOLD")
-    expect(migrated?.name).toBe("BOLD")
+    // Decimals are arithmetic and the row's value wins downstream, so a wrong
+    // one is corrected at the source. Identity is presentation — it is resolved
+    // on read, so the stored row keeps the name it was written with rather than
+    // a display change turning into a silent migration of persisted records.
+    const repaired = tokenStoreRef.current.find((t) => t.address === ACTIVE_ADDR)
+    expect(repaired?.symbol).toBe("USDC")
+    expect(repaired?.name).toBe("USD Coin")
+
     await waitFor(() => expect(result.current.assets?.length).toBeGreaterThan(0))
-    expect(result.current.assets?.find((a) => a.address === ACTIVE_ADDR)?.decimals).toBe(18)
+    const asset = result.current.assets?.find((a) => a.address === ACTIVE_ADDR)
+    expect(asset?.decimals).toBe(18)
     unmount()
   })
 

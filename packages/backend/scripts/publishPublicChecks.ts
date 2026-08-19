@@ -14,7 +14,6 @@ import { parseArgs } from "node:util"
 import { readFileSync, existsSync } from "node:fs"
 import { resolve, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { STANDARD_PUBLIC_CHECKS_ADDRESS } from "@aztec/standard-contracts/public-checks/constants"
@@ -25,9 +24,12 @@ import {
   AZTEC_NODE_URL,
   ContractService,
   NodeContractServiceStorage,
+  AZTEC_NODE_API_KEY,
+  createNode,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ensurePublicChecksPublished } from "../src/ensurePublicChecks.js"
+import { getDeployAdminAccount } from "../src/adminAccount.js"
 import dotenv from "dotenv"
 
 dotenv.config()
@@ -92,7 +94,7 @@ async function main() {
     throw new Error(`No sponsorFPC for ${version}/${network} in ${registryPath}`)
   }
 
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const nodeInfo = await node.getNodeInfo()
   const proverEnabled = Boolean(nodeInfo.realProofs) || network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
@@ -123,7 +125,7 @@ async function main() {
   wallet.setOwnSponsorFPCAddress(sponsorAddr)
   console.log(`Using sponsorFPC ${sponsorAddr.toString()}`)
 
-  const admin = await wallet.getAdminAccount(Fr.fromString(adminSecretKey!), Fr.ONE)
+  const admin = await getDeployAdminAccount(wallet, Fr.fromString(adminSecretKey!))
   const from = admin.getAddress()
   console.log(`Admin: ${from.toString()}`)
 

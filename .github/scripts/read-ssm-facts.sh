@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Read published deployment facts for a target, one value per line in the order asked. The
-# facts bus is plain SSM strings, so this needs the CLI and nothing else — no marshalling, no jq
-# beyond the two identity keys.
+# Print a target's published facts (SSM strings under <ssmPrefix>/facts/), one per line in
+# argument order. One API call per fact so a missing one fails naming itself. With -o a MISSING
+# fact prints NONE instead of failing (for facts younger than the tier's last apply — e.g. the
+# config-service pair before the first apply that publishes them); auth/region errors still fail.
 #
-#   # bash 3.2 has no mapfile; read the lines in order instead
-#   { read -r bucket; read -r distribution; } < <(
-#     read-ssm-facts.sh staging address-registry/bucket address-registry/distribution-id
-#   )
-#
-# One API call per fact, deliberately: a missing fact then fails as itself
-# (ParameterNotFound names the parameter) instead of being reordered out of a batch response.
+# Usage: read-ssm-facts.sh [-o] <target> <fact-key>...
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OPTIONAL=false
+if [ "${1:-}" = "-o" ]; then OPTIONAL=true; shift; fi
 TARGET="${1:?target required}"
 shift
 [ $# -gt 0 ] || { echo "at least one fact key required" >&2; exit 1; }
@@ -24,9 +21,17 @@ TARGET_FILE="${REPO_ROOT}/targets/${TARGET}.json"
 REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 PREFIX="$(jq -r .ssmPrefix "${TARGET_FILE}")"
 
+ERR="$(mktemp)"
+trap 'rm -f "${ERR}"' EXIT
+
 for key in "$@"; do
-  aws ssm get-parameter \
-    --region "${REGION}" \
-    --name "${PREFIX}/facts/${key}" \
-    --query Parameter.Value --output text
+  if val="$(aws ssm get-parameter --region "${REGION}" --name "${PREFIX}/facts/${key}" \
+    --query Parameter.Value --output text 2>"${ERR}")"; then
+    echo "${val}"
+  elif [ "${OPTIONAL}" = true ] && grep -q ParameterNotFound "${ERR}"; then
+    echo NONE
+  else
+    echo "fact ${key} (${PREFIX}/facts/${key}): $(cat "${ERR}")" >&2
+    exit 1
+  fi
 done

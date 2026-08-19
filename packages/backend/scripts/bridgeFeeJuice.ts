@@ -27,12 +27,20 @@
  */
 
 import { parseArgs } from "node:util"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID, Network } from "@obsidion/sdk"
+import {
+  TESTNET_NODE_URL,
+  AZTEC_NODE_URL,
+  AZTEC_NODE_API_KEY,
+  L1_RPC_URL,
+  L1_CHAIN_ID,
+  Network,
+  createNode,
+} from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../src/fpc/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../src/fpc/FPCDeployer.js"
+import { getDeployAdminAccount } from "../src/adminAccount.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
@@ -151,7 +159,7 @@ async function main() {
 
   // 1. Initialize wallet
   console.log("📡 Connecting to Aztec node...")
-  const node = createAztecNodeClient(nodeUrl)
+  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
   const proverEnabled = !isSandbox
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Prover: ${proverEnabled ? "enabled" : "disabled"}`)
@@ -159,7 +167,7 @@ async function main() {
   // 2. Recover admin account (registers with PXE)
   console.log("👤 Loading admin account...")
   const adminSecret = Fr.fromString(adminSecretKeyStr)
-  const adminAccount = await wallet.getAdminAccount(adminSecret, Fr.ONE)
+  const adminAccount = await getDeployAdminAccount(wallet, adminSecret)
   const adminAddress = adminAccount.getAddress()
   console.log(`   Admin: ${adminAddress.toString()}`)
 

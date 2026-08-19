@@ -134,11 +134,16 @@ async function start() {
     endpointState = { endpoints: {}, sources: {} }
   }
 
-  // The server reads this object per request, so mutating it applies an enclave
-  // retarget live — no server restart, and the running wallet's next /svc/enclave
-  // call already goes to the new target.
+  // Two enclave transports, decided by whether this build proxies one at all.
+  // Sandbox pairs with the CORS-free mock TEE, so it keeps the same-origin proxy and a
+  // retarget rewrites that target — the server reads this object per request, so the
+  // running wallet's next /svc/enclave call already goes to the new host, no restart.
+  // A tier build has no enclave proxy: the wallet dials the manifest's enclaveUrl, and a
+  // retarget reaches it through injectEndpoints below.
+  const proxiesEnclave = Boolean(config.proxies["/svc/enclave"])
   const effectiveProxies = { ...config.proxies }
   const applyEndpointOverrides = () => {
+    if (!proxiesEnclave) return
     effectiveProxies["/svc/enclave"] =
       endpointState.endpoints.enclaveUrl ?? config.proxies["/svc/enclave"]
   }
@@ -167,7 +172,8 @@ async function start() {
 
   const injectEndpoints = () => {
     const injected = {}
-    for (const key of ["l1RpcUrl", "nodeUrl"]) {
+    const keys = proxiesEnclave ? ["l1RpcUrl", "nodeUrl"] : ["l1RpcUrl", "nodeUrl", "enclaveUrl"]
+    for (const key of keys) {
       if (endpointState.endpoints[key]) {
         injected[key] = endpointState.endpoints[key]
       }

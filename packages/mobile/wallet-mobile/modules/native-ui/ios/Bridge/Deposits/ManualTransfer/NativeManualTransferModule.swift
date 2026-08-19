@@ -26,7 +26,7 @@ public class NativeManualTransferModule: Module {
 
             Prop("tokenSymbol") { (view, symbol: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.tokenSymbol = symbol ?? "BOLD"
+                    view.viewModel.tokenSymbol = symbol ?? "DAI"
                 }
             }
 

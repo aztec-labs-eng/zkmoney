@@ -31,11 +31,11 @@ const setup = () => {
 }
 
 const sampleToken = (): TokenInTxService => ({
-  name: "BOLD",
+  name: "DAI",
   decimals: 6,
-  logo: "https://example.com/bold.png",
+  logo: "https://example.com/dai.png",
   price: 1,
-  symbol: "BOLD",
+  symbol: "DAI",
   address: "0xtoken",
   amount: 5,
   hasUnknownAmount: false,

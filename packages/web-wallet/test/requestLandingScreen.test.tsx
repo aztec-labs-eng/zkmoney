@@ -18,7 +18,7 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
     amountAtomic: 1_000_000n,
     tokenAddress: L2_TOKEN,
     tokenDecimals: 6,
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     networkId: ROLLUP,
     sipaAddress: SIPA,
     ...over,
@@ -41,14 +41,13 @@ vi.mock("../src/config/env", async () => {
     l1Transport: () => http("http://127.0.0.1:8545"),
   }
 })
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+  createNode: () => ({ getL1ContractAddresses: async () => ({ rollupAddress: ROLLUP }) }),
+}))
 vi.mock("../src/config/oxideTuple", () => ({
   getOxideTuple: async () => ({ token: L1_TOKEN, l2Token: L2_TOKEN }),
   requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
-}))
-vi.mock("@aztec/aztec.js/node", () => ({
-  createAztecNodeClient: () => ({
-    getL1ContractAddresses: async () => ({ rollupAddress: ROLLUP }),
-  }),
 }))
 // The slow leg (deposit-fee read + tag pin) — never settles, so the pre-resolve UI is what renders.
 vi.mock("../src/features/requests/accountlessRequest", () => ({

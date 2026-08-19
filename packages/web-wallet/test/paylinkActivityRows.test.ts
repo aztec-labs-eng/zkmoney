@@ -58,8 +58,8 @@ const deps = {
   tokenService: {
     fetchTokenInformation: async () => ({
       address: TOKEN_ADDR,
-      name: "BOLD",
-      symbol: "BOLD",
+      name: "DAI",
+      symbol: "DAI",
       decimals: 6,
     }),
   },
@@ -109,7 +109,7 @@ describe("paylink activity rows", () => {
     expect(row.untilClaimable).toBe(1234)
 
     const [view] = buildActivityRows([row], emptyDirectory)
-    expect(view.counterparty).toBe("Sent via link")
+    expect(view.title).toBe("Sent via paylink")
     expect(view.amount).toBe("-$25.00")
   })
 
@@ -157,7 +157,7 @@ describe("paylink activity rows", () => {
     expect(create.paylink).toBeUndefined()
 
     const [view] = buildActivityRows([claim], emptyDirectory)
-    expect(view.counterparty).toBe("Received via link")
+    expect(view.title).toBe("Received via paylink")
     expect(view.amount).toBe("+$25.00")
   })
 

@@ -21,7 +21,7 @@ function makeInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
   return {
     recipientXmtpAddress: "0xrecipientxmtp",
     senderTag: "alice",
-    token: { address: "0xtoken", symbol: "BOLD", decimals: 6 },
+    token: { address: "0xtoken", symbol: "DAI", decimals: 6 },
     amountAtomic: "1000",
     networkId: NET_TEST,
     memo: "thx",
@@ -526,6 +526,5 @@ describe("OutgoingBroadcastQueue", () => {
       expect(seen).toHaveLength(1)
       expect(seen[0].txHash).toBe("0x" + "22".repeat(32))
     })
-
   })
 })

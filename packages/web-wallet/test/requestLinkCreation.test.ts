@@ -11,7 +11,7 @@ const input = {
   requesterAddress: `0x${"2c".repeat(32)}`,
   tokenAddress: TOKEN_ADDRESS,
   tokenDecimals: 18,
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   networkId: "0xrollup",
   baseUrl: "https://paylink.test.zk.money",
   amountInput: "25",

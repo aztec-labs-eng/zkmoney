@@ -11,7 +11,10 @@ const RESOLVED = {
 }
 
 function makeOpts(overrides: Partial<AutoRespondOptions> = {}) {
-  const transferToTag = vi.fn(async () => ({ txHash: "0x" + "00".repeat(31) + "aa", amountAtomic: 100n }))
+  const transferToTag = vi.fn(async () => ({
+    txHash: "0x" + "00".repeat(31) + "aa",
+    amountAtomic: 100n,
+  }))
   const applyStatus = vi.fn(async () => ({ updated: true }))
   const sendRequest = vi.fn(async () => "msg-1")
   const sendTransfer = vi.fn(async () => "msg-2")
@@ -23,7 +26,7 @@ function makeOpts(overrides: Partial<AutoRespondOptions> = {}) {
       transferToTag,
       getBalance: async () => 10_000n,
       tokenDecimals: 6,
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       defaultTokenAddress: "0x" + "0d".repeat(32),
     } as never,
     xmtp: { sendRequest, sendTransfer, canMessage } as never,
@@ -44,7 +47,7 @@ function request(amountAtomic: string): IncomingRequestInput {
     requesterTag: "alice",
     amountAtomic,
     tokenAddress: "0x" + "0d".repeat(32),
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     decimals: 6,
     networkId: "aztec-sandbox",
   } as IncomingRequestInput

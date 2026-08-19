@@ -45,6 +45,8 @@
         }
       }
     },
-    "patchedDependencies": {}
+    "patchedDependencies": {
+      "@aztec/aztec": "patches/@aztec__aztec.patch"
+    }
   }
 }

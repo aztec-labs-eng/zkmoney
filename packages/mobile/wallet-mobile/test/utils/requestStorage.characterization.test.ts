@@ -22,7 +22,7 @@ const base: PaymentRequest = {
   id: "req-1",
   contactTag: "Alice",
   amount: 10,
-  asset: "BOLD",
+  asset: "DAI",
   direction: "outgoing",
   status: "pending",
   createdAt: 1,
@@ -38,7 +38,7 @@ describe("requestStorage characterization", () => {
     expect(JSON.parse(raw!)).toEqual({ requests: [base] })
   })
 
-  it("migrates rows without `kind` to \"contact\" on read", async () => {
+  it('migrates rows without `kind` to "contact" on read', async () => {
     store.set(STORAGE_KEY, JSON.stringify({ requests: [base] }))
     const [row] = await RequestStorage.list()
     expect(row.kind).toBe("contact")

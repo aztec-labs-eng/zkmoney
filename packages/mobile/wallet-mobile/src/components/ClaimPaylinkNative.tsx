@@ -12,6 +12,7 @@ import {
   useAssetContext,
   useAztecContext,
   useOidcKeyRegistryContext,
+  selectWalletAsset,
 } from "@obsidion/front-core"
 import {
   assertJwtEmailMatchesCommitment,
@@ -108,7 +109,7 @@ export function ClaimPaylinkNative({
 
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
-  const { assets } = useAssetContext()
+  const { assets, activeTokenAddress } = useAssetContext()
   const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
   const { oidcKeyRegistryService } = useOidcKeyRegistryContext()
@@ -443,8 +444,8 @@ export function ClaimPaylinkNative({
 
   const formatAmount = useCallback(
     (amount: bigint): string => {
-      const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-      const decimals = boldAsset?.decimals ?? TOKEN_DECIMALS
+      const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+      const decimals = walletAsset?.decimals ?? TOKEN_DECIMALS
       const divisor = BigInt(10 ** decimals)
       const whole = amount / divisor
       const frac = amount % divisor
@@ -689,12 +690,7 @@ export function ClaimPaylinkNative({
 
       try {
         const callerAddress = obsidionAccount.getAddress().toString()
-        logger.log(
-          "[ClaimPaylink] executeZkClaim — provider:",
-          provider,
-          "jwt length:",
-          jwt.length,
-        )
+        logger.log("[ClaimPaylink] executeZkClaim — provider:", provider, "jwt length:", jwt.length)
 
         if (!zkProof) {
           if (!nonce) {

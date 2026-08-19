@@ -4,18 +4,18 @@ import type { PaymentRequest } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
-  ActivityListRow: ({
-    counterparty,
+  TransactionCard: ({
+    title,
     actions = [],
     onClick,
   }: {
-    counterparty: string
+    title: string
     actions?: { title: string; onClick?: () => void }[]
     onClick?: () => void
   }) => (
     <div>
       <button data-testid="activity-row" onClick={onClick}>
-        {counterparty}
+        {title}
       </button>
       {actions.map((action) => (
         <button key={action.title} onClick={action.onClick}>
@@ -49,7 +49,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { RequestLinkDetailModal } = await import("../src/features/requests/RequestLinkDetailModal")
-const { RequestRow } = await import("../src/ui/screens/useActivityEntries")
+const { RequestCard } = await import("../src/ui/screens/useActivityEntries")
 
 const FIELD_ID = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
@@ -60,7 +60,7 @@ const request: PaymentRequest = {
   id: FIELD_ID,
   contactTag: "",
   amount: 1250,
-  asset: "BOLD",
+  asset: "DAI",
   direction: "outgoing",
   status: "pending",
   createdAt: NOW,
@@ -193,7 +193,7 @@ describe("RequestLinkDetailModal", () => {
     const onCancel = vi.fn()
     await act(async () => {
       root.render(
-        <RequestRow
+        <RequestCard
           row={{
             id: request.id,
             kind: "outgoingLink",
@@ -205,6 +205,7 @@ describe("RequestLinkDetailModal", () => {
             direction: "in",
           }}
           reminded={false}
+          busy={false}
           onDecline={() => {}}
           onSend={() => {}}
           onCancel={onCancel}

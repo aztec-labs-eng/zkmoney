@@ -292,7 +292,7 @@ export const ContractServiceProvider = ({
           const address = AztecAddress.fromStringUnsafe(rawAddress)
           // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
           // active, getContractAddress returns the manifest l2Token for
-          // assertedToken/BOLD, which would flag a bogus "changed" against
+          // assertedToken, which would flag a bogus "changed" against
           // an unchanged registry on every launch.
           const currentAddress = await contractService.getRegistryContractAddress(contract)
           if (currentAddress && !currentAddress.equals(address)) {

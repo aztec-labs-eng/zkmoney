@@ -15,7 +15,6 @@
  * known-regression note.
  */
 
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -38,6 +37,8 @@ import {
   getSponsoredFeePaymentMethod,
   loadTeeSigner,
   type NetworkType,
+  AZTEC_NODE_API_KEY,
+  createNode,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -48,7 +49,7 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (BOLD) address resolved from the address registry. */
+  /** Default token (DAI) address resolved from the address registry. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
@@ -58,7 +59,7 @@ export interface AztecWallet {
   account: Awaited<ReturnType<ObsidionWalletBackend["createAdminAccount"]>>["account"]
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 BOLD). Returns the L2 tx hash and the parsed atomic
+   * (e.g. "10" for 10 DAI). Returns the L2 tx hash and the parsed atomic
    * amount. Under codec 2.0 the recipient discovers the on-chain
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.
@@ -144,7 +145,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   const { identity, nodeUrl, network, addressRegistryUrl } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
-  const aztecNode = createAztecNodeClient(nodeUrl)
+  const aztecNode = createNode(nodeUrl, AZTEC_NODE_API_KEY)
 
   // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
   // network rejects unproven txs. Matches `bridge-relayer` (createRelayerBackend.ts:79).
@@ -240,7 +241,8 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     }
     return {
       ownerAddressPreimage: account.getCompleteAddress(),
-      masterNullifierHidingKey: (await deriveKeys(identity.secretFr)).masterNullifierHidingSecretKey,
+      masterNullifierHidingKey: (await deriveKeys(identity.secretFr))
+        .masterNullifierHidingSecretKey,
     }
   }
 
@@ -354,4 +356,3 @@ export async function registerSenderThenVerify(
   })
   return result.ok
 }
-
