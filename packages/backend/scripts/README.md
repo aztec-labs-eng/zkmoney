@@ -72,6 +72,17 @@ contract's address and redeploys just it.
 | `publicChecks:class` / `publicChecks:instance` | Publish Aztec's canonical PublicChecks (needed for paylink claim)                     |
 | `fund:*`                                       | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)|
 
+On **mainnet** the run additionally resolves the L1 `OxideAccountFactory` before the graph: the
+recorded `l1Addresses.mainnet.factory` is authoritative (the run reuses it after proving the RPC's
+chain id and the address's code); when the key is cleanly missing AND `ALLOW_MAINNET_FACTORY_DEPLOY=1`
+is set, the run CREATE-deploys a fresh factory, records it, and stops **provision-only** — no L2
+work — so the address can propagate (SSM, commit, publish) before a configuring re-run binds it
+into ClaimFPC. Configuring runs also require `OXIDE_EXPECTED_GIT_SHA` (strict prod-schema manifest
+parity), `EXPECT_MAINNET_FACTORY` (must equal the recorded factory — the registry↔SSM agreement),
+and a landed `CLAIM_FPC_ADDRESS_PINS` mainnet entry. Pipeline-driven runs (`contracts-deploy.sh`
+supplies the envelope pair and reads the gate values from SSM) can only ever REUSE a recorded
+factory — they refuse the arming variable; provisioning is this CLI's job.
+
 ### Paylink recompilation (`pnpm recompile:paylinks`)
 
 Separate offline command — run it when the paylink Noir source or the zkJWT circuit changes:
@@ -120,6 +131,9 @@ output in CI.
 | `CLAIM_FPC_DOMAIN_OWNER_PUBKEY`| Domain-owner pubkey bound into the ClaimFPC config        | For testnet/mainnet (or via `ACCOUNT_SERVICE_URL`)   |
 | `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                                  | For mainnet (or `--nodeUrl`; no default)             |
 | `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                                      | For mainnet (or `--l1RpcUrl`; no default)            |
+| `OXIDE_EXPECTED_GIT_SHA`       | Same-sha parity on the oxide manifest read                | For mainnet                                          |
+| `EXPECT_MAINNET_FACTORY`       | The factory account-service uses (SSM copy)               | For mainnet configuring runs                         |
+| `ALLOW_MAINNET_FACTORY_DEPLOY` | Arms a fresh factory CREATE (provision-only run)          | Only to deliberately deploy a first mainnet factory  |
 | `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                                      | Optional (falls back to public Sepolia)              |
 | `GOOGLE_CLIENT_ID`             | Google OAuth client ID(s), comma-separated                | For oidcKeyRegistry                                  |
 | `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID(s) (sandbox override)              | Optional                                             |

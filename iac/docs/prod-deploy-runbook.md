@@ -103,8 +103,11 @@ existing). It:
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
   Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
   `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
-- leaves `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` to `.github/scripts/sync-oxide-pins.sh prod` (run it
-  once the oxide env manifest carries the mainnet stack);
+- leaves `OXIDE_ACCOUNT_REGISTRY` to `.github/scripts/sync-oxide-pins.sh prod` (run it once the
+  oxide env manifest carries the mainnet stack). `OXIDE_ACCOUNT_FACTORY` is **operator-seeded, never
+  oxide-synced** on prod — mainnet's manifest carries only a zero placeholder; the value is our
+  self-deployed factory from the registry `l1Addresses.mainnet.factory`
+  (`seed-secrets.sh prod --rotate account-service/OXIDE_ACCOUNT_FACTORY` to set or rotate it);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the
@@ -133,11 +136,14 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 ## Phase 5 — Deploy mainnet contracts + publish the address registry
 
 - **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
-  `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
-  `deploy-contracts-prod.yml` yet (only staging) — build it from `deploy-contracts-staging.yml`, or
-  run `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand
-  (the same full-graph deploy + registry upload the staging workflow runs). Services read the
-  registry via the `address_registry_url` output.
+  `addresses/latest.json` to the address-registry S3 bucket — a `deploy-new-version.yml` dispatch
+  (contracts enabled) once the prerequisites hold, or the direct CLI per `docs/deploy-runbook.md`.
+  Prerequisites either way: the ClaimFPC mainnet pin landed in `CLAIM_FPC_ADDRESS_PINS`, and
+  `deploy/OXIDE_EXPECTED_GIT_SHA` seeded (the wrapper reads it and the factory acknowledgement —
+  `account-service/OXIDE_ACCOUNT_FACTORY` — from SSM). A **first factory provision** is
+  direct-CLI-only (`ALLOW_MAINNET_FACTORY_DEPLOY=1`; pipeline-driven runs refuse the arm) and stops
+  before L2 work so the address can propagate. Services read the registry via the
+  `address_registry_url` output.
 
 ## Phase 6 — On-chain wiring (account-service)
 

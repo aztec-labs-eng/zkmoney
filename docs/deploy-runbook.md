@@ -4,45 +4,42 @@ title: Mainnet deploy runbook
 
 # Mainnet deploy runbook
 
-Three deploy jobs for the **mainnet** (chain 1) bring-up:
+Two deploy jobs for the **mainnet** (chain 1) bring-up, in three parts — the L1 factory (Part 2)
+is a phase of the Part 1 run, not a job of its own:
 
 1. **L2 Obsidion contracts** — the full Obsidion contract graph (the fee-payment contracts, the
    OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
 2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
-   account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
-   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float. Same
-   operator EOA.
+   account through, owned by the **same unified deployer**: the recorded
+   `l1Addresses.mainnet.factory` is authoritative and reused; only an explicitly armed run with a
+   cleanly missing key CREATE-deploys a fresh one (see [Part 2](#part-2--l1-oxideaccountfactory-provisioned-by-the-same-deployer)).
+   Sponsorship and bundling are Pimlico-hosted, so there is no paymaster to deploy or fund and no
+   bundler EOA to float. Same operator EOA.
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
-Parts 1 and 2 write their addresses into **one** file —
+Parts 1 and 2 are one deployer writing into **one** file —
 `packages/backend/address-registry/deployed-contracts.json` — so that handoff is the single file:
-run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
-Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
-prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
-operator-run path, where the funded key never leaves the operator's machine.)
+run the deploy, hand the file back, and we seed the addresses into SSM and roll the services. The
+on-chain deploy needs no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
+prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; the wrapper reads
+`OXIDE_EXPECTED_GIT_SHA` and the factory acknowledgement from SSM. Factory **provisioning** is
+direct-CLI-only — a pipeline-driven run refuses the arming variable, so CI can only ever reuse a
+recorded factory. This runbook documents the operator-run path, where the funded key never leaves
+the operator's machine.)
 
 ## Setup (from a fresh clone)
 
 **Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
-**Foundry** (`forge`). The last two are the non-obvious ones — building the vendored oxide
-contracts shells out to `yarn install` + `forge build`.
+**Foundry** (`forge`) — building the vendored oxide contracts shells out to `yarn install` +
+`forge build` — plus the Aztec toolchain pinned to the SDK version (the deploy **compiles Noir
+contracts**; a mismatched `aztec-nargo` / `bb` produces different bytecode and class-ids).
 
 ```sh
 git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main, promoted from next by release-prod.yml
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1-2 min cold)
-```
-
-That is the **whole** setup for Part 2 — the L1 ERC-4337 script pulls only viem +
-`@oxide/l1-contracts`, so it needs no Aztec toolchain and no SDK build.
-
-Part 1 (the L2 deploy) is heavier — it **compiles Noir contracts**, so it needs the Aztec
-toolchain pinned to the SDK version (`v5.2.0`); a mismatched `aztec-nargo` / `bb` produces
-different bytecode and class-ids.
-
-```sh
 aztec-up -v 5.2.0     # aztec-nargo + bb at v5.2.0 — MUST match the pinned @aztec/* SDK
 pnpm build-contracts  # compiles the Noir contracts, generates the TS artifacts
 pnpm build:backend    # builds the @obsidion/sdk chain (tsc; imports the generated artifacts)
@@ -54,11 +51,11 @@ on a fresh clone it fails until `pnpm build-contracts` has run. See
 
 ## What you provide vs. what we provide
 
-- **You (operator):** a funded EOA. Its L1 key pays gas for every deploy and funds the L2 admin's
-  fee-juice bridge. You become the on-chain owner of whatever you deploy.
-- **Us:** the L2 admin secret + OAuth config — handed to you out of band. You never hold our
-  runtime signing keys, and the ERC-4337 sponsorship credentials (the Pimlico API key + policy)
-  live on our side.
+- **You (operator):** a funded EOA. Its L1 key pays gas for every deploy (the L1 factory included)
+  and funds the L2 admin's fee-juice bridge. You become the on-chain owner of whatever you deploy.
+- **Us:** the L2 admin secret + OAuth config + the mainnet gate values (below) — handed to you out
+  of band. You never hold our runtime signing keys, and the ERC-4337 sponsorship credentials (the
+  Pimlico API key + policy) live on our side.
 
 ---
 
@@ -77,12 +74,17 @@ Set in the environment (we hand you the secret values):
 
 ```sh
 export ADMIN_SECRET_KEY=0x...         # L2 admin account secret (we provide)
-export L1_PRIVATE_KEY=0x...           # your funded EOA key — funds the fee-juice bridge
+export L1_PRIVATE_KEY=0x...           # your funded EOA key — factory deploys + fee-juice bridge
 export GOOGLE_CLIENT_ID=...           # for the OIDC key registry (we provide)
 export FPC_PASSWORD=...               # PasswordFPC password (we provide)
 export CLAIM_FPC_PASSWORD=...         # ClaimFPC configure password (we provide)
+export CLAIM_FPC_DOMAIN_OWNER_PUBKEY=0x04...  # uncompressed domain-owner pubkey ClaimFPC binds (we
+                                      # provide; or set ACCOUNT_SERVICE_URL and the run reads
+                                      # /domain/info instead — raw private keys are sandbox-only)
 export OXIDE_MANIFEST_URL=...         # oxide's mainnet manifest URL (we provide)
 export OXIDE_VERSION=...              # the oxide stack key in that manifest (we provide)
+export OXIDE_EXPECTED_GIT_SHA=...     # oxide's live prod cut — the manifest read must match it
+export EXPECT_MAINNET_FACTORY=0x...   # the factory account-service uses (SSM OXIDE_ACCOUNT_FACTORY; we provide)
 ```
 
 > **`CLAIM_FPC_PASSWORD` is the staging tier's value, on purpose.** The ClaimFPC address preimage
@@ -91,6 +93,12 @@ export OXIDE_VERSION=...              # the oxide stack key in that manifest (we
 > (`CLAIM_FPC_ADDRESS_PINS` in `@obsidion/core/constants`), so oxide's skim pool targets ONE
 > address on both networks. A different password moves the counterfactual and the pin guard
 > refuses to deploy.
+
+`EXPECT_MAINNET_FACTORY` is the registry↔SSM pre-flight made executable: the deploy binds
+ClaimFPC's immutable config to the registry-recorded factory and refuses to proceed unless the
+value you paste (what account-service actually deploys through) equals it — a divergence stops the
+run instead of being burned into ClaimFPC. The run also proves the L1 RPC's live chain id and
+requires the recorded factory (and its `implementation()`) to carry code.
 
 The admin account is an initializerless Schnorr account — no deploy tx; its address derives from
 `ADMIN_SECRET_KEY` (salt 0, message-signing key).
@@ -102,7 +110,8 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 
 ### 1.2 Preview (no transactions)
 
-`--dryRun` prints the resolved network / version / URLs and exits before any node call or deploy:
+`--dryRun` prints the resolved network / version / URLs (and whether a fresh factory deploy is
+armed) and exits before any node call or deploy:
 
 ```sh
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
@@ -113,11 +122,12 @@ today, so the deploy fills them fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
-The run always walks the whole contract graph — `sponsorFPC`, the App-Attest `obsidionFPC` (the
-runtime fee payer), `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
-current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
-`PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
-and no force flag — the on-chain inventory decides what actually deploys:
+The run resolves the L1 factory first (Part 2), then walks the whole contract graph —
+`sponsorFPC`, the App-Attest `obsidionFPC` (the runtime fee payer), `passwordFPC`, the
+`oidcKeyRegistry` (seeded with the allowed `aud`s and the current Google/Apple JWK sets),
+`claimFpc` plus its one-shot configure, the canonical `PublicChecks` class + instance, and the
+fee-juice funding steps. There is no per-contract scoping and no force flag — the on-chain
+inventory decides what actually deploys:
 
 ```sh
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
@@ -142,42 +152,34 @@ those endpoints.
 > **Fail-loud:** neither the Aztec node URL nor the L1 RPC URL has a mainnet default, so the run
 > refuses to start without `--nodeUrl` (or `NODE_URL_MAINNET`) and without `--l1RpcUrl` (or
 > `L1_RPC_URL_MAINNET`). Mainnet also bakes no oxide profile, so `OXIDE_MANIFEST_URL` +
-> `OXIDE_VERSION` are required. Pass oxide's mainnet node and your mainnet L1 RPC.
+> `OXIDE_VERSION` are required — and the manifest read enforces `OXIDE_EXPECTED_GIT_SHA` same-sha
+> parity. Pass oxide's mainnet node and your mainnet L1 RPC.
 
 ---
 
-## Part 2 — L1 `OxideAccountFactory` (`deploy-and-fund.local --factory-only`)
+## Part 2 — L1 `OxideAccountFactory` (provisioned by the same deployer)
 
-Run from `packages/backend/account-service`. Sponsorship and bundling are Pimlico-hosted, so the
-factory is the only L1 contract the operator deploys — no paymaster, no funding, no bundler EOA.
-(The script's other modes — the default paymaster deploy+fund, `--fund-only`, `--verify` — serve
-the self-mode dev stack on anvil/sandbox and are not part of the mainnet bring-up.)
+There is no separate factory job: `l1Addresses.mainnet.factory` in `deployed-contracts.json` is
+authoritative, and the Part 1 run resolves it before any L2 work. A recorded value is reused —
+never replaced; replacement starts with removing the key by hand — and the steady state is exactly
+that reuse. (`account-service/scripts/deploy-and-fund.local.ts` remains the testnet/dev L1 stack
+tool; its deploy modes refuse chain-id 1.)
 
-### 2.1 Configure
+Only when the key is **cleanly missing** AND you export `ALLOW_MAINNET_FACTORY_DEPLOY=1` does the
+run CREATE-deploy a fresh factory — and such a run is **provision-only**: it records the address,
+prints this checklist, and stops before any L2 work. Complete the checklist, then re-run Part 1
+(it will reuse the recorded factory):
 
-In `account-service/.env` (the private key stays local, never shared):
+1. Seed account-service SSM:
+   `iac/scripts/seed-secrets.sh prod --rotate account-service/OXIDE_ACCOUNT_FACTORY`
+2. Commit `packages/backend/address-registry/deployed-contracts.json` (stage that path explicitly)
+3. Publish the served address registry (S3 `addresses/<slot>.json` + the `latest.json` flip)
+4. Update every extant S3 slot object — each carries the whole top-level `l1Addresses` block, so a
+   stale one restored by a later CI run would resurrect the old value
 
-```sh
-OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>
-OXIDE_ACCOUNT_CHAIN_ID=1
-OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # same EOA as Part 1 — or omit and export L1_PRIVATE_KEY
-```
-
-### 2.2 Preview (no transactions)
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only
-```
-
-Prints your deployer address and the predicted factory address.
-
-### 2.3 Deploy
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
-```
-
-Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contracts.json`.
+An unarmed run that finds the key missing aborts instead: a missing key usually means a lost
+registry file — restore the value from SSM or the published registry; deploying a replacement is
+never the recovery.
 
 ---
 
@@ -306,7 +308,7 @@ this hosting.
 
 The deployer EOA must hold:
 
-- **deploy gas** — ETH for the deploy txs,
+- **deploy gas** — ETH for the deploy txs (the L1 factory included, when a provision run arms it),
 - **L2 fee-juice** (Part 1) — your L1 account's fee-juice-asset balance (not ETH); bridged to the
   admin so it pays for its own deploys. It is not minted — hold it beforehand.
 
@@ -316,8 +318,8 @@ on-chain float or deposit is funded here.
 ## Hand off
 
 Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM and roll
-the services.
+the L1 factory (`l1Addresses.mainnet.factory`) — it's the whole handoff. We seed the addresses
+into SSM and roll the services.
 
 ---
 

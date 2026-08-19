@@ -61,10 +61,13 @@ and the operator-side deploys remain.
   gate does NOT require those three. It DOES require every other field present and **non-zero**, so
   a broken/partial manifest fails closed at boot rather than mid-flow. `resolverProofVerifier` is
   parsed but has no live consumer.
-- **OxideAccountFactory** — deployed by the operator runbook (#629), NOT oxide-supplied. Its address
-  is published into the registry `l1Addresses.mainnet.factory`; onboarding reads it from there and
-  every deploying op's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
-  OxidePaymaster on mainnet).
+- **OxideAccountFactory** — ours, NOT oxide-supplied. The mainnet contracts deploy resolves it from
+  the registry `l1Addresses.mainnet.factory` (or, explicitly armed, CREATE-deploys one as a
+  provision-only run — `docs/deploy-runbook.md`); onboarding reads the same slot and every
+  deploying op's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
+  OxidePaymaster on mainnet). The prod SSM copy (`account-service/OXIDE_ACCOUNT_FACTORY`) is
+  operator-seeded from that slot, never oxide-synced, and the deploy's `EXPECT_MAINNET_FACTORY`
+  gate asserts the two agree before ClaimFPC binds the factory.
 - **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
   fails closed on more than one resolver candidate (anti-squatter). If oxide designates a canonical
   mainnet resolver owner, provide it and thread it through the mainnet resolver-selection policy.
