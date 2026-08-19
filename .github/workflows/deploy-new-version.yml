@@ -28,6 +28,11 @@ on:
         required: false
         type: boolean
         default: false
+      deploy_web:
+        description: "Also build + publish the web wallet to the tier CDN"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   id-token: write
@@ -114,6 +119,34 @@ jobs:
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
+      # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
+      # environment-scoped (staging / production hold different values). The Predicate API key is
+      # NOT baked — the CDN's /svc proxy injects it from SSM; /svc/analytics is the same-origin
+      # zkmoney-api path the CDN serves.
+      - name: Build front-core
+        if: inputs.deploy_web
+        run: pnpm --filter @obsidion/front-core build
+
+      - name: Build web wallet
+        if: inputs.deploy_web
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_ZKMONEY_API_URL: /svc/analytics
+          VITE_APP_VERSION: ${{ github.sha }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
+          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
+          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+        run: pnpm --filter @obsidion/web-wallet build
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
@@ -137,4 +170,5 @@ jobs:
           args=(all deploy --target "${{ inputs.target }}" --promote)
           [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
           [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
+          [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
           scripts/deployctl "${args[@]}"

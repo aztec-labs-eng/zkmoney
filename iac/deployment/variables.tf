@@ -91,6 +91,12 @@ variable "paylink_store_lambda_zip_path" {
   default     = "../scripts/lambda-stub.zip"
 }
 
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Same stub semantics — deployctl web deploy rolls the real code."
+  type        = string
+  default     = "../scripts/lambda-stub.zip"
+}
+
 # ─── Config service ──────────────────────────────────────────────────────────
 
 variable "config_service_bucket_name" {

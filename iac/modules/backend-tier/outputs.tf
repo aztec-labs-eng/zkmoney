@@ -143,6 +143,31 @@ output "config_service_profiles_base_url" {
   value       = one(module.config_service[*].profiles_base_url)
 }
 
+output "web_wallet_bucket" {
+  description = "Web-wallet S3 bucket — deployctl web deploy syncs the built bundle here."
+  value       = one(module.web_wallet[*].bucket_id)
+}
+
+output "web_wallet_distribution_id" {
+  description = "Web-wallet CloudFront distribution ID — the publish script invalidates here."
+  value       = one(module.web_wallet[*].distribution_id)
+}
+
+output "web_wallet_proxy_function" {
+  description = "svc-proxy Lambda name — the publish script's update-function-code target."
+  value       = one(module.web_wallet[*].proxy_function_name)
+}
+
+output "web_wallet_domain" {
+  description = "Web-wallet CloudFront domain (pre-DNS verification host)."
+  value       = one(module.web_wallet[*].distribution_domain)
+}
+
+output "web_wallet_auth_kvs_arn" {
+  description = "KeyValueStore ARN holding the basic-auth credential (operator-written, never in tfstate)."
+  value       = one(module.web_wallet[*].auth_kvs_arn)
+}
+
 output "account_service_url" {
   description = "Stable account-service DNS, not the CloudFront domain."
   value       = "https://${local.account_service_host}"

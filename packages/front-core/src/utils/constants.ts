@@ -2,8 +2,6 @@ import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidi
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { daiLogo, unknownLogo, walletLogo } from "src/assets"
 
-export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
-
 // Transaction Toast Constants
 export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
 export const AUTO_CLOSE_TIME = 15000 // 15 seconds
