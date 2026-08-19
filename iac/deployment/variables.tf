@@ -74,7 +74,7 @@ variable "account_service_enabled_services" {
 variable "account_service_x_redirect_uri" {
   description = "Where X returns the user after consent: the wallet origin's /auth/x/callback. Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set — prod (ens_domain null) ignores it."
   type        = string
-  default     = "https://zkmoney-web-wallet.vercel.app/auth/x/callback"
+  default     = "https://wallet.staging.zk.money/auth/x/callback"
 }
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────
