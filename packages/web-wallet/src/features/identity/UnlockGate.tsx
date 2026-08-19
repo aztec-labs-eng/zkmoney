@@ -2,6 +2,7 @@ import { type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { useAccountContext } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { isDemoMode } from "../../dev/demoFlag"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useAsyncAction } from "../../ui/hooks"
 import { BootSplash } from "../../ui/PxeBoot"
@@ -17,7 +18,8 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const { obsidionAccount, accountExists, unlockError, retryUnlock } = useAccountContext()
   const { busy, run } = useAsyncAction()
 
-  if (obsidionAccount) return <>{children}</>
+  // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
+  if (obsidionAccount || isDemoMode()) return <>{children}</>
   if (accountExists === false) return <Navigate to="/enter" replace />
   // Storage probe / auto-restore still in flight — front-core's mount effect
   // sets either obsidionAccount or unlockError when it lands.

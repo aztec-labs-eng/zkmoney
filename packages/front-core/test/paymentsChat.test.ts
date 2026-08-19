@@ -414,15 +414,57 @@ describe("buildChatMessages", () => {
       }),
       expect.objectContaining({
         id: "0x00000000000000000000000000000000000000a2",
+        amount: "$10.00",
         role: "received-pending",
         timeLabel: "Needs recovery",
       }),
       expect.objectContaining({
         id: "0x00000000000000000000000000000000000000a3",
-        role: "received-confirmed",
+        role: "received-cancelled",
         timeLabel: "Recovered",
       }),
     ])
+  })
+
+  it("shows a recovered SIPA deposit as an unsigned gross amount, never a credit", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({ phase: "recovered", amount: "100", fee: "250000000000000000" }),
+        ],
+      },
+    })
+    expect(result).toEqual([
+      expect.objectContaining({ amount: "$100.00", role: "received-cancelled" }),
+    ])
+  })
+
+  it("shows an over-cap recoverable deposit as an unsigned gross amount, still pending", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({ phase: "recoverable", amount: "5000", fee: "250000000000000000" }),
+        ],
+      },
+    })
+    expect(result).toEqual([
+      expect.objectContaining({
+        amount: "$5000.00",
+        role: "received-pending",
+        timeLabel: "Needs recovery",
+      }),
+    ])
+  })
+
+  it("shows a sub-fee recoverable deposit as its gross, not a +$0 credit", () => {
+    const result = buildChatMessages(l1Wallet, {
+      bridge: {
+        sipaDeposits: [
+          sipaDeposit({ phase: "recoverable", amount: "0.1", fee: "250000000000000000" }),
+        ],
+      },
+    })
+    expect(result).toEqual([expect.objectContaining({ amount: "$0.10", role: "received-pending" })])
   })
 
   it("shows the net (gross - fee) for a SIPA deposit with a persisted fee", () => {

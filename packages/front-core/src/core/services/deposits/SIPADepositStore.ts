@@ -93,7 +93,9 @@ export interface SIPADepositRecord {
   /** ms epoch of the last `Sweep` scan — the slow lane's cadence check. */
   lastScanAt?: number
   /**
-   * On-chain funding attribution, read from the token's `Transfer(to = sipa)`
+   * On-chain funding attribution, read from the token's `Transfer(to = sipa)`. The self-initiated
+   * flow also stamps `fundingTxHash` from its own receipt, which lands first; the sender address is
+   * only ever the log's.
    */
   fundingTxHash?: Hash
   fundingFromAddress?: Address
