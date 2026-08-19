@@ -70,7 +70,7 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /Let's go!/ }).click()
-  await expect(page.getByTestId("wallet-card")).toBeVisible({ timeout: flowTimeout })
+  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )

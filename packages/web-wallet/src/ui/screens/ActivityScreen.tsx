@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { useNavigate } from "react-router-dom"
 import { Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { ActivityListSkeleton } from "../Skeletons"
 import { groupByDay } from "./activityGroups"
+import { HomeScreen } from "./HomeScreen"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 type Tab = "transactions" | "pending"
@@ -44,9 +45,7 @@ function GroupedList({ entries }: { entries: ActivityEntry[] }): ReactNode {
 export function ActivityScreen() {
   const navigate = useNavigate()
   const { entries, hydrated, loadFailed, retry, detailModals } = useActivityEntries()
-  // Home's "View all" lands on the matching tab: ?tab=pending opens Pending, else Transactions.
-  const [params] = useSearchParams()
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "pending" ? "pending" : "transactions")
+  const [tab, setTab] = useState<Tab>("transactions")
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
 
@@ -85,6 +84,7 @@ export function ActivityScreen() {
 
   return (
     <>
+      <HomeScreen />
       <div className="ww-modal-overlay" onClick={close}>
         <div
           className="ww-modal ww-activity-modal"

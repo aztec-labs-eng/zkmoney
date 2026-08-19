@@ -54,7 +54,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // in-browser). This is the account's FIRST tx, so the deferred ClaimFPC
   // subscribe (+ account setup) is BATCHED into this very tx via
   // subscribe_with_name_claim — asserted below by the consumed record.
-  await page.getByTestId("rail-paylink-promo").click()
+  await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount (zkUSD)").fill("5")
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByText("Free — sponsored")).toBeVisible()
@@ -85,7 +85,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // recipient email's hash + the zkJWT vkey + the OidcKeyRegistry; web is
   // create-only, so the link view must show the lock and offer NO claim CTA.
   await page.getByRole("button", { name: "Go to wallet" }).click()
-  await page.getByTestId("rail-paylink-promo").click()
+  await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount (zkUSD)").fill("3")
   await page.getByRole("switch").click()
   await page.getByPlaceholder("recipient@example.com").fill("friend@example.com")
@@ -105,9 +105,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
   // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
-  await expect(
-    page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" }),
-  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" })).toBeVisible()
 
   // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
   // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). The window is defined in CHAIN time and the
