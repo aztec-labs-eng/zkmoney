@@ -220,10 +220,12 @@ test("home shell: nav, top bar, wallet card, rail, share @tag", async ({ context
   await expect(activityDialog).toHaveCount(0)
 
   // ── Logout: destructive confirm, then back to /claim.
+  // Scoped to the dialog — the populated card list carries its own Cancel action.
+  const confirm = page.getByRole("alertdialog", { name: "Log out" })
   await page.getByTestId("left-nav").getByRole("button", { name: "Logout" }).click()
-  await expect(page.getByRole("alertdialog", { name: "Log out" })).toBeVisible()
-  await page.getByRole("button", { name: "Cancel" }).click()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole("button", { name: "Cancel" }).click()
   await page.getByTestId("left-nav").getByRole("button", { name: "Logout" }).click()
-  await page.getByRole("button", { name: "Log out" }).click()
+  await confirm.getByRole("button", { name: "Log out" }).click()
   await expect(page).toHaveURL(/\/claim$/)
 })
