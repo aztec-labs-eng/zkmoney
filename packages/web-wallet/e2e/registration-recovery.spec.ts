@@ -56,14 +56,17 @@ test("registration checkpoints: a fault at every phase boundary still converges"
 
   await page.goto(`/claim/${handle}`)
   await page.getByRole("button", { name: "No thanks" }).click()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
-  await page.getByRole("button", { name: /Sign up with/ }).click()
-  await expect(page.getByText(`Secure @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real passkey ceremony + PXE boot; the claim then fails against the blocked route.
-  await page.getByRole("button", { name: "Create passkey" }).click()
-  await expect.poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT }).toBe(
-    "claiming",
-  )
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole("button", { name: /Unlock access/ }).click()
+  await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
+  // Real passkey ceremony + PXE boot, then the claim modal.
+  await page.getByRole("button", { name: "Create account" }).click()
+  await expect(page.getByText("You're almost in")).toBeVisible({ timeout: FLOW_TIMEOUT })
+  // The claim fails against the blocked route, but the durable record is stamped first.
+  await page.getByRole("button", { name: "Claim @tag" }).click()
+  await expect
+    .poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT })
+    .toBe("claiming")
   const cp1 = (await pendingRecord(page))!
   expect(cp1.tag).toBe(handle)
   expect(cp1.attempt).toBeUndefined()
