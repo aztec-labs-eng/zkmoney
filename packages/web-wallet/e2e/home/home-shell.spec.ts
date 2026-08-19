@@ -59,8 +59,9 @@ test("home shell: nav, top bar, wallet card, rail, share @tag", async ({ context
   // ── Wallet card, empty state: zero balance and no transactions.
   await expect(page.getByTestId("wallet-empty")).toBeVisible()
   const empty = page.getByTestId("wallet-empty")
+  // Scoped to the chips — the empty-state art also shows a bare "DAI" coin.
   for (const chip of ["DAI", "Ethereum ERC20", "Deposit", "Free"]) {
-    await expect(empty.getByText(chip, { exact: true })).toBeVisible()
+    await expect(empty.locator(".wws-chip").getByText(chip, { exact: true })).toBeVisible()
   }
   await expect(empty.getByRole("button", { name: "Deposit funds" })).toBeVisible()
 
