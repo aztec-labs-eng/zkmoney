@@ -237,58 +237,56 @@ stay deployable.
 - **`deploy-contracts-staging.yml`** — deploy contracts + publish the
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
 - **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
-  `check`/`plan`/`apply` for the `iac/accounts/*` roots and the joint `iac/deployment`
-  root (one flagged root, both tiers), replacing the four
-  `upgrade-{staging,prod}-{core,app}-infra.yml` workflows, which shared one job body and differed
-  only in root, role, environment, and which triggers reached which job. Those differences are now
-  explicit. The split is on the credential boundary, not plan-vs-apply: `ci-infra.yml` is a
-  `workflow_call` callee of `ci.yml` holding `check` + `plan`, `deploy-infra.yml` is
-  push/dispatch-only and holds `apply` — so a PR never lists an apply job it could not run.
-  `ci-infra.yml` is one ungated `check` — `fmt -check -recursive` over the whole tree, then
-  validate each root — plus a plan job per staging-credentialed target (accounts/nonprod, and
-  the joint root as staging). `deploy-infra.yml` is one apply job per root+environment. There
-  is no root table: the plan and apply jobs pass `${{ github.job }}` to their script and
-  `tf-root.sh` derives the root — and, for the joint root, the `-var environment` flag — from
-  the job id, so a job cannot act on another's.
-  Apply jobs carry their environment and role literally. `detect-domains.mjs` computes the flags for
-  both events — `ci.yml` for the PR, `deploy-infra.yml`'s own `detect` for the push. Deliberately outside the whole tag/promotion model — none of this infra ships with
-  an app release, so nothing here waits on an `rc*`/`v*` cut.
-  - `check` — `fmt -check -recursive` over all of `iac/`, then `init -backend=false` + validate
-    across the three roots in parallel. No AWS credentials, no OIDC, no environment, and no
-    flag; the only job that runs with nothing in the loop.
-  - `plan` — the two staging roots only, assuming `github-actions-infra-staging-plan` (read-only)
+  `check`/`plan`/`apply` for the joint `iac/deployment` root (one flagged root, both tiers). The
+  `iac/accounts/*` roots are applied from a workstation and are absent from both workflows and from
+  `detect-domains.mjs`. `ci-accounts-guard.yml` covers them: one credential-free job off its own
+  `paths` trigger that fmt/validates both roots and warns that CI will not apply them, deliberately
+  not a required check. The split is on the credential boundary, not
+  plan-vs-apply: `ci-infra.yml` is a `workflow_call` callee of `ci.yml` holding `check` + `plan`,
+  `deploy-infra.yml` is push/dispatch-only and holds `apply` — so a PR never lists an apply job it
+  could not run. Every job invokes `scripts/deployctl infra plan|deploy --target staging|prod`,
+  which passes the tier to `tf-plan.sh` / `tf-apply.sh`; both hard-code `iac/deployment` and derive
+  the backend config and `-var environment` from it, so the tier is the only variable in the path.
+  Apply jobs carry their environment and role literally. `detect-domains.mjs` carries one `iac`
+  flag, and neither `ci-infra.yml` job takes an input; on a push the workflow's own `paths` filter
+  says the root changed, so there is no detect job. Deliberately
+  outside the whole tag/promotion model — none of this infra ships with an app release, so nothing
+  here waits on an `rc*`/`v*` cut.
+  - `check` — `fmt -check -recursive iac/deployment iac/modules`, then `init -backend=false` +
+    validate on the one root. No AWS credentials, no OIDC, no environment; the only job here that
+    runs with nothing in the loop.
+  - `plan` — the joint root as staging, assuming `github-actions-plan-staging` (read-only)
     via plain `pull_request`. No environment gate: that role's trust accepts subject
     `repo:<repo>:pull_request`, which an `environment:` would replace and break. CODEOWNERS
     approval on `/iac/` is the human gate for merging; plan itself mutates nothing.
-  - `apply` — each job names its `environment:` literally (`staging` for the staging pair,
-    `infra-core` for accounts/prod, `production` for prod/app) and its tier's read-write role. The staging pair
-    and accounts/prod fire on a merge to `next` or a dispatch; prod/app is dispatch-only and verifies
-    the dispatched ref is `main`'s current HEAD via the GitHub API first, so it can't become a side
-    door around the fast-forward-only promotion invariant above. A `plan_only` input previews
-    without applying, under the same environment gate either way. Concurrency is per-root, so a
-    staging apply never queues behind a prod one.
+  - `apply` — each job names its `environment:` literally (`staging`, `production`) and its tier's
+    read-write role. Staging fires on a merge to `next` or a dispatch; prod is dispatch-only and
+    verifies the dispatched ref is `main`'s current HEAD via the GitHub API first, so it can't
+    become a side door around the fast-forward-only promotion invariant above. A `plan_only` input
+    previews without applying, under the same environment gate either way. Concurrency is per-tier,
+    so a staging apply never queues behind a prod one.
 
-  **Prod roots never plan on a PR.** `github-actions-infra-core-plan`'s trust accepts
-  `environment:infra-core` only, so an accounts/prod plan job could not run without a reviewer releasing
-  the token — which would put a human in the merge path of any required status check. Prod reaches
-  AWS solely via push/dispatch behind its environments, and `apply` re-plans before applying
-  regardless. The `core-infra` label went with it (no PR-triggered prod plan is left for it to
-  gate), as did accounts/prod's `pull_request_target` fork path, which is unreachable while forking is
-  off on the repo and org-wide — restore it from git history before re-enabling forks. The accepted
-  cost is that a broken prod plan surfaces at dispatch rather than at review; the real fix is prod
-  and staging sharing parameterised roots so a staging plan proves the prod shape.
+  **Prod never plans on a PR.** Prod reaches AWS solely via push/dispatch behind its environments,
+  and `apply` re-plans before applying regardless. The `core-infra` label went with it, as did
+  accounts/prod's `pull_request_target` fork path, which is unreachable while forking is off on the
+  repo and org-wide — restore it from git history before re-enabling forks. The accepted cost is
+  that a broken prod plan surfaces at dispatch rather than at review; what limits it is that prod
+  and staging share the one parameterised root, so a staging plan proves the shared shape and only
+  prod's ternary branches go uncovered.
 
-  Staging's two roles are defined once, in `accounts/nonprod/oidc.tf`, and shared by both staging
-  roots — a resource's ARN doesn't depend on which root's `*.tf` declared it, so one policy scoped
-  by AWS service family + `local.name_prefix` covers both without per-root roles. The apply role is
-  deliberately broader than accounts/prod's — wildcarded per service family, ARN/prefix-scoped wherever
-  `local.name_prefix` makes that mechanical, plus two statements (address-registry CloudFront
-  invalidation, the WAF ACL) widened to `Resource "*"` rather than referencing `app`'s live module
-  outputs from `core` — since CODEOWNERS + the branch policy + the OIDC trust (`environment:staging`
-  only) already gate the merge before it runs.
+  **Three roles, split on whether a pull request can assume them.**
+  `github-actions-admin-staging` (nonprod, `AdministratorAccess` + a no-op boundary, trust
+  `environment:staging`) covers every credentialed staging job — infra apply, backend deploy,
+  contracts deploy, config-profile publish, `add_aud`. `github-actions-admin-prod` (prod, same
+  shape, trust `environment:production`) covers both prod jobs. `github-actions-plan-staging`
+  (nonprod, 19 enumerated read statements, trust `pull_request`) is the only least-privilege one,
+  and the only one a PR can assume. Prod has no plan role: a human releases every prod token, so a
+  preview runs under the admin role behind the same gate. What contains the admin roles is the
+  GitHub environment — `staging`'s deployment branch policy, `production`'s required reviewers.
+
 - CODEOWNERS (`.github/CODEOWNERS`, `/iac/` scope) requires one of a fixed reviewer set to approve
-  every `iac/**` PR before it can merge to `next` — the human gate that lets staging's apply role
-  stay broader without chasing core's enumerated least-privilege.
+  every `iac/**` PR before it can merge to `next` — one half of what lets the staging admin role be
+  administrative; the `staging` environment's deployment branch policy is the other.
 - Both backend workflows share ~90% of their logic. The planned cleanup is to
   extract a reusable `deploy-backend.yml` (`on: workflow_call`) and reduce
   staging + prod to thin callers that differ only in inputs (tier, environment,
