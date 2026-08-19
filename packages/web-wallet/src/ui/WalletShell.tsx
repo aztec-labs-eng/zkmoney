@@ -160,8 +160,9 @@ export function WalletShellLayout() {
     </div>
   )
 
-  const accountBlock = (
-    <div className="wws-account" data-testid="topbar-account">
+  // Rendered in both headers (desktop + mobile) — distinct testids keep locators unambiguous.
+  const accountBlock = (testid: string) => (
+    <div className="wws-account" data-testid={testid}>
       <GradientInitialAvatar name={handle || "?"} size={34} ringed />
       <div className="wws-account__meta">
         <GradientText gradient="brand" size={13} weight={700}>
@@ -222,12 +223,12 @@ export function WalletShellLayout() {
           <div className="wws-topbar__right">
             {bellButton}
             {qrButton("topbar-qr")}
-            {accountBlock}
+            {accountBlock("topbar-account")}
           </div>
         </header>
 
         <header className="wws-topbar wws-topbar--mobile wws-mobile-only">
-          {accountBlock}
+          {accountBlock("topbar-account-mobile")}
           <div className="wws-topbar__right">
             {/* State-dependent action icon per the mobile frames: tag QR while empty, bell once populated. */}
             {populated ? bellButton : qrButton("topbar-qr-mobile")}

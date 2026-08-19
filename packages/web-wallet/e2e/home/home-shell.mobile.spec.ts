@@ -38,7 +38,7 @@ test("mobile shell: single column, drawer, share @tag, scanner states", async ({
   await expect(page.getByTestId("rail-paylink-promo")).toBeHidden()
 
   // ── Top bar: account block left; menu + the empty-state action icon (tag QR) right.
-  const account = page.getByTestId("topbar-account")
+  const account = page.getByTestId("topbar-account-mobile")
   await expect(account.getByText(`@${handle}`)).toBeVisible()
   await expect(account.getByText(".zk.money")).toBeVisible()
   await expect(page.getByTestId("topbar-menu")).toBeVisible()

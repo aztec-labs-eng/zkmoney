@@ -163,7 +163,7 @@ test("home shell: nav, top bar, wallet card, rail, share @tag", async ({ context
   // resolves the tag via the Registry and lands on the send flow).
   await page.goto(`/payme/${handle}`)
   // A full navigation drops the in-memory MSK — the unlock gate re-asserts via the virtual passkey.
-  await page.getByRole("button", { name: "Sign in with passkey" }).click({ timeout: 360_000 })
+  await page.getByRole("button", { name: "Unlock with passkey" }).click({ timeout: 360_000 })
   await expect(page).toHaveURL(new RegExp(`/contacts/${handle}/send$`), { timeout: 120_000 })
   await expect(page.getByText(`Send — @${handle}`)).toBeVisible()
   await closeScreenModal(page)
