@@ -74,7 +74,7 @@ module "backend_tier" {
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
-  enable_web_wallet = false
+  enable_web_wallet = true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
