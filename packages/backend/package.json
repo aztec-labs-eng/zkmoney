@@ -31,6 +31,7 @@
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.620.0",
     "@aws-sdk/client-ssm": "^3.620.0",
     "@aztec/accounts": "v5.2.0",
     "@aztec/aztec": "v5.2.0",

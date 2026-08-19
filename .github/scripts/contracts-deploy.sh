@@ -49,11 +49,17 @@ export AWS_REGION
     address-registry/bucket address-registry/distribution-id
 )
 
+# KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
+# live signing key (GetPublicKey) instead of a seeded pin. NONE on raw-key tiers.
+DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
+[ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ] ||
+  export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${DOMAIN_OWNER_KMS_KEY_ARN}"
+
 # Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
 SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
-# file that is parsed (not sourced) and deleted. Values are never echoed. The CLAIM_FPC_* pair is
+# file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
 # required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
 # is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
@@ -65,7 +71,6 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403

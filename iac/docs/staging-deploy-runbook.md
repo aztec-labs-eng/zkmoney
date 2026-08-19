@@ -133,8 +133,9 @@ The workflow installs Aztec + Foundry, compiles Noir, builds the SDK + vendored
 oxide L1 artifacts, then runs `scripts/deployctl contracts deploy --target
 staging [--slot <version>] [--dry-run]` — the same command a workstation runs.
 That one call loads the deploy secrets from SSM (the
-`/obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY` and `CLAIM_FPC_PASSWORD`
-params are required on every deploy — the graph always includes ClaimFPC),
+`/obsidion/staging/deploy/CLAIM_FPC_PASSWORD` param is required on every deploy —
+the graph always includes ClaimFPC; the domain-owner pubkey is fetched from the
+KMS key named by the `services/account-service/domain-owner-key-arn` fact),
 restores the slot object and bridge-claim resume state from the registry bucket,
 deploys, then uploads `addresses/<version>.json` + `addresses/latest.json` back
 to it. The deployer pays L1 gas from
@@ -276,11 +277,12 @@ are created — the operator signers come in as raw secrets in AS-3.
 
 ### AS-3 — Seed the OXIDE_ACCOUNT_* secrets IMMEDIATELY (unblocks the whole tier)
 
-The apply created seven `/obsidion/staging/account-service/*` `REPLACE` shells —
-the four L1-wiring values plus the three raw operator keys. **Until they're
-seeded, `validate-secrets.sh` fails the `build-images` gate for _every_
-staging deploy**, not just account-service — so seed them in the same window.
-The three `*_PRIVATE_KEY` values are secrets: read them from the staging key
+The apply created `/obsidion/staging/account-service/*` `REPLACE` shells —
+the L1-wiring values plus the Pimlico credentials. The domainOwner needs no
+seeding: it signs from the tier's KMS key (the apply created it; wire-up is
+Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
+`build-images` gate for _every_ staging deploy**, not just account-service —
+so seed them in the same window. Read secret values from the staging key
 store into the shell, never paste them inline or into a shared log.
 
 ```sh
@@ -294,8 +296,7 @@ for kv in \
 done
 
 # secret values — prompt for each so the value never lands in shell history
-for name in OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY \
-            OXIDE_ACCOUNT_PIMLICO_API_KEY \
+for name in OXIDE_ACCOUNT_PIMLICO_API_KEY \
             OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID ; do
   printf "%s: " "$name"; read -rs pk; echo  # printf+read -rs: zsh's read has no -p prompt flag
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
@@ -307,8 +308,9 @@ done
 
 ### AS-4 — Verify the domainOwner key + Pimlico credentials (read-only)
 
-- **domainOwner** — is Registry-authorized to sign `NameClaim` (the key seeded
-  in AS-3 must derive the address the Registry trusts).
+- **domainOwner** — is Registry-authorized to sign `NameClaim`: derive the KMS
+  key's address (`node iac/scripts/kms-eoa-address.mjs "$(terraform -chdir=iac/deployment
+  output -raw domain_owner_alias)"`) and confirm it is the address the Registry trusts.
 - **Pimlico** — the API key resolves and the sponsorship policy is active:
   check the Pimlico dashboard (or a `pimlico_getUserOperationGasPrice` call
   against `https://api.pimlico.io/v2/11155111/rpc?apikey=<key>`), and confirm
@@ -612,10 +614,31 @@ for k in L1_PRIVATE_KEY DEPLOYER_PRIVATE_KEY; do
 done
 ```
 
-account-service's runtime L1 signers are the **raw operator keys** seeded at
-`/obsidion/staging/account-service/OXIDE_ACCOUNT_*_PRIVATE_KEY`, not these.
+account-service's runtime L1 signer is the **domainOwner KMS key**, not these.
 
 ---
+
+## domainOwner KMS cutover (one-time, existing tier)
+
+A staging tier that predates the KMS switch signs with the raw
+`OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY`. Cutting it over rotates the key —
+new material, new Ethereum address — so it's a short ceremony, in this order:
+
+1. **Apply.** Creates the staging KMS key and re-tasks account-service with
+   `OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN` (and without `ALLOW_RAW_KEYS`).
+2. **Delete the raw param in the same window** — the service loads its whole
+   SSM path into env at boot, and config.ts refuses a boot with both a private
+   key and a KMS ARN set, so it crashloops until the param is gone:
+   `aws ssm delete-parameter --region eu-west-2 --name /obsidion/staging/account-service/OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY`
+   (and remove it from its GitHub-Environments source so a secrets sync
+   doesn't resurrect it).
+3. **Registry-authorize the new address** (AS-4's derive + authorize) — until
+   then every NameClaim the new key signs is rejected on-chain.
+4. **Re-bind ClaimFPC.** The deployed ClaimFPC pins the OLD pubkey immutably.
+   Bump `CLAIM_FPC_PASSWORD` (or `CLAIM_FPC_SALT`) and re-run the contracts
+   deploy: the config-drift gate throws on the in-place instance by design,
+   and the bump is what moves the address so a fresh instance deploys bound
+   to the KMS pubkey.
 
 ## What you do not need to do
 
@@ -624,8 +647,7 @@ account-service's runtime L1 signers are the **raw operator keys** seeded at
   and ad-hoc `psql`.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
   a new `<service>-<sha>` tag and pins it via `-var '<service>_image_tag=<sha>'`.
-- **No KMS keys for account-service.** Its one operator signer (domainOwner) is
-  a raw private key in SSM (AS-3), reusing the existing staging key — no
-  `kms-import-material.sh`, no `byok = true`. Moving it into KMS (recommended
-  for the non-rotatable domainOwner in prod) is optional hardening, not part of
-  staging bring-up. Sponsorship gas is Pimlico's — nothing on-chain to fund.
+- **No key material handling for account-service.** Its one operator signer
+  (domainOwner) is an AWS-managed KMS key — created by the apply, no import
+  ceremony, no raw key to seed. Sponsorship gas is Pimlico's — nothing
+  on-chain to fund.
