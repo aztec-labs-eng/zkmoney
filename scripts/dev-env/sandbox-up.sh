@@ -25,8 +25,9 @@
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
 #
-# After this, `pnpm dev` (VITE_* defaults already point at the local stack)
-# and `pnpm test:smoke` to assert the app boots clean.
+# After this, run the web wallet against the generated profile (the wallet boots from a profile and
+# has no other address source, so the two VITE_CONFIG_* vars are required) and the e2e suites to
+# assert the app boots clean — see the summary this prints when it finishes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -290,7 +291,9 @@ for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "5
 done
 echo ""
 echo "Stack is up. Next:"
-echo "  cd packages/web-wallet && pnpm dev          # app on http://localhost:5173"
-echo "  cd packages/web-wallet && pnpm test:smoke   # headless boot assertion"
-echo "  (resolver-service on 5070 finishes its one-time build in the background;"
-echo "   it gates SIPA deposits only — watch $LOG_DIR/servers.log)"
+echo "  cd packages/web-wallet"
+echo "  VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \\"
+echo "    VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox pnpm dev   # app on :5173"
+echo "  pnpm test:e2e:onboarding   # or test:e2e:paylink / test:e2e"
+echo "  (resolver-service on 5070 builds once in the background; it gates SIPA"
+echo "   deposits only — watch $LOG_DIR/servers.log)"

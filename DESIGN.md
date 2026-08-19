@@ -4148,7 +4148,7 @@ does it generate the sandbox profile and start config-service (serving the profi
 oxide manifest, awaited on both routes before any manifest consumer), then account-service,
 resolver-service and oxide-relayer (deposits mode), sourcing generated `.env.sandbox` files when
 present — account-service's profile triple is additionally passed explicitly at its launch, like
-`PORT`, so a warm sandbox's pre-migration env file cannot strand the profile-only boot; `--with-enclave` additionally starts and registers the mock TEE/enclave (§3.5)
+`PORT`, so a warm sandbox's pre-migration env file cannot strand the profile-only boot. Both vendored runners carry a hard dependency the local stack must satisfy: the resolver's rate limit is fleet-wide by construction and it refuses to start in any mode but `watcher` without a shared store, so the backend compose file runs an unpersisted Redis beside the Postgres account-service uses, and the relayer's manifest parse hard-requires `current.fpcFunder` — zero on sandbox, where the portal is deployed with no funder and a zero cut — with no absent-means-zero default of the kind the subsidy managers get. `--with-enclave` additionally starts and registers the mock TEE/enclave (§3.5)
 and flips the relayer to `deposits,withdrawals`. The app wires its TEE signer for sandbox the same
 way as testnet/mainnet — from the manifest's `portal`/`enclaveUrl` tuple, with an injected
 `transformEnclaveUrl` hook rewriting `localhost` to the device's LAN IP on a physical device —
