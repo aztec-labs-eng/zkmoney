@@ -19,11 +19,11 @@ output "dnssec_kms_key_arn" {
 }
 
 output "oidc_role_arn" {
-  description = "Core-infra apply role ARN. Set as the AWS_DEPLOY_ROLE_CORE environment secret on infra-core (used by upgrade-core.yml)."
+  description = "Core-infra apply role ARN. No workflow assumes it — this root is applied from a workstation."
   value       = module.oidc.role_arn
 }
 
 output "oidc_plan_role_arn" {
-  description = "Core-infra plan role ARN (read-only). Set as the AWS_DEPLOY_ROLE_CORE_PLAN repository secret (used by upgrade-core.yml)."
+  description = "Core-infra plan role ARN (read-only). No workflow assumes it; kept as a human's read-only credential for this account."
   value       = module.oidc_plan.role_arn
 }

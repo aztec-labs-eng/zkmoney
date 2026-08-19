@@ -1,35 +1,26 @@
 #!/usr/bin/env bash
-# Re-plan the root this job is named for and apply that exact plan atomically — any PR comment
+# Re-plan iac/deployment for one tier and apply that exact plan atomically — any PR comment
 # was only ever an advisory preview against the pre-merge tree. PLAN_ONLY=true stops before
 # the apply.
 #
-# Usage: [PLAN_ONLY=true] tf-apply.sh <job-id>
+# Usage: [PLAN_ONLY=true] tf-apply.sh <staging|prod>
 
 set -euo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$("${HERE}/tf-root.sh" "${1:?job id required}")"
-ENV="$("${HERE}/tf-root.sh" -e "$1")"
-cd "${ROOT}"
+ENV="${1:?environment required}"
+cd iac/deployment
 
-init_args=(-input=false)
-plan_args=(-input=false -lock-timeout=120s)
-if [ -n "${ENV}" ]; then
-  # The joint root's backend is partial; each tier keeps its pre-consolidation state path.
-  init_args+=(
-    -backend-config="bucket=obsidion-tfstate-${ENV}"
-    -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate"
-  )
-  plan_args+=(-var "environment=${ENV}")
-fi
-
-terraform init "${init_args[@]}"
-terraform plan "${plan_args[@]}" -out=tfplan
+# The root's backend is partial; each tier keeps its pre-consolidation state path.
+terraform init \
+  -input=false \
+  -backend-config="bucket=obsidion-tfstate-${ENV}" \
+  -backend-config="key=iac/envs/${ENV}/app/terraform.tfstate"
+terraform plan -input=false -lock-timeout=120s -var "environment=${ENV}" -out=tfplan
 
 if [ "${PLAN_ONLY:-}" = true ]; then
-  echo "### 📋 \`${ROOT}\`${ENV:+ (${ENV})} planned only (plan_only=true)" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+  echo "### 📋 \`iac/deployment\` (${ENV}) planned only (plan_only=true)" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   exit 0
 fi
 
 terraform apply -input=false -lock-timeout=120s tfplan
-echo "### ✅ \`${ROOT}\`${ENV:+ (${ENV})} applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+echo "### ✅ \`iac/deployment\` (${ENV}) applied" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
