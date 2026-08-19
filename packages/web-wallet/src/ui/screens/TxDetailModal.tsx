@@ -75,7 +75,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
           }}
         >
           <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            {row.title}
+            {row.counterparty}
           </span>
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>

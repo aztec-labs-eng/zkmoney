@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite"
 import type { CSSProperties, ReactNode } from "react"
 import { useState } from "react"
 import {
-  TransactionCard,
+  ActivityListRow,
   AmountChipRow,
   AmountSourceCard,
   AuroraBackground,
@@ -452,26 +452,18 @@ export const AllComponents: Story = {
       </Section>
 
       <Section title="Rows & Lists">
-        <Specimen name="TransactionCard" width={360}>
+        <Specimen name="ActivityListRow" width={360}>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <TransactionCard
-              kind="receive"
-              status="completed"
-              title="@cyphergirl"
-              subLabel=".zk.money"
-              amount="+$25.23"
-              timestamp="12 Sep, 08:15"
-            />
-            <TransactionCard
-              kind="paylinkSend"
-              status="active"
-              title="Sent via paylink"
-              subLabel="27 Feb, 18:00"
+            <ActivityListRow counterparty="@cyphergirl" timestamp="Today, 11:15" amount="+$25.23" />
+            <ActivityListRow
+              counterparty="Payment link"
+              avatarIcon="link"
+              timestamp="12 Jul, 18:02"
               amount="-$50.00"
-              chip="Unclaimed"
+              statusLabel="Unclaimed"
               actions={[
+                { title: "Share", icon: "share", actionStyle: "gradient" },
                 { title: "Cancel", actionStyle: "neutral" },
-                { title: "Remind", actionStyle: "gradient" },
               ]}
             />
           </div>
