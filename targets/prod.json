@@ -6,6 +6,7 @@
   "ssmPrefix": "/obsidion/prod",
   "shared": {
     "l1ChainId": 1,
-    "xmtpEnv": "production"
+    "xmtpEnv": "production",
+    "rollupVersion": "4248422647"
   }
 }

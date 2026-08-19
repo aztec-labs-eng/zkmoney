@@ -2,11 +2,10 @@
 # registry slot, backend build + roll, each layer composing its config-service profile slice and
 # one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
 # environment gates it (prod additionally behind required reviewers), and a credential-free
-# guard job refuses prod off main's tip or with contracts enabled before any approval is asked.
+# guard job refuses prod off main's tip before any approval is asked.
 # The build steps mirror deploy-contracts-staging; deployctl then drives every layer with the
 # same scripts a workstation runs. Each tier assumes its admin deploy role — the same identity
-# every credentialed job of that tier uses. While enable_config_service is off, the profile
-# publish is a compose-and-warn no-op — deliberate.
+# every credentialed job of that tier uses.
 
 name: Deploy new version
 
@@ -50,13 +49,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # TODO(rq): find out why prod contract deploys are operator-local only (no
-      # /obsidion/prod/deploy/* material exists); if that's incidental, seed prod and drop this.
-      - name: Refuse prod contracts
-        if: inputs.target == 'prod' && !inputs.skip_contracts
-        run: |
-          echo "::error::prod contracts are operator-local — dispatch with skip_contracts: true"
-          exit 1
       # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
       # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
       - name: Refuse any prod ref but main's tip

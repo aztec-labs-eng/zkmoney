@@ -71,7 +71,7 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = true
   enable_zkmoney_api    = true
   enable_paylink        = true
-  enable_config_service = false
+  enable_config_service = true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
