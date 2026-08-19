@@ -232,11 +232,15 @@ export async function markCreateRowClaimed(
   }
 }
 
-/** Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded). */
+/**
+ * Flip the creator's PAY row to refunded (mobile's markTransactionAsRefunded), stamping the refund
+ * transaction on it — that row is the only record of the round trip, so it carries both hashes.
+ */
 export async function markCreateRowRefunded(
   secret: string,
   flavor: LinkFlavor,
   account: string,
+  refundTxHash?: string,
 ): Promise<void> {
   try {
     await TransactionStorage.get(webStorage).updateTransaction(
@@ -245,6 +249,7 @@ export async function markCreateRowRefunded(
         const ptx = tx as PaylinkTransaction
         ptx.isRefunded = true
         ptx.paylink = undefined
+        if (refundTxHash) ptx.refundTxHash = refundTxHash
       },
     )
   } catch (e) {
@@ -482,6 +487,7 @@ export async function refundSponsoredLink(
       params.secret.toString(),
       "email",
       deps.account.getAddress().toString(),
+      txHash,
     )
   } catch (e) {
     failPaylinkRow(queueId, e)
@@ -528,6 +534,7 @@ export async function cancelSponsoredLink(
       params.secret.toString(),
       "direct",
       deps.account.getAddress().toString(),
+      txHash,
     )
   } catch (e) {
     failPaylinkRow(queueId, e)

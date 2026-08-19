@@ -167,7 +167,7 @@ describe("paylink activity rows", () => {
     ["reclaim", "email"],
     ["cancel", "direct"],
   ] as const)(
-    "%s: CLAIM_BACK row reads as a refund, and the creator's PAY row flips to refunded",
+    "%s: the refund folds into the creator's PAY row, which carries both hashes",
     async (_label, flavor) => {
       const createId = await startPaylinkRow(
         deps,
@@ -193,9 +193,10 @@ describe("paylink activity rows", () => {
         25,
         { flavor },
       )
-      await finishPaylinkRow(backId, `0x${"ef".repeat(32)}`)
+      const refundHash = `0x${"ef".repeat(32)}`
+      await finishPaylinkRow(backId, refundHash)
       await settle()
-      await markCreateRowRefunded(SECRET, flavor, ACCOUNT)
+      await markCreateRowRefunded(SECRET, flavor, ACCOUNT, refundHash)
 
       const rows = (await store.getTransactions()) as PaylinkTransaction[]
       const back = rows.find((r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM_BACK)!
@@ -206,14 +207,16 @@ describe("paylink activity rows", () => {
       // Scrubbed with the refund: the link can never be claimed again.
       expect(create.paylink).toBeUndefined()
 
-      // The returning funds read as a credit under the shared refund label.
-      const [backView] = buildActivityRows([back], emptyDirectory)
-      expect(backView.counterparty).toBe("Refunded via link")
-      expect(backView.amount).toBe("+$25.00")
+      // The refund transaction is readable off the create row, which is the only row left.
+      expect(create.refundTxHash).toBe(refundHash)
+
+      // The escrow left and came back, so the round trip is one row, not two.
+      expect(buildActivityRows([back], emptyDirectory)).toHaveLength(0)
       // And the create row's own status pill follows its flag, so no CTA survives.
       const [createView] = buildActivityRows([create], emptyDirectory)
       expect(createView.paylinkStatus).toBe("refunded")
       expect(createView.statusLabel).toBe("Refunded")
+      expect(createView.refundTxHash).toBe(refundHash)
       expect(
         creatorLinkAction(createView.paylinkRow!, {
           nowSec: 9999,

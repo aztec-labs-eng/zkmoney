@@ -27,6 +27,10 @@ import {
   type TransactionStatus,
   type TxContactDirectory,
 } from "@obsidion/front-core"
+import {
+  creatorLinkAction,
+  type CreatorLinkAction,
+} from "../../features/paylink/creatorLinkActions"
 
 export interface ActivityRowView {
   id: string
@@ -54,6 +58,14 @@ export interface ActivityRowView {
   paylink?: string
   /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
   paylinkStatus?: PaylinkStatusKind
+  /** The refund that returned this link's escrow, on a refunded creator row. */
+  refundTxHash?: string
+  /**
+   * The recovery this creator paylink row offers, off its own stored flags and the clock — the row
+   * reads no chain. Present means the escrow is the user's to take back, and the row carries the
+   * button for it; the detail sheet re-derives the same verdict against a live status.
+   */
+  creatorAction?: CreatorLinkAction
   /**
    * The stored row behind a creator paylink row. The detail modal's reclaim/cancel gate reads
    * fields no view row carries (flavor, claim window, creator, refund material).
@@ -166,13 +178,14 @@ export function activityStatusLabel(
   return paylinkStatus && PAYLINK_STATUS_LABEL[paylinkStatus]
 }
 
+// A refund is not a movement of its own: the escrow left and came back, so the creator's PAY row —
+// reading "Refunded", carrying both hashes — is the whole round trip in one row.
 const VISIBLE_ACTIONS = new Set<string>([
   "send",
   "receive",
   "faucet",
   PaylinkActionEnum.PAY,
   PaylinkActionEnum.CLAIM,
-  PaylinkActionEnum.CLAIM_BACK,
 ])
 
 function isVisibleActivityRow(
@@ -187,9 +200,7 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 function paylinkLabel(action: string): string {
-  if (action === PaylinkActionEnum.PAY) return "Sent via link"
-  if (action === PaylinkActionEnum.CLAIM) return "Received via link"
-  return "Refunded via link"
+  return action === PaylinkActionEnum.PAY ? "Sent via link" : "Received via link"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
@@ -217,10 +228,7 @@ export function buildActivityRows(
     .map((tx) => {
       const isSend = tx.action === "send"
       const isFaucet = tx.action === "faucet"
-      const isPaylink =
-        tx.action === PaylinkActionEnum.PAY ||
-        tx.action === PaylinkActionEnum.CLAIM ||
-        tx.action === PaylinkActionEnum.CLAIM_BACK
+      const isPaylink = tx.action === PaylinkActionEnum.PAY || tx.action === PaylinkActionEnum.CLAIM
       const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY
       const paylink =
         isPaylinkCreate && "paylink" in tx && typeof tx.paylink === "string"
@@ -251,6 +259,9 @@ export function buildActivityRows(
       const paylinkStatus = isPaylinkCreate
         ? paylinkStatusFor(tx as PaylinkTransaction, nowSec)
         : undefined
+      const creatorAction = paylinkStatus
+        ? creatorLinkAction(tx as PaylinkTransaction, { nowSec, liveStatus: paylinkStatus })
+        : null
       const outgoing = isSend || tx.action === PaylinkActionEnum.PAY
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),
@@ -268,6 +279,11 @@ export function buildActivityRows(
         txHash: tx.txHash || undefined,
         paylink,
         paylinkStatus,
+        refundTxHash:
+          isPaylinkCreate && "refundTxHash" in tx && typeof tx.refundTxHash === "string"
+            ? tx.refundTxHash
+            : undefined,
+        creatorAction: creatorAction ?? undefined,
         paylinkRow: isPaylinkCreate ? (tx as PaylinkTransaction) : undefined,
       }
     })

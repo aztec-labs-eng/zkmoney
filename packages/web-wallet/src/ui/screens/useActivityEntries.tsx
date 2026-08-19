@@ -35,6 +35,9 @@ import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
+import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
+import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -46,6 +49,7 @@ import {
   depositRowAmount,
   depositRowStatusLabel,
   isUnfundedSipaDeposit,
+  linkFragmentOf,
   type ActivityRowView,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
@@ -151,6 +155,24 @@ function bridgeItemTime(item: BridgeActivityItem): number {
   return item.record.endTime ?? item.record.startTime
 }
 
+/** What each recovery calls itself, in the words the detail sheet's button uses. */
+const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
+  reclaim: "Reclaim funds",
+  cancel: "Cancel link",
+}
+
+/**
+ * An open recovery sheet, held by value: the refund advances the row out of the list under it, and a
+ * sheet mid-submit must not go with it.
+ */
+interface LinkRecovery {
+  action: CreatorLinkAction
+  fragment: string
+  amount: string
+  createdMs: number
+  untilClaimableSec?: number
+}
+
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
 type BridgeExit =
   | {
@@ -253,6 +275,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const directory = useContactsDirectory()
   const { tokenService } = useAssetContext()
   const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
+  const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
   const { hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
@@ -272,6 +295,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
+  const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -358,6 +382,23 @@ export function useActivityEntries(): ActivityEntriesState {
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
   }
 
+  // Straight from the row to the confirm sheet, like the bridge exits: the row's own status is what
+  // put the button there. A claim that beat it spends the same nullifier, and that revert has its own
+  // copy — the detail sheet is where a live status check happens first.
+  const openLinkRecovery = (row: ActivityRowView) => {
+    const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
+    if (!row.creatorAction || !fragment || !row.paylinkRow) return
+    setDetail(null)
+    const token = row.paylinkRow.token
+    setLinkRecovery({
+      action: row.creatorAction,
+      fragment,
+      amount: token ? `${token.amount} ${token.symbol}` : row.amount,
+      createdMs: row.timestampMs,
+      untilClaimableSec: row.paylinkRow.untilClaimable,
+    })
+  }
+
   const openWithdrawalExit = (record: WithdrawalRecord) => {
     setWithdrawalDetailId(null)
     setExit({ kind: "withdrawal", record })
@@ -415,30 +456,36 @@ export function useActivityEntries(): ActivityEntriesState {
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: row.statusLabel === "Pending",
       node: (
-        <button
+        <ActivityListRow
           key={row.id}
-          type="button"
-          className="zkm-btn-reset zkm-pressable"
-          style={{ width: "100%", display: "block", textAlign: "inherit" }}
+          counterparty={row.counterparty}
+          timestamp={row.timestamp}
+          amount={row.amount}
+          statusLabel={row.statusLabel}
+          avatarIcon={row.avatarIcon}
+          avatar={
+            row.contact ? (
+              <GradientInitialAvatar
+                name={row.contact.name}
+                colors={avatarColors(row.contact.id)}
+                size={44}
+              />
+            ) : undefined
+          }
           onClick={() => setDetail(row)}
-        >
-          <ActivityListRow
-            counterparty={row.counterparty}
-            timestamp={row.timestamp}
-            amount={row.amount}
-            statusLabel={row.statusLabel}
-            avatarIcon={row.avatarIcon}
-            avatar={
-              row.contact ? (
-                <GradientInitialAvatar
-                  name={row.contact.name}
-                  colors={avatarColors(row.contact.id)}
-                  size={44}
-                />
-              ) : undefined
-            }
-          />
-        </button>
+          ariaLabel="Open transaction details"
+          actions={
+            row.creatorAction
+              ? [
+                  {
+                    title: LINK_RECOVERY_TITLE[row.creatorAction],
+                    actionStyle: "gradient" as const,
+                    onClick: () => openLinkRecovery(row),
+                  },
+                ]
+              : []
+          }
+        />
       ),
     })),
     ...items.flatMap((item): ActivityEntry[] => {
@@ -534,6 +581,17 @@ export function useActivityEntries(): ActivityEntriesState {
             reason={exit.reason}
             canSweep={exit.canSweep}
             onClose={() => setExit(null)}
+          />
+        )}
+        {linkRecovery && (
+          <LinkRecoverModal
+            action={linkRecovery.action}
+            deps={paylinkDeps}
+            fragment={linkRecovery.fragment}
+            amount={linkRecovery.amount}
+            createdMs={linkRecovery.createdMs}
+            untilClaimableSec={linkRecovery.untilClaimableSec}
+            onClose={() => setLinkRecovery(null)}
           />
         )}
         {exit?.kind === "withdrawal" && (

@@ -127,6 +127,11 @@ export type PaylinkTransaction = BaseTransaction & {
   tokenAddress?: string
   paylink?: string
   isRefunded?: boolean
+  /**
+   * The refund transaction that returned this link's escrow. The refund has no activity row of its
+   * own — the create row carries the whole round trip — so this is where its hash is readable.
+   */
+  refundTxHash?: string
   isClaimed?: boolean
   // Escrow exited by the v4->v5 migration and landed on L1. No chain signal ever reaches this row
   // post-cutover (the reconciler polls the canonical node), so this local flip is the only truth.

@@ -32,6 +32,7 @@ import {
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
+import { HashRow } from "../detailRows"
 import { useCopy } from "../hooks"
 import {
   activityStatusLabel,
@@ -84,6 +85,10 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
 
   const config = getConfig()
   const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
+  // A refund has no row of its own, so the link's own row is where its transaction is readable.
+  const refundUrl = row.refundTxHash
+    ? l2TxUrl(config.network, config.nodeUrl, row.refundTxHash)
+    : null
   // The hero badge is the feed row's badge, derived through the same function off the same words —
   // the refresh only sharpens which link status goes in, so the two can never read differently. An
   // expired link is awaiting its reclaim, and says so here as it does in the feed.
@@ -163,6 +168,10 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
             )
           }
         />
+
+        {row.refundTxHash && (
+          <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+        )}
 
         {row.paylink && fragment && linkStatus && (
           <>

@@ -140,8 +140,10 @@ describe("buildActivityRows — row projection", () => {
     expect(faucet?.amount).toBe("+$25.00")
   })
 
-  it("names a reclaimed link by its refund, not by the send that created it", () => {
-    const [row] = buildActivityRows(
+  it("folds a refund into the create row instead of listing it twice", () => {
+    // The escrow left and came back: one movement of money, so one row — the create row, which
+    // reads "Refunded" and carries the refund's own hash.
+    const rows = buildActivityRows(
       [
         send(L2_ADDR, {
           action: PaylinkActionEnum.CLAIM_BACK,
@@ -150,10 +152,7 @@ describe("buildActivityRows — row projection", () => {
       ],
       directory([alice]),
     )
-    expect(row.counterparty).toBe("Refunded via link")
-    // The money comes back, so the row reads as a credit and carries no contact.
-    expect(row.amount).toBe("+$25.00")
-    expect(row.contact).toBeUndefined()
+    expect(rows).toHaveLength(0)
   })
 
   it("filters non-activity rows and sorts newest first", () => {
@@ -232,6 +231,54 @@ const payRow = (over: object): Transaction =>
   } as never)
 
 const builtPayRow = (over: object) => buildActivityRows([payRow(over)], directory([]), NOW_SEC)[0]
+
+/** A creator row with its refund material intact — what `paylinkRefundEligibility` reads. */
+const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transaction =>
+  payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
+
+describe("buildActivityRows — the recovery a creator link row offers", () => {
+  it("offers the reclaim on an email link past its window", () => {
+    expect(
+      buildActivityRows([escrowRow("email", NOW_SEC - 1)], directory([]), NOW_SEC)[0].creatorAction,
+    ).toBe("reclaim")
+  })
+
+  it("offers the cancel on a direct link still inside its window", () => {
+    expect(
+      buildActivityRows([escrowRow("direct", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBe("cancel")
+  })
+
+  it("offers nothing where the escrow is gone or unreachable", () => {
+    // A direct link past its window: the refund is msg_sender-bound, so no sponsored path exists.
+    expect(
+      buildActivityRows([escrowRow("direct", NOW_SEC - 1)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBeUndefined()
+    // An email link inside its window is not refundable yet, and a spent one never again.
+    expect(
+      buildActivityRows([escrowRow("email", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBeUndefined()
+    expect(builtPayRow({ isRefunded: true }).creatorAction).toBeUndefined()
+    expect(builtPayRow({ isClaimed: true }).creatorAction).toBeUndefined()
+  })
+
+  it("offers nothing on a row that is not the creator's own link", () => {
+    const [claim] = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM,
+          emailPaymentAction: PaylinkActionEnum.CLAIM,
+        } as never),
+      ],
+      directory([]),
+      NOW_SEC,
+    )
+    expect(claim.creatorAction).toBeUndefined()
+  })
+})
 
 describe("buildActivityRows — the badge on a creator link row", () => {
   // Same words the detail modal prints, so the row a tap opened never renames its own state.

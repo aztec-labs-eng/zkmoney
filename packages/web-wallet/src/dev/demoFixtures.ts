@@ -293,6 +293,7 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
       taggingSecret: `0x${"84".repeat(32)}`,
       untilClaimable: sec(now - 15 * DAY),
       isRefunded: true,
+      refundTxHash: hash("6a"),
       paylink: undefined,
     },
   ]
