@@ -47,6 +47,8 @@ const backendProxies = {
     target: process.env.ANALYTICS_TARGET ?? "http://localhost:5070",
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/analytics/, ""),
+    // Stamps the ingest gate like the deployed svc-proxy; default matches zkmoney-api's .env.example.
+    headers: { "x-metrics-key": process.env.ANALYTICS_METRICS_KEY ?? "0".repeat(64) },
   },
 }
 
