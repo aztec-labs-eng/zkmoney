@@ -154,7 +154,7 @@ variable "account_service_origin_read_timeout" {
 }
 
 variable "domain_owner_key_mode" {
-  description = "How account-service holds its one operator signing key (the domainOwner). \"kms\": a BYOK secp256k1 KMS key is created here, its ARN wired as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN with a kms:Sign task-role grant. \"raw\": the key is a raw SSM SecureString (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY) and ALLOW_RAW_KEYS=true lets config.ts accept it outside IS_TEST_MODE. Raw is non-rotatable if leaked — treat it as a root key; prefer kms."
+  description = "How account-service holds its one operator signing key (the domainOwner). \"kms\": an AWS-managed secp256k1 KMS key is created here, its ARN wired as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN with a kms:Sign task-role grant. \"raw\": the key is a raw SSM SecureString (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY) and ALLOW_RAW_KEYS=true lets config.ts accept it outside IS_TEST_MODE. Raw is non-rotatable if leaked — treat it as a root key; prefer kms."
   type        = string
 
   validation {

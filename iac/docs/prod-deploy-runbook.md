@@ -30,13 +30,12 @@ is triggered from a branch — the final prod roll is a `deploy-new-version.yml`
 
 The prod root's first slice — account-service's KMS signing keys plus the SSM secret shells.
 
-- **done** — domainOwner KMS signing key created (`terraform apply`):
-  `module.backend_tier.module.account_service_domain_owner` (BYOK).
-- **done** — domainOwner BYOK material imported (`iac/scripts/kms-import-hex.sh` /
-  `kms-import-material.sh`; see
-  [the deployment root README, "Bring-up"](../deployment/README.md#bring-up)). The key
-  is active — no longer `PendingImport`.
-- **done** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
+- **todo** — domainOwner KMS signing key: `terraform apply` creates it AWS-managed
+  (`module.backend_tier.module.account_service_domain_owner`). The first apply after the
+  managed-key switch REPLACES the imported BYOK key — the old key goes to a 30-day pending
+  deletion and the derived Ethereum address rotates. No import step: the material never
+  exists outside KMS.
+- **todo** — Derive + record the key address for the Phase 6 on-chain wiring, e.g.
   `node iac/scripts/kms-eoa-address.mjs "$(TF_DATA_DIR=.terraform-prod terraform
   -chdir=iac/deployment output -raw domain_owner_alias)"`.
 - **todo** — Retire the paymaster-signer KMS key + bundler SSM param (created by an earlier slice;
