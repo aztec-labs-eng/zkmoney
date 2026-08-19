@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Fast-forward main onto a validated rc commit. FF-only by design: a diverged main means
-# someone pushed around the promotion path, and healing it is a deliberate admin reset.
+# Fast-forward main onto the tip of next. FF-only by design: a diverged main means someone pushed
+# around the promotion path, and healing it is a deliberate admin reset by a main-ruleset bypasser.
 #
-# Usage: RC_COMMIT=<sha> release-ff-main.sh
+# Usage: release-ff-main.sh (run on a checkout of main)
 
 set -euo pipefail
-
-: "${RC_COMMIT:?RC_COMMIT must be set}"
 
 git config user.name "release-bot[bot]"
 git config user.email "release-bot[bot]@users.noreply.github.com"
 
-if ! git merge --ff-only "${RC_COMMIT}"; then
-  echo "::error::main cannot fast-forward to ${RC_COMMIT} — it has diverged from next"
-  echo "Commits on main not behind it:"
-  git log --oneline "${RC_COMMIT}..origin/main" || true
-  echo "Heal with a manual admin reset (iac/docs/ci-and-release-strategy.md, Baseline reset), then re-run."
+git fetch origin next
+NEXT_TIP=$(git rev-parse FETCH_HEAD)
+
+if ! git merge --ff-only "${NEXT_TIP}"; then
+  echo "::error::main cannot fast-forward to next's tip (${NEXT_TIP}) — main has diverged"
+  echo "Commits on main not on next:"
+  git log --oneline "${NEXT_TIP}..HEAD" || true
+  echo "Heal with a manual admin reset by a main-ruleset bypasser, then re-run."
   exit 1
 fi
 

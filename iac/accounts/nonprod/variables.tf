@@ -56,20 +56,7 @@ variable "ens_anchor_owner_address" {
 }
 
 variable "address_registry_bucket_name" {
-  description = "Globally-unique S3 bucket name for the contract address registry (the address registry lives in the staging tier, iac/deployment; this root only needs the name to build a deterministic ARN for the deploy + infra-apply OIDC roles' policies)."
+  description = "Globally-unique S3 bucket name for the contract address registry (the bucket lives in the staging tier, iac/deployment; this root only needs the name to build a deterministic ARN for the plan role's policy)."
   type        = string
   default     = "obsidion-address-registry-staging"
-}
-
-variable "config_service_enabled" {
-  description = "Attach the deploy role's config-service publish policy. Keep in lockstep with iac/deployment's enable_config_service — the bucket the policy names does not exist until that stands it up."
-  type        = bool
-  default     = true
-}
-
-variable "config_service_bucket_name" {
-  description = "Globally-unique S3 bucket name for the config service (the config service lives in the staging tier, iac/deployment; this root only needs the name for the deploy role's publish policy). null derives <name_prefix>-config-service."
-  type        = string
-  default     = null
-  nullable    = true
 }

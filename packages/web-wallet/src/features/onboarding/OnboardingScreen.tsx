@@ -10,9 +10,9 @@ import {
   type XSessionCredential,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { fireEvent, lapTimer } from "../../lib/analytics"
+import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
 import {
@@ -35,12 +35,15 @@ import {
   runDetectionTick,
 } from "./webRegistration"
 import { AnalyticsConsentModal } from "./AnalyticsConsentModal"
+import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
-import { EmailStep } from "./steps/EmailStep"
-import { LandingStep } from "./steps/LandingStep"
-import { PasskeyStep } from "./steps/PasskeyStep"
+import { OnboardingModal } from "./OnboardingModal"
+import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
+import { CreateAccountModal } from "./steps/CreateAccountModal"
+import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
+import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 
-type Step = "landing" | "passkey" | "email" | "pending"
+type Step = "invite" | "create" | "claim" | "allset" | "carousel" | "pending"
 
 // Age past which a stuck claim warrants the retry lead and the urgency copy. Presentation only —
 // the machine guards the claim budget.
@@ -49,6 +52,8 @@ const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
 // discriminating on identity presence.
 const CONFIRM_SETTLE_MS = 1_500
+// How long the "All set!" card holds before the carousel takes over.
+const ALL_SET_MS = 1_400
 
 const BUSY_LABELS = {
   signin: "Waiting for X sign-in…",
@@ -65,23 +70,36 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
   record.receiptFailedHash !== undefined ||
   nowMs - record.startTime > PENDING_URGENCY_MS
 
+const passkeyErrorMessage = (err: unknown): string => {
+  if (err instanceof Error && err.name === "NotAllowedError") {
+    return "The passkey prompt was closed before it finished — nothing was created. Try again when you're ready."
+  }
+  return `Couldn't create your passkey${
+    err instanceof Error ? ` — ${err.message}` : ""
+  }. Try again.`
+}
+
 /**
- * Claim wizard (/claim/:handle?). Step order follows the key-derivation chain:
- * the X session gates the NameClaim, but the passkey must exist BEFORE the
- * claim — the claimed OxideAccount is CREATE2-derived from the bootstrap key,
- * which derives from the passkey's PRF. An already-claimed handle
- * short-circuits to /enter.
+ * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
+ * the signup steps as modals over it — create account (passkey), claim tag,
+ * "All set!", then the onboarding carousel into Home. Step order follows the
+ * key-derivation chain: the X session gates the NameClaim, but the passkey
+ * must exist BEFORE the claim — the claimed OxideAccount is CREATE2-derived
+ * from the bootstrap key, which derives from the passkey's PRF. An
+ * already-claimed handle surfaces on the invitation page with a log-in lead.
  *
- * The claim returns as soon as the bundler holds the op, and the wizard ends
- * there: the L2 subscription rides the account's first sponsored batch, so no
- * setup step depends on this session. An open durable record enters at the
- * pending step. Its same-tag retry — a FORCED resume tick over the record,
- * with sign-deps built lazily (in-memory keys, or X sign-in + passkey reuse) —
- * leads only when the record says a fresh op could help (retryWarranted); a
- * healthy in-flight record leads with the status check instead. Start-over
- * renders only while abandonment can succeed.
+ * The claim returns as soon as the bundler holds the op, and the wizard's
+ * chain work ends there: the L2 subscription rides the account's first
+ * sponsored batch, so no setup step depends on this session. The identity is
+ * saved at that point — before the carousel — so closing the tab mid-carousel
+ * just skips it. An open durable record enters at the pending step. Its
+ * same-tag retry — a FORCED resume tick over the record, with sign-deps built
+ * lazily (in-memory keys, or X sign-in + passkey reuse) — leads only when the
+ * record says a fresh op could help (retryWarranted); a healthy in-flight
+ * record leads with the status check instead. Start-over renders only while
+ * abandonment can succeed.
  */
-export function OnboardingScreen() {
+export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -98,8 +116,12 @@ export function OnboardingScreen() {
   // deferred to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   const [openRecord] = useState(() => getPendingStore().current())
-  const [step, setStep] = useState<Step>(() => (openRecord ? "pending" : "landing"))
+  const [step, setStep] = useState<Step>(() => (openRecord ? "pending" : "invite"))
   const [handle, setHandle] = useState(routeHandle ?? openRecord?.tag ?? "")
+  const [inviteBusy, setInviteBusy] = useState(false)
+  const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
+  const [modalBusy, setModalBusy] = useState(false)
+  const [modalError, setModalError] = useState<string>()
   const [pendingReason, setPendingReason] = useState<"ambiguous" | "needs_signin">()
   // No-keys retry is two explicit clicks (sign in, then the passkey assertion in its own
   // user-activation window). Memory-only: a reload resets to the sign-in stage.
@@ -110,8 +132,11 @@ export function OnboardingScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
-  // The claim/FPC steps run after the account exists — thread the derived key material between them.
+  // The claim step runs after the account exists — thread the derived key material between them.
   const keysRef = useRef<OnboardingKeys | undefined>(undefined)
+  // "Cancel sign-in" on a spinner stops WATCHING the in-flight op (WebAuthn and the claim POST have
+  // no client-side abort): bumping the generation makes the settled op's UI routing a no-op.
+  const opGen = useRef(0)
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
@@ -119,7 +144,7 @@ export function OnboardingScreen() {
   // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
   const credentialRef = useRef<XSessionCredential | undefined>(undefined)
   // Keys recovered via the pending step's passkey reuse end at the identity write, never the
-  // email step / finishOnboarding — that funnel belongs to live claim sessions.
+  // all-set/carousel funnel — that funnel belongs to live signup sessions.
   const recoveredRef = useRef(false)
   const retryInFlight = useRef(false)
 
@@ -149,8 +174,16 @@ export function OnboardingScreen() {
     fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
   }, [asked, routeHandle])
 
-  const signIn = (chosenHandle: string) =>
-    run(async () => {
+  const logIn = () => {
+    const taken = inviteNotice?.kind === "taken" ? inviteNotice.handle : undefined
+    go(taken ? `/enter?handle=${encodeURIComponent(taken)}` : "/enter")
+  }
+
+  /** "Unlock access": X sign-in, then the claim-status read gates create vs. already-claimed. */
+  const unlockAccess = async (chosenHandle: string) => {
+    setInviteNotice(undefined)
+    setInviteBusy(true)
+    try {
       signInAbort.current = new AbortController()
       const elapsed = lapTimer()
       const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
@@ -158,9 +191,77 @@ export function OnboardingScreen() {
       setHandle(session.handle)
       const status = await getClaimStatus(session.handle)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed") go(`/enter?handle=${encodeURIComponent(session.handle)}`)
-      else setStep("passkey")
-    }, "signin")
+      if (status === "claimed") setInviteNotice({ kind: "taken", handle: session.handle })
+      else setStep(keysRef.current ? "claim" : "create")
+    } catch (err) {
+      if (err instanceof Error && err.message === "X sign-in was cancelled") return
+      fireEvent("action_failed", { action: "signin", code: failureCode(err) })
+      setInviteNotice({
+        kind: "error",
+        message: `Couldn't verify that handle${
+          err instanceof Error ? ` — ${err.message}` : ""
+        }. Try again.`,
+      })
+    } finally {
+      setInviteBusy(false)
+    }
+  }
+
+  /**
+   * "Create account": the passkey ceremony + key derivation, then the claim
+   * modal. A cancelled ceremony that completes anyway keeps its keys so the
+   * next click resumes at the claim without minting a second passkey.
+   */
+  const createAccountStep = async () => {
+    setModalError(undefined)
+    if (keysRef.current) {
+      setStep("claim")
+      return
+    }
+    const gen = ++opGen.current
+    setModalBusy(true)
+    try {
+      const elapsed = lapTimer()
+      // Fresh passkey account — same front-core path as mobile.
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      const keys = await collectOnboardingKeys(account)
+      keysRef.current = keys
+      addressRef.current = account.getAddress().toString()
+      if (gen !== opGen.current) return
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
+      setStep("claim")
+    } catch (err) {
+      if (gen !== opGen.current) return
+      fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
+      setModalError(passkeyErrorMessage(err))
+    } finally {
+      if (gen === opGen.current) setModalBusy(false)
+    }
+  }
+
+  /** Continue signup with a passkey that already exists on this device. */
+  const reusePasskeyStep = async () => {
+    setModalError(undefined)
+    const gen = ++opGen.current
+    setModalBusy(true)
+    try {
+      if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+      const elapsed = lapTimer()
+      const keys = await reusePasskeyAccount(obsidionWallet)
+      setObsidionAccount(keys.account)
+      keysRef.current = keys
+      addressRef.current = keys.account.getAddress().toString()
+      if (gen !== opGen.current) return
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "reuse" })
+      setStep("claim")
+    } catch (err) {
+      if (gen !== opGen.current) return
+      fireEvent("action_failed", { action: "reuse_account", code: failureCode(err) })
+      setModalError(passkeyErrorMessage(err))
+    } finally {
+      if (gen === opGen.current) setModalBusy(false)
+    }
+  }
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
@@ -187,41 +288,69 @@ export function OnboardingScreen() {
     })
   }
 
-  /** Route a claim outcome: custody unlocks the L2 step; pending is resumable, never failure copy. */
+  /**
+   * The signup is complete once the account-service holds the op: save the
+   * identity NOW (before the carousel), so cancelling or closing anything from
+   * here on cannot strand a claimed tag without a wallet identity.
+   */
+  const completeSignup = () => {
+    const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
+    const stillPending = rec !== null && rec.phase !== "confirmed"
+    fireEvent("onboarding_completed", {
+      total_duration_ms: Math.round(performance.now() - startedAtRef.current),
+    })
+    saveWalletIdentity({
+      handle,
+      address: addressRef.current!,
+      claimedAt: Date.now(),
+      ...(stillPending ? { pending: true } : {}),
+    })
+    setPendingReason(undefined)
+    setStep("allset")
+  }
+
+  /** Route a claim outcome: custody completes the signup; pending is resumable, never failure copy. */
   const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
-      setPendingReason(undefined)
-      setStep("email")
+      completeSignup()
     } else {
       setPendingReason(outcome.reason)
       setStep("pending")
     }
   }
 
-  const createAndClaim = () =>
-    run(async () => {
-      const elapsed = lapTimer()
-      // Fresh passkey account — same front-core path as mobile.
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
-      const keys = await collectOnboardingKeys(account)
-      keysRef.current = keys
-      addressRef.current = account.getAddress().toString()
+  /**
+   * "Claim @tag". A cancel mid-flight only stops the spinner: the op has no
+   * client-side abort, so a submission that lands anyway still routes to the
+   * true outcome — the tag IS claimed, and hiding that would strand it.
+   */
+  const claimTagStep = async () => {
+    setModalError(undefined)
+    const keys = keysRef.current
+    if (!keys) {
+      setStep("create")
+      return
+    }
+    const gen = ++opGen.current
+    setModalBusy(true)
+    try {
       applyClaimOutcome(await claimWithAnalytics(keys))
-    }, "create_account")
+    } catch (err) {
+      fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
+      if (gen !== opGen.current) return
+      setModalError(
+        `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
+      )
+    } finally {
+      if (gen === opGen.current) setModalBusy(false)
+    }
+  }
 
-  const reuseAndClaim = () =>
-    run(async () => {
-      if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-      const elapsed = lapTimer()
-      const keys = await reusePasskeyAccount(obsidionWallet)
-      setObsidionAccount(keys.account)
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "reuse" })
-      keysRef.current = keys
-      addressRef.current = keys.account.getAddress().toString()
-      applyClaimOutcome(await claimWithAnalytics(keys))
-    }, "reuse_account")
+  const cancelModalOp = () => {
+    opGen.current++
+    setModalBusy(false)
+  }
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
   const enterWithRecordIdentity = (rec: PendingRegistrationRecord) => {
@@ -236,12 +365,19 @@ export function OnboardingScreen() {
     go(next ?? "/")
   }
 
-  /** Drop a `/claim/:handle` pin so the landing tag input is editable. */
-  const steerToLanding = () => {
+  /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
+  const steerToInvite = (notice?: InviteNotice) => {
     setPendingReason(undefined)
     setRetryStage("signin")
-    setStep("landing")
+    setInviteNotice(notice)
+    setStep("invite")
     if (pathname.startsWith("/claim")) go("/claim")
+  }
+
+  const takenNotice = (tag: string): InviteNotice => ({ kind: "taken", handle: tag })
+  const failedNotice: InviteNotice = {
+    kind: "error",
+    message: "The claim could not be completed. Unlock access to try again.",
   }
 
   /**
@@ -260,24 +396,24 @@ export function OnboardingScreen() {
       return true
     }
     if (outcome === "taken" || outcome === "failed") {
-      steerToLanding()
+      steerToInvite(outcome === "taken" ? takenNotice(pinned.tag) : failedNotice)
       return true
     }
     const latest = getPendingStore().get(pinned.account)
     if (outcome === "confirmed") {
       setPendingReason(undefined)
-      if (keysRef.current && !recoveredRef.current) setStep("email")
+      if (keysRef.current && !recoveredRef.current) completeSignup()
       else enterWithRecordIdentity(latest ?? pinned)
       return true
     }
     if (latest?.phase === "failed_taken" || latest?.phase === "failed_terminal") {
-      steerToLanding()
+      steerToInvite(latest.phase === "failed_taken" ? takenNotice(pinned.tag) : failedNotice)
       return true
     }
     if (latest?.phase === "confirmed") {
       setPendingReason(undefined)
       const identity = loadWalletIdentity()
-      go(identity && identity.handle === latest.tag ? (next ?? "/") : "/enter")
+      go(identity && identity.handle === latest.tag ? next ?? "/" : "/enter")
       return true
     }
     return false
@@ -399,7 +535,7 @@ export function OnboardingScreen() {
       if (latest?.userOpHash !== undefined) {
         setPendingReason(undefined)
         if (keysRef.current && !recoveredRef.current) {
-          setStep("email")
+          completeSignup()
           return
         }
         enterWithRecordIdentity(latest)
@@ -420,7 +556,7 @@ export function OnboardingScreen() {
       if (!(await abandonPendingRegistration())) {
         throw new Error(`@${record?.tag ?? handle} may still be landing — check the status first.`)
       }
-      steerToLanding()
+      steerToInvite()
     }, "start_over")
 
   // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
@@ -429,13 +565,12 @@ export function OnboardingScreen() {
   useEffect(() => {
     if (step !== "pending" || !record) return
     if (record.phase === "failed_taken" || record.phase === "failed_terminal") {
-      steerToLanding()
+      steerToInvite(record.phase === "failed_taken" ? takenNotice(record.tag) : failedNotice)
       return
     }
     if (record.phase !== "confirmed") return
     if (keysRef.current && !recoveredRef.current) {
-      setPendingReason(undefined)
-      setStep("email")
+      completeSignup()
       return
     }
     const timer = setTimeout(() => {
@@ -453,30 +588,16 @@ export function OnboardingScreen() {
     return () => clearInterval(timer)
   }, [step])
 
-  const finishOnboarding = async () => {
-    if (!keysRef.current) {
-      throw new Error("onboarding state lost — start again")
-    }
-    // The sponsored setup tx is deferred: the first transaction-submitting flow batches the
-    // subscription into its own tx (subscribeContext), recovering the claim witness from the
-    // Registry's NameClaimed log. The claim cache is written from that same log once confirmation
-    // is observed — never from the signer's response here, which on a 409 retry can be a reissue
-    // that differs from the on-chain artifact. The identity record is what lets the
-    // wallet routes through (App.tsx gate); until the Registry confirms it is marked pending so
-    // tag surfaces render claiming-in-progress.
-    const record = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
-    const stillPending = record !== null && record.phase !== "confirmed"
-    fireEvent("onboarding_completed", {
-      total_duration_ms: Math.round(performance.now() - startedAtRef.current),
-    })
-    saveWalletIdentity({
-      handle,
-      address: addressRef.current!,
-      claimedAt: Date.now(),
-      ...(stillPending ? { pending: true } : {}),
-    })
-    go(next ?? "/")
-  }
+  // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
+  // which return straight to their flow instead of hijacking it with the carousel.
+  useEffect(() => {
+    if (step !== "allset") return
+    const timer = setTimeout(() => {
+      if (embedded) go(next ?? "/")
+      else setStep("carousel")
+    }, ALL_SET_MS)
+    return () => clearTimeout(timer)
+  }, [step, embedded, next])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
@@ -527,7 +648,7 @@ export function OnboardingScreen() {
     fontSize: 13,
   } as const
 
-  return (
+  const modals = (
     <>
       {!asked && (
         <AnalyticsConsentModal
@@ -537,41 +658,30 @@ export function OnboardingScreen() {
           }}
         />
       )}
-      {/* Where a retracted identity lands: without this the lost name reads as a first-ever visit. */}
-      {step === "landing" && <LostRegistrationNoticeCard />}
-      {step === "landing" && (
-        <LandingStep
-          handle={routeHandle}
-          busy={busy}
-          onSignIn={signIn}
-          onEnter={() => go("/enter")}
-          onCancel={() => signInAbort.current?.abort()}
-        />
-      )}
-      {step === "passkey" && (
-        <PasskeyStep
+      {step === "create" && (
+        <CreateAccountModal
           handle={handle}
-          busy={busy}
-          onCreate={createAndClaim}
-          onReuse={reuseAndClaim}
+          busy={modalBusy}
+          error={modalError}
+          onCreate={() => void createAccountStep()}
+          onReuse={() => void reusePasskeyStep()}
+          onCancel={cancelModalOp}
+          onClose={() => steerToInvite()}
         />
       )}
-      {step === "email" && (
-        <EmailStep
+      {step === "claim" && (
+        <ClaimTagModal
           handle={handle}
-          busy={busy}
-          onSubmit={() => {
-            fireEvent("onboarding_email_step", { action: "submitted" })
-            run(finishOnboarding, "finish")
-          }}
-          onSkip={() => {
-            fireEvent("onboarding_email_step", { action: "skipped" })
-            run(finishOnboarding, "finish")
-          }}
+          busy={modalBusy}
+          error={modalError}
+          onClaim={() => void claimTagStep()}
+          onCancel={cancelModalOp}
+          onClose={() => steerToInvite()}
         />
       )}
+      {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <Card>
+        <OnboardingModal>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
             <span style={{ fontWeight: 700 }}>Claiming @{pendingTag}…</span>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
@@ -622,8 +732,45 @@ export function OnboardingScreen() {
               </span>
             )}
           </div>
-        </Card>
+        </OnboardingModal>
       )}
     </>
+  )
+
+  // The invitation page stays as the backdrop behind every modal step.
+  const invitation = (
+    <>
+      {step === "invite" && <LostRegistrationNoticeCard />}
+      <InvitationStep
+        initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
+        busy={inviteBusy}
+        notice={step === "invite" ? inviteNotice : undefined}
+        onUnlock={(h) => void unlockAccess(h)}
+        onLogIn={logIn}
+        onCancelSignIn={() => signInAbort.current?.abort()}
+      />
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <>
+        {invitation}
+        {modals}
+      </>
+    )
+  }
+  if (step === "carousel") {
+    return (
+      <InvitationChrome topBar={false}>
+        <OnboardingCarousel handle={handle} onDone={() => go(next ?? "/")} />
+      </InvitationChrome>
+    )
+  }
+  return (
+    <InvitationChrome>
+      {invitation}
+      {modals}
+    </InvitationChrome>
   )
 }
