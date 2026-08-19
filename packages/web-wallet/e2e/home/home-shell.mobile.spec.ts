@@ -15,7 +15,7 @@ const NAV_LABELS = [
   "Withdraw",
   "Activity",
   "Settings",
-  "Logout",
+  "Log out",
 ]
 
 test("mobile shell: single column, drawer, share @tag, scanner states", async ({

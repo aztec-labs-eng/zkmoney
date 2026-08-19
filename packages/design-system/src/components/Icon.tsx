@@ -65,6 +65,8 @@ export type IconName =
   | "share-box"
   | "share-forward"
   | "spam"
+  | "thumbs-up"
+  | "thumbs-down"
   | "trash"
   | "tray-deposit"
   | "tray-withdraw"
@@ -561,6 +563,18 @@ const ICONS: Record<IconName, IconDef> = {
         fillRule="evenodd"
         d="M15.936 2.50098L21.501 8.06595L21.501 15.936L15.936 21.501L8.06595 21.501L2.50098 15.936L2.50098 8.06595L8.06595 2.50098ZM11.0002 15.0002L11.0002 17.0002L13.0002 17.0002L13.0002 15.0002ZM11.0002 7.00024L11.0002 13.0002L13.0002 13.0002L13.0002 7.00024Z"
       />
+    ),
+  },
+  "thumbs-up": {
+    stroke: true,
+    content: (
+      <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3" />
+    ),
+  },
+  "thumbs-down": {
+    stroke: true,
+    content: (
+      <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17" />
     ),
   },
   trash: {

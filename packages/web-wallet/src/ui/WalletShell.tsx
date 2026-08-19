@@ -1,14 +1,9 @@
 import { useState, type ReactNode } from "react"
-import {
-  DestructiveActionButton,
-  GradientInitialAvatar,
-  GradientText,
-  Icon,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientInitialAvatar, GradientText, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { useBalance } from "@obsidion/front-core"
 import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
+import { LogoutConfirmModal } from "../features/settings/LogoutConfirmModal"
 import { LostRegistrationNoticeCard } from "../features/onboarding/LostRegistrationNoticeCard"
 import {
   useRegistrationEscalated,
@@ -147,7 +142,7 @@ export function WalletShellLayout() {
       <div className="wws-nav-divider" />
       {navItem({ key: "settings", label: "Settings", icon: "lock-shield" })}
       <div className="wws-nav-divider" />
-      {navItem({ key: "logout", label: "Logout", icon: "arrow-right" })}
+      {navItem({ key: "logout", label: "Log out", icon: "arrow-right" })}
     </>
   )
 
@@ -340,43 +335,9 @@ export function WalletShellLayout() {
         />
       )}
       {confirmingLogout && (
-        <ConfirmLogoutModal onCancel={() => setConfirmingLogout(false)} onConfirm={logout} />
+        <LogoutConfirmModal onClose={() => setConfirmingLogout(false)} onConfirm={logout} />
       )}
       {detailModals}
-    </div>
-  )
-}
-
-/** Destructive-confirm shape shared app-wide: red icon, question, consequence, one red action. */
-function ConfirmLogoutModal({
-  onCancel,
-  onConfirm,
-}: {
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <div className="ww-modal-overlay" onClick={onCancel}>
-      <div
-        className="ww-modal wws-logout"
-        role="alertdialog"
-        aria-label="Log out"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="wws-logout__icon" aria-hidden>
-          <Icon name="x-octagon" size={22} color="#FF5C5C" />
-        </span>
-        <span className="zkm-type-title-sm" style={{ fontFamily: "var(--font-display)" }}>
-          Log out?
-        </span>
-        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          Your passkey stays on this device — you can sign back in anytime.
-        </span>
-        <DestructiveActionButton title="Log out" icon="arrow-right" onClick={onConfirm} />
-        <button type="button" className="zkm-btn-reset wws-logout__cancel" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
     </div>
   )
 }

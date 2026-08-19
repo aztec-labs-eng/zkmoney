@@ -1,227 +1,189 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import {
-  DestructiveActionButton,
-  GradientInitialAvatar,
-  GradientText,
-  GradientToggle,
-  PrimaryGradientButton,
-  SettingsRow,
-  StatusPill,
-} from "@obsidion/web-ds"
+import { GradientInitialAvatar, GradientText, Toast, TopNavIconButton } from "@obsidion/web-ds"
 import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { useAccountContext } from "@obsidion/front-core"
-import { accountNeedsInit } from "../../features/onboarding/accountSetup"
-import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { FeedbackModal } from "../../features/settings/FeedbackModal"
+import { ReportBugModal } from "../../features/settings/ReportBugModal"
+import {
+  CopyRow,
+  ExternalLinkRow,
+  NavRow,
+  SettingsPromoCard,
+  SettingsSection,
+  ToggleRow,
+  ValueRow,
+} from "../../features/settings/settingsRows"
+import { FAQ_URL, FOLLOW_X_URL } from "../../features/settings/submit"
+import { appVersion } from "../../lib/analytics"
 import { shortAddr } from "../format"
-import { useCopy } from "../hooks"
 import { useHideBalances } from "../prefs"
+import { HomeScreen } from "./HomeScreen"
 
-function TrailingText({ children }: { children: string }) {
-  return <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{children}</span>
-}
+type SubModal = "feedback" | "bug" | null
 
-/** Settings: identity header, privacy/security/general groups, log out. */
+/** Deployed builds bake the full commit SHA; show the short form the way a semver would show whole. */
+const versionLabel = `V ${appVersion.length > 12 ? appVersion.slice(0, 7) : appVersion}`
+
+/**
+ * Settings: modal over Home. Identity block, the feedback promo card, then the General / Others /
+ * Socials row groups and the live build version. The two sub-forms (Feedback, Report a bug) open
+ * in place over it.
+ */
 export function SettingsScreen() {
   const navigate = useNavigate()
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const { copied, copy } = useCopy()
-  const [confirmingLogout, setConfirmingLogout] = useState(false)
-  // Chain-derived, so it also reads "Complete" for an account initialized by a rail that never
-  // touched ClaimFPC. Undefined until the read settles.
-  const [setupPending, setSetupPending] = useState<boolean>()
-  const { obsidionAccount } = useAccountContext()
-  useEffect(() => {
-    if (!obsidionAccount) return
-    let cancelled = false
-    accountNeedsInit(obsidionAccount).then((v) => {
-      if (!cancelled) setSetupPending(v)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obsidionAccount])
+  const [subModal, setSubModal] = useState<SubModal>(null)
+  const [toast, setToast] = useState<string | null>(null)
 
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so
-    // /enter recovers this account on the next visit.
-    clearWalletIdentity()
-    navigate("/claim")
+  const close = () => navigate("/")
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (subModal) setSubModal(null)
+        else navigate("/")
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [navigate, subModal])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), 3_000)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const submitted = (message: string) => {
+    setSubModal(null)
+    setToast(message)
   }
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 20, marginBottom: 32 }}>
-        <GradientInitialAvatar name={identity?.handle ?? "?"} size={72} ringed />
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" }}>
-          <GradientText gradient="title" size={26} weight={700}>
-            @{identity?.handle ?? "unknown"}
-          </GradientText>
-          <StatusPill label="Verified handle" icon="check-seal" iconColor="var(--accent-green)" />
-        </div>
-      </div>
-
-      <div
-        style={{
-          maxWidth: 560,
-          display: "flex",
-          flexDirection: "column",
-          gap: "var(--space-24)",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            Privacy
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="eye-off"
-              label="Hide balances"
-              trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
-            />
-            <SettingsRow
-              icon="eye"
-              label="Share anonymous usage data"
-              trailing={
-                <GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />
-              }
-            />
-          </div>
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            {ANALYTICS_SETTINGS_COPY}
-          </span>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            Security
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="fingerprint"
-              label="Passkey"
-              trailing={<TrailingText>Platform authenticator</TrailingText>}
-            />
-            <SettingsRow
-              icon="lock-shield"
-              label="Account setup"
-              trailing={
-                <TrailingText>
-                  {setupPending === undefined
-                    ? "Checking…"
-                    : setupPending
-                    ? "Runs with your first transaction"
-                    : "Complete"}
-                </TrailingText>
-              }
-            />
-          </div>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            General
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="at"
-              label="Handle"
-              trailing={<TrailingText>{identity ? `@${identity.handle}` : "—"}</TrailingText>}
-            />
-            <SettingsRow
-              icon="wallet"
-              label="L2 address"
-              onClick={identity ? () => void copy(identity.address) : undefined}
-              trailing={
-                <TrailingText>
-                  {copied ? "Copied" : identity ? shortAddr(identity.address) : "—"}
-                </TrailingText>
-              }
-            />
-            <SettingsRow
-              icon="link"
-              label="Network"
-              trailing={<TrailingText>{config.network}</TrailingText>}
-            />
-          </div>
-        </div>
-
-        {confirmingLogout ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              Log out on this device? Your passkey and claimed tag stay intact — you can re-enter
-              any time with your passkey.
+      <HomeScreen />
+      <div className="ww-modal-overlay" onClick={close}>
+        <div
+          className="ww-modal ww-settings-modal"
+          role="dialog"
+          aria-label="Settings"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="ww-settings-modal__header">
+            <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+              Settings
             </span>
-            <div style={{ display: "flex", gap: 12 }}>
-              <DestructiveActionButton title="Log out" icon="arrow-right" onClick={logout} />
-              <PrimaryGradientButton
-                title="Cancel"
-                buttonStyle="dark"
-                onClick={() => setConfirmingLogout(false)}
-              />
+            <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
+          </div>
+
+          <div className="ww-settings-identity">
+            <GradientInitialAvatar name={identity?.handle ?? "?"} size={64} ringed />
+            <div className="ww-settings-identity__text">
+              <GradientText gradient="title" size={22} weight={700}>
+                @{identity?.handle ?? "unknown"}
+              </GradientText>
+              <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
+                .zk.money
+              </span>
             </div>
           </div>
-        ) : (
-          <DestructiveActionButton
-            title="Log out"
-            icon="arrow-right"
-            onClick={() => setConfirmingLogout(true)}
+
+          <SettingsPromoCard
+            icon="chat-bubble"
+            title="Help us improve zk.money"
+            subtitle="How do you find the wallet?"
+            onClick={() => setSubModal("feedback")}
+            testId="settings-promo-feedback"
           />
-        )}
+
+          <SettingsSection title="General">
+            <ToggleRow
+              icon="eye-off"
+              label="Hide balance"
+              isOn={hideBal}
+              onChange={setHideBal}
+              testId="settings-row-hide-balance"
+            />
+            <ToggleRow
+              icon="share"
+              label="Share anonymous usage data"
+              isOn={consent}
+              onChange={(on) => void setConsent(on)}
+              testId="settings-row-usage-data"
+            />
+            <CopyRow
+              icon="at"
+              label="Tag"
+              value={identity ? `@${identity.handle}` : undefined}
+              testId="settings-row-tag"
+            />
+            <CopyRow
+              icon="wallet"
+              label="L2 address"
+              value={identity ? shortAddr(identity.address) : undefined}
+              copyText={identity?.address}
+              testId="settings-row-l2-address"
+            />
+            <ValueRow
+              icon="link"
+              label="Network"
+              value={config.network}
+              testId="settings-row-network"
+            />
+          </SettingsSection>
+
+          <SettingsSection title="Others">
+            <NavRow
+              icon="bug"
+              label="Report a bug"
+              onClick={() => setSubModal("bug")}
+              testId="settings-row-report-bug"
+            />
+            <ExternalLinkRow
+              icon="info-circle"
+              label="FAQs"
+              href={FAQ_URL}
+              testId="settings-row-faqs"
+            />
+          </SettingsSection>
+
+          <SettingsSection title="Socials">
+            <ExternalLinkRow
+              icon="x-logo"
+              label="Follow us on X"
+              href={FOLLOW_X_URL}
+              testId="settings-row-follow-x"
+            />
+          </SettingsSection>
+
+          <span className="ww-settings-version zkm-type-caption" data-testid="settings-version">
+            {versionLabel}
+          </span>
+        </div>
       </div>
+
+      {subModal === "feedback" && (
+        <FeedbackModal
+          onClose={() => setSubModal(null)}
+          onSubmitted={() => submitted("Feedback sent — thank you!")}
+        />
+      )}
+      {subModal === "bug" && (
+        <ReportBugModal
+          onClose={() => setSubModal(null)}
+          onSubmitted={() => submitted("Bug report sent — thank you!")}
+        />
+      )}
+      {toast && (
+        <div className="ww-settings-toast">
+          <Toast kind="success" message={toast} onDismiss={() => setToast(null)} />
+        </div>
+      )}
     </>
   )
 }

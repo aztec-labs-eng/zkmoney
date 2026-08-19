@@ -68,16 +68,12 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure, shared by the onboarding modal and the Settings caption so the two can't
- * drift. Paylink events carry amount ranges and a hashed link identifier (derived from the link's
- * tagging public key), so neither may promise that amounts are never sent — "anonymized link
- * identifier" is the honest phrasing.
+ * Consent disclosure shown by the onboarding modal. Paylink events carry amount ranges and a
+ * hashed link identifier (derived from the link's tagging public key), so it may not promise that
+ * amounts are never sent — "anonymized link identifier" is the honest phrasing.
  */
 export const ANALYTICS_CONSENT_COPY =
   "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
-
-export const ANALYTICS_SETTINGS_COPY =
-  "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
 /** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
 export function sessionId(): string {

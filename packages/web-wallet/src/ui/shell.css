@@ -726,31 +726,6 @@
   gap: 10px;
 }
 
-/* ── Logout confirm ──────────────────────────────────────────────────────── */
-
-.wws-logout {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-items: flex-start;
-}
-.wws-logout__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(255, 92, 92, 0.14);
-}
-.wws-logout__cancel {
-  align-self: center;
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 4px;
-}
-
 /* ── Routed screens present as modals over the shell ─────────────────────── */
 
 .ww-screen-overlay {
@@ -1372,4 +1347,262 @@
 .ww-activity-error__retry {
   color: var(--accent-pink);
   font-weight: 600;
+}
+
+/* ── Settings (ULT-683): modal over Home, sub-form modals, logout confirm ── */
+
+.ww-settings-modal {
+  width: min(480px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.ww-settings-modal__header,
+.ww-settings-form__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ww-settings-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ww-settings-identity__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+.ww-settings-promo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border-radius: var(--radius-16);
+  background: var(--gradient-title, linear-gradient(90deg, #a000ff, #00c2ff));
+  color: #fff;
+  text-align: left;
+}
+
+.ww-settings-promo__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ww-settings-promo__title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ww-settings-promo__subtitle {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.ww-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ww-settings-section__title {
+  color: var(--text-secondary);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.ww-settings-section__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+}
+
+.ww-settings-value {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.ww-settings-copy,
+.ww-settings-copied {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ww-settings-copied {
+  color: var(--accent-green, #56e79d);
+  font-size: 14px;
+}
+
+.ww-settings-external {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+.ww-settings-external .zkm-settings-row {
+  cursor: pointer;
+}
+
+.ww-settings-version {
+  color: var(--text-secondary);
+  text-align: center;
+  padding-top: 4px;
+}
+
+.ww-settings-form {
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.ww-settings-form__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.ww-settings-form__error {
+  color: #fe708b;
+  font-size: 13px;
+}
+
+.ww-settings-textarea {
+  resize: vertical;
+  min-height: 96px;
+  padding: 12px 0;
+}
+
+.ww-rating-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ww-rating-group__options {
+  display: flex;
+  gap: 12px;
+}
+
+.ww-rating-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Selected treatment (undesigned): brand-tinted surface + purple ring. */
+.ww-rating-btn--selected {
+  background: rgba(160, 0, 255, 0.16);
+  border-color: #a000ff;
+  box-shadow: 0 0 0 1px #a000ff inset;
+}
+
+.ww-attach {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ww-attach__select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  border: 1px dashed var(--border-hairline);
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ww-attach__chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-faint);
+  border: 1px solid var(--border-hairline);
+}
+
+.ww-attach__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.ww-attach__size {
+  font-size: 12px;
+  color: var(--text-secondary);
+  flex: none;
+}
+
+.ww-attach__remove {
+  margin-left: auto;
+  color: var(--text-secondary);
+  display: flex;
+  cursor: pointer;
+}
+
+.ww-settings-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  z-index: 70;
+}
+
+.ww-logout-confirm {
+  width: min(400px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.ww-logout-confirm__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(254, 112, 139, 0.14);
+}
+
+.ww-logout-confirm__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: 8px;
 }

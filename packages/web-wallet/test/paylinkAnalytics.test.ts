@@ -10,12 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Point } from "@aztec/foundation/curves/grumpkin"
-import {
-  amountBucket,
-  ANALYTICS_CONSENT_COPY,
-  ANALYTICS_SETTINGS_COPY,
-  paylinkPh,
-} from "../src/lib/analytics"
+import { amountBucket, ANALYTICS_CONSENT_COPY, paylinkPh } from "../src/lib/analytics"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")
@@ -216,10 +211,8 @@ describe("firePaylinkEvent", () => {
 
 describe("consent disclosure copy", () => {
   it("discloses ranged amount buckets instead of claiming amounts are never sent", () => {
-    for (const copy of [ANALYTICS_CONSENT_COPY, ANALYTICS_SETTINGS_COPY]) {
-      expect(copy).toMatch(/range/i)
-      expect(copy).toMatch(/exact amounts/i)
-      expect(copy).not.toMatch(/never addresses, tags, amounts/i)
-    }
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/range/i)
+    expect(ANALYTICS_CONSENT_COPY).toMatch(/exact amounts/i)
+    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/never addresses, tags, amounts/i)
   })
 })
