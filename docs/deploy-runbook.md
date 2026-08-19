@@ -23,6 +23,48 @@ Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new v
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
 
+## Part 0 — Seed the prod tier (`seed-secrets.sh prod`)
+
+Our-side, needs prod AWS credentials. Run BEFORE any deploy — CI contract deploys and every
+service read `/obsidion/prod/*`.
+
+**First, the one out-of-band put — the shared ClaimFPC password.** The ClaimFPC address preimage
+carries no chain id, so mainnet reuses the staging password to land on the byte-identical pinned
+address (`CLAIM_FPC_ADDRESS_PINS`). The manifest sources `deploy/CLAIM_FPC_PASSWORD` as
+`generate:`, so an unset prod slot would get a FRESH password — a different hash moves the
+counterfactual and the pin guard refuses the deploy. Copy staging's value first; the seeder then
+skips the set slot:
+
+```sh
+VAL=$(AWS_PROFILE=<staging> aws ssm get-parameter --region eu-west-2 --with-decryption --name /obsidion/staging/deploy/CLAIM_FPC_PASSWORD --query Parameter.Value --output text)
+AWS_PROFILE=<prod> aws ssm put-parameter --region eu-west-2 --type SecureString --name /obsidion/prod/deploy/CLAIM_FPC_PASSWORD --value "$VAL"
+unset VAL
+```
+
+Then the seeder (interactive; generates + backs up the generated values to a 0600 file — KEEP the
+`ADMIN_SECRET_KEY` backup, losing it orphans the deployed admin):
+
+```sh
+AWS_PROFILE=<prod> iac/scripts/seed-secrets.sh prod
+TIER=prod iac/scripts/validate-secrets.sh
+```
+
+Prompt answers to have ready: the mainnet L1 RPC (`common/L1_RPC_URL` and account-service's —
+paid endpoints, key in the URL), oxide's mainnet node URL + API key (`common/AZTEC_NODE_URL`,
+`AZTEC_NODE_API_KEY`), the mainnet Google **web** client id, the Pimlico API key + sponsorship
+policy id, the Predicate mainnet key (`web-wallet/PREDICATE_API_KEY`), `web-wallet/PROXY_ROUTES`
+(accept the prod default), and ONE `openssl rand -hex 32` value for BOTH
+`zkmoney-api/METRICS_KEY` and `web-wallet/ZKMONEY_METRICS_KEY`. There is no
+`CLAIM_FPC_DOMAIN_OWNER_PUBKEY` to seed: prod's domainOwner is a KMS key and the deploy resolves
+the pubkey from it directly (`GetPublicKey`).
+
+The seeder generates `deploy/L1_PRIVATE_KEY` and prints its address — **fund that address** with
+the fee-juice asset (~3,020 FJ for a fresh full graph: admin 1000, obsidionFPC 1000,
+passwordFPC 1000, claimFpc 20; `FPC_FEE_JUICE_AMOUNT` tunes the FPC floats) plus ETH for gas.
+Fee juice is non-transferable — an over-bridge strands. `*/DATABASE_URL` stays deferred to
+`rds-bootstrap.sh`, and the `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` pins to
+`.github/scripts/sync-oxide-pins.sh prod`.
+
 ## Setup (from a fresh clone)
 
 **Prerequisites:** Node ≥ 20.10 and pnpm 9.14.4 (`corepack enable`), **yarn** (classic), and
