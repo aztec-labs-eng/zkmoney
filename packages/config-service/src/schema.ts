@@ -13,12 +13,18 @@ import { z } from "zod"
  */
 
 /**
- * Still "1" across wire-incompatible reshapes, deliberately: no profile has ever been published,
- * so no consumer holds a document of the earlier v1 shape to be confused by this one. Bumping would
- * also collide with a "2" already in use elsewhere for a different shape. The next shape change
- * after a document ships must bump.
+ * The version-entry shape, marked on each entry: the `versions` map is append-only across
+ * deployments, so one document can come to hold entries of different shapes, and a reader must be
+ * able to tell per entry whether it speaks that shape. An entry marked with a schema this build
+ * does not know parses opaquely and fails only when resolved — with a typed error a consumer can
+ * render as "app update required" — so a consumer pinned to an older entry keeps booting after the
+ * entry shape moves on.
+ *
+ * The envelope deliberately carries no marker of its own: additive envelope growth is absorbed by
+ * the wire path's unknown-key pruning, and an envelope a build cannot parse is fatal with or
+ * without one — a marker there would version an error message, not a behavior.
  */
-export const PROFILE_SCHEMA_VERSION = "1"
+export const VERSION_ENTRY_SCHEMA_VERSION = "1"
 
 export const PROFILE_NETWORKS = ["sandbox", "testnet", "mainnet"] as const
 export type ProfileNetwork = (typeof PROFILE_NETWORKS)[number]
@@ -117,7 +123,9 @@ export function isL2ContractEntry(entry: ConfigContractEntry): entry is ConfigL2
   return "classId" in entry
 }
 
-// Every object is strict: an unrecognized key is a schema bump, not a silent passenger.
+// Every object this build reads is strict: an unrecognized key is a schema bump, not a silent
+// passenger. The one deliberate loose shape is a version entry of a schema this build does not
+// know — see versionEntrySchema.
 const sharedSchema = z.strictObject({
   l1ChainId: z.int().positive(),
   xmtpEnv: z.enum(["local", "dev", "production"]),
@@ -137,6 +145,8 @@ const sharedSchema = z.strictObject({
  * are different axes: `oxide.stack` is the key into theirs.
  */
 const versionSchema = z.strictObject({
+  /** The shape of this entry — see VERSION_ENTRY_SCHEMA_VERSION. */
+  schemaVersion: z.literal(VERSION_ENTRY_SCHEMA_VERSION),
   /** The obsidion commit this deployment was cut from — ours, distinct from `oxide.expectedGitSha`. */
   gitSha: fullGitSha.optional(),
   /**
@@ -215,8 +225,59 @@ const versionSchema = z.strictObject({
 
 export type ConfigVersion = z.infer<typeof versionSchema>
 
+/**
+ * An entry marked with a schema this build does not speak. Tolerated at parse so the document —
+ * and every entry this build does speak — stays consumable; resolving one is the failure, typed
+ * so a consumer can say "app update required" rather than "corrupt" (see `resolveVersion`).
+ */
+export type UnknownConfigVersion = { schemaVersion: string } & Record<string, unknown>
+export type ConfigVersionEntry = ConfigVersion | UnknownConfigVersion
+
+const ENTRY_SCHEMA_MARKER = /^[1-9]\d*$/
+
+/**
+ * The marker grammar on its own, for classifying what full validation rejected: a well-formed
+ * marker this build does not know is "app update required", anything else is just invalid.
+ */
+export function isVersionSchemaMarker(value: unknown): value is string {
+  return typeof value === "string" && ENTRY_SCHEMA_MARKER.test(value)
+}
+
+/**
+ * True only for an entry this build can actually read — full shape validation, not a marker
+ * comparison, because the marker alone must not certify a shape nothing validated. Takes
+ * `unknown` so the junk a hand-built profile can hold in a slot cannot crash the guard that
+ * exists for it; parser output passes by construction (and re-validates trivially).
+ */
+export function isSupportedVersion(entry: unknown): entry is ConfigVersion {
+  return versionSchema.safeParse(entry).success
+}
+
+/**
+ * Dispatch on the entry's own marker. A supported entry must satisfy the full strict shape, and
+ * its issues are re-raised as this object's own so they keep their precise paths — which also
+ * keeps unrecognized-key issues prunable for the wire path in client.ts. An unknown marker makes
+ * the entry opaque: nothing beyond the marker's grammar is validated, because nothing beyond it
+ * is known.
+ */
+const versionEntrySchema = z
+  .looseObject({
+    schemaVersion: z
+      .string()
+      .regex(ENTRY_SCHEMA_MARKER, "version entry schemaVersion: a positive decimal string"),
+  })
+  .check((ctx) => {
+    if (ctx.value.schemaVersion !== VERSION_ENTRY_SCHEMA_VERSION) return
+    const parsed = versionSchema.safeParse(ctx.value)
+    if (parsed.success) return
+    // A finalized issue is a valid raw issue at runtime; the types differ only in optionality.
+    for (const issue of parsed.error.issues) ctx.issues.push(issue as z.core.$ZodRawIssue)
+  })
+  // Sound by the check above: a supported entry validated against versionSchema, an unknown one
+  // is exactly the loose envelope.
+  .transform((entry) => entry as ConfigVersionEntry)
+
 const baseSchema = z.strictObject({
-  schemaVersion: z.literal(PROFILE_SCHEMA_VERSION),
   profileId,
   network: z.enum(PROFILE_NETWORKS),
   publishedAt: isoInstant,
@@ -242,7 +303,7 @@ const baseSchema = z.strictObject({
    * document.
    */
   current: versionId,
-  versions: z.record(versionId, versionSchema),
+  versions: z.record(versionId, versionEntrySchema),
 })
 
 export const configProfileSchema = baseSchema.check((ctx) => {
@@ -284,6 +345,8 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   }
 
   for (const [id, version] of Object.entries(p.versions)) {
+    // Shape rules apply to shapes this build knows; an unknown-schema entry is opaque here.
+    if (!isSupportedVersion(version)) continue
     // A version with no contracts tells a consumer nothing it can act on.
     if (Object.keys(version.contracts).length === 0) {
       ctx.issues.push({
@@ -347,6 +410,7 @@ export const configProfileSchema = baseSchema.check((ctx) => {
   if (p.network !== "sandbox") {
     const urls: [string, string][] = []
     for (const [id, version] of Object.entries(p.versions)) {
+      if (!isSupportedVersion(version)) continue
       urls.push([`versions.${id}.nodeUrl`, version.nodeUrl])
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])

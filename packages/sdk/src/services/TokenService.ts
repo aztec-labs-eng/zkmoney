@@ -847,7 +847,7 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -984,7 +984,7 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,

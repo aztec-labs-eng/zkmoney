@@ -148,9 +148,9 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "paylink freshness checks passed"
 
-  # ── Job 3: Oxide manifest drift (Checks B + E — scheduled only) ────────────
+  # ── Job 3: Oxide manifest drift (Check E — scheduled only) ─────────────────
   oxide-manifest-drift:
-    name: Oxide manifest drift (Checks B + E)
+    name: Oxide manifest drift (Check E)
     # Schedule/dispatch only. A red here means oxide redeployed, which should
     # alert — not block a PR, and not red the push gate on `next` either, which
     # a bare `!= 'pull_request'` would do now that ci.yml calls this on push.
@@ -182,7 +182,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prod=false
 
-      - name: Check registry token (B) and pinned entry timestamp (E) vs live oxide manifest
+      - name: Check the pinned entry timestamp (E) vs the live oxide manifest
         # The staging document is per-rollup: a migration publishes staging-v6.json and this
         # follows the id the deployed wallets are built against, so the guard moves with them.
         # Unset is a loud failure, not a fallback — see the script's own refusal.

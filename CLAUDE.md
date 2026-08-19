@@ -337,11 +337,13 @@ migrated yet — they're called out here so new code doesn't follow them as prec
   `DepositAddressService` is a pure HTTP client to the ENS gateway, and `dateUtils` is a pure-TS
   leaf helper. Both could move to `@obsidion/front-core`. They're left in the mobile workspace for
   now because their callers all live there and the move would balloon scope on the next refactor.
-- **The FPC deploy helpers in `packages/backend/src/fpc/`** (`FPCDeployer`, `FeeJuiceBridgeHandler`,
-  `FPCManager`) — they deploy and call contracts, so by the decision tree they belong in sdk. They
-  stay in backend because every caller is backend deploy tooling and they carry operator concerns
-  (viem L1 clients, env handling) that don't belong in the client-bundled sdk. Promoting them is a
-  deliberate follow-up, not something to copy.
+- **The FPC deploy helpers in `packages/backend/src/fpc/`** (`FPCDeployer`,
+  `FeeJuiceBridgeHandler`) — they deploy and call contracts, so by the decision tree they belong in
+  sdk. They stay in backend because every caller is backend operator tooling (the standalone
+  scripts; the main deploy path is the declarative spec in `packages/backend/src/deploy.ts` on
+  `@aztec/aztec/deploy`) and they carry operator concerns (viem L1 clients, env handling) that
+  don't belong in the client-bundled sdk. Promoting them is a deliberate follow-up, not something
+  to copy.
 
 When adding new code, follow the rules — don't follow these exceptions.
 

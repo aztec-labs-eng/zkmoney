@@ -19,7 +19,6 @@ export function configProfile(
   } = {},
 ) {
   return {
-    schemaVersion: "1",
     profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-01T10:00:00.000Z",
@@ -32,6 +31,7 @@ export function configProfile(
     current: "0.0.2",
     versions: {
       "0.0.2": {
+        schemaVersion: "1",
         deployedAt: "2026-08-01T09:00:00.000Z",
         nodeUrl: "https://node.staging.example",
         l1RpcUrl: "https://sepolia.staging.example/rpc",

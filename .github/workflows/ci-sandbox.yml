@@ -752,9 +752,12 @@ jobs:
       # --no-ticker because the specs self-drive whatever blocks they need: the continuous
       # ticker only adds ~72s/block warps that run the chain clock ~9× wall speed and drift
       # it past UTC midnight, tripping the FPC's day-freshness check.
+      # Step-scoped timeout: a hang here must FAIL the step (flushing its log and reaching the
+      # always() artifact upload) — a job-level cancel destroys both.
       - name: Bring up sandbox stack
         run: pnpm sandbox:up --no-ticker
         working-directory: packages/web-wallet
+        timeout-minutes: 60
 
       # Profile mode, against the document sandbox-up generated and serves on 8083.
       - name: Run e2e (in-browser proving off)

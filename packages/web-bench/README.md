@@ -41,10 +41,8 @@ aztec start --local-network
 
 # Terminal 2 — deploy sandbox contracts (first run, or after a sandbox restart)
 cd packages/backend
-pnpm run:deploy -n sandbox --version 0.9.0 --deployTokens --force
-#                                            ^^^^^^^^^^^^^  ^^^^^^^
-#   Bridge + USDC deployment              --force works around stale address
-#   (mandatory the first time)            detection gaps in the deploy script
+pnpm oxide:sandbox:deploy    # oxide-owned token/portal stack (the token comes from here)
+pnpm run:deploy -n sandbox   # Obsidion contract graph (idempotent; deploys to the slot clients read)
 
 # Terminal 3 — config-service, serving the sandbox profile on :8083
 cd packages/backend/config-service
@@ -63,9 +61,9 @@ The bench reads its node URL and contract addresses from the sandbox profile at
 `VITE_CONFIG_PROFILE_URL` — it refuses any document whose `network` is not `sandbox`, so a
 staging URL fails before a PXE is created rather than benchmarking a deployed tier.
 
-`--deployL1` is only needed once per machine to deploy the L1 bridge / mock USDC / portal.
-After that, `--deployTokens --force` is enough to restore L2 state after every sandbox
-restart.
+The L1 bridge / token / portal stack is oxide-owned and comes from `pnpm oxide:sandbox:deploy`;
+`pnpm run:deploy -n sandbox` restores the Obsidion L2 state after every sandbox restart
+(idempotent — the on-chain inventory decides what redeploys, no force flag needed).
 
 ## The three buttons
 
@@ -136,7 +134,9 @@ tsconfig.json
   cache, and both came up empty. Fix: `useHardcodedArtifact: true` in `bench.ts` (already
   set — this note is for when you re-fork).
 - **`Contract instance not found` during boot** — the sandbox profile carries stale addresses.
-  Redeploy, then regenerate it with `pnpm generate:sandbox` in `packages/backend/config-service`.
+  Rerun `pnpm run:deploy -n sandbox` (and `pnpm oxide:sandbox:deploy` first if the oxide
+  token/portal stack is gone too), then regenerate the profile with `pnpm generate:sandbox` in
+  `packages/backend/config-service`.
 - **`refuses profile … network "testnet"`** — `VITE_CONFIG_PROFILE_URL` points at a deployed tier.
   This is a sandbox-only tool and refuses before creating a PXE.
 - **`crossOriginIsolated` is `false`** — the dev server isn't sending COOP/COEP. Verify

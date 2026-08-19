@@ -21,6 +21,7 @@ import { NETWORK } from "../utils/constants.js"
 import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
 import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
+import { getDeployAdminAccount } from "../../../src/adminAccount.js"
 
 interface Placeholder {
   wallet: ObsidionWalletBackend
@@ -46,7 +47,7 @@ export async function placeholder(): Promise<Placeholder> {
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })
-  const adminAccount = await wallet.getAdminAccount(Fr.fromString(secretKey), Fr.ONE)
+  const adminAccount = await getDeployAdminAccount(wallet, Fr.fromString(secretKey))
   console.log(`Admin account: ${adminAccount.getAddress().toString()}`)
 
   const blockHash = (await wallet.node.getBlock(BlockNumber(1)))?.hash

@@ -29,6 +29,7 @@ import {
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ensurePublicChecksPublished } from "../src/ensurePublicChecks.js"
+import { getDeployAdminAccount } from "../src/adminAccount.js"
 import dotenv from "dotenv"
 
 dotenv.config()
@@ -123,7 +124,7 @@ async function main() {
   wallet.setOwnSponsorFPCAddress(sponsorAddr)
   console.log(`Using sponsorFPC ${sponsorAddr.toString()}`)
 
-  const admin = await wallet.getAdminAccount(Fr.fromString(adminSecretKey!), Fr.ONE)
+  const admin = await getDeployAdminAccount(wallet, Fr.fromString(adminSecretKey!))
   const from = admin.getAddress()
   console.log(`Admin: ${from.toString()}`)
 

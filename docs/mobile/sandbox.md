@@ -67,24 +67,18 @@ Then restart `resolver-service` (it caches a failed init attempt and won't retry
 
 ## Deploy Obsidion Sandbox Registry Contracts
 
-Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, and the rest of the default set (see the deploy script's own `--help` for the full list). Omit `--includes` to deploy everything; that is the supported path for sandbox, not a narrower `--includes sponsorFPC`, because the app needs more than just `sponsorFPC` to function (see below).
+Deploy Obsidion's own contracts into the local sandbox registry — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `claimFpc`, and the canonical `PublicChecks` publication. The run always walks the whole contract graph, fee-juice funding included — there is no per-contract scoping and no force flag; the on-chain inventory decides what actually deploys.
 
 ```sh
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
-pnpm --prefix packages/backend run:deploy -n sandbox --version 0.0.2
+pnpm --prefix packages/backend run:deploy -n sandbox
 ```
 
 The command writes local sandbox addresses to `packages/backend/address-registry/deployed-contracts.json`. Those addresses are per-sandbox output and should not be committed.
 
-**`sponsorFPC` needs real fee-juice before anything downstream will work.** Sandbox's `sponsorFPC` deploy path (unlike testnet/mainnet) never bridges fee-juice into the contract it deploys, so it starts with a zero balance. That's silently fine until something tries to *spend* through it as a fee payer — which is nearly everything: `obsidionFPC`'s own deploy uses it, `oidcKeyRegistry`'s deploy uses it, and (once `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is set) every L2 send from the app uses it. All of those fail identically with `Insufficient fee payer balance` until it's topped up. Fund it once after any fresh `sponsorFPC` deploy:
+The deploy's `fund:*` steps top up `sponsorFPC` (and the other FPCs) with fee-juice whenever a balance is below threshold, so no separate funding pass exists. That balance matters because nearly everything downstream spends through `sponsorFPC` as a fee payer once `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is set — every L2 send from the app fails with `Insufficient fee payer balance` if it runs dry; a deploy re-run refills it.
 
-```sh
-pnpm --prefix packages/backend sandbox:fund-sponsor-fpc
-```
-
-This bridges + claims fee-juice into the already-deployed `sponsorFPC`, paid via the canonical `SponsoredFPC` (free/unlimited in sandbox) — takes a few seconds. If you deploy with `--includes sponsorFPC` (or any subset that redeploys it) after this, re-run the funding step; a fresh `sponsorFPC` address always starts at zero.
-
-Re-run the full deploy whenever Anvil/Aztec restarts — each contract's own staleness check (`node.getContract` against its recorded address) detects a dead registry entry from a prior chain and deploys fresh automatically, without needing `--force` (which `sponsorFPC` specifically ignores; see the script's own comment on limited per-sandbox fee-juice supply — this is also why funding is a separate step rather than baked into deploy). The app reads addresses from the sandbox config profile, which is generated from `deployed-contracts.json` — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
+Re-run the full deploy whenever Anvil/Aztec restarts — idempotency is against the chain (addresses are deterministic in artifact, config, and slot, and the on-chain inventory decides what deploys), so a fresh chain redeploys everything and a live one no-ops. The app reads addresses from the sandbox config profile, which is generated from `deployed-contracts.json` — after a fresh deploy, regenerate it (`pnpm --prefix packages/backend/config-service generate:sandbox`, or just re-run the launcher, which does it every run); config-service re-reads the document per request, so no service restart or app rebuild is needed beyond that.
 
 ## Start Backend Services
 
@@ -232,9 +226,9 @@ If a sponsored userOp (e.g. onboarding) fails on-chain (the client's receipt pol
 
 If the resolver-service's SIPA watcher logs `broadcast failed ... SponsoredFPC instance not registered` on every retry even after publishing the FPC (`oxide:sandbox:publish-fpc` above), restart resolver-service — its broadcaster caches a failed init attempt (`initPromise ??= this.init()`) and will keep retrying against the same missing state forever rather than re-checking.
 
-If a contract deploy (`obsidionFPC`, `oidcKeyRegistry`, or anything else run via `pnpm run:deploy -n sandbox`) or an on-chain userOp fails with `Insufficient fee payer balance`, `sponsorFPC` has a zero fee-juice balance — run `pnpm --prefix packages/backend sandbox:fund-sponsor-fpc` (see "Deploy Obsidion Sandbox Registry Contracts") and retry. This is the most common blocker after a fresh deploy, since `sponsorFPC`'s sandbox deploy path never funds itself and nearly everything downstream spends through it.
+If an on-chain userOp or an app send fails with `Insufficient fee payer balance`, `sponsorFPC`'s fee-juice balance ran dry — re-run `pnpm --prefix packages/backend run:deploy -n sandbox` (its `fund:*` steps refill any FPC below threshold; see "Deploy Obsidion Sandbox Registry Contracts") and retry.
 
-If tapping "Create Link" (paylink) fails with `Payment service not initialized`, `oidcKeyRegistry` never deployed successfully — `usePaylinkEmail`'s `PaylinkService` construction is gated on `oidcKeyRegistryAddress` resolving, and it silently stays `null` forever if the contract isn't node-visible (no error surfaces in the UI; check `packages/backend/address-registry/deployed-contracts.json`'s `oidcKeyRegistry.address.sandbox` field, or just redeploy — it's idempotent). This gate blocks both email *and* direct paylink creation, since the confirm handler checks it before branching. Almost always caused by the same `Insufficient fee payer balance` issue above — fund `sponsorFPC` first, then redeploy `oidcKeyRegistry`.
+If tapping "Create Link" (paylink) fails with `Payment service not initialized`, `oidcKeyRegistry` never deployed successfully — `usePaylinkEmail`'s `PaylinkService` construction is gated on `oidcKeyRegistryAddress` resolving, and it silently stays `null` forever if the contract isn't node-visible (no error surfaces in the UI; check `packages/backend/address-registry/deployed-contracts.json`'s `oidcKeyRegistry.address.sandbox` field, or just redeploy — it's idempotent). This gate blocks both email *and* direct paylink creation, since the confirm handler checks it before branching. Almost always caused by the same `Insufficient fee payer balance` issue above — a deploy re-run refills `sponsorFPC` and re-checks `oidcKeyRegistry` in one pass.
 
 If the on-device `Couldn't resolve your deposit address` error persists on a physical device even though `set-device-ip.sh` ran and other services (account-service, the manifest fetch) are reachable, the resolver gateway URL is not the culprit `toDeviceUrl` normally rewrites: viem's CCIP-read pulls the gateway URL straight from the Registry's on-chain `OffchainLookup` revert (set at deploy time, hardcoded to `localhost`), not from the manifest's `resolverGatewayUrl` field. `resolver-service`'s own request log staying empty while everything else looks reachable is the tell. This is handled by a dedicated, sandbox-only `ccipRead.request` hook on the deposit-resolve `publicClient` (`useSIPADepositFlow.ts`) that rewrites the returned URLs through `toDeviceUrl` before the gateway fetch — it's a no-op on the simulator and on testnet/mainnet (real remote gateway URLs have no `localhost` to rewrite).
 

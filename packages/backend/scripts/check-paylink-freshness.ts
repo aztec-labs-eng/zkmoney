@@ -5,23 +5,24 @@
  *   D. ZKJWT_VKEY_HASH constant matches the Poseidon2 hash of the committed
  *      zkJWT verification key (the email deposit binds vkey_hash from this
  *      constant). Both sides are committed, so D runs in a clean checkout.
- *   B. (--oxide-manifest) The registry's assertedToken testnet address
- *      matches `l2Token` for the pinned stream in the live oxide manifest.
- *      The manifest pointer (URL + stack key) is resolved from the committed
- *      staging profile's live version — the one its `current` names.
  *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp
  *      the pinned version recorded as `oxide.expectedEntryTimestamp` — the
  *      redeploy-under-the-same-stack change a git sha cannot see. A mismatch
  *      means "published since pinned"; whether that publish was a no-op
  *      republish or a new deployment is the operator's comparison to make.
  *      The epoch sentinel (no producer has recorded one) is informational.
+ *      The manifest pointer (URL + stack key) is resolved from the committed
+ *      staging profile's live version — the one its `current` names. Oxide's
+ *      addresses are deliberately never compared field-by-field: they are
+ *      manifest-owned with no copy in this repo, and any change to the entry
+ *      moves the publish-stamp E pins.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
  * token redeploy never moves a paylink class id and there is no hardcoded
  * Noir address to check.
  *
- * Default mode runs D (repo-internal, deterministic). B is enforced by the
+ * Default mode runs D (repo-internal, deterministic). E is enforced by the
  * scheduled `--oxide-manifest` job (network fetch).
  *
  * Run from packages/backend:
@@ -36,7 +37,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 // required in CI, where no workspace dist/ exists after a bare install.
 import {
   CONTRACT_SERVICE_VERSION,
-  Network,
   ZKJWT_VKEY_HASH,
   ZKJWT_VK_BASE64,
 } from "../../core/src/constants/index.js"
@@ -44,15 +44,7 @@ import { isEntryTimestampSentinel } from "../config-service/src/oxideEntryPin.js
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
-const RECOMPILE_FIX =
-  "cd packages/backend && pnpm run:deploy:testnet --version " +
-  `${CONTRACT_SERVICE_VERSION} --recompilePaylinks`
-
-// The token address is not baked into paylink bytecode (it is a per-deposit
-// runtime arg), so a manifest drift is fixed by syncing the registry JSON
-// alone — no recompile needed.
-const MANIFEST_FIX =
-  "1. cd packages/backend/address-registry && pnpm sync\n" + "  2. Commit the updated registry."
+const RECOMPILE_FIX = "cd packages/backend && pnpm recompile:paylinks"
 
 export class DriftError extends Error {}
 
@@ -91,15 +83,6 @@ export function sameAddress(a: string, b: string): boolean {
   } catch {
     throw new DriftError(`sameAddress: invalid hex input — "${a}" / "${b}"`)
   }
-}
-
-export function registryAddress(
-  registry: Record<string, any>,
-  contractName: string,
-  label: string,
-): string {
-  const value = registry?.[CONTRACT_SERVICE_VERSION]?.[contractName]?.address?.[Network.TESTNET]
-  return assertHexAddress(value, label)
 }
 
 interface Drift {
@@ -168,7 +151,7 @@ export async function checkVkeyHash(args: {
   return drifts
 }
 
-/** Check B's manifest pointer: the live version's `oxide` block in the committed
+/** Check E's manifest pointer: the live version's `oxide` block in the committed
  *  staging profile. Read as plain JSON (this script does not depend on
  *  @obsidion/config-service), so both the live-version rule and the shape are
  *  reimplemented here — a malformed committed profile is a loud DriftError, not
@@ -206,6 +189,15 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   const version = versions[liveId]
   if (!version || typeof version !== "object") {
     throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
+  }
+  // The entry's own schema marker, restating the leaf's supported "1" like the id grammar above.
+  // An entry shape this checker cannot read must fail loud — half-reading old-looking fields out
+  // of it is exactly the false-green this guard exists to prevent.
+  if (version.schemaVersion !== "1") {
+    throw new DriftError(
+      `staging profile versions["${liveId}"] is entry schema "${String(version.schemaVersion)}" ` +
+        `but this checker reads "1" — update the checker before trusting Check E`,
+    )
   }
   const { manifestUrl, stack, expectedEntryTimestamp } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
@@ -280,43 +272,6 @@ export function checkOxideEntryTimestamp(args: {
   ]
 }
 
-/** Check B: registry assertedToken vs the live oxide manifest's `l2Token`
- *  for the pinned stream. Validation mirrors OxideEnvRegistryClient /
- *  sync-from-oxide: a malformed manifest is a loud error, not an inequality. */
-export function checkManifestToken(args: {
-  manifest: any
-  stream: string
-  registry: Record<string, any>
-}): Drift[] {
-  const { manifest, stream } = args
-  if (!manifest || typeof manifest !== "object" || manifest.schemaVersion === undefined) {
-    throw new DriftError("Oxide manifest is malformed: missing schemaVersion")
-  }
-  const current = manifest.versions?.[stream]?.current
-  if (!current) {
-    throw new DriftError(`Oxide manifest has no versions["${stream}"].current entry`)
-  }
-  // NOTE: `current.token` is the L1 ERC-20; the L2 asserted token is `l2Token`.
-  const manifestToken = assertHexAddress(current.l2Token, `manifest ${stream}.current.l2Token`)
-  const registryToken = registryAddress(
-    args.registry,
-    "assertedToken",
-    "registry assertedToken.testnet",
-  )
-  if (!sameAddress(manifestToken, registryToken)) {
-    return [
-      {
-        check: "B",
-        message:
-          `Oxide manifest ${stream}.current.l2Token = ${manifestToken} but the committed registry ` +
-          `says ${registryToken} — oxide redeployed and the repo has not been synced`,
-        fix: MANIFEST_FIX,
-      },
-    ]
-  }
-  return []
-}
-
 /** Three attempts with backoff and a per-attempt timeout. The final failure
  *  message says "unreachable" explicitly so a red scheduled run is triageable
  *  from the log line alone (infra blip vs real drift). */
@@ -358,13 +313,6 @@ function report(drifts: Drift[]): void {
 async function main(): Promise<void> {
   const oxideManifestMode = process.argv.includes("--oxide-manifest")
 
-  const registry = JSON.parse(
-    readFileSync(
-      resolve(repoRoot, "packages/backend/address-registry/deployed-contracts.json"),
-      "utf-8",
-    ),
-  )
-
   if (oxideManifestMode) {
     // A rollup migration is a NEW document (staging-v6.json), not a new version inside this one,
     // so the caller names the current one. No default: a stale default is exactly the failure
@@ -394,10 +342,9 @@ async function main(): Promise<void> {
     }
     const pointer = resolveStagingOxidePointer(profileDoc)
     // Retry transient fetch failures so an infra blip reads as "manifest
-    // unreachable", not a drift-shaped red that trains people to ignore B.
+    // unreachable", not a drift-shaped red that trains people to ignore E.
     const manifest = await fetchManifestWithRetry(pointer.manifestUrl)
     report([
-      ...checkManifestToken({ manifest, stream: pointer.stack, registry }),
       ...checkOxideEntryTimestamp({
         manifest,
         stream: pointer.stack,

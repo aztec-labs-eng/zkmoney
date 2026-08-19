@@ -1,11 +1,9 @@
 import { readFileSync } from "fs"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { CONTRACT_SERVICE_VERSION } from "../../core/src/constants/index.js"
 import {
   DriftError,
   assertHexAddress,
-  checkManifestToken,
   checkOxideEntryTimestamp,
   checkVkeyHash,
   resolveStagingOxidePointer,
@@ -14,20 +12,6 @@ import {
 import { ENTRY_TIMESTAMP_SENTINEL } from "../config-service/src/oxideEntryPin.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
-// Full-width (64-nibble) variant — assertHexAddress enforces full-width
-// addresses, so the "moved" fixture must stay well-formed to exercise the
-// drift path rather than the malformed-input path.
-const TOKEN_MOVED = TOKEN.slice(0, -1) + "8"
-
-// Keyed by the live constant so a CONTRACT_SERVICE_VERSION bump keeps the
-// fixtures valid automatically (the lookup contract itself is pinned by the
-// version-key-miss test below).
-const registry = {
-  [CONTRACT_SERVICE_VERSION]: {
-    assertedToken: { address: { testnet: TOKEN, mainnet: "", sandbox: "" } },
-  },
-}
-
 describe("sameAddress / assertHexAddress", () => {
   it("treats case and leading-zero padding as equal", () => {
     expect(sameAddress("0x0C63", "0x0c63")).toBe(true)
@@ -51,12 +35,12 @@ describe("sameAddress / assertHexAddress", () => {
   })
 })
 
-describe("resolveStagingOxidePointer (Check B pointer source)", () => {
+describe("resolveStagingOxidePointer (Check E pointer source)", () => {
   const doc = {
     current: "0.0.2",
     versions: {
-      "0.0.1": { oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
-      "0.0.2": { oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
+      "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/old.json", stack: "v4" } },
+      "0.0.2": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/staging.json", stack: "v5" } },
     },
   }
 
@@ -73,8 +57,8 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.9",
         versions: {
-          "0.0.9": { oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
-          "0.1.0": { oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
+          "0.0.9": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/nine.json", stack: "v4" } },
+          "0.1.0": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/ten.json", stack: "v5" } },
         },
       }).manifestUrl,
     ).toBe("https://manifests.test/nine.json")
@@ -87,6 +71,7 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
         current: "0.0.1",
         versions: {
           "0.0.1": {
+            schemaVersion: "1",
             oxide: {
               manifestUrl: "https://manifests.test/m.json",
               stack: "v5",
@@ -98,12 +83,33 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     ).toBe(stamp)
   })
 
+  it("refuses a live entry whose schema it does not read, rather than half-reading it", () => {
+    // Old-looking oxide fields inside a newer entry shape are exactly what must not be compared.
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: {
+          "0.0.2": {
+            schemaVersion: "2",
+            oxide: { manifestUrl: "https://manifests.test/m.json", stack: "v5" },
+          },
+        },
+      }),
+    ).toThrow(/entry schema "2"/)
+    expect(() =>
+      resolveStagingOxidePointer({
+        current: "0.0.2",
+        versions: { "0.0.2": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+      }),
+    ).toThrow(DriftError)
+  })
+
   it("rejects version ids the schema would reject, rather than resolving through them", () => {
     for (const bad of ["v1", "0.0.03", "00.1.0", "0.0.3-rc.1", "garbage", "0.0"]) {
       expect(() =>
         resolveStagingOxidePointer({
           current: bad,
-          versions: { [bad]: { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+          versions: { [bad]: { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
         }),
       ).toThrow(DriftError)
     }
@@ -112,8 +118,8 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
-          "0.0.01": { oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } },
+          "0.0.01": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/other.json", stack: "v5" } },
         },
       }),
     ).toThrow(DriftError)
@@ -126,26 +132,26 @@ describe("resolveStagingOxidePointer (Check B pointer source)", () => {
     // No current, and a current naming a version the document does not carry.
     expect(() =>
       resolveStagingOxidePointer({
-        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
       }),
     ).toThrow(/current/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.9",
-        versions: { "0.0.1": { oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
       }),
     ).toThrow(/0\.0\.9/)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
-        versions: { "0.0.1": { oxide: { manifestUrl: "", stack: "v5" } } },
+        versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "", stack: "v5" } } },
       }),
     ).toThrow(DriftError)
     expect(() =>
       resolveStagingOxidePointer({
         current: "0.0.1",
         versions: {
-          "0.0.1": { oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
+          "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://manifests.test/x.json", stack: "" } },
         },
       }),
     ).toThrow(DriftError)
@@ -192,7 +198,7 @@ describe("checkVkeyHash (Check D)", () => {
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("D")
     expect(drifts[0].message).toContain("ZKJWT_VKEY_HASH")
-    expect(drifts[0].fix).toContain("recompilePaylinks")
+    expect(drifts[0].fix).toContain("recompile:paylinks")
   })
 
   it("throws on a malformed vk (empty or not a 32-byte multiple), never an inequality", async () => {
@@ -206,47 +212,6 @@ describe("checkVkeyHash (Check D)", () => {
 
   it("throws when the expected constant is malformed (not 64-nibble hex)", async () => {
     await expect(checkVkeyHash({ vkBuffer, expected: "0x1" })).rejects.toThrow(DriftError)
-  })
-})
-
-describe("checkManifestToken (Check B)", () => {
-  const manifest = {
-    schemaVersion: "2",
-    versions: {
-      v4: { current: { token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b", l2Token: TOKEN } },
-    },
-  }
-
-  it("passes when the manifest l2Token matches the registry", () => {
-    expect(checkManifestToken({ manifest, stream: "v4", registry })).toEqual([])
-  })
-
-  it("compares l2Token, not the L1 token field", () => {
-    const moved = structuredClone(manifest)
-    moved.versions.v4.current.l2Token = TOKEN_MOVED
-    const drifts = checkManifestToken({ manifest: moved, stream: "v4", registry })
-    expect(drifts).toHaveLength(1)
-    expect(drifts[0].check).toBe("B")
-    expect(drifts[0].fix).toContain("pnpm sync")
-  })
-
-  it("treats a malformed manifest as a loud error, not an inequality", () => {
-    expect(() => checkManifestToken({ manifest: {}, stream: "v4", registry })).toThrow(DriftError)
-    expect(() =>
-      checkManifestToken({
-        manifest: { schemaVersion: "2", versions: {} },
-        stream: "v4",
-        registry,
-      }),
-    ).toThrow(DriftError)
-  })
-
-  it("treats a short/malformed manifest l2Token as malformed input, not drift", () => {
-    const malformed = structuredClone(manifest)
-    malformed.versions.v4.current.l2Token = "0x1"
-    expect(() => checkManifestToken({ manifest: malformed, stream: "v4", registry })).toThrow(
-      DriftError,
-    )
   })
 })
 

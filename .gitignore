@@ -68,6 +68,9 @@ tsconfig.tsbuildinfo
 .*.swo
 pxe-*
 
+# deploy bridge-claim resume state (see packages/backend/src/deploy.ts stateDir)
+.deploy-state/
+
 # data
 paylink-refunds.json
 *benchmark*.json

@@ -121,17 +121,23 @@ aws ecs wait services-stable --region eu-west-2 \
 
 Trigger from the GitHub Actions UI (`workflow_dispatch`):
 
-- `version`: the registry slot, **`0.0.3`** on v5 — not a release number. It must
-  equal the clients' compiled-in `CONTRACT_SERVICE_VERSION`; any other value
-  deploys fine and is then invisible to them (DESIGN.md §3.1). Re-run the same
-  slot to add or replace a contract.
-- `includes`: empty (deploys all)
+- `version`: registry slot override — leave empty to deploy the checkout's
+  compiled-in `CONTRACT_SERVICE_VERSION` (**`0.0.3`** on v5), the slot clients
+  read; any other value deploys fine and is then invisible to them (DESIGN.md
+  §3.1). Not a release number. Re-run the same slot to add or replace a
+  contract. There is no per-contract scoping: the run always walks the full
+  contract graph, and the on-chain inventory decides what actually deploys.
 - `dry_run`: false
 
-The workflow installs Aztec + Foundry, compiles Noir, builds the SDK +
-vendored oxide L1 artifacts, runs `scripts/deploy.ts --network testnet --version
-<version>`, then uploads `addresses/<version>.json` + `addresses/latest.json` to
-the registry S3 bucket. The deployer pays L1 gas from
+The workflow installs Aztec + Foundry, compiles Noir, builds the SDK + vendored
+oxide L1 artifacts, then runs `scripts/deployctl contracts deploy --target
+staging [--slot <version>] [--dry-run]` — the same command a workstation runs.
+That one call loads the deploy secrets from SSM (the
+`/obsidion/staging/deploy/CLAIM_FPC_DOMAIN_OWNER_PUBKEY` and `CLAIM_FPC_PASSWORD`
+params are required on every deploy — the graph always includes ClaimFPC),
+restores the slot object and bridge-claim resume state from the registry bucket,
+deploys, then uploads `addresses/<version>.json` + `addresses/latest.json` back
+to it. The deployer pays L1 gas from
 `/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
 
 > **Region gotcha.** Unlike every other staging workflow, this one configures
@@ -164,13 +170,13 @@ aws ecs update-service --region eu-west-2 \
 
 ### Recovering from a partial contracts failure
 
-If `deploy.ts` crashes after some contracts deployed but before
-`process.exit(0)`, the registry is never published and a naive re-run redeploys
-everything. Reconstruct `deployed-contracts.json` from the prior run's
-`✅ … deployed at: 0x…` log lines, upload as `addresses/0.0.3.json` +
-`addresses/latest.json`, then re-run — the script's idempotency picks up
-existing contracts via the registry. (The admin account is detected
-independently, via init-nullifier.)
+Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
+(artifact, config, slot), so contracts that already deployed no-op and the run
+picks up where it crashed. Bridge-claim resume state
+(`packages/backend/address-registry/.deploy-state/<network>/state.json`,
+gitignored) is round-tripped through the registry S3 bucket, so an interrupted
+fee-juice bridge resumes instead of double-spending. No manual registry
+reconstruction is needed.
 
 ---
 

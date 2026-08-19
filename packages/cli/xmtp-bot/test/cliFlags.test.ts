@@ -37,7 +37,6 @@ afterEach(() => {
 const PROFILE_URL = "https://config.example/profiles/sandbox.json"
 
 const profile = {
-  schemaVersion: "1",
   profileId: "sandbox",
   network: "sandbox",
   publishedAt: "2026-08-01T10:00:00.000Z",
@@ -45,6 +44,7 @@ const profile = {
   current: "0.0.1",
   versions: {
     "0.0.1": {
+      schemaVersion: "1",
       deployedAt: "2026-08-01T10:00:00.000Z",
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",

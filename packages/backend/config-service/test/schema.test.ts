@@ -20,7 +20,6 @@ describe("shipped profiles", () => {
     // replacing sentinels edits this expectation deliberately, in the same change.
     const prod = loadProfilesDir(DEFAULT_PROFILES_DIR).get("prod-v5")?.profile
     expect(prod).toEqual({
-      schemaVersion: "1",
       profileId: "prod-v5",
       network: "mainnet",
       publishedAt: "2026-08-18T00:00:00Z",
@@ -32,6 +31,7 @@ describe("shipped profiles", () => {
       current: "0.0.1",
       versions: {
         "0.0.1": {
+          schemaVersion: "1",
           deployedAt: "1970-01-01T00:00:00Z",
           nodeUrl: "https://node.mainnet.invalid",
           l1RpcUrl: "https://ethereum-rpc.publicnode.com",

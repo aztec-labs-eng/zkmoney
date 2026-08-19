@@ -3,9 +3,8 @@ import { DEFAULT_PROFILE_URL, resolveBenchConfig } from "../src/bootConfig"
 
 const L2 = (n: string) => `0x${n.repeat(64).slice(0, 64)}`
 
-function sandboxProfile(overrides: Record<string, unknown> = {}) {
+function sandboxProfile(overrides: Record<string, unknown> = {}): any {
   return {
-    schemaVersion: "1",
     profileId: "sandbox",
     network: "sandbox",
     publishedAt: "2026-08-01T10:00:00.000Z",
@@ -13,6 +12,7 @@ function sandboxProfile(overrides: Record<string, unknown> = {}) {
     current: "0.0.1",
     versions: {
       "0.0.1": {
+        schemaVersion: "1",
         deployedAt: "2026-08-01T10:00:00.000Z",
         // Deliberately NOT the @obsidion/core default, so a probe still pointed at the hardcoded
         // URL fails this fixture rather than passing by coincidence.

@@ -1,5 +1,4 @@
 {
-  "schemaVersion": "1",
   "profileId": "staging-v5",
   "network": "testnet",
   "publishedAt": "2026-08-13T00:00:00Z",
@@ -11,6 +10,7 @@
   "current": "0.0.3",
   "versions": {
     "0.0.3": {
+      "schemaVersion": "1",
       "gitSha": "0000000000000000000000000000000000000000",
       "deployedAt": "2026-08-14T14:56:11Z",
       "nodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
@@ -139,7 +139,7 @@
         }
       },
       "vkeys": {
-        "zkJwtVkeyHash": "0x154dc26037493f350c1518dce36ed3dc11ed47bc51ea31e56fdca34065188935"
+        "zkJwtVkeyHash": "0x26e5b9a1fb1eda2dfcc52fb4cc48da0c6f2996a08aa51c0fc3105ff32ecc7150"
       }
     }
   }

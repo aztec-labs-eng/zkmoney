@@ -15,7 +15,6 @@ const FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
 
 function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: "1",
     profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-11T00:00:00.000Z",
@@ -27,6 +26,7 @@ function profileDoc(overrides: Record<string, unknown> = {}): Record<string, unk
     current: "0.0.1",
     versions: {
       "0.0.1": {
+        schemaVersion: "1",
         deployedAt: "2026-08-10T00:00:00.000Z",
         nodeUrl: NODE_URL,
         l1RpcUrl: "https://l1.example",
