@@ -122,87 +122,30 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  Spinner: () => null,
-  IconCircle: () => null,
-  AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  TopNavIconButton: ({ onClick, ariaLabel }: { onClick?: () => void; ariaLabel?: string }) => (
-    <button aria-label={ariaLabel} onClick={onClick}>
-      x
-    </button>
-  ),
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
   AnalyticsConsentModal: () => null,
 }))
-vi.mock("../src/features/onboarding/InvitationChrome", () => ({
-  InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-}))
-vi.mock("../src/features/onboarding/steps/InvitationStep", async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import("../src/features/onboarding/steps/InvitationStep")
-  >()
+vi.mock("../src/features/onboarding/steps/LandingStep", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/features/onboarding/steps/LandingStep")>()
   return {
-    InvitationStep: (props: Parameters<typeof actual.InvitationStep>[0]) =>
+    LandingStep: (props: Parameters<typeof actual.LandingStep>[0]) =>
       h.useRealLandingStep ? (
-        <actual.InvitationStep {...props} />
+        <actual.LandingStep {...props} />
       ) : (
-        <div>
-          <button onClick={() => props.onUnlock("taga")}>landing-signin</button>
-          {props.notice && (
-            <span>
-              {props.notice.kind === "taken"
-                ? `taken:${props.notice.handle}`
-                : props.notice.message}
-            </span>
-          )}
-        </div>
+        <button onClick={() => props.onSignIn("taga")}>landing-signin</button>
       ),
   }
 })
-vi.mock("../src/features/onboarding/steps/CreateAccountModal", () => ({
-  CreateAccountModal: ({
-    onCreate,
-    onCancel,
-    error,
-  }: {
-    onCreate: () => void
-    onCancel: () => void
-    error?: string
-  }) => (
-    <div>
-      create-modal
-      {error && <span>{error}</span>}
-      <button onClick={onCreate}>passkey-create</button>
-      <button onClick={onCancel}>cancel-op</button>
-    </div>
+vi.mock("../src/features/onboarding/steps/PasskeyStep", () => ({
+  PasskeyStep: ({ onCreate }: { onCreate: () => void }) => (
+    <button onClick={onCreate}>passkey-create</button>
   ),
 }))
-vi.mock("../src/features/onboarding/steps/ClaimTagModal", () => ({
-  ClaimTagModal: ({
-    busy,
-    onClaim,
-    onCancel,
-    error,
-  }: {
-    busy: boolean
-    onClaim: () => void
-    onCancel: () => void
-    error?: string
-  }) => (
-    <div>
-      {busy ? "claim-modal-busy" : "claim-modal"}
-      {error && <span>{error}</span>}
-      <button onClick={onClaim}>claim-tag</button>
-      <button onClick={onCancel}>cancel-op</button>
-    </div>
-  ),
-  AllSetModal: () => <div>all-set</div>,
-}))
-vi.mock("../src/features/onboarding/steps/OnboardingCarousel", () => ({
-  OnboardingCarousel: ({ onDone }: { onDone: () => void }) => (
-    <button onClick={onDone}>Let's go!</button>
-  ),
+vi.mock("../src/features/onboarding/steps/EmailStep", () => ({
+  EmailStep: () => <div>email-step</div>,
 }))
 vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/webRegistration")>()),
@@ -302,7 +245,6 @@ async function walkToPendingWithKeys(
   await render("/claim/taga")
   await click("landing-signin")
   await click("passkey-create")
-  await click("claim-tag")
   expect(container.textContent).toContain("Claiming @taga")
 }
 
@@ -476,7 +418,7 @@ describe("pending step — no-keys two-click retry", () => {
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
     expect(loadWalletIdentity()?.pending).toBeUndefined()
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-    expect(container.textContent).not.toContain("all-set")
+    expect(container.textContent).not.toContain("email-step")
     expect(h.fireEvent).not.toHaveBeenCalledWith("onboarding_completed", expect.anything())
     expect(h.createAccount).not.toHaveBeenCalled()
   })
@@ -663,8 +605,10 @@ describe("pending step — escape, custody, and background closes", () => {
 
     const input = container.querySelector("input")
     expect(input).toBeTruthy()
-    const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!
-      .set!
+    const setValue = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    )!.set!
     await act(async () => {
       setValue.call(input!, "freshtag")
       input!.dispatchEvent(new Event("input", { bubbles: true }))
@@ -799,77 +743,6 @@ describe("check status — ordering fix and custody heuristic", () => {
       pending: true,
     })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-})
-
-describe("signup modals — split create/claim flow (ULT-667)", () => {
-  it("custody completes the signup: identity first, then All set! and the carousel", async () => {
-    h.claimTag.mockResolvedValue({
-      kind: "custody",
-      confirmed: false,
-      oxideAccount: ACCOUNT,
-      claim: CLAIM,
-    })
-    await render("/claim/taga")
-    await click("landing-signin")
-    expect(container.textContent).toContain("create-modal")
-    await click("passkey-create")
-    expect(container.textContent).toContain("claim-modal")
-    await click("claim-tag")
-
-    // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
-    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_completed", expect.anything())
-    expect(container.textContent).toContain("all-set")
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1_600))
-    })
-    await click("Let's go!")
-    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
-  })
-
-  it("an already-claimed handle stays on the invitation page with a log-in lead", async () => {
-    h.getClaimStatus.mockResolvedValue("claimed")
-    await render("/claim/taga")
-    await click("landing-signin")
-    expect(container.textContent).toContain("taken:taga")
-    expect(h.createAccount).not.toHaveBeenCalled()
-  })
-
-  it("a failed passkey ceremony shows an inline error and keeps the modal for retry", async () => {
-    const err = new Error("nope")
-    err.name = "NotAllowedError"
-    h.createAccount.mockRejectedValueOnce(err)
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("passkey-create")
-    expect(container.textContent).toContain("passkey prompt was closed")
-    expect(container.textContent).toContain("create-modal")
-    expect(h.showReportableError).not.toHaveBeenCalled()
-
-    await click("passkey-create")
-    expect(container.textContent).toContain("claim-modal")
-  })
-
-  it("cancelling the claim spinner stops the wait; a landed op still completes truthfully", async () => {
-    let release!: (outcome: unknown) => void
-    h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
-    await render("/claim/taga")
-    await click("landing-signin")
-    await click("passkey-create")
-    await click("claim-tag")
-    expect(container.textContent).toContain("claim-modal-busy")
-
-    await click("cancel-op")
-    expect(container.textContent).not.toContain("claim-modal-busy")
-
-    // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
-    await act(async () =>
-      release({ kind: "custody", confirmed: false, oxideAccount: ACCOUNT, claim: CLAIM }),
-    )
-    expect(container.textContent).toContain("all-set")
-    expect(loadWalletIdentity()).toMatchObject({ handle: "taga" })
   })
 })
 

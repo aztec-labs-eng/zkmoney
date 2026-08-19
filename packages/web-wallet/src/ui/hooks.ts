@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent } from "../lib/analytics"
@@ -44,18 +44,6 @@ export function useAsyncAction() {
   }, [])
 
   return { busy, run }
-}
-
-const MOBILE_QUERY = "(max-width: 900px)"
-
-/** True below the shell's mobile breakpoint (drawer nav, no right rail, scanner available). */
-export function useIsMobile(): boolean {
-  const subscribe = useCallback((onChange: () => void) => {
-    const mql = window.matchMedia(MOBILE_QUERY)
-    mql.addEventListener("change", onChange)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
-  return useSyncExternalStore(subscribe, () => window.matchMedia(MOBILE_QUERY).matches)
 }
 
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */

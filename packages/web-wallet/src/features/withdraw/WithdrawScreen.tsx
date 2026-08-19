@@ -25,7 +25,6 @@ import { useL1Wallet } from "../deposit/l1Wallet"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { startProvingRun, stopProvingRun } from "../../lib/provingActivity"
 import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { StageProgress } from "../../ui/StageProgress"
@@ -101,7 +100,6 @@ export function WithdrawScreen() {
   const submit = async () => {
     setPhase("proving")
     setStage(undefined)
-    startProvingRun("Preparing withdrawal...", "/withdraw")
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -136,8 +134,6 @@ export function WithdrawScreen() {
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setPhase("confirm")
-    } finally {
-      stopProvingRun()
     }
   }
 
