@@ -93,15 +93,12 @@ tag.
 
 ### Applied from a workstation
 
-Neither account root has a CI job — no plan, no apply, and no flag in `detect-domains.mjs`. They
-hold DNSSEC keys, the zk.money zone and every CI OIDC role. Each root's README carries its apply
-sequence.
+Neither account root is planned or applied by CI. They hold DNSSEC keys, the zk.money zone and
+every CI OIDC role. Each root's README carries its apply sequence.
 
-`ci-accounts-guard.yml` fires off its own `paths` trigger on any PR touching `iac/accounts/**`. It
-runs `tf-accounts-check.sh` — `fmt -check -recursive` plus `init -backend=false` + `validate` on
-both roots, no credentials — and warns that CI will not apply them. It is not a required status
-check: a `paths`-filtered workflow never reports on PRs that miss the filter, which strands branch
-protection at "Expected".
+They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt` and `validate`
+over every root, needs no credentials, and reaches the required `ci / gate` through `ci.yml`. The
+`iac` flag is scoped to all of `iac/` for that reason, so an accounts-only PR still runs it.
 
 Two consequences for `accounts/nonprod/oidc.tf`:
 

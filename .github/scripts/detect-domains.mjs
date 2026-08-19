@@ -165,9 +165,9 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    // The one root CI owns. iac/accounts is deliberately absent: it is applied from a
-    // workstation, and ci-accounts-guard.yml covers it off its own `paths` trigger.
-    iac: allIac || any("iac/deployment/"),
+    // Any terraform change. Wider than the root CI applies, because `check` validates the
+    // account roots too — credential-free, and the only coverage they get.
+    iac: allIac || any("iac/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact

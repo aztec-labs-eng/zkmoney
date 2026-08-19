@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# fmt + validate the one root CI owns. `-recursive` is load-bearing: `fmt -check .` inside the
-# root does not descend into ../modules, so without it the shared modules are format-checked by
-# nothing. Validate needs no such sweep — the root's validate reports errors inside the modules it
-# references.
+# fmt the whole iac tree, then init + validate every root. `-recursive` is load-bearing:
+# `fmt -check .` inside a root does not descend into ../../modules, so without it the shared
+# modules are format-checked by nothing. Validate needs no such sweep — a root's validate reports
+# errors inside the modules it references.
 #
-# iac/accounts is not here: it is applied from a workstation, and ci-accounts-guard.yml covers it.
+# The account roots are here even though CI never applies them: this is credential-free, so it is
+# the one place they can be checked, and it reaches the required gate through ci.yml.
 #
 # No credentials: `-backend=false` keeps init off S3 and validate reads nothing remote.
 #
@@ -12,7 +13,8 @@
 
 set -euo pipefail
 
-terraform fmt -check -diff -recursive iac/deployment iac/modules
-cd iac/deployment
-terraform init -backend=false -input=false
-terraform validate
+terraform fmt -check -diff -recursive iac/
+
+for root in iac/deployment iac/accounts/nonprod iac/accounts/prod; do
+  (cd "${root}" && terraform init -backend=false -input=false && terraform validate)
+done

@@ -1,12 +1,13 @@
 name: CI — Infra
 
-# fmt/validate iac/deployment, then plan it as staging — which also PR-proves the code prod
-# applies. Prod deliberately never plans on a PR: its plan role trusts `environment:infra-core`
-# only, so a prod plan job would put a reviewer in the merge path of a required check. Applying is
-# deploy-infra.yml; iac/accounts is ci-accounts-guard.yml.
+# fmt/validate every iac root, then plan iac/deployment as staging — which also PR-proves the code
+# prod applies. Applying is deploy-infra.yml.
 #
-# Reached only through ci.yml, which owns the trigger and the flag. There is one root here, so
-# neither job takes an input: reaching this workflow at all is the gate.
+# `check` is where the account roots get their coverage: it needs no credentials, and reaching it
+# through ci.yml puts them behind the required gate. CI never plans or applies them.
+#
+# Reached only through ci.yml, which owns the trigger and the flag. Neither job takes an input —
+# reaching this workflow at all is the gate.
 
 on:
   workflow_call:

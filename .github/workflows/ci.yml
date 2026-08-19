@@ -128,8 +128,8 @@ jobs:
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
   # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate
-  # would leave the required check pending on an environment reviewer. iac/accounts is not here:
-  # ci-accounts-guard.yml owns it, off its own `paths` trigger.
+  # would leave the required check pending on an environment reviewer. `iac` covers accounts/ too,
+  # so an accounts-only PR still reaches `check` and reports through `gate`.
   infra-checks:
     name: Infra Checks
     needs: detect

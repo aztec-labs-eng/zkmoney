@@ -238,10 +238,9 @@ stay deployable.
   address registry to S3/CloudFront. A prod contracts workflow is still to come.
 - **`ci-infra.yml`** ("CI — Infra") and **`deploy-infra.yml`** ("Deploy Infra") — Terraform
   `check`/`plan`/`apply` for the joint `iac/deployment` root (one flagged root, both tiers). The
-  `iac/accounts/*` roots are applied from a workstation and are absent from both workflows and from
-  `detect-domains.mjs`. `ci-accounts-guard.yml` covers them: one credential-free job off its own
-  `paths` trigger that fmt/validates both roots and warns that CI will not apply them, deliberately
-  not a required check. The split is on the credential boundary, not
+  `iac/accounts/*` roots are applied from a workstation — no plan job, no apply job — but `check`
+  still fmt/validates them, credential-free and behind the required gate. The split is on the
+  credential boundary, not
   plan-vs-apply: `ci-infra.yml` is a `workflow_call` callee of `ci.yml` holding `check` + `plan`,
   `deploy-infra.yml` is push/dispatch-only and holds `apply` — so a PR never lists an apply job it
   could not run. Every job invokes `scripts/deployctl infra plan|deploy --target staging|prod`,
