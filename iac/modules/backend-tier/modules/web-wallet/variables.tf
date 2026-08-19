@@ -21,7 +21,7 @@ variable "secrets_path_prefix" {
 }
 
 variable "runtime_secret_arns" {
-  description = "SSM parameter ARN patterns the proxy Lambda role can read (service-secret arn_pattern)."
+  description = "SSM parameter ARNs the proxy Lambda role can read (service-secret arn_pattern + path_arn — GetParametersByPath authorizes against the bare path, which /* does not match)."
   type        = list(string)
 }
 
