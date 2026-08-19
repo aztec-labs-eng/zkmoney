@@ -228,8 +228,8 @@ facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias
 
 ### 3.3 Bring-up (per tier, one-time)
 
-- Flip `enable_web_wallet` in `iac/deployment/environment.tf`;
-  `scripts/deployctl infra deploy --target <t>`.
+- `enable_web_wallet` is on for both tiers — the tier apply
+  (`scripts/deployctl infra deploy --target <t>`) stands the host up.
 - Seed the `web-wallet/` SSM bundle: `iac/scripts/seed-secrets.sh <t>` prompts for
   `web-wallet/PROXY_ROUTES` (tier defaults in `iac/secrets/manifest.json` carry the Predicate +
   analytics routes) and `web-wallet/PREDICATE_API_KEY` (issue a key for the tier's policy — it
