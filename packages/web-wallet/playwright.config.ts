@@ -7,6 +7,11 @@ import { defineConfig, devices } from "@playwright/test"
 // Chromium (`playwright install`), so CI keeps browsers in ~/.cache/ms-playwright.
 const PORT = Number(process.env.SMOKE_PORT ?? 5499)
 
+// --disable-dev-shm-usage: WASM proving churns a large heap; the default
+// /dev/shm is too small in headless/container runs and the tab crashes
+// ("target closed") — route shared memory to /tmp instead.
+const LAUNCH_ARGS = ["--disable-dev-shm-usage"]
+
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
@@ -14,15 +19,34 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   reporter: [["list"]],
   use: {
-    ...devices["Desktop Chrome"],
     baseURL: `http://localhost:${PORT}`,
-    launchOptions: {
-      // --disable-dev-shm-usage: WASM proving churns a large heap; the default
-      // /dev/shm is too small in headless/container runs and the tab crashes
-      // ("target closed") — route shared memory to /tmp instead.
-      args: ["--disable-dev-shm-usage"],
-    },
   },
+  projects: [
+    {
+      name: "desktop",
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: { args: LAUNCH_ARGS },
+      },
+      testIgnore: /\.mobile\.spec\.ts$/,
+    },
+    {
+      // Mobile shell (drawer nav, no rail, QR scanner). Fake media flags feed the
+      // scanner a synthetic camera without a permission prompt.
+      name: "mobile",
+      use: {
+        ...devices["Pixel 7"],
+        launchOptions: {
+          args: [
+            ...LAUNCH_ARGS,
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+          ],
+        },
+      },
+      testMatch: /\.mobile\.spec\.ts$/,
+    },
+  ],
   webServer: {
     command: `pnpm build && pnpm preview --port ${PORT} --strictPort`,
     // Fake ingest origin baked into the build so analytics.spec.ts can observe

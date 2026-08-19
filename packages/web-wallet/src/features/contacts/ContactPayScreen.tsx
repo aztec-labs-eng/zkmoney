@@ -20,6 +20,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import { startProvingRun, stopProvingRun } from "../../lib/provingActivity"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
@@ -106,6 +107,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const submit = async () => {
     setPhase("working")
+    if (isSend) startProvingRun("Preparing transaction...", `/contacts/${idOrTag}/send`)
     const elapsed = lapTimer()
     try {
       const tag = targetTag
@@ -164,6 +166,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       })
       showReportableError(e, isSend ? "contact:send" : "contact:request")
       setPhase("confirm")
+    } finally {
+      stopProvingRun()
     }
   }
 
