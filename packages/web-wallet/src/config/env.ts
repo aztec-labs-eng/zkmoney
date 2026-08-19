@@ -2,7 +2,6 @@ import { Network } from "@obsidion/sdk"
 import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-service"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
-  GENERATIONS,
   l1ChainIdForNetwork,
   OXIDE_VERSION_ALLOWLIST,
   ZKJWT_VKEY_HASH,
@@ -327,21 +326,6 @@ function mergeProfileConfig(
   }
 }
 
-/**
- * The rollup this bundle's sdk speaks, where the compiled generation actually describes the target.
- * `GENERATIONS` is testnet-shaped — its canonical entry names a testnet rollup and node — so it
- * cannot answer for mainnet, whose own rollup differs. Undefined there rather than wrong: the
- * version is left ungated until generations become network-scoped, which the frozen-v4 mainnet
- * work needs
- * anyway. On every network it can answer for, a missing entry is a build defect, not a skip.
- */
-function compiledRollupVersion(network: Network): string | undefined {
-  if (network === Network.MAINNET) return undefined
-  const canonical = GENERATIONS.find((g) => g.status === "canonical")
-  if (!canonical) throw new Error("No canonical generation is compiled in — cannot verify a version.")
-  return String(canonical.version)
-}
-
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/
 
 function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig): string {
@@ -416,7 +400,6 @@ export async function resolveBootConfig(
     expectedProfileId: env.VITE_CONFIG_EXPECTED_PROFILE_ID,
     network,
     expectedZkJwtVkeyHash: ZKJWT_VKEY_HASH,
-    expectedRollupVersion: compiledRollupVersion(network),
     fetchImpl: input.fetchImpl,
     now: input.now,
   })
