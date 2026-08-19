@@ -58,9 +58,9 @@ variable "zkmoney_api_image_tag" {
 }
 
 variable "zkmoney_api_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
   type        = bool
-  default     = false
+  default     = true
 }
 
 # ─── account-service ─────────────────────────────────────────────────────────
@@ -87,6 +87,12 @@ variable "paylink_get_lambda_zip_path" {
 
 variable "paylink_store_lambda_zip_path" {
   description = "Path to the pre-built paylink-store Lambda zip. Same stub semantics as paylink_get_lambda_zip_path."
+  type        = string
+  default     = "../scripts/lambda-stub.zip"
+}
+
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Same stub semantics — deployctl web deploy rolls the real code."
   type        = string
   default     = "../scripts/lambda-stub.zip"
 }

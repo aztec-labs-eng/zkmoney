@@ -131,6 +131,15 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
+  # The tier's own static-store buckets follow the obsidion-staging-* naming (config-service,
+  # web-wallet, buildcache, …), so one read grant covers every present and future one — a plan
+  # refresh 403s on any bucket the tier creates that this role cannot read.
+  statement {
+    sid       = "TierBucketsRead"
+    actions   = ["s3:Get*", "s3:List*"]
+    resources = ["arn:aws:s3:::obsidion-staging-*", "arn:aws:s3:::obsidion-staging-*/*"]
+  }
+
   # Records only — staging doesn't own the zone (iac/accounts/prod does). No resource-level ARN
   # support on these actions.
   statement {
