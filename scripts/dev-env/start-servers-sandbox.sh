@@ -221,8 +221,9 @@ if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo ""
 fi
 
-# 1. Start PostgreSQL
-echo "Starting PostgreSQL..."
+# 1. Start the shared datastores (postgres for account-service, redis for the resolver's
+# fleet-wide rate limit — it refuses to boot without one).
+echo "Starting PostgreSQL + Redis..."
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 

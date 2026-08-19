@@ -176,6 +176,7 @@ type OxideSandboxOutputs = {
   subsidyManager: string
   withdrawalSubsidyManager: string
   operationExecutor: string
+  fpcFunder: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -835,6 +836,11 @@ async function deployLocalOxideSandbox(params: {
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
+    // The portal is deployed with a zero funder and a zero cut (see the deploy args above), so the
+    // manifest states that rather than an address the chain does not carry. The relayer's manifest
+    // parse hard-requires the field — unlike the subsidy managers, it has no absent-means-zero
+    // default — so omitting it kills the relayer at boot.
+    fpcFunder: ZERO_L1,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -995,6 +1001,7 @@ deployment and only writes config from those supplied addresses.`)
           depositSubsidyManager: outputs.subsidyManager,
           withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
           operationExecutor: outputs.operationExecutor,
+          fpcFunder: outputs.fpcFunder,
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
@@ -1100,6 +1107,10 @@ deployment and only writes config from those supplied addresses.`)
         OXIDE_RESOLVER_PRIVATE_KEY: env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY),
         OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS: sponsoredFpcAddress,
         OXIDE_RESOLVER_DEPOSIT_TOKENS: outputs.token,
+        // The gateway's rate limit is fleet-wide by design, so the resolver refuses to start in any
+        // mode but `watcher` without a shared store. One local Redis satisfies it; the launcher
+        // runs the container.
+        OXIDE_RESOLVER_REDIS_URL: env("OXIDE_RESOLVER_REDIS_URL", "redis://localhost:6379"),
       }),
     )
     atomicWrite(
