@@ -211,9 +211,7 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     await expect(boot(env, serve(doc))).rejects.toThrow(/oxide\.expectedGitSha/)
   })
 
-  it("a mainnet document boots — the version supplies the pointer, the rollup gate stands down", async () => {
-    // GENERATIONS is testnet-shaped, so mainnet skips the rollup binding rather than comparing
-    // against the wrong number; the version supplies the oxide pointer loadConfig cannot bake.
+  it("a mainnet document boots — the version supplies the pointer loadConfig cannot bake", async () => {
     const env = { ...MAINNET_ENV, ...PROFILE_ENV, VITE_CONFIG_EXPECTED_PROFILE_ID: "mainnet" }
     const doc = mainnetProfile() as Record<string, any>
     doc.shared.rollupVersion = "999999999"
@@ -224,20 +222,24 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
     expect(result.contractServiceOptions.source).toBe("profile")
   })
 
+  it("any rollupVersion boots — the profile id is what binds a build to a document", async () => {
+    // A rollup migration publishes a new document and each build bakes the id it accepts, so the
+    // identity check already refuses a foreign-rollup document. Nothing baked can answer for a
+    // locally deployed chain, whose rollup is a property of that deployment.
+    for (const rollupVersion of ["3685977955", "1821665230", "999999999"]) {
+      const doc = sandboxProfile() as Record<string, any>
+      doc.shared.rollupVersion = rollupVersion
+
+      const result = await boot(PROFILE_ENV, serve(doc))
+      expect(result.contractServiceOptions.source, `rollup ${rollupVersion}`).toBe("profile")
+    }
+  })
+
   it("an off-allowlist stream", async () => {
     const doc = sandboxProfile() as Record<string, any>
     doc.versions["0.0.1"].oxide.stack = "vtest"
 
     await expect(boot(PROFILE_ENV, serve(doc))).rejects.toThrow(/not parity-verified/)
-  })
-
-  it("a profile scoped to a rollup this build's runtime cannot speak", async () => {
-    // An appended version moves every client at once; a binary compiled against another rollup
-    // must refuse rather than run the new deployment on the old protocol.
-    const doc = sandboxProfile() as Record<string, any>
-    doc.shared.rollupVersion = "999999999"
-
-    await expect(boot(PROFILE_ENV, serve(doc))).rejects.toThrow(/An app update is required/)
   })
 
   it("a document identifying as something else", async () => {
