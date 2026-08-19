@@ -1,11 +1,12 @@
 /**
  * deploy-and-fund.local — single-operator bring-up + top-up + verify of the L1 ERC-4337 contracts.
  *
- * Production sponsorship is Pimlico-hosted, so the only piece a PRODUCTION deploy needs from here
- * is the OxideAccountFactory (the initCode target every onboarding op deploys through). The
- * OxidePaymaster deploy + deposit/stake/bundler-float funding serve the SELF-MODE dev stack
- * (anvil/sandbox — the local stand-in for Pimlico). Modes:
- *   --factory-only  deploy just the OxideAccountFactory (the production/mainnet path).
+ * Production sponsorship is Pimlico-hosted; the OxidePaymaster deploy + deposit/stake/bundler-float
+ * funding serve the SELF-MODE dev stack (anvil/sandbox — the local stand-in for Pimlico). The
+ * MAINNET OxideAccountFactory deploys through the main contracts deploy (`pnpm run:deploy:mainnet`
+ * with ALLOW_MAINNET_FACTORY_DEPLOY=1), which owns the recorded address's authority — so the
+ * deploy-capable modes here refuse chain-id 1. Modes:
+ *   --factory-only  deploy just the OxideAccountFactory (testnet/dev; refused on mainnet).
  *   default         deploy OxideAccountFactory + OxidePaymaster, then fund deposit + stake + bundler float.
  *   --fund-only     skip the deploy; top up an already-deployed paymaster (additive) when a balance runs low.
  *   --verify        read-only L1 health: baked signer, bundler allowlist, and the three balances. No key.
@@ -58,6 +59,7 @@ import {
 } from "@oxide/l1-contracts"
 
 import { ENTRYPOINT, chainFor, createL1PublicClient } from "../src/clients.js"
+import { refusesMainnetDeploy } from "../src/mainnetDeployFence.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
@@ -270,10 +272,19 @@ async function main() {
   const rpc = reqEnv("OXIDE_ACCOUNT_L1_RPC_URL")
   const chainId = BigInt(reqEnv("OXIDE_ACCOUNT_CHAIN_ID"))
 
+  if (refusesMainnetDeploy(chainId, { factoryOnly, fundOnly, verify })) {
+    throw new Error(
+      "mainnet factory/paymaster deploys are refused here — run the contracts deploy " +
+        "(pnpm run:deploy:mainnet, ALLOW_MAINNET_FACTORY_DEPLOY=1 for a first factory). " +
+        "--fund-only and --verify remain available on mainnet.",
+    )
+  }
+
   const publicClient = createL1PublicClient(rpc, chainId)
 
-  // ── factory-only mode: the production path — sponsorship is Pimlico-hosted, so the
-  //    factory (the initCode target) is the only contract the operator deploys. ─────
+  // ── factory-only mode: testnet/dev factory deploys (mainnet factories go through the main
+  //    contracts deploy — refused above). Sponsorship is Pimlico-hosted, so the factory (the
+  //    initCode target) is the only contract this mode deploys. ─────
   if (factoryOnly) {
     const deployer = await OperatorSigner.fromKeyMaterial({
       label: "deployer",
