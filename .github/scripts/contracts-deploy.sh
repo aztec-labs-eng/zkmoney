@@ -49,11 +49,14 @@ SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
 # file that is parsed (not sourced) and deleted. Values are never echoed. The CLAIM_FPC_* pair is
-# required: every run walks the full step graph, ClaimFPC included.
+# required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
+# is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+  ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
+  ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
   ${SSM_PREFIX}/common/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
@@ -66,6 +69,9 @@ while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
 done < "${env_file}"
 rm -f "${env_file}"
+
+# Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
+[ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
