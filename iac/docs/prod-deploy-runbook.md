@@ -11,7 +11,7 @@ branch / tag / security model is in DESIGN.md §4 (CI and release management).
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
 you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here
-is triggered from a branch — the final prod roll runs from a `v*` tag via `deploy-backend-prod.yml`.
+is triggered from a branch — the final prod roll is a `deploy-new-version.yml` dispatch (target: prod) from `main`'s tip.
 
 ## Phase 0 — Prerequisites
 
@@ -73,11 +73,10 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   `-var 'account_service_track_deployed_image=false'` — the var now defaults to `true` (steady-state
   reuses the CI-rolled image), but the track data source errors on a not-yet-existing task-def
   family, so override it for the cold apply only.
-- **todo** — 2b. Build + push images. Dispatch `deploy-backend-prod.yml` with
-  **`build_only: true`** (empty `services` = account-service only while oidc-jwk-cron is
-  deferred) — builds + pushes to ECR as `obsidion-prod:<service>-<sha>` and **skips the roll** (the
-  roll is the Phase-7 `v*`-tag run).
-  Needs one reviewer approval (a prod-ECR write). Note the 8-char SHA.
+- **todo** — 2b. Build + push images: no standalone build dispatch exists — the Phase-7
+  `deploy-new-version.yml` run builds, pushes to ECR as `obsidion-prod:<service>-<sha>`, and rolls
+  in one dispatch. Services keep crashlooping until that run lands (2a's circuit-breaker note).
+  Note the run's 8-char SHA for 2c.
 - **todo** — 2c. Pin the image: re-apply with `-var 'account_service_image_tag=<sha>' -var
   'account_service_track_deployed_image=false'` so Terraform writes the real image into the task-def.
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
@@ -152,9 +151,11 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 - **todo** — Phased first launch (recommended): `account_service_enabled_services = "domain"` first
   — proves App-Attest with nothing sponsorable — then flip to `"domain,paymaster,bundler"` once the
   Pimlico credentials are seeded.
-- **todo** — Reset the stale `main` to `next`, promote, and tag `v-X.Y.Z` on `main`.
-- **todo** — The `v*` tag triggers `deploy-backend-prod.yml`; it **pauses for reviewer approval**
-  (the `production` environment) before building + rolling — the first actual service roll.
+- **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
+  no tag is cut).
+- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `skip_contracts: true`) from `main`;
+  it **pauses for reviewer approval** (the `production` environment) before building + rolling —
+  the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a
   `-H "Host: <service>.zk.money"` override — the ALB routes by that host header).
 - **todo** — Publish DNS: set `publish_dns = true` and `terraform apply` — creates the
@@ -187,12 +188,10 @@ Reverse the deferral in this order:
    The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
    secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
-2. **CI workflow** — in `.github/workflows/deploy-backend-prod.yml`, uncomment the
-   `oidc-jwk-cron` entries in `IMAGES`, `SERVICE_MAP`, and the `plan-roll` `SERVICES` matrix,
-   and drop it from `VALID_HINT`. Update DESIGN.md §4.3's `deploy-backend-prod.yml` row so it
-   no longer describes oidc-jwk-cron as deferred.
+2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
+   so the flipped flag adds `oidc-jwk-cron` on the next deploy.
 3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
-   `build_only` dispatch to push the image, then the normal `v*`-tag roll (register-only for
+   `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
    scheduled tasks).
 
 Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment

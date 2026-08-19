@@ -1,5 +1,5 @@
 # The prod admin role: every credentialed prod job — terraform apply (deploy-infra.yml's
-# apply-prod-app) and backend deploy (deploy-backend-prod.yml). The `production` environment's
+# apply-prod-app) and the tier deploy (deploy-new-version.yml). The `production` environment's
 # required reviewers are the human gate, which is what lets one admin role cover both.
 #
 # GitHub stamps the production-environment OIDC subject only after required-reviewer approval — a
@@ -41,7 +41,7 @@ module "deploy_oidc" {
 }
 
 output "deploy_oidc_role_arn" {
-  description = "Prod admin deploy role ARN. Set as AWS_DEPLOY_ROLE_PROD (used by deploy-backend-prod.yml and deploy-infra.yml's apply-prod-app) — unchanged by the relocation."
+  description = "Prod admin deploy role ARN. Set as AWS_DEPLOY_ROLE_PROD (used by deploy-new-version.yml and deploy-infra.yml's apply-prod-app) — unchanged by the relocation."
   value       = module.deploy_oidc.role_arn
 }
 

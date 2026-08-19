@@ -1,37 +1,20 @@
-# Promotes next to prod in one gated operation: given X.Y.Z, verifies rc-X.Y.Z
-# exists and its staging deploy succeeded, fast-forwards main to that commit with
-# a GitHub App token (the only identity allowed to move main or push protected
-# tags), then tags vX.Y.Z — which fires deploy-backend-prod.yml. FF-only by
-# design: a diverged main fails the run and is healed by a manual admin reset.
+# Promotes next to prod: fast-forwards main to the tip of next with a GitHub App token (the only
+# identity allowed to move main). FF-only — a diverged main fails the run and is healed by a manual
+# admin reset. Deploys nothing: the prod deploy is a separate deploy-new-version.yml dispatch.
 
 name: Release Prod
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Release version, no prefix (e.g. 1.2.0). rc-<version> must exist with a green staging deploy."
-        required: true
-        type: string
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
-  promote-and-tag:
+  promote:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Validate version
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: version must be bare semver with no prefix (e.g. 1.2.0)"
-            exit 1
-          fi
-
       - name: Generate GitHub App token
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -46,35 +29,5 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - name: Resolve rc tag, check release tag is free
-        id: resolve
-        env:
-          VERSION: ${{ inputs.version }}
-        run: .github/scripts/release-resolve-tags.sh
-      - name: Require green staging deploy for the rc tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RC_TAG: ${{ steps.resolve.outputs.rc_tag }}
-        run: |
-          CONCLUSION=$(gh api \
-            "repos/${{ github.repository }}/actions/workflows/deploy-backend-staging.yml/runs?event=push&per_page=100" \
-            --jq "[.workflow_runs[] | select(.head_branch == \"$RC_TAG\")][0].conclusion // \"none\"")
-          if [ "$CONCLUSION" != "success" ]; then
-            echo "ERROR: no successful staging deploy for $RC_TAG (latest run: $CONCLUSION)."
-            exit 1
-          fi
-          echo "Staging deploy for $RC_TAG succeeded."
-
       - name: Promote main (FF only)
-        env:
-          RC_COMMIT: ${{ steps.resolve.outputs.rc_commit }}
         run: .github/scripts/release-ff-main.sh
-      - name: Tag release
-        env:
-          V_TAG: ${{ steps.resolve.outputs.v_tag }}
-        run: |
-          echo "Creating tag $V_TAG..."
-          git tag -a "$V_TAG" -m "Release $V_TAG"
-
-          # App-token push bypasses the tag ruleset; the pushed tag fires the prod deploy
-          git push origin "$V_TAG"
