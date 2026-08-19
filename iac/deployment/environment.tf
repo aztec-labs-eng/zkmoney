@@ -93,9 +93,9 @@ module "backend_tier" {
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Prod's domainOwner lives in KMS (BYOK) — no raw keys there; staging reuses the existing raw
-  # key already wired into the deployed Registry.
-  domain_owner_key_mode = var.environment == "prod" ? "kms" : "raw"
+  # Both tiers hold the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
+  # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
+  domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag            = var.zkmoney_api_image_tag
   zkmoney_api_track_deployed_image = var.zkmoney_api_track_deployed_image

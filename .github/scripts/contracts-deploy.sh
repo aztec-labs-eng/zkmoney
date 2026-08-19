@@ -69,7 +69,6 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | raw-key tiers need the seeded pin; KMS tiers resolve the pubkey from the key ARN fact
 " "${HERE}/fetch-deploy-params.sh"
 while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
