@@ -61,14 +61,16 @@ export function computeFlags(rawFiles) {
     exact("pnpm-lock.yaml")
 
   // Terraform gets its own catch-all for the opposite reason to mobile's: `all` is true for a
-  // lockfile or `patches/` edit, and iac_staging_app assumes an AWS role and runs a plan.
+  // lockfile or `patches/` edit, and `iac` assumes an AWS role and runs a plan.
   const allIac =
     blind ||
     any(
       "iac/modules/",
       ".github/workflows/ci-infra.yml",
       ".github/workflows/deploy-infra.yml",
-      ".github/scripts/tf-",
+      ".github/scripts/tf-check.sh",
+      ".github/scripts/tf-plan.sh",
+      ".github/scripts/tf-apply.sh",
     )
 
   return {
@@ -163,11 +165,9 @@ export function computeFlags(rawFiles) {
 
     backend: all || any("packages/backend/", "packages/core/src/constants/"),
 
-    // Whether ci-infra.yml runs at all. Wider than iac_staging_app because `check` sweeps the
-    // whole tree, accounts/ included — that sweep is the only CI the account roots get.
-    iac: allIac || any("iac/"),
-    // The credentialed staging plan. Accounts never reach it: they are applied locally.
-    iac_staging_app: allIac || any("iac/deployment/"),
+    // The one root CI owns. iac/accounts is deliberately absent: it is applied from a
+    // workstation, and ci-accounts-guard.yml covers it off its own `paths` trigger.
+    iac: allIac || any("iac/deployment/"),
 
     // ci-sandbox.yml gates each of its jobs on its own input. Only sdk-tests, fpc-helpers and
     // web-wallet-e2e start a sandbox; the rest are in that workflow for the contract artifact

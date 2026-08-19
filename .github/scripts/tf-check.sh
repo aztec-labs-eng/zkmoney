@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# fmt the whole iac tree, then init + validate each root (accounts + the joint deployment root).
-# `-recursive` is load-bearing:
-# `fmt -check .` inside a root does not descend into ../../modules, so without it the shared
-# modules are format-checked by nothing. Validate needs no such sweep — a root's validate
-# reports errors inside the modules it references.
+# fmt + validate the one root CI owns. `-recursive` is load-bearing: `fmt -check .` inside the
+# root does not descend into ../modules, so without it the shared modules are format-checked by
+# nothing. Validate needs no such sweep — the root's validate reports errors inside the modules it
+# references.
+#
+# iac/accounts is not here: it is applied from a workstation, and ci-accounts-guard.yml covers it.
 #
 # No credentials: `-backend=false` keeps init off S3 and validate reads nothing remote.
 #
@@ -11,17 +12,7 @@
 
 set -euo pipefail
 
-terraform fmt -check -diff -recursive iac/
-
-# The $1 and $d below belong to the shell xargs spawns, not this one.
-# shellcheck disable=SC2016
-find iac/accounts iac/deployment -name '*.tf' -not -path '*/.terraform*' -exec dirname {} \; | sort -u |
-  xargs -P 4 -I{} bash -c '
-    d="$1"
-    if out=$( (cd "$d" && terraform init -backend=false -input=false && terraform validate) 2>&1 ); then
-      echo "ok  $d"
-    else
-      printf "::error title=terraform check failed::%s\n%s\n" "$d" "$out"
-      exit 1
-    fi
-  ' _ {}
+terraform fmt -check -diff -recursive iac/deployment iac/modules
+cd iac/deployment
+terraform init -backend=false -input=false
+terraform validate
