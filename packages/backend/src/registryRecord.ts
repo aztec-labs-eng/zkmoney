@@ -2,8 +2,11 @@
  * Write helpers for the deployed-contracts.json registry record — the address ledger backend
  * services and clients read (served via address-registry / S3). The deploy's idempotency does NOT
  * read this file: addresses are deterministic and inventoried on-chain, so the record is pure
- * output. Kept dependency-free so the deploy script and its tests both consume it without the
- * heavy @aztec deploy imports.
+ * output. One exception: the mainnet L1 OxideAccountFactory deploys via plain CREATE (no
+ * deterministic address), so `resolveRecordedMainnetFactory` below reads the record as the
+ * deploy's idempotency input — that surface fails closed on a corrupt or malformed file instead
+ * of recreating it. Kept dependency-free so the deploy script and its tests both consume it
+ * without the heavy @aztec deploy imports.
  */
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -125,4 +128,124 @@ export function saveDeploymentProgress(
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
   checkpointRegistryToS3(registryPath, options.version)
+}
+
+const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
+const ZERO_L1_ADDRESS = `0x${"0".repeat(40)}`
+
+function asRecord(value: unknown, label: string, registryPath: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${label} in ${registryPath} is not an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+/** Strict read for the l1Addresses surface: this record is idempotency input on mainnet, so a
+ * corrupt or malformed file must stop the caller — never be swallowed and recreated. */
+function readRegistryStrict(registryPath: string): Record<string, unknown> {
+  return asRecord(JSON.parse(readFileSync(registryPath, "utf8")), "registry root", registryPath)
+}
+
+/** `container.l1Addresses[network]`, validated as objects when present; undefined when absent. */
+function l1Block(
+  container: Record<string, unknown>,
+  network: string,
+  label: string,
+  registryPath: string,
+): Record<string, unknown> | undefined {
+  if (container.l1Addresses === undefined) return undefined
+  const l1 = asRecord(container.l1Addresses, `${label}.l1Addresses`, registryPath)
+  if (l1[network] === undefined) return undefined
+  return asRecord(l1[network], `${label}.l1Addresses.${network}`, registryPath)
+}
+
+/**
+ * Record the L1 OxideAccountFactory under top-level `l1Addresses.<network>.factory`, preserving
+ * sibling keys and other networks. The recorded value is authoritative once written: anything but
+ * an absent or identical value is rejected (replacement starts with removing the key by hand).
+ */
+export function saveL1FactoryAddress(factory: string, options: DeployOptions): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+  if (!L1_ADDRESS.test(factory) || factory.toLowerCase() === ZERO_L1_ADDRESS) {
+    throw new Error(`refusing to record implausible factory address "${factory}"`)
+  }
+  const registry = readRegistryStrict(registryPath)
+  const block = l1Block(registry, options.network, "registry", registryPath) ?? {}
+
+  const existing = block.factory
+  if (existing !== undefined) {
+    if (
+      typeof existing === "string" &&
+      existing !== "" &&
+      existing.toLowerCase() === factory.toLowerCase()
+    ) {
+      return // already recorded; keep the existing spelling
+    }
+    throw new Error(
+      `l1Addresses.${options.network}.factory is already ${JSON.stringify(existing)} — refusing ` +
+        `to replace it with ${factory}; remove the key first if replacement is deliberate`,
+    )
+  }
+
+  registry.l1Addresses = {
+    ...(registry.l1Addresses as Record<string, unknown> | undefined),
+    [options.network]: { ...block, factory },
+  }
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved l1Addresses.${options.network}.factory to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
+}
+
+/**
+ * The recorded mainnet factory — the address ClaimFPC binds and onboarding initCode targets.
+ * Fails closed on everything except a cleanly missing key: `""` is the record's own not-deployed
+ * placeholder (never a deploy trigger), a zero or malformed value is corruption, and a versioned
+ * `registry[version].l1Addresses.mainnet` block must agree with the top-level one — runtime
+ * readers prefer the versioned block, so silent divergence would split the consumers.
+ */
+export function resolveRecordedMainnetFactory(
+  registryPath: string,
+  version: string,
+): string | undefined {
+  const registry = readRegistryStrict(registryPath)
+  const top = l1Block(registry, "mainnet", "registry", registryPath)
+  const factory = top?.factory
+  if (factory !== undefined && typeof factory !== "string") {
+    throw new Error(`l1Addresses.mainnet.factory in ${registryPath} is not a string`)
+  }
+
+  const slot = registry[version]
+  const versioned =
+    slot === undefined
+      ? undefined
+      : l1Block(
+          asRecord(slot, `registry["${version}"]`, registryPath),
+          "mainnet",
+          `registry["${version}"]`,
+          registryPath,
+        )
+  if (versioned !== undefined) {
+    const shadow = versioned.factory
+    if (
+      typeof shadow !== "string" ||
+      typeof factory !== "string" ||
+      shadow.toLowerCase() !== factory.toLowerCase()
+    ) {
+      throw new Error(
+        `registry["${version}"].l1Addresses.mainnet shadows the top-level factory in ` +
+          `${registryPath} (runtime readers prefer the versioned block) — reconcile the two ` +
+          `before deploying`,
+      )
+    }
+  }
+
+  if (factory === undefined) return undefined
+  if (!L1_ADDRESS.test(factory) || factory.toLowerCase() === ZERO_L1_ADDRESS) {
+    throw new Error(
+      `l1Addresses.mainnet.factory in ${registryPath} is ${JSON.stringify(factory)} — not a ` +
+        `usable L1 address. Restore the recorded value (account-service SSM or the published ` +
+        `registry); only a fully removed key means "no factory deployed yet".`,
+    )
+  }
+  return factory
 }
