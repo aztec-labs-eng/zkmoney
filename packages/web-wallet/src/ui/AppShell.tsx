@@ -9,6 +9,7 @@ import {
 } from "@obsidion/web-ds"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { HeaderSearch } from "../features/search/HeaderSearch"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -158,6 +159,9 @@ export function SidebarLayout() {
         )}
       </nav>
       <main className="ww-main">
+        <header className="ww-header">
+          <HeaderSearch />
+        </header>
         <div className="ww-content">
           <Outlet />
         </div>

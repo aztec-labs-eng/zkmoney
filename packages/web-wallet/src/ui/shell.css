@@ -104,6 +104,101 @@
   flex-direction: column;
 }
 
+/* Top bar: currently just the tag search (ULT-682); desktop-only — the mobile search entry point
+   is the Contacts page. */
+.ww-header {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 48px 0;
+  box-sizing: border-box;
+}
+
+.ww-search {
+  position: relative;
+  max-width: 360px;
+}
+
+.ww-search__field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ww-search__field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--purple-400);
+}
+.ww-search__field input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+.ww-search__suffix {
+  color: var(--text-secondary);
+  flex: none;
+}
+
+.ww-search__dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: var(--radius-16);
+  background: var(--surface-sheet);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.ww-search__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-12);
+  text-align: left;
+}
+.ww-search__row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-search__row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ww-search__status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.ww-search__status-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.ww-search__status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* Home dashboard: activity feed beside a 320px card rail; the rail stacks under the feed ≤1080px. */
 .ww-home-grid {
   display: grid;
@@ -229,6 +324,9 @@
 /* Phones: the sidebar gives way to the bottom tab bar; modals present as bottom sheets. */
 @media (max-width: 640px) {
   .ww-sidebar {
+    display: none;
+  }
+  .ww-header {
     display: none;
   }
   .ww-tabbar {
