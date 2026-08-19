@@ -12,6 +12,7 @@
     "db:migrate": "tsx src/api/migrate-cli.ts",
     "db:migrate:aws": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/invoke-migrate.ts",
     "db:reset": "tsx src/api/reset-cli.ts",
+    "db:tunnel": "tsx scripts/db-tunnel.ts",
     "push:broadcast": "tsx scripts/broadcast-push.ts",
     "secrets:push": "NODE_OPTIONS=--no-network-family-autoselection tsx scripts/push-secrets.ts",
     "deploy:frontend": "tsx scripts/deploy-frontend.ts",

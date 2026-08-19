@@ -1,6 +1,6 @@
 # Staging runbook
 
-Day-to-day operation and one-time bring-up of the staging launch campaign (AWS account 482881544723, profile `zkmoney-staging`). The concrete ids below are current as of August 2026; if a resource gets recreated, recover them from `./iac/scripts/tf.sh staging launch-campaign output` (`bastion_instance_id`, `rds_address`, `rds_master_secret_arn`).
+Day-to-day operation and one-time bring-up of the staging launch campaign (AWS account 482881544723, profile `zkmoney-staging`). Commands resolve resource ids live from the Terraform outputs (`./iac/scripts/tf.sh staging launch-campaign output`), so they stay valid when a resource gets recreated.
 
 Local prerequisites: `psql`, `jq`, and the SSM [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). Sessions start with `aws sso login --sso-session obsidion` (profile setup in bring-up step 1). The AWS-touching `pnpm` helpers derive `AWS_PROFILE=zkmoney-<env>` from their environment argument, so ambient credentials can never target the wrong account; an exported `AWS_PROFILE` or injected key pair still overrides.
 
@@ -13,7 +13,7 @@ CI does all of this on every push to `next` that touches the campaign paths (`de
 - **Secrets**: edit `.env.secrets.staging`, then `pnpm secrets:push staging` (fills the API and push-worker secrets and recycles both Lambdas).
 - **Infra changes**: build the bundles (`pnpm build:api-lambda && pnpm build:push-lambda`; Terraform reads the zips), then from the repo root `./iac/scripts/tf.sh staging launch-campaign apply`.
 - **API logs**: `AWS_PROFILE=zkmoney-staging aws logs tail /aws/lambda/launch-campaign-api-staging --since 15m --follow`
-- **Ad-hoc psql**: the bastion tunnel from bring-up step 5 serves any later psql against `127.0.0.1:15432`.
+- **Ad-hoc psql**: `pnpm db:tunnel staging` opens the bastion tunnel (leave it running), then psql against `127.0.0.1:15432`.
 
 ## Bring-up (one-time)
 
@@ -79,28 +79,28 @@ cd packages/launch-campaign-web && pnpm build:api-lambda && pnpm build:push-lamb
 
 ### 5. Database app role via the bastion
 
-Open the tunnel and leave it running (`TargetNotConnected` right after the apply means the fresh instance is still registering with SSM; wait a minute):
+Open the tunnel and leave it running (`TargetNotConnected` right after the apply means the fresh instance is still registering with SSM; wait a minute). `pnpm db:tunnel staging` from `packages/launch-campaign-web` is the equivalent helper:
 
 ```sh
 AWS_PROFILE=zkmoney-staging aws ssm start-session \
-  --target i-0ab1945643564aa04 \
+  --target "$(./iac/scripts/tf.sh staging launch-campaign output -raw bastion_instance_id)" \
   --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "host=launch-campaign-staging.cn8kq0wyyyz2.eu-west-2.rds.amazonaws.com,portNumber=5432,localPortNumber=15432"
+  --parameters "host=$(./iac/scripts/tf.sh staging launch-campaign output -raw rds_address),portNumber=5432,localPortNumber=15432"
 ```
 
-In a second terminal, create the static app role as the master user (the secret-id single quotes matter, the ARN contains `!`):
+In a second terminal, create the static app role as the master user:
 
 ```sh
 APP_PW="$(openssl rand -base64 24 | tr -d '/+=')"
 MASTER_PW="$(AWS_PROFILE=zkmoney-staging aws secretsmanager get-secret-value \
-  --secret-id 'arn:aws:secretsmanager:eu-west-2:482881544723:secret:rds!db-c5c8e9d5-1755-4589-b9fe-925fa7fbec7a-LJ6qs1' \
+  --secret-id "$(./iac/scripts/tf.sh staging launch-campaign output -raw rds_master_secret_arn)" \
   --query SecretString --output text | jq -r .password)"
 PGPASSWORD="$MASTER_PW" psql "host=127.0.0.1 port=15432 user=campaign_admin dbname=launch_campaign sslmode=require" <<SQL
 CREATE ROLE campaign_app LOGIN PASSWORD '$APP_PW';
 GRANT ALL ON DATABASE launch_campaign TO campaign_app;
 GRANT ALL ON SCHEMA public TO campaign_app;
 SQL
-echo "DATABASE_URL=postgres://campaign_app:$APP_PW@launch-campaign-staging.cn8kq0wyyyz2.eu-west-2.rds.amazonaws.com:5432/launch_campaign?sslmode=no-verify"
+echo "DATABASE_URL=postgres://campaign_app:$APP_PW@$(./iac/scripts/tf.sh staging launch-campaign output -raw rds_address):5432/launch_campaign?sslmode=no-verify"
 ```
 
 **Put the echoed `DATABASE_URL=` line into `.env.secrets.staging`** alongside the rest of the staging secrets (key list: the README's API-secret section; the basic auth pair lives only in the Vercel staging env, the API ignores it).

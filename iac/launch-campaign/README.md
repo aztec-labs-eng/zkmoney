@@ -59,11 +59,9 @@ Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two A
 Operator access goes through the bastion (`rds.tf`): a `t4g.nano` in a private subnet with no public IP, no SSH keys, and no ingress rules; sessions ride SSM Session Manager, so IAM is the authorization and nothing is exposed to the network. The local prerequisite is the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). The master password is RDS-managed and rotating; only the one-time role bootstrap below uses it, and nothing running in AWS can read it. Migrations stay a Lambda invoke task (`src/api/aws/db-admin.ts`, IAM `lambda:InvokeFunction`) since the app's own `DATABASE_URL` covers them. Bring-up after the first apply:
 
 ```shell
-# 0. Tunnel to Postgres via the bastion (leave running; instance id + host from tf output):
-AWS_PROFILE=zkmoney-<env> aws ssm start-session \
-  --target <bastion_instance_id output> \
-  --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "host=<rds_address output>,portNumber=5432,localPortNumber=15432"
+# 0. Tunnel to Postgres via the bastion (leave running; resolves the instance id + host itself).
+#    From packages/launch-campaign-web:
+pnpm db:tunnel <env>   # staging|prod only; dev has no bastion
 
 # 1. Create the static app role as the master user (master password from the managed secret;
 #    idempotent apart from the password: re-run with ALTER ROLE ... PASSWORD to rotate):
