@@ -57,6 +57,10 @@ SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 # required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
 # is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
+# An absent optional param writes no assignment, so an inherited value would survive the fetch.
+# The mainnet factory acknowledgement must come from SSM alone — drop it first, so what the block
+# below reads is what the fetch (and nothing else) put there.
+[ "${NETWORK}" != mainnet ] || unset OXIDE_ACCOUNT_FACTORY
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
@@ -69,6 +73,8 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
+  ${SSM_PREFIX}/account-service/ OXIDE_ACCOUNT_FACTORY | mainnet configuring runs refuse without EXPECT_MAINNET_FACTORY
+  ${SSM_PREFIX}/deploy/ OXIDE_EXPECTED_GIT_SHA | mainnet manifest reads refuse without same-sha parity
 " "${HERE}/fetch-deploy-params.sh"
 while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
@@ -77,13 +83,27 @@ rm -f "${env_file}"
 
 # Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
 [ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
+# Factory provisioning is direct-CLI-only: this wrapper persists, publishes and flips latest.json
+# on exit 0, which must never happen off the back of a freshly minted, unpropagated factory.
+[ -z "${ALLOW_MAINNET_FACTORY_DEPLOY:-}" ] ||
+  { echo "ALLOW_MAINNET_FACTORY_DEPLOY is set — factory provisioning runs through the direct CLI only (pnpm run:deploy:mainnet)" >&2; exit 1; }
+# The factory acknowledgement IS the SSM value account-service deploys through — the deploy
+# refuses to bind ClaimFPC unless the registry-recorded factory equals it. ClaimFPC's config is
+# immutable, so an unseeded parameter fails the run rather than letting anything else vouch.
+if [ "${NETWORK}" = mainnet ]; then
+  [ -n "${OXIDE_ACCOUNT_FACTORY:-}" ] ||
+    { echo "${SSM_PREFIX}/account-service/OXIDE_ACCOUNT_FACTORY is unseeded — the mainnet deploy has nothing to check the registry factory against" >&2; exit 1; }
+  export EXPECT_MAINNET_FACTORY="${OXIDE_ACCOUNT_FACTORY}"
+fi
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
 
 REGISTRY_FILE=packages/backend/address-registry/deployed-contracts.json
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
-# between runs strands the bridged funds. Everything else re-derives from the chain.
+# between runs strands the bridged funds. Everything else re-derives from the chain — except
+# l1Addresses.mainnet.factory (plain CREATE): its recorded value is the deploy's idempotency
+# input, and an unrecorded key aborts unarmed instead of redeploying (arming is direct-CLI-only).
 STATE_FILE="packages/backend/address-registry/.deploy-state/${NETWORK}/state.json"
 STATE_KEY="deploy-state/${NETWORK}.json"
 if [ "${dry_run}" != true ]; then

@@ -38,6 +38,16 @@ export interface DeployOptions {
   sourceCommit?: string
 }
 
+/** What a `deployContracts` run did beyond its logs. */
+export interface DeployRunResult {
+  /**
+   * Set when the run only CREATE-deployed the mainnet OxideAccountFactory and stopped before any
+   * L2 work: the address must propagate (account-service SSM, the committed registry record, the
+   * published registry) before a configuring re-run binds it.
+   */
+  provisionedFactory?: string
+}
+
 /**
  * Structure for deployed-contracts.json entries
  */

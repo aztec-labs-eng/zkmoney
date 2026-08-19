@@ -28,6 +28,7 @@ import {
   type ClaimFpcConfig,
 } from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 /**
@@ -72,6 +73,30 @@ const FACTORY_IMPLEMENTATION_ABI = [
     outputs: [{ type: "address" }],
   },
 ] as const
+
+/**
+ * ClaimFPC derives every eligible account from (factory, implementation), immutably. A zero or
+ * codeless implementation means the bound address is not a live OxideAccountFactory — any contract
+ * can expose the selector — so fail before the pair is burned into the config.
+ */
+export async function assertFactoryImplementation(
+  l1: Pick<PublicClient, "getCode">,
+  factory: Hex,
+  implementation: Hex,
+): Promise<void> {
+  if (BigInt(implementation) === 0n) {
+    throw new Error(
+      `factory ${factory} reports a zero implementation() — not a live OxideAccountFactory`,
+    )
+  }
+  const code = await l1.getCode({ address: implementation })
+  if (!code || code === "0x") {
+    throw new Error(
+      `factory ${factory} implementation ${implementation} carries no code — not a live ` +
+        "OxideAccountFactory",
+    )
+  }
+}
 
 /**
  * Canonical form of a config value: bigints tagged (so `1n` and `"1"` differ), field-like objects
@@ -162,6 +187,7 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     abi: FACTORY_IMPLEMENTATION_ABI,
     functionName: "implementation",
   })) as Hex
+  await assertFactoryImplementation(l1, factory, implementation)
 
   const separator = toBytes(
     domainSeparator({
@@ -316,10 +342,14 @@ export { loadOxideTupleForDeploy } from "./oxideEnv.js"
 
 /**
  * The domain owner's PUBLIC key, in precedence order: an explicit pin, a locally-held private key
- * (sandbox, where the deploy script also owns the signer), then the running account-service. A
+ * (sandbox only — the deploy script owns the signer there), then the running account-service. A
  * public key is not a secret — it is recoverable from any signature the owner has produced.
+ *
+ * Raw private keys are sandbox-only inputs: this key becomes ClaimFPC's immutable NameClaim
+ * verifier, and off sandbox an ambient sandbox key (env or file) must never silently become it.
  */
 export async function resolveDomainOwnerPubKey(opts: {
+  network: Network
   accountServiceUrl?: string
   /** Sandbox: the generated env file `deploySandboxOxide.ts` writes. */
   envFile?: string
@@ -328,10 +358,12 @@ export async function resolveDomainOwnerPubKey(opts: {
   if (pinned) return pinned as Hex
 
   const privateKey =
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ??
-    (opts.envFile
-      ? readEnvValue(opts.envFile, "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY")
-      : undefined)
+    opts.network === Network.SANDBOX
+      ? process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ??
+        (opts.envFile
+          ? readEnvValue(opts.envFile, "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY")
+          : undefined)
+      : undefined
   if (privateKey) return privateKeyToAccount(privateKey as Hex).publicKey
 
   if (opts.accountServiceUrl) {

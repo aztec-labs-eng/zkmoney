@@ -33,6 +33,16 @@
  * MANIFEST_SLICE_PATH and DEPLOY_SOURCE_COMMIT are a pair, set by the deployment pipeline. Without
  * them the run is ledger-only, which is what the direct `run:deploy:*` commands do.
  *
+ * Mainnet-only:
+ *   OXIDE_EXPECTED_GIT_SHA        Required. Same-sha parity on the oxide manifest read that binds
+ *                                 ClaimFPC's constants (the gate sync-from-oxide already enforces).
+ *   EXPECT_MAINNET_FACTORY        Required on configuring runs. The factory account-service uses
+ *                                 (SSM OXIDE_ACCOUNT_FACTORY); must equal the registry-recorded one.
+ *   ALLOW_MAINNET_FACTORY_DEPLOY  Set to 1 only to deliberately CREATE-deploy a first factory when
+ *                                 l1Addresses.mainnet.factory is unrecorded. Such a run is
+ *                                 provision-only: it records the address, prints the propagation
+ *                                 checklist, and stops before any L2 work.
+ *
  * Paylink recompilation moved to its own command: `pnpm recompile:paylinks`.
  */
 
@@ -110,6 +120,7 @@ async function main() {
           l1RpcUrl: values.l1RpcUrl,
           l1ChainId: values.l1ChainId,
           registryPath: values.registryPath,
+          allowMainnetFactoryDeploy: process.env.ALLOW_MAINNET_FACTORY_DEPLOY === "1",
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         },
@@ -121,7 +132,7 @@ async function main() {
   }
 
   try {
-    await deployContracts({
+    const result = await deployContracts({
       network,
       version: String(values.version),
       nodeUrl: values.nodeUrl,
@@ -132,6 +143,18 @@ async function main() {
       manifestSlicePath: process.env.MANIFEST_SLICE_PATH || undefined,
       sourceCommit: process.env.DEPLOY_SOURCE_COMMIT || undefined,
     })
+    if (result.provisionedFactory) {
+      console.log(`
+🏭 Provision-only run: OxideAccountFactory deployed at ${result.provisionedFactory}.
+   No L2 work ran — the address must propagate before a configuring re-run binds it:
+   1. Seed account-service SSM:
+      iac/scripts/seed-secrets.sh prod --rotate account-service/OXIDE_ACCOUNT_FACTORY
+   2. Commit packages/backend/address-registry/deployed-contracts.json (stage that path explicitly)
+   3. Publish the served address registry (S3 addresses/<slot>.json + the latest.json flip)
+   4. Update every extant S3 slot object — each carries the whole top-level l1Addresses block
+   Then re-run this deploy; it will reuse the recorded factory.`)
+      process.exit(0)
+    }
   } catch (error) {
     console.error("\n❌ Deployment failed:", error)
     process.exit(1)

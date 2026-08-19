@@ -86,7 +86,11 @@ import {
   resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
-import type { DeployOptions } from "./deploy.types.js"
+import type { DeployOptions, DeployRunResult } from "./deploy.types.js"
+import {
+  ALLOW_MAINNET_FACTORY_DEPLOY_ENV,
+  resolveAccountFactoryForDeploy,
+} from "./l1AccountFactory.js"
 import {
   ADMIN_ACCOUNT_ARTIFACT,
   buildManifestSlice,
@@ -294,9 +298,11 @@ interface LedgerEntry {
 
 /**
  * Deploy the Obsidion contracts for one network + registry slot. Idempotent and resumable; safe to
- * re-run at any time.
+ * re-run at any time. One exception to "the whole graph, every run": a mainnet run that had to
+ * CREATE-deploy the L1 account factory returns a provision-only result before any L2 work — the
+ * factory must propagate off this machine before ClaimFPC binds it.
  */
-export async function deployContracts(options: DeployOptions): Promise<void> {
+export async function deployContracts(options: DeployOptions): Promise<DeployRunResult> {
   const manifestHandoff = resolveManifestHandoff(options)
 
   // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
@@ -362,21 +368,74 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
-  const { registry: oxideRegistry, accountFactory, l2Token } = oxideTuple
-  if (!oxideRegistry || !accountFactory || !l2Token) {
+
+  // One L1 read client for the whole pre-spec phase: the factory resolver proves its chain id on
+  // mainnet, and ClaimFPC's implementation() read rides the same proven client.
+  const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
+
+  // The factory ClaimFPC binds and onboarding deploys through. Off mainnet it is the manifest's;
+  // on mainnet it is the recorded registry value, or — explicitly armed — a fresh CREATE that ends
+  // the run before any L2 work (the address must propagate before anything binds it). Arming is a
+  // direct-CLI flow: a wrapper-driven run (the envelope pair set) publishes and rolls on exit 0
+  // and must never mint the factory as a side effect.
+  if (
+    network === Network.MAINNET &&
+    options.manifestSlicePath &&
+    process.env[ALLOW_MAINNET_FACTORY_DEPLOY_ENV]
+  ) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
-        "eligibility constants without them",
+      `${ALLOW_MAINNET_FACTORY_DEPLOY_ENV} is set on a pipeline-driven run — factory provisioning ` +
+        "runs through the direct CLI only (pnpm run:deploy:mainnet)",
     )
+  }
+  const { factory: accountFactory, provisioned } = await resolveAccountFactoryForDeploy({
+    network,
+    tuple: oxideTuple,
+    registryPath: env.registryPath,
+    version,
+    expectedChainId: env.l1ChainId,
+    l1RpcUrl: env.l1RpcUrl,
+    l1FunderKey: env.l1FunderKey,
+    l1: l1Client,
+  })
+  if (provisioned) {
+    return { provisionedFactory: accountFactory }
+  }
+  if (network === Network.MAINNET) {
+    // Both gates sit before any transaction. Without a mainnet pin the counterfactual check below
+    // silently no-ops and oxide's skim pool has no shared ClaimFPC address to refuel; the
+    // acknowledgement is the registry↔SSM pre-flight made executable — the operator pastes the
+    // factory account-service actually uses, and a divergence stops the run instead of being
+    // burned into ClaimFPC's immutable config.
+    if (!CLAIM_FPC_ADDRESS_PINS[network]) {
+      throw new Error(
+        "CLAIM_FPC_ADDRESS_PINS has no mainnet entry — coordinate the ClaimFPC address with " +
+          "oxide and land the pin before the mainnet configuring run",
+      )
+    }
+    const expected = process.env.EXPECT_MAINNET_FACTORY
+    if (!expected || expected.toLowerCase() !== accountFactory.toLowerCase()) {
+      throw new Error(
+        `EXPECT_MAINNET_FACTORY${expected ? ` (${expected})` : ""} must equal the resolved ` +
+          `factory ${accountFactory} — paste the value account-service actually uses (SSM ` +
+          "OXIDE_ACCOUNT_FACTORY)",
+      )
+    }
+  }
+  const { registry: oxideRegistry, l2Token } = oxideTuple
+  if (!oxideRegistry || !l2Token) {
+    // Unreachable: the factory resolver already required both. Narrows the types below.
+    throw new Error("oxide manifest lacks registry / l2Token")
   }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
       sipa: resolveClaimFpcSipaPins(oxideTuple),
-      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+      l1: l1Client,
       registry: oxideRegistry as Hex,
-      factory: accountFactory as Hex,
+      factory: accountFactory,
       chainId: env.l1ChainId,
       domainOwnerPubKey: await resolveDomainOwnerPubKey({
+        network,
         accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
         envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
       }),
@@ -722,4 +781,5 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
+  return {}
 }

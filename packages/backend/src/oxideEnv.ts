@@ -36,6 +36,17 @@ export async function loadOxideTupleForDeploy(
     }
   }
 
+  // Mainnet binds ClaimFPC's immutable constants to this read, so it gets the same gate as
+  // sync-from-oxide's mainnet path: strict prod schema + fatal same-sha parity.
+  let opts
+  if (network === Network.MAINNET) {
+    const expectedGitSha = process.env.OXIDE_EXPECTED_GIT_SHA
+    if (!expectedGitSha) {
+      throw new Error("mainnet deploy requires OXIDE_EXPECTED_GIT_SHA (same-sha parity)")
+    }
+    opts = { requireProdSchema: true, expectedGitSha }
+  }
+
   const profile = OXIDE_ENV_PROFILES[network]
   const manifestUrl = override ?? profile?.manifestUrl
   const stack = process.env.OXIDE_VERSION ?? profile?.version
@@ -46,5 +57,9 @@ export async function loadOxideTupleForDeploy(
   }
   const response = await fetch(manifestUrl)
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
-  return { tuple: extractOxideEnvTuple(await response.json(), stack).tuple, manifestUrl, stack }
+  return {
+    tuple: extractOxideEnvTuple(await response.json(), stack, opts).tuple,
+    manifestUrl,
+    stack,
+  }
 }
