@@ -4,7 +4,7 @@ variable "bucket_name" {
 }
 
 variable "aliases" {
-  description = "CNAMEs for the CloudFront distribution (e.g. [\"config.staging.zk.money\"]). Empty = use the default *.cloudfront.net domain."
+  description = "CNAMEs for the CloudFront distribution (e.g. [\"cdn.staging.zk.money\"]). Empty = use the default *.cloudfront.net domain."
   type        = list(string)
   default     = []
 }
