@@ -3,7 +3,7 @@ import { Network } from "@obsidion/core/constants"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import { parseConfigProfile } from "../src/schema.js"
 import { toContractServiceConfig } from "../src/toContractServiceConfig.js"
-import { ConfigProfileError } from "../src/client.js"
+import { ConfigProfileError, resolveVersion } from "../src/client.js"
 import { stagingDoc } from "./fixture.js"
 
 const parsed = () => parseConfigProfile(stagingDoc())
@@ -14,18 +14,18 @@ describe("toContractServiceConfig", () => {
     // Assigning to the core type is the alignment guarantee; typecheck:test is what enforces it.
     const config: ContractServiceConfig = toContractServiceConfig(doc)
 
+    const live = resolveVersion(doc).version
     expect(config.network).toBe(Network.TESTNET)
-    expect(config.l1.factory).toBe(doc.versions["0.0.2"]!.contracts.accountFactory!.address)
-    expect(config.contracts.oidcKeyRegistry?.address).toBe(
-      doc.versions["0.0.2"]!.contracts.oidcKeyRegistry!.address,
-    )
+    expect(config.l1.factory).toBe(live.contracts.accountFactory!.address)
+    expect(config.contracts.oidcKeyRegistry?.address).toBe(live.contracts.oidcKeyRegistry!.address)
   })
 
   it("renames the oxide stack key to the version the overlay expects", () => {
     const doc = parsed()
     const config = toContractServiceConfig(doc)
-    expect(config.oxide?.version).toBe(doc.versions["0.0.2"]!.oxide.stack)
-    expect(config.oxide?.manifestUrl).toBe(doc.versions["0.0.2"]!.oxide.manifestUrl)
+    const live = resolveVersion(doc).version
+    expect(config.oxide?.version).toBe(live.oxide.stack)
+    expect(config.oxide?.manifestUrl).toBe(live.oxide.manifestUrl)
   })
 
   it("translates alphaAccount to its ContractName and drops keys the wallet has none for", () => {

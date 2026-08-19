@@ -3,7 +3,13 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it, vi } from "vitest"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
-import { isL2ContractEntry, parseConfigProfile } from "@obsidion/config-service"
+import {
+  type ConfigProfile,
+  type ConfigVersion,
+  isL2ContractEntry,
+  isSupportedVersion,
+  parseConfigProfile,
+} from "@obsidion/config-service"
 import {
   type ClassIdResolver,
   type SandboxEndpoints,
@@ -11,6 +17,13 @@ import {
   buildSandboxProfile,
   sandboxEndpoints,
 } from "../src/generateSandboxProfile.ts"
+
+/** The generator emits only entries this build's schema speaks; narrow once for the assertions. */
+function liveVersion(profile: ConfigProfile): ConfigVersion {
+  const entry = profile.versions[SANDBOX_VERSION_ID]
+  if (!entry || !isSupportedVersion(entry)) throw new Error("expected a supported sandbox version")
+  return entry
+}
 
 /**
  * Inputs are injected — registry, manifest and class ids — so the suite never needs a deployed
@@ -148,7 +161,7 @@ describe("sandbox profile document", () => {
 
   it("records the publish-stamp of the manifest entry it was generated from", async () => {
     const profile = await build()
-    const recorded = profile.versions[SANDBOX_VERSION_ID].oxide.expectedEntryTimestamp
+    const recorded = liveVersion(profile).oxide.expectedEntryTimestamp
     expect(recorded).toBe(manifestDoc().versions.v4.current.timestamp)
     expect(Date.parse(recorded)).not.toBe(0)
   })
@@ -169,11 +182,11 @@ describe("sandbox profile document", () => {
     // A regenerated sandbox was deployed moments before it was described, so the two coincide here
     // and nowhere else — asserting the injected value is what keeps that deliberate rather than luck.
     const profile = await build()
-    expect(profile.versions[SANDBOX_VERSION_ID].deployedAt).toBe("2026-08-12T09:00:00.000Z")
+    expect(liveVersion(profile).deployedAt).toBe("2026-08-12T09:00:00.000Z")
   })
 
   it("carries the registry's sandbox addresses", async () => {
-    const { contracts } = (await build()).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build())
     expect(contracts.sponsorFPC.address).toBe(SPONSOR_FPC)
     expect(contracts.obsidionFPC.address).toBe(OBSIDION_FPC)
     expect(contracts.oidcKeyRegistry.address).toBe(OIDC_KEY_REGISTRY)
@@ -182,7 +195,7 @@ describe("sandbox profile document", () => {
   })
 
   it("carries an entry for every contract the wallet dereferences at boot", async () => {
-    const { contracts } = (await build()).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build())
     // The initFPC pair plus the snapshot-fed reads. A schema-valid but sparse profile boots into
     // missing addresses, which is what this pins.
     for (const name of [
@@ -200,16 +213,16 @@ describe("sandbox profile document", () => {
   })
 
   it("takes the L1 factory from the manifest, not the registry's L1 block", async () => {
-    const factory = (await build()).versions[SANDBOX_VERSION_ID].contracts.accountFactory
+    const factory = liveVersion(await build()).contracts.accountFactory
     expect(factory).toEqual({ address: ACCOUNT_FACTORY })
     // The oxide deploy patches token/portal into the registry and never a factory, so a clean
     // registry must still produce one.
-    const bare = (await build({ registry: {} })).versions[SANDBOX_VERSION_ID].contracts.accountFactory
+    const bare = liveVersion(await build({ registry: {} })).contracts.accountFactory
     expect(bare).toEqual({ address: ACCOUNT_FACTORY })
   })
 
   it("carries every endpoint in the version, so it stands alone", async () => {
-    const version = (await build()).versions[SANDBOX_VERSION_ID]
+    const version = liveVersion(await build())
     expect(version.nodeUrl).toBe(ENDPOINTS.nodeUrl)
     expect(version.l1RpcUrl).toBe(ENDPOINTS.l1RpcUrl)
     expect(version.accountServiceUrl).toBe(ENDPOINTS.accountServiceUrl)
@@ -219,8 +232,8 @@ describe("sandbox profile document", () => {
 
   it("names the oxide stack from the manifest, separately from the wallet version", async () => {
     const profile = await build()
-    expect(profile.versions[SANDBOX_VERSION_ID].oxide.stack).toBe("v4")
-    expect(profile.versions[SANDBOX_VERSION_ID].oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
+    expect(liveVersion(profile).oxide.stack).toBe("v4")
+    expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)
     expect(profile.shared.rollupVersion).toBe("1821665230")
   })
 })
@@ -229,7 +242,7 @@ describe("contract entries", () => {
   it("excludes assertedToken by name, even with a live sandbox address", async () => {
     const registry = registryDoc()
     expect(registry[CONTRACT_SERVICE_VERSION].assertedToken.address.sandbox).toBe(L2_TOKEN)
-    const { contracts } = (await build({ registry })).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build({ registry }))
     expect(contracts.assertedToken).toBeUndefined()
     expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(L2_TOKEN)
   })
@@ -237,19 +250,19 @@ describe("contract entries", () => {
   it("omits a contract the registry does not carry", async () => {
     const registry = registryDoc()
     delete registry[CONTRACT_SERVICE_VERSION].passwordFPC
-    const { contracts } = (await build({ registry })).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build({ registry }))
     expect(contracts.passwordFPC).toBeUndefined()
   })
 
   it("treats an empty-string per-network address as absent", async () => {
     const registry = registryDoc()
     registry[CONTRACT_SERVICE_VERSION].passwordFPC.address.sandbox = ""
-    const { contracts } = (await build({ registry })).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build({ registry }))
     expect(contracts.passwordFPC).toBeUndefined()
   })
 
   it("resolves ClaimFPC's network-scoped policy manifest into meta", async () => {
-    const { contracts } = (await build()).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build())
     // Profile mode serves meta verbatim, so the sandbox entry must already be unwrapped.
     const claimFpc = contracts.claimFpc
     expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.policyManifest).toEqual(
@@ -260,7 +273,7 @@ describe("contract entries", () => {
 
   it("computes paylink class ids from the artifact resolver", async () => {
     const resolver = classIds()
-    const { contracts } = (await build({ classIdFor: resolver })).versions[SANDBOX_VERSION_ID]
+    const { contracts } = liveVersion(await build({ classIdFor: resolver }))
     const direct = contracts.paylinkDirect
     const email = contracts.paylinkEmail
     expect(direct && isL2ContractEntry(direct) && direct.classId).toBe(
@@ -295,7 +308,7 @@ describe("failure modes", () => {
   it("omits a non-boot contract whose artifact is missing, with a warning", async () => {
     const warn = vi.fn()
     const profile = await build({ classIdFor: classIds(["password_fpc"]), warn })
-    expect(profile.versions[SANDBOX_VERSION_ID].contracts.passwordFPC).toBeUndefined()
+    expect(liveVersion(profile).contracts.passwordFPC).toBeUndefined()
     expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
   })
 

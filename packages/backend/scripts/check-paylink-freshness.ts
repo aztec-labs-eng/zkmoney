@@ -190,6 +190,15 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   if (!version || typeof version !== "object") {
     throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
   }
+  // The entry's own schema marker, restating the leaf's supported "1" like the id grammar above.
+  // An entry shape this checker cannot read must fail loud — half-reading old-looking fields out
+  // of it is exactly the false-green this guard exists to prevent.
+  if (version.schemaVersion !== "1") {
+    throw new DriftError(
+      `staging profile versions["${liveId}"] is entry schema "${String(version.schemaVersion)}" ` +
+        `but this checker reads "1" — update the checker before trusting Check E`,
+    )
+  }
   const { manifestUrl, stack, expectedEntryTimestamp } = version.oxide ?? {}
   if (typeof manifestUrl !== "string" || manifestUrl.length === 0) {
     throw new DriftError(`staging profile versions["${liveId}"].oxide.manifestUrl is missing or empty`)

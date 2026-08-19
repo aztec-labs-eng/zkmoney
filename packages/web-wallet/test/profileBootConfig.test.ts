@@ -20,7 +20,6 @@ const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 /** What `sandbox-up.sh` generates: expiring, localhost endpoints, one version. */
 function sandboxProfile() {
   return {
-    schemaVersion: "1",
     profileId: "sandbox",
     network: "sandbox",
     publishedAt: "2026-08-12T00:00:00.000Z",
@@ -33,6 +32,7 @@ function sandboxProfile() {
     current: "0.0.1",
     versions: {
       "0.0.1": {
+        schemaVersion: "1",
         deployedAt: "2026-08-12T00:00:00.000Z",
         nodeUrl: "http://profile-node.test",
         l1RpcUrl: "http://profile-l1.test",

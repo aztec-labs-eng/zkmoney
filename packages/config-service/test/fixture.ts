@@ -7,7 +7,6 @@ const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
 export function stagingDoc(): any {
   return {
-    schemaVersion: "1",
     profileId: "staging-v5",
     network: "testnet",
     publishedAt: "2026-08-11T00:00:00.000Z",
@@ -21,6 +20,7 @@ export function stagingDoc(): any {
       // An earlier deployment, predating claimFpc and carrying no oxide pin — key sets and
       // optional fields differ per version by design.
       "0.0.1": {
+        schemaVersion: "1",
         gitSha: "b".repeat(40),
         deployedAt: "2026-07-02T00:00:00.000Z",
         nodeUrl: "https://v1-node.example",
@@ -44,6 +44,7 @@ export function stagingDoc(): any {
       },
       // The live deployment: `current` names it.
       "0.0.2": {
+        schemaVersion: "1",
         gitSha: "a".repeat(40),
         deployedAt: "2026-08-11T00:00:00.000Z",
         nodeUrl: "https://node.example",

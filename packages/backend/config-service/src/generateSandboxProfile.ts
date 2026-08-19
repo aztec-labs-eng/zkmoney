@@ -276,7 +276,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   const document = {
-    schemaVersion: "1",
     profileId: SANDBOX_PROFILE_ID,
     network: Network.SANDBOX,
     publishedAt: new Date(publishedAt).toISOString(),
@@ -291,6 +290,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     current: SANDBOX_VERSION_ID,
     versions: {
       [SANDBOX_VERSION_ID]: {
+        schemaVersion: "1",
         // Generation time is the deploy time here: the stack the document describes was brought up
         // moments ago, which is the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
