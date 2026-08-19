@@ -27,8 +27,9 @@ permissions:
   id-token: write
   contents: read
 
+# Tier-wide mutex shared with deploy-backend-staging and deploy-new-version.
 concurrency:
-  group: deploy-contracts-staging
+  group: deploy-staging
   cancel-in-progress: false
 
 jobs:

@@ -31,8 +31,9 @@ permissions:
   id-token: write
   contents: read
 
+# Tier-wide mutex shared with deploy-contracts-staging and deploy-new-version.
 concurrency:
-  group: deploy-backend-staging
+  group: deploy-staging
   cancel-in-progress: false
 
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a

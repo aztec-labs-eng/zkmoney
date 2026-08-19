@@ -23,6 +23,12 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
+  all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
+                    [--services <csv>] [--slot <version>] [--dry-run] [--promote]
+                    gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
+                    -> backend build + roll under one identity and one source commit; infra and
+                    contracts compose their profile slices locally and ONE store write at the end
+                    publishes them — --promote points `current` at this deployment's entry there
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -35,6 +41,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 layer="$1" action="$2"; shift 2
 
 target="" pr="" dry_run=false services="" slot="" build_only=false roll_only=false
+skip_infra=false skip_contracts=false skip_backend=false promote=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -44,6 +51,10 @@ while [ $# -gt 0 ]; do
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --build-only) build_only=true; shift ;;
     --roll-only) roll_only=true; shift ;;
+    --skip-infra) skip_infra=true; shift ;;
+    --skip-contracts) skip_contracts=true; shift ;;
+    --skip-backend) skip_backend=true; shift ;;
+    --promote) promote=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -74,6 +85,10 @@ require_clean_tracked_worktree() {
   fi
 }
 
+skips="${skip_infra}${skip_contracts}${skip_backend}${promote}"
+
+phase() { printf '\n=== %s ===\n' "$*"; }
+
 case "${layer} ${action}" in
   "infra deploy"|"infra plan")
     if [ "${action}" = deploy ]; then
@@ -84,7 +99,8 @@ case "${layer} ${action}" in
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
-    [ -z "${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+    [ -z "${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalse ] ||
       die "'infra ${action}' takes only ${allowed_args}"
     need terraform
     check_aws_account
@@ -98,7 +114,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "${target}"
     ;;
   "backend deploy")
-    [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] ||
+    [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalse ] ||
       die "'backend deploy' takes only --target, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] ||
       die "--build-only and --roll-only are mutually exclusive"
@@ -114,7 +130,8 @@ case "${layer} ${action}" in
     fi
     ;;
   "contracts deploy")
-    [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+    [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalse ] ||
       die "'contracts deploy' takes only --target, --slot, and --dry-run"
     need pnpm
     check_aws_account
@@ -123,6 +140,106 @@ case "${layer} ${action}" in
     [ -z "${slot}" ] || args+=(--slot "${slot}")
     [ "${dry_run}" != true ] || args+=(--dry-run)
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
+    ;;
+  "all deploy")
+    [ -z "${pr}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+      die "'all deploy' takes only --target, --services, --slot, --dry-run, --promote, and --skip-*"
+    [ "${skip_infra}${skip_contracts}${skip_backend}" != truetruetrue ] ||
+      die "every layer skipped — nothing to deploy"
+    [ "${skip_backend}" != true ] || [ -z "${services}" ] || die "--services with --skip-backend"
+    [ "${skip_contracts}" != true ] || [ -z "${slot}" ] || die "--slot with --skip-contracts"
+    [ "${promote}" != true ] || [ "${skip_infra}${skip_contracts}" != truetrue ] ||
+      die "--promote with both publishes skipped — no slice would carry the promoted entry"
+
+    need jq
+    need aws
+    [ "${skip_infra}" = true ] || need terraform
+    [ "${skip_contracts}" = true ] || need pnpm
+    [ "${skip_backend}" = true ] || [ "${dry_run}" = true ] || need docker
+
+    # Assert the expensive prerequisites before the first mutation, not 20 minutes into an apply.
+    if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
+      [ -d packages/contracts/src/artifacts/target ] ||
+        die "no compiled contract artifacts — run 'pnpm build-contracts && pnpm codegen' first"
+    fi
+    [ "${skip_contracts}" = true ] || [ -d node_modules ] ||
+      die "workspace not installed — run 'pnpm install' first (the contract deployer runs from it)"
+    check_aws_account
+
+    if [ "${dry_run}" = true ]; then
+      echo "deployctl: dry run — terraform plans, contracts dry-runs, and the backend is skipped entirely"
+    else
+      require_clean_tracked_worktree
+    fi
+    commit="$(source_commit)"
+    echo "deployctl: end-to-end deploy of ${target} at ${commit}"
+
+    self="${REPO_ROOT}/scripts/deployctl"
+
+    # Every remaining gate before the first mutation: env the publishes will demand, the contract
+    # deploy's SSM material, and the tier's secret surface — a failure here costs nothing. The
+    # pin sync is the one deploy-time SSM write (public oxide addresses), skipped on dry runs.
+    phase "gates — publish env, deploy params, /obsidion/${target}/*"
+    if [ "${dry_run}" != true ]; then
+      publish_layers=()
+      [ "${skip_infra}" = true ] || publish_layers+=(infra)
+      [ "${skip_contracts}" = true ] || publish_layers+=(contracts)
+      [ ${#publish_layers[@]} -eq 0 ] ||
+        .github/scripts/publish-manifest.sh preflight "${target}" "${publish_layers[@]}"
+    fi
+    if [ "${skip_contracts}" != true ]; then
+      p_args=("${target}" --preflight)
+      [ -z "${slot}" ] || p_args+=(--slot "${slot}")
+      .github/scripts/contracts-deploy.sh "${p_args[@]}"
+    fi
+    if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
+      [ "${dry_run}" = true ] || .github/scripts/sync-oxide-pins.sh "${target}"
+      TIER="${target}" iac/scripts/validate-secrets.sh
+    fi
+
+    # Infra first: iac/deployment publishes the facts bus the other layers resolve names from.
+    if [ "${skip_infra}" != true ]; then
+      phase "1/3 infra — iac/deployment (${target})"
+      i_args=(infra deploy --target "${target}")
+      [ "${dry_run}" != true ] || i_args+=(--dry-run)
+      "${self}" "${i_args[@]}"
+      [ "${dry_run}" = true ] ||
+        .github/scripts/publish-manifest.sh infra "${target}" "${commit}"
+    else
+      phase "1/3 infra — skipped"
+    fi
+
+    # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
+    if [ "${skip_contracts}" != true ]; then
+      phase "2/3 contracts — registry slot (${target})"
+      c_args=(contracts deploy --target "${target}")
+      [ -z "${slot}" ] || c_args+=(--slot "${slot}")
+      [ "${dry_run}" != true ] || c_args+=(--dry-run)
+      "${self}" "${c_args[@]}"
+      [ "${dry_run}" = true ] ||
+        .github/scripts/publish-manifest.sh contracts "${target}" "${commit}" "${slot}"
+    else
+      phase "2/3 contracts — skipped"
+    fi
+
+    if [ "${skip_backend}" = true ] || [ "${dry_run}" = true ]; then
+      phase "3/3 backend — skipped"
+    else
+      phase "3/3 backend — build + roll (${target})"
+      # Direct calls, not 'backend deploy': the contracts stage rewrites the tracked address
+      # ledger, which would trip the child's clean-worktree check exactly when it succeeded.
+      .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
+      .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+    fi
+
+    # The single store write. A layer failure above means nothing reached the store — a re-run
+    # recomposes every slice from live state, so no torn document is ever published.
+    if [ "${dry_run}" != true ] && { [ "${skip_infra}" != true ] || [ "${skip_contracts}" != true ]; }; then
+      phase "publish — config-service profile (${target})"
+      PROMOTE="${promote}" .github/scripts/publish-manifest.sh finalize "${target}" "${commit}"
+    fi
+
+    phase "done — ${target} at ${commit:0:8}"
     ;;
   *)
     usage >&2

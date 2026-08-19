@@ -7,7 +7,7 @@ title: Prod tier deploy runbook
 Bring up the prod tier: mainnet-shape ECS/Fargate + ALB + RDS + CloudFront + WAF, in a separate
 AWS account, `eu-west-2`. It mirrors the staging tier
 ([staging-deploy-runbook.md](./staging-deploy-runbook.md)) — if staging works, prod works. The
-branch / tag / security model is in [ci-and-release-strategy.md](./ci-and-release-strategy.md).
+branch / tag / security model is in DESIGN.md §4 (CI and release management).
 
 Each item is marked **done** or **todo**. Markers reflect what's been applied so far — adjust as
 you go. Run Terraform with prod-account credentials; region is `eu-west-2` throughout. Nothing here

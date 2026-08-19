@@ -25,8 +25,9 @@ permissions:
   id-token: write
   contents: read
 
+# Tier-wide mutex shared with deploy-new-version.
 concurrency:
-  group: deploy-backend-prod
+  group: deploy-prod
   cancel-in-progress: false
 
 env:
