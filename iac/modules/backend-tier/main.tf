@@ -21,6 +21,7 @@ locals {
     ["common", "account-service"],
     var.enable_oidc_jwk_cron ? ["oidc-jwk-cron"] : [],
     var.enable_zkmoney_api ? ["zkmoney-api"] : [],
+    var.enable_web_wallet ? ["web-wallet"] : [],
   )
 }
 

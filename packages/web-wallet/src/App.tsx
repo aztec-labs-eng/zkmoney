@@ -1,4 +1,5 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { Network } from "@obsidion/sdk"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -225,6 +226,9 @@ export function App() {
           nodeUrl: services.config.nodeUrl,
           nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
+          // NetworkStorage only builds the mainnet row when this is set; without it a
+          // mainnet build has no current network and getNetwork() throws at boot.
+          enableMainnet: services.config.network === Network.MAINNET,
         }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}

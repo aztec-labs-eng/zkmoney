@@ -1,14 +1,9 @@
-// Optional site-wide HTTP basic auth, on when a user is configured (empty counts as unset).
-// Shared by the Vercel edge middleware and the vite dev/preview server, so no Node APIs here.
+// Optional HTTP basic auth for the vite dev/preview server, on when a user is configured (empty
+// counts as unset): `BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview` rehearses the challenge the
+// deployed CDN applies in its viewer-request function (credential in the distribution's
+// KeyValueStore — see iac/modules/backend-tier/modules/web-wallet).
 //
-// Credentials come from `basicAuthBuildSecrets`, which CI writes from repo secrets before the build.
-// `process.env` still wins where it is set, so a Vercel project env var rotates the pair without a
-// rebuild, and an exported shell var gates a local `pnpm preview`.
-//
-// packages/web-faucet carries the same gate for the same reason; the two are independent Vercel
-// projects, so the primitive is copied rather than shared through a workspace package.
-import { BASIC_AUTH_BUILD_PASS, BASIC_AUTH_BUILD_USER } from "./basicAuthBuildSecrets.js"
-
+// packages/web-faucet carries its own copy of the same primitive (independent Vercel project).
 export type BasicAuthVerdict = "off" | "ok" | "challenge"
 
 function safeEqual(a: string, b: string): boolean {
@@ -24,9 +19,9 @@ export function checkBasicAuth(
   authorizationHeader: string | null | undefined,
   env: Record<string, string | undefined> = process.env,
 ): BasicAuthVerdict {
-  const user = env.BASIC_AUTH_USER || BASIC_AUTH_BUILD_USER
+  const user = env.BASIC_AUTH_USER || ""
   if (!user) return "off"
-  const pass = env.BASIC_AUTH_PASS || BASIC_AUTH_BUILD_PASS
+  const pass = env.BASIC_AUTH_PASS || ""
 
   if (authorizationHeader?.startsWith("Basic ")) {
     try {
