@@ -22,18 +22,18 @@ function SkeletonBlock({
   )
 }
 
-/** Placeholder mirroring an ActivityListRow while the feed hydrates. */
+/** Placeholder mirroring a TransactionCard while the feed hydrates. */
 function ActivityRowSkeleton() {
   return (
     <Shimmer>
-      <div className="zkm-activity-row">
-        <div className="zkm-activity-row__top">
+      <div className="zkm-txcard">
+        <div className="zkm-txcard__top">
           <SkeletonBlock width={44} height={44} radius={22} />
-          <div className="zkm-activity-row__who">
+          <div className="zkm-txcard__who">
             <SkeletonBlock width={130} height={14} />
             <SkeletonBlock width={90} height={11} />
           </div>
-          <div className="zkm-activity-row__right">
+          <div className="zkm-txcard__right">
             <SkeletonBlock width={72} height={14} />
           </div>
         </div>
