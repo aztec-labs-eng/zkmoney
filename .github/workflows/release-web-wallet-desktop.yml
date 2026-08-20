@@ -21,10 +21,13 @@ name: Release Web Wallet Desktop
 # Launcher config: the committed config/default.json is the local-sandbox
 # pairing; the compose step rewrites it for the tier — hostname from
 # WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
-# so host ≡ RP ID by construction) and the /svc/enclave target parsed from
-# packages/web-wallet/vercel.json's rewrite, so oxide rolling the TEE host
-# stays a one-file change. The smoke test runs BEFORE the rewrite — it asserts
-# the committed sandbox pairing.
+# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
+# wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
+# the launcher needs no TEE host of its own. A retarget from the settings page
+# still works — with no proxy to rewrite, the launcher injects enclaveUrl into
+# __ZKMONEY_ENDPOINTS__ instead. The committed sandbox config keeps its proxy,
+# because the mock TEE serves no CORS. The smoke test runs BEFORE the rewrite —
+# it asserts that committed sandbox pairing.
 #
 # Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
 # becomes the installer version via extraMetadata). workflow_dispatch builds
@@ -200,16 +203,22 @@ jobs:
 
   installers:
     needs: [gate, bundle]
+    # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
+    # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
+    # function of whichever image the `*-latest` label points at, and the download page's
+    # permalinks are hard-coded against those names. macOS ships both arches as separate
+    # installers rather than a universal binary — the wallet bundle is already large and a
+    # universal app roughly doubles it.
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
-            eb_args: --mac dmg zip
+            eb_args: --mac dmg zip --arm64 --x64
           - os: windows-latest
-            eb_args: --win nsis
+            eb_args: --win nsis --x64
           - os: ubuntu-latest
-            eb_args: --linux AppImage
+            eb_args: --linux AppImage --x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -247,18 +256,12 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
-          const vercel = JSON.parse(fs.readFileSync("../web-wallet/vercel.json", "utf8"))
-          const rewriteOrigin = (prefix) => {
-            const rewrite = (vercel.rewrites || []).find((r) => r.source.startsWith(prefix))
-            if (!rewrite) throw new Error(`no ${prefix} rewrite in web-wallet/vercel.json`)
-            return new URL(rewrite.destination).origin
-          }
           const configPath = "config/default.json"
           const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
           config.proxies = {
-            "/svc/enclave": rewriteOrigin("/svc/enclave"),
+            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly.
             // Registry reads route through the local proxy so the bundled
             // snapshot can take over when the live registry is unreachable.
             "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
@@ -268,19 +271,19 @@ jobs:
           EOF
           node "$RUNNER_TEMP/compose-config.cjs"
 
-      # Code signing activates when the secrets exist and degrades to unsigned
-      # builds when they don't, so releases never block on credential procurement.
+      # Code signing activates when a credential set is complete and degrades to unsigned builds
+      # when it is entirely absent, so releases never block on credential procurement. Every set
+      # is all-or-nothing: a partial one fails the build, because the alternative is publishing
+      # an unsigned installer and reporting success.
       #   macOS: DESKTOP_MAC_CSC_LINK (base64 Developer ID Application .p12) +
       #          DESKTOP_MAC_CSC_KEY_PASSWORD sign; APPLE_ID +
-      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize.
-      #   Windows: pending a cloud-signing service (certs must live in HSMs now).
-      #          When procured, electron-builder supports Azure Trusted Signing
-      #          natively — uncomment and fill:
-      #            npx electron-builder --win nsis \
-      #              -c.win.azureSignOptions.publisherName="..." \
-      #              -c.win.azureSignOptions.endpoint="..." \
-      #              -c.win.azureSignOptions.certificateProfileName="..."
-      #            (auth via AZURE_TENANT_ID/AZURE_CLIENT_ID + OIDC federation)
+      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize, and are
+      #          rejected without a signing cert since there would be nothing to notarize.
+      #   Windows: the six DESKTOP_WIN_AZURE_* secrets sign via Azure Trusted
+      #          Signing (electron-builder's native azureSignOptions; service-
+      #          principal auth through the AZURE_* env vars). Blocked on
+      #          procurement — an Azure subscription with a Trusted Signing
+      #          account and Microsoft identity validation.
       #   Linux: no OS-level signing; the release ships SHA256SUMS instead.
       - name: Build installers
         env:
@@ -289,6 +292,12 @@ jobs:
           APPLE_ID: ${{ secrets.DESKTOP_APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DESKTOP_APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.DESKTOP_APPLE_TEAM_ID }}
+          DESKTOP_WIN_AZURE_TENANT_ID: ${{ secrets.DESKTOP_WIN_AZURE_TENANT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_ID: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_SECRET: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_SECRET }}
+          DESKTOP_WIN_AZURE_ENDPOINT: ${{ secrets.DESKTOP_WIN_AZURE_ENDPOINT }}
+          DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT }}
+          DESKTOP_WIN_AZURE_CERT_PROFILE: ${{ secrets.DESKTOP_WIN_AZURE_CERT_PROFILE }}
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             VERSION="${GITHUB_REF_NAME#desktop-v}"
@@ -297,18 +306,71 @@ jobs:
           fi
           echo "installer version: $VERSION"
           EB_ARGS=(${{ matrix.eb_args }} --publish never -c.extraMetadata.version="$VERSION")
+
+          # Each credential set is all-or-nothing. No single variable may act as the sentinel:
+          # if that one were the omitted value, the rest would go unchecked and the run would
+          # publish an unsigned installer without saying so. Echoes "none", "all", or the names
+          # still unset.
+          credential_state() {
+            local unset_names=() populated=0 name
+            for name in "$@"; do
+              if [[ -n "${!name}" ]]; then populated=$((populated + 1)); else unset_names+=("$name"); fi
+            done
+            if (( populated == 0 )); then echo none
+            elif (( ${#unset_names[@]} == 0 )); then echo all
+            else echo "${unset_names[*]}"
+            fi
+          }
+
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            if [[ -z "$CSC_LINK" ]]; then
+            CERT_STATE="$(credential_state CSC_LINK CSC_KEY_PASSWORD)"
+            NOTARY_STATE="$(credential_state APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID)"
+            if [[ "$CERT_STATE" != none && "$CERT_STATE" != all ]]; then
+              echo "::error::partial macOS signing config — unset: $CERT_STATE"
+              exit 1
+            fi
+            if [[ "$NOTARY_STATE" != none && "$NOTARY_STATE" != all ]]; then
+              echo "::error::partial macOS notarization config — unset: $NOTARY_STATE"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none && "$NOTARY_STATE" == all ]]; then
+              echo "::error::macOS notarization credentials are set but DESKTOP_MAC_CSC_LINK / DESKTOP_MAC_CSC_KEY_PASSWORD are not — notarization requires a signed build"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none ]]; then
               # No cert → deterministic unsigned build (never auto-pick a keychain identity).
               export CSC_IDENTITY_AUTO_DISCOVERY=false
               echo "macOS signing secrets absent — building unsigned"
-            elif [[ -n "$APPLE_ID" ]]; then
+            elif [[ "$NOTARY_STATE" == all ]]; then
               EB_ARGS+=(-c.mac.notarize=true)
               echo "macOS: signing + notarizing"
             else
               echo "macOS: signing (no notarization credentials)"
             fi
           fi
+
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            AZURE_STATE="$(credential_state DESKTOP_WIN_AZURE_TENANT_ID DESKTOP_WIN_AZURE_CLIENT_ID \
+              DESKTOP_WIN_AZURE_CLIENT_SECRET DESKTOP_WIN_AZURE_ENDPOINT \
+              DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT DESKTOP_WIN_AZURE_CERT_PROFILE)"
+            if [[ "$AZURE_STATE" == all ]]; then
+              export AZURE_TENANT_ID="$DESKTOP_WIN_AZURE_TENANT_ID"
+              export AZURE_CLIENT_ID="$DESKTOP_WIN_AZURE_CLIENT_ID"
+              export AZURE_CLIENT_SECRET="$DESKTOP_WIN_AZURE_CLIENT_SECRET"
+              EB_ARGS+=(
+                -c.win.azureSignOptions.endpoint="$DESKTOP_WIN_AZURE_ENDPOINT"
+                -c.win.azureSignOptions.codeSigningAccountName="$DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT"
+                -c.win.azureSignOptions.certificateProfileName="$DESKTOP_WIN_AZURE_CERT_PROFILE"
+              )
+              echo "Windows: signing via Azure Trusted Signing"
+            elif [[ "$AZURE_STATE" == none ]]; then
+              echo "Windows signing secrets absent — building unsigned"
+            else
+              echo "::error::partial Azure Trusted Signing config — unset: $AZURE_STATE"
+              exit 1
+            fi
+          fi
+
           npx electron-builder "${EB_ARGS[@]}"
 
       - name: Upload installers
@@ -321,6 +383,7 @@ jobs:
             packages/web-wallet-desktop/dist/*.exe
             packages/web-wallet-desktop/dist/*.AppImage
             packages/web-wallet-desktop/dist/*.blockmap
+            packages/web-wallet-desktop/dist/latest*.yml
           if-no-files-found: error
 
   release:
@@ -342,12 +405,22 @@ jobs:
       - name: Generate checksums
         run: (cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
+      # Channels: publishing the draft as a full release is the prod channel — the stable 
+      # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see 
+      # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging 
+      # channel — GitHub excludes pre-releases from `latest`, so permalinks and default 
+      # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as 
+      # pre-release automatically; the human can still toggle the box before publishing.
+      # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
+      # them now means already-shipped releases update once the app gains the updater).
       - name: Create draft release + upload assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          PRERELEASE_FLAG=()
+          [[ "${TAG#desktop-v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" "${PRERELEASE_FLAG[@]}" \
               --notes "Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS. If the macOS build was produced without signing credentials, right-click → Open on first launch."
           gh release upload "$TAG" release-assets/* --clobber

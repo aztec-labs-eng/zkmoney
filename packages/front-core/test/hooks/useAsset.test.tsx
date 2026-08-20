@@ -216,7 +216,7 @@ describe("useAsset background-connect", () => {
 
   it("does not connect when no teeSignerSource is injected", async () => {
     const { source } = makeFakeSource()
-    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"] })
+    const { result, unmount } = renderHook({ initialTokensToLoad: ["DAI"] })
 
     await waitFor(() => expect(result.current.tokenService).toBeTruthy())
     await act(async () => {
@@ -232,7 +232,7 @@ describe("useAsset background-connect", () => {
   it("loads the signer from the source and fans it into TokenService", async () => {
     const { source } = makeFakeSource()
     const { result, unmount } = renderHook({
-      initialTokensToLoad: ["BOLD"],
+      initialTokensToLoad: ["DAI"],
       teeSignerSource: source,
     })
 
@@ -410,7 +410,7 @@ describe("useAsset background-connect", () => {
   it("hydrates last-known balances from cache on mount, before any wallet/PXE init", async () => {
     // No wallet yet — token service init never runs, mirroring app cold start.
     mockAztecState.obsidionWallet = null
-    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
     mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
 
     const { result, unmount } = renderHook()
@@ -427,7 +427,7 @@ describe("useAsset background-connect", () => {
   it("hydrates when the network loads after mount (no ordering can skip the cache fill)", async () => {
     mockAztecState.obsidionWallet = null
     mockAztecState.currentNetwork = null
-    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
     mockStorageState.balances = { "sandbox:0xcomplete:0xtok": 12345n }
 
     const { result, rerender, unmount } = renderHook()
@@ -447,7 +447,7 @@ describe("useAsset background-connect", () => {
 
   it("ignores cached balances from another network or account scope", async () => {
     mockAztecState.obsidionWallet = null
-    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
     mockStorageState.balances = {
       "testnet:0xcomplete:0xtok": 12345n,
       "sandbox:0xother-account:0xtok": 999n,
@@ -464,7 +464,7 @@ describe("useAsset background-connect", () => {
 
   it("leaves assets null when nothing is cached (fresh install shows loading, not $0)", async () => {
     mockAztecState.obsidionWallet = null
-    mockStorageState.tokens = [{ address: "0xtok", symbol: "BOLD", name: "BOLD", decimals: 2 }]
+    mockStorageState.tokens = [{ address: "0xtok", symbol: "DAI", name: "DAI", decimals: 2 }]
 
     const { result, unmount } = renderHook()
 
@@ -476,12 +476,12 @@ describe("useAsset background-connect", () => {
   })
 
   it("persists the token row + balance on an on-chain fetch so the next launch can hydrate", async () => {
-    // First launch: nothing stored, wallet up, BOLD resolvable on-chain.
+    // First launch: nothing stored, wallet up, DAI resolvable on-chain.
     mockStorageState.contractAddress = { toString: () => "0xtok" }
     tokenServiceStub.tokenAddress = { toString: () => "0xtok" }
     tokenServiceStub.getBalance.mockResolvedValueOnce(777n)
 
-    const { result, unmount } = renderHook({ initialTokensToLoad: ["BOLD"] })
+    const { result, unmount } = renderHook({ initialTokensToLoad: ["DAI"] })
 
     await waitFor(() => expect(mockStorageState.balances["sandbox:0xcomplete:0xtok"]).toBe(777n))
     expect(mockStorageState.tokens.some((t) => t.address === "0xtok")).toBe(true)

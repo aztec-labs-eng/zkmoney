@@ -125,6 +125,10 @@ interface L1Clients {
  * Wallet + public clients over the injected provider, switching to `chainId`
  * first. `from` pins the sending account to the app's selection — the wallet's
  * own "active" account ordering is not authoritative for the deposit.
+ *
+ * A `from` the wallet no longer permits is refused rather than substituted. On the recovery and
+ * sweep exits that address is who gets paid, so quietly using another one sends the funds to the
+ * wrong place.
  */
 export async function getL1Clients(
   chainId: number,
@@ -138,9 +142,16 @@ export async function getL1Clients(
   const publicClient = createPublicClient({ chain, transport })
   const walletClient = createWalletClient({ chain, transport })
   const addresses = await walletClient.requestAddresses()
-  const account =
-    (from && addresses.find((a) => a.toLowerCase() === from.toLowerCase())) ?? addresses[0]
-  if (!account) throw new Error("No account connected")
+  const account = from
+    ? addresses.find((a) => a.toLowerCase() === from.toLowerCase())
+    : addresses[0]
+  if (!account) {
+    throw new Error(
+      from
+        ? "That account is no longer connected. Reconnect it in your wallet and try again."
+        : "No account connected",
+    )
+  }
   return { publicClient, walletClient, account, chain }
 }
 

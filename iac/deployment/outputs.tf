@@ -77,10 +77,9 @@ output "account_service_cloudfront_domain" {
   value       = module.backend_tier.account_service_cloudfront_domain
 }
 
-# In PendingImport until kms-import-material.sh runs — kms:Sign fails before then. null on
-# staging (raw-key domainOwner).
+# null on staging (raw-key domainOwner).
 output "domain_owner_key_arn" {
-  description = "KMS ARN of the account-service domainOwner (BYOK)."
+  description = "KMS ARN of the account-service domainOwner (AWS-managed)."
   value       = module.backend_tier.domain_owner_key_arn
 }
 
@@ -113,6 +112,6 @@ output "config_service_distribution_id" {
 }
 
 output "config_service_profiles_base_url" {
-  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
+  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://cdn.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }

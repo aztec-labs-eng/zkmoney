@@ -222,7 +222,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
       const created = await wallet.sendTx(createOp.payload, {
         from: NO_FROM,
         sendMessagesAs: userAddr,
-        additionalScopes: [fpc.fpcAddress, userAddr, ...createOp.sendOpts.additionalScopes],
+        additionalScopes: [userAddr, ...createOp.sendOpts.additionalScopes],
         finalize: createOp.sendOpts.finalize,
         fee: createOp.sendOpts.fee,
       })

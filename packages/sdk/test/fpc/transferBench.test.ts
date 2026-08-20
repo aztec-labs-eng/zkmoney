@@ -256,7 +256,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
-      additionalScopes: [fpc.fpcAddress, user.getAddress(), ...teeOp.sendOpts.additionalScopes],
+      additionalScopes: [user.getAddress(), ...teeOp.sendOpts.additionalScopes],
     }
     // Staged execution: profile the FINALIZED payload (publish_da + TEE capsules), not the
     // preparatory sim shape.
@@ -355,7 +355,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       const opts = {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
-        additionalScopes: [fpc.fpcAddress, user.getAddress()],
+        additionalScopes: [user.getAddress()],
       }
       const profile = await sandbox.wallet.profileTx(payload, {
         ...opts,

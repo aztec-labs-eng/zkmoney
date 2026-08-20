@@ -15,7 +15,7 @@ function record(over: Partial<SIPADepositRecord>): SIPADepositRecord {
     recoveryAddress: "0x4",
     l1ChainId: 31337,
     amount: "5",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "claimed",
     startTime: 1_000,
     endTime: 61_000,

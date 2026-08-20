@@ -7,7 +7,10 @@ vi.mock("../../../src/utils/explorer", () => ({
 }))
 
 import { buildBridgeTxDetailDTO } from "../../../src/platform/bridge/txDetail"
-import { enrichTxDetailWithContact, isRealWalletLabel } from "../../../src/platform/bridge/txDetailContact"
+import {
+  enrichTxDetailWithContact,
+  isRealWalletLabel,
+} from "../../../src/platform/bridge/txDetailContact"
 import type { ContactRow } from "../../../src/hooks/useContactsDirectory"
 
 const WALLET_ADDR = "0x0000000000000000000000000000000000000002"
@@ -22,7 +25,7 @@ const deposit: SIPADepositRecord = {
   recoveryAddress: "0x0000000000000000000000000000000000000009",
   l1ChainId: 11155111,
   amount: "200.00",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   walletAddress: WALLET_ADDR,
   walletName: "External Wallet",
   walletProvider: "unknown",
@@ -39,7 +42,7 @@ const withdrawal: WithdrawalRecord = {
   recipientProvenance: "deposit-attested",
   amount: "125.00",
   rawAmount: "125000000",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   phase: "done",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
   walletProvider: "rainbow",

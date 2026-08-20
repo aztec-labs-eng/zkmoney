@@ -308,7 +308,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         {
           resolveXmtpBinding: async (tag: string) => {
             const resolution = await resolveTagViaRegistry(tag)
-            return resolution.status === "resolved" ? (resolution.xmtpAddress ?? null) : null
+            return resolution.status === "resolved" ? resolution.xmtpAddress ?? null : null
           },
         },
         transactionStorage,
@@ -328,11 +328,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           try {
             const addr = await ContractService.getInstance().getContractAddress("assertedToken")
             if (!addr) return null
-            const bold = resolveAssetConstants(NETWORK as Network).BOLD
+            const walletAsset = resolveAssetConstants(NETWORK as Network).DAI
             return {
               address: addr.toString(),
-              symbol: bold.symbol,
-              decimals: bold.decimals,
+              symbol: walletAsset.symbol,
+              decimals: walletAsset.decimals,
             }
           } catch {
             return null

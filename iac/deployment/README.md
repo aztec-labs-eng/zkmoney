@@ -37,8 +37,10 @@ TF_DATA_DIR=.terraform-prod terraform init \
 TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 ```
 
-CI does the same via `.github/scripts/tf-apply.sh` / `tf-plan.sh` (the job id → root + env
-mapping is `tf-root.sh`). Reading outputs for the runbooks:
+`iac/scripts/tf.sh <env> deployment <cmd>` wraps exactly this (data dir, backend, `-var environment`).
+
+CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
+to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
 TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_instance_id
@@ -54,7 +56,7 @@ shells created by Terraform on staging (`create_secret_parameters = true`), crea
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
 The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/nonprod`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
 
 ## Bring-up
 

@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hash } from "viem"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
-import type {
-  WithdrawalPhase,
-  WithdrawalRecord,
-} from "../../../src/core/services/bridge/types"
+import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
 
 const VALID_RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
@@ -13,6 +10,9 @@ const VALID_RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const VALID_TX_MIXED = "0xAAbbCCdd" + "11".repeat(28)
 const VALID_TX = VALID_TX_MIXED.toLowerCase() as Hash
 const OTHER_TX = ("0x" + "ee".repeat(32)) as Hash
+const FINALIZE_TX = ("0x" + "f1".repeat(32)) as Hash
+/** 0.1 token at 18 decimals — the flat processor tip, in the raw units the record holds. */
+const TIP = "100000000000000000"
 
 type OverrideableFields = Partial<Omit<WithdrawalRecord, "phase">> & {
   phase?: WithdrawalPhase
@@ -24,7 +24,7 @@ function makeRecord(overrides: OverrideableFields = {}): WithdrawalRecord {
     recipient: VALID_RECIPIENT,
     recipientProvenance: "saved-recipient",
     amount: "1.0",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "submitting",
     startTime: 1_700_000_000_000,
     ...overrides,
@@ -163,6 +163,25 @@ describe("WithdrawalStorage", () => {
       expect(byHash?.rawAmount).toBe("1000000")
     })
 
+    it("records the tip the burn offered alongside the amount it burned", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      const mined = await store.markMined("local-1", VALID_TX, 100, "1000000", TIP)
+
+      expect(mined.rawAmount).toBe("1000000")
+      expect(mined.processorTip).toBe(TIP)
+    })
+
+    it("leaves the tip unset for a caller that does not know it", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      const mined = await store.markMined("local-1", VALID_TX, 100, "1000000")
+
+      expect(mined.processorTip).toBeUndefined()
+    })
+
     it("throws when called with an unknown localId, does not mutate storage", async () => {
       const store = await newStore()
       await store.create(makeRecord())
@@ -196,6 +215,47 @@ describe("WithdrawalStorage", () => {
       expect(store.get(VALID_TX_MIXED.toUpperCase())).not.toBeNull()
       expect(store.get(VALID_TX)).not.toBeNull()
       expect(store.get("local-1")).not.toBeNull()
+    })
+  })
+
+  describe("merge on load", () => {
+    it("keeps the further phase and the self-finalize marker when two keys collapse to one", async () => {
+      resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+      const adapter = new InMemoryStorageAdapter()
+      await adapter.setItem(
+        "@obsidion/withdrawals/records",
+        JSON.stringify({
+          "LOCAL-1": makeRecord({
+            phase: "finalizing_l1",
+            l2TxHash: VALID_TX,
+            finalizeTxHash: FINALIZE_TX,
+          }),
+          "local-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX }),
+        }),
+      )
+      const store = WithdrawalStorage.get(adapter)
+      await store.load()
+
+      const merged = store.get("local-1")!
+      expect(merged.phase).toBe("finalizing_l1")
+      // A submitted self-finalize is never unset by a record that predates it.
+      expect(merged.finalizeTxHash).toBe(FINALIZE_TX)
+    })
+
+    it("keeps the recorded tip when the other key never carried one", async () => {
+      resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+      const adapter = new InMemoryStorageAdapter()
+      await adapter.setItem(
+        "@obsidion/withdrawals/records",
+        JSON.stringify({
+          "LOCAL-1": makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, processorTip: TIP }),
+          "local-1": makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX }),
+        }),
+      )
+      const store = WithdrawalStorage.get(adapter)
+      await store.load()
+
+      expect(store.get("local-1")?.processorTip).toBe(TIP)
     })
   })
 
@@ -240,9 +300,7 @@ describe("WithdrawalStorage", () => {
 
     it("uses 'via-on-chain-race' message for race-cancelled withdrawals", async () => {
       const store = await newStore()
-      await store.create(
-        makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }),
-      )
+      await store.create(makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }))
 
       const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
 
@@ -268,9 +326,7 @@ describe("WithdrawalStorage", () => {
     it("throws when called with an unknown localId", async () => {
       const store = await newStore()
 
-      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(
-        /no record/,
-      )
+      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(/no record/)
     })
   })
 
@@ -315,6 +371,24 @@ describe("WithdrawalStorage", () => {
       const demoted = await store.demote("local-1")
       expect(demoted.phase).toBe("awaiting_proven")
       expect(demoted.reorgEpoch).toBe(1)
+    })
+
+    it("drops the finalization hash, which named a release of the reorged-out burn", async () => {
+      const store = await newStore()
+      await store.create(
+        makeRecord({ phase: "finalizing_l1", l2TxHash: VALID_TX, finalizeTxHash: FINALIZE_TX }),
+      )
+      expect((await store.demote("local-1")).finalizeTxHash).toBeUndefined()
+
+      await store.create(
+        makeRecord({
+          localId: "local-2",
+          phase: "l2_mined",
+          l2TxHash: OTHER_TX,
+          finalizeTxHash: FINALIZE_TX,
+        }),
+      )
+      expect((await store.demote("local-2", { droppedBurn: true })).finalizeTxHash).toBeUndefined()
     })
 
     it("dropped burn → failed terminally with epoch bump (reorg exception)", async () => {

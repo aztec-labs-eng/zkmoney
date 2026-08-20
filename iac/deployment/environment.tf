@@ -57,12 +57,9 @@ module "backend_tier" {
   # The live tiers carry different strings and WAFv2 updates on description change — verbatim.
   waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: paylink, account-service, zkmoney-api"
 
-  # Prod secret values are NEVER managed by Terraform: the seeder and rds-bootstrap.sh create
-  # every parameter out-of-band, so no value enters TF state (the declared bundles only compute
-  # ARN patterns for task-role IAM). Staging gets REPLACE shells, seeding gated by
-  # validate-staging-secrets.sh, and declares the deploy.ts bundle (contracts deploy from CI).
-  create_secret_parameters = var.environment == "prod" ? false : true
-  declare_deploy_secrets   = var.environment == "prod" ? false : true
+  # Secret values are NEVER managed by Terraform: GitHub Environments hold them
+  # (iac/secrets/manifest.json is the surface) and sync-secrets.sh writes SSM, so no value
+  # enters TF state. The secrets modules compute IAM path/ARN patterns only.
 
   l2_network = var.environment == "prod" ? "mainnet" : "testnet"
   # Sepolia on staging. Unset, config.ts defaults to 31337 (which would also bypass auth).
@@ -74,7 +71,10 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = true
   enable_zkmoney_api    = true
   enable_paylink        = true
-  enable_config_service = false
+  enable_config_service = true
+  # Flip per tier when the wallet host stands up (staging rehearsal first) — see
+  # docs/deploy-runbook.md Part 3.
+  enable_web_wallet = true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
@@ -83,28 +83,48 @@ module "backend_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # xauth on staging only — already live there (its two X-OAuth secret shells are seeded).
+  # Full gasless stack + browser onboarding (xauth) on both tiers. Seed the tier's two X-OAuth
+  # secrets before its account-service roll — the pre-roll validate gate blocks without them.
   account_service_enabled_services = coalesce(
     var.account_service_enabled_services,
-    var.environment == "prod" ? "domain,paymaster,bundler" : "domain,paymaster,bundler,xauth"
+    "domain,paymaster,bundler,xauth"
   )
-  # The staging Registry serves *.oxidestaging.eth — fixed per network, like the chain id. null
-  # on prod = no browser onboarding: the xauth env trio and the x-obsidion-session edge headers
-  # are omitted.
-  account_service_ens_domain     = var.environment == "prod" ? null : "oxidestaging.eth"
-  account_service_x_redirect_uri = var.account_service_x_redirect_uri
+  # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
+  # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
+  account_service_ens_domain = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
+  account_service_x_redirect_uri = coalesce(
+    var.account_service_x_redirect_uri,
+    var.environment == "prod"
+    ? "https://wallet.zk.money/auth/x/callback"
+    : "https://wallet.staging.zk.money/auth/x/callback"
+  )
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Prod's domainOwner lives in KMS (BYOK) — no raw keys there; staging reuses the existing raw
-  # key already wired into the deployed Registry.
-  domain_owner_key_mode = var.environment == "prod" ? "kms" : "raw"
+  # Both tiers hold the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
+  # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
+  domain_owner_key_mode = "kms"
 
-  zkmoney_api_image_tag            = var.zkmoney_api_image_tag
-  zkmoney_api_track_deployed_image = var.zkmoney_api_track_deployed_image
+  zkmoney_api_image_tag = var.zkmoney_api_image_tag
+  # prod: brand-new family — the track data source errors before the first backend roll registers
+  # it, and the pinned bootstrap tag is never pushed, so the service sits failed until that roll.
+  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, var.environment == "prod" ? false : true)
 
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
+  web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
+
   config_service_bucket_name = var.config_service_bucket_name
+}
+
+# One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
+# parameters stay live in SSM — sync-secrets.sh owns them now — they only leave Terraform state.
+# Delete this block once the forgetting apply has run on staging.
+removed {
+  from = module.backend_tier.module.secrets.aws_ssm_parameter.this
+
+  lifecycle {
+    destroy = false
+  }
 }

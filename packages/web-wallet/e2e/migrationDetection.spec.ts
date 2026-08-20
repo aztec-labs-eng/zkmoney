@@ -52,9 +52,9 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
   await page.getByRole("button", { name: "Create link" }).click()
   await raceErrorModal(page, "Link created")
 
-  // Balance lands as real notes ($100 deposit − $5 escrowed).
+  // Balance lands as real notes ($100 deposit − $5 escrowed). The success screen has no
+  // "Go to wallet" — close it to land back on home.
   await page.getByRole("button", { name: "Close" }).click()
-  await page.getByRole("button", { name: "Home" }).click()
   await expect(page.getByText("$95.00", { exact: true })).toBeVisible({ timeout: 240_000 })
 
   // Publish a genuine same-rollup SIPA, then fund it directly on L1. Do not add anything to the

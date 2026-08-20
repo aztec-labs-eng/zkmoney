@@ -3,7 +3,7 @@ import SwiftUI
 /// "Receive from Ethereum" — Screen A of the From-an-Ethereum-address
 /// receive flow. Matches Figma node 7406:7052.
 ///
-/// Shows a one-time CREATE2 stealth deposit address (BOLD / Ethereum ERC20) the
+/// Shows a one-time CREATE2 stealth deposit address (DAI / Ethereum ERC20) the
 /// user can Copy, Share, or fund by connecting a mobile wallet. The host presents
 /// a first-tap warning sheet (Figma node 7458:8078) before the chosen action
 /// proceeds — this view just emits the intent via the `on*Tap` closures.
@@ -254,7 +254,7 @@ struct ReceiveEthAddressContentView: View {
             }
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("bold-logo", bundle: NativeUIBundle.bundle)
+                    Image("dai-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)

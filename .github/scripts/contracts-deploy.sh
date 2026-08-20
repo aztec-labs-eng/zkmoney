@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # Deploy a target's contracts into a registry slot and publish the address ledger: resolve the
 # slot, load the deploy secrets from SSM straight into the process environment (never printed),
-# restore the slot's existing S3 object, run the backend deploy CLI (idempotent, per contract), then
-# persist the ledger, flip latest.json, and invalidate the edge.
+# restore the slot's existing S3 objects (ledger + bridge-claim resume state), run the backend
+# deploy CLI (declarative, idempotent — the on-chain inventory decides what deploys), then persist
+# the ledger + state, flip latest.json, and invalidate the edge.
 #
 # One credential set must outlive the whole sequence — the staging deploy role's session is 2h for
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
-# Usage: contracts-deploy.sh <target> [--contracts <csv>] [--slot <version>]
-#        [--dry-run] [--force]
+# Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
+#        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
+#        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
+#
+# The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
+#   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
+#   DEPLOY_SOURCE_COMMIT  commit the profile entry is keyed by
+# They are a pair; without them the deploy is ledger-only.
 
 set -euo pipefail
 
@@ -17,13 +24,12 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-contracts="" slot="" dry_run=false force=false
+slot="" dry_run=false preflight=false
 while [ $# -gt 0 ]; do
   case "$1" in
-    --contracts) contracts="${2:?--contracts needs a value}"; shift 2 ;;
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
-    --force) force=true; shift ;;
+    --preflight) preflight=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -43,55 +49,80 @@ export AWS_REGION
     address-registry/bucket address-registry/distribution-id
 )
 
+# KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
+# live signing key (GetPublicKey) instead of a seeded pin. NONE on raw-key tiers.
+DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
+[ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ] ||
+  export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${DOMAIN_OWNER_KMS_KEY_ARN}"
+
 # Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
 SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
-# file that is parsed (not sourced) and deleted. Values are never echoed.
+# file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
+# required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
+# is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+  ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
+  ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
   ${SSM_PREFIX}/common/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
+  ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY | a deploy scope that includes claimFpc will fail
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD | a deploy scope that includes claimFpc will fail
 " "${HERE}/fetch-deploy-params.sh"
 while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
 done < "${env_file}"
 rm -f "${env_file}"
 
+# Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
+[ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
+
+[ "${preflight}" != true ] ||
+  { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
+
 REGISTRY_FILE=packages/backend/address-registry/deployed-contracts.json
+# A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
+# between runs strands the bridged funds. Everything else re-derives from the chain.
+STATE_FILE="packages/backend/address-registry/.deploy-state/${NETWORK}/state.json"
+STATE_KEY="deploy-state/${NETWORK}.json"
 if [ "${dry_run}" != true ]; then
   if aws s3 cp "s3://${REGISTRY_BUCKET}/addresses/${SLOT}.json" "${REGISTRY_FILE}" 2>/dev/null; then
-    echo "Restored prior progress for ${SLOT}"
+    echo "Restored prior ledger for ${SLOT}"
   else
     echo "No prior object for ${SLOT} — starting from the committed registry"
+  fi
+  mkdir -p "$(dirname "${STATE_FILE}")"
+  if aws s3 cp "s3://${REGISTRY_BUCKET}/${STATE_KEY}" "${STATE_FILE}" 2>/dev/null; then
+    echo "Restored bridge-claim resume state for ${NETWORK}"
   fi
 fi
 
 args=(--network "${NETWORK}" --version "${SLOT}")
-[ -z "${contracts}" ] || args+=(--includes "${contracts}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
-[ "${force}" != true ] || args+=(--force)
 
 status=0
 (cd packages/backend &&
-  NETWORK="${NETWORK}" USE_HARDCODED_ARTIFACT=true REGISTRY_S3_BUCKET="${REGISTRY_BUCKET}" \
+  REGISTRY_S3_BUCKET="${REGISTRY_BUCKET}" \
   pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
 
 if [ "${dry_run}" = true ]; then
   exit "${status}"
 fi
 
-# Persist the slot even on failure so a re-run resumes; latest.json flips only on success
-# below. no-store stops CloudFront caching a partial.
+# Persist the slot + resume state even on failure so a re-run resumes; latest.json flips only on
+# success below. no-store stops CloudFront caching a partial.
 if [ -f "${REGISTRY_FILE}" ]; then
   aws s3 cp "${REGISTRY_FILE}" "s3://${REGISTRY_BUCKET}/addresses/${SLOT}.json" \
+    --content-type application/json --cache-control "no-store"
+fi
+if [ -f "${STATE_FILE}" ]; then
+  aws s3 cp "${STATE_FILE}" "s3://${REGISTRY_BUCKET}/${STATE_KEY}" \
     --content-type application/json --cache-control "no-store"
 fi
 [ "${status}" -eq 0 ] || exit "${status}"

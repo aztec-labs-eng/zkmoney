@@ -634,7 +634,7 @@ async function deploySharedContracts(c: {
     chain: foundry,
     abi: TestERC20Abi,
     bytecode: TestERC20Bytecode,
-    args: ["BOLD", "BOLD", deployer.address],
+    args: ["DAI", "DAI", deployer.address],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
@@ -822,8 +822,8 @@ export async function deployLocalOxideSandbox(params: {
     wallet,
     assertedTokenArtifact,
     AztecEthAddress.fromString(portalContract.address.toString()),
-    "BOLD",
-    "BOLD",
+    "DAI",
+    "DAI",
     l1TokenDecimals,
   ).send({ from: from.getAddress(), fee: { paymentMethod } })
   await portalContract.initialize(l2Token.address.toField(), { waitForReceipt: true })

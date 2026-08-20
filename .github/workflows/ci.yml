@@ -37,14 +37,13 @@ jobs:
       contracts: ${{ steps.filter.outputs.contracts }}
       wallet:    ${{ steps.filter.outputs.wallet }}
       desktop:   ${{ steps.filter.outputs.desktop }}
+      desktop_download_page: ${{ steps.filter.outputs.desktop_download_page }}
       mobile:    ${{ steps.filter.outputs.mobile }}
       drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
-      iac_accounts_nonprod: ${{ steps.filter.outputs.iac_accounts_nonprod }}
-      iac_staging_app:  ${{ steps.filter.outputs.iac_staging_app }}
-      iac_accounts_prod:    ${{ steps.filter.outputs.iac_accounts_prod }}
-      iac_prod_app:     ${{ steps.filter.outputs.iac_prod_app }}
+      launch_campaign: ${{ steps.filter.outputs.launch_campaign }}
+      iac: ${{ steps.filter.outputs.iac }}
       sbx_contracts_unit: ${{ steps.filter.outputs.sbx_contracts_unit }}
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
@@ -91,6 +90,15 @@ jobs:
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
+  # ── Stage 2: Launch campaign web ───────────────────────────────────────────
+  # Self-contained (no oxide, no @obsidion build chain); carries its own
+  # Postgres service for the fresh-start migration run.
+  launch-campaign-tests:
+    name: Launch Campaign Tests
+    needs: detect
+    if: needs.detect.outputs.launch_campaign == 'true'
+    uses: ./.github/workflows/ci-launch-campaign.yml
+
   # ── Stage 2: Full sandbox integration suite ────────────────────────────────
   # Most expensive job (~45 min). One input per job: only sdk-tests, fpc-helpers
   # and web-wallet-e2e start a sandbox, and the other three are there for the
@@ -128,29 +136,19 @@ jobs:
       run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
       run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
-  # ── Stage 2: Terraform fmt/validate + the staging plans ───────────────────
-  # The prod flags reach no input: `check` is a whole-tree sweep, so a prod-only change still
-  # runs it, and prod never plans on a PR. Guarded to pull_request — applying is
-  # deploy-infra.yml, and routing an apply through the gate would leave the required check
-  # pending on an environment reviewer.
+  # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────
+  # Guarded to pull_request — applying is deploy-infra.yml, and routing an apply through the gate
+  # would leave the required check pending on an environment reviewer. `iac` covers accounts/ too,
+  # so an accounts-only PR still reaches `check` and reports through `gate`.
   infra-checks:
     name: Infra Checks
     needs: detect
-    if: |
-      github.event_name == 'pull_request' && (
-        needs.detect.outputs.iac_accounts_nonprod == 'true' ||
-        needs.detect.outputs.iac_staging_app == 'true' ||
-        needs.detect.outputs.iac_accounts_prod == 'true' ||
-        needs.detect.outputs.iac_prod_app == 'true'
-      )
+    if: github.event_name == 'pull_request' && needs.detect.outputs.iac == 'true'
     permissions:
       id-token: write # OIDC -> the read-only staging plan role
       contents: read
       pull-requests: write # upserts the plan comment
     uses: ./.github/workflows/ci-infra.yml
-    with:
-      accounts_nonprod: ${{ needs.detect.outputs.iac_accounts_nonprod == 'true' }}
-      staging_app:  ${{ needs.detect.outputs.iac_staging_app == 'true' }}
     secrets:
       AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN: ${{ secrets.AWS_DEPLOY_ROLE_STAGING_INFRA_PLAN }}
 
@@ -190,6 +188,31 @@ jobs:
       - name: Smoke test
         run: npm test
 
+  # ── Stage 2: Desktop download page fast checks ────────────────────────────
+  # Typecheck + vite build of packages/desktop-download-web — the only per-PR CI that
+  # reaches the package; deploys live on deploy-desktop-download-web.yml.
+  desktop-download-page-checks:
+    name: Desktop Download Page Checks
+    needs: detect
+    if: needs.detect.outputs.desktop_download_page == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the pnpm version pinned by root package.json `packageManager`.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # `pnpm build` is vite + swc and never runs tsc, so typecheck explicitly.
+      - name: Typecheck
+        run: pnpm --filter "@obsidion/desktop-download-web" typecheck
+      - name: Build
+        run: pnpm --filter "@obsidion/desktop-download-web" build
+
   # The required check. Runs on `always()` so it reports whatever the suites did — narrowing
   # that to a domain condition would leave the check unreported and block every PR outside
   # that domain. Draft PRs are the one exception: nothing can merge, so nothing needs
@@ -202,11 +225,13 @@ jobs:
       - detect
       - unit-tests
       - postgres-tests
+      - launch-campaign-tests
       - sandbox-tests
       - drift-guards
       - mobile-tests
       - infra-checks
       - desktop-checks
+      - desktop-download-page-checks
     runs-on: ubuntu-latest
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     steps:
@@ -222,9 +247,11 @@ jobs:
             detect         ${{ needs.detect.result }}
             unit-tests     ${{ needs.unit-tests.result }}
             postgres-tests ${{ needs.postgres-tests.result }}
+            launch-campaign-tests ${{ needs.launch-campaign-tests.result }}
             sandbox-tests  ${{ needs.sandbox-tests.result }}
             drift-guards   ${{ needs.drift-guards.result }}
             mobile-tests   ${{ needs.mobile-tests.result }}
             infra-checks   ${{ needs.infra-checks.result }}
             desktop-checks ${{ needs.desktop-checks.result }}
+            desktop-download-page-checks ${{ needs.desktop-download-page-checks.result }}
         run: .github/scripts/ci-gate-check.sh <<<"$RESULTS"

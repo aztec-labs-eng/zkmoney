@@ -9,6 +9,10 @@ This README is for developers building and releasing the app. For the other audi
 - [HOW-IT-WORKS.md](./HOW-IT-WORKS.md) — detailed explanation of the origin trick, written for users
   who want to understand what the app does to their machine.
 
+Both docs are also published on the download page (`packages/desktop-download-web` bundles them at
+build time and serves them at `download.zk.money/guide` and `/how-it-works`) — edits here go live on
+the next page deploy, which the deploy workflow triggers automatically when either file changes.
+
 ## How it works
 
 Electron here is a packager and process manager only — there is no BrowserWindow. On launch the app:
@@ -69,8 +73,8 @@ npm run dist:mac|dist:win|dist:linux          # installers (signing: see Securit
 `.env.production`, same build order, same grep guard that the baked values actually reached the
 bundle. Like web-wallet itself, the committed defaults are the local-sandbox values and a
 deployment/packaging pipeline is expected to supply the real tier — for testnet that pipeline must
-also point `config/default.json` at the tier (`hostname` = the passkey RP origin, `proxies` →
-`/svc/enclave` = the oxide TEE ELB from `packages/web-wallet/vercel.json`) before packaging, since
+also point `config/default.json` at the tier (`hostname` = the passkey RP origin, and drop the
+`/svc/enclave` proxy — a tier wallet dials the manifest's own `enclaveUrl`) before packaging, since
 `default.json` ships inside the app. The desktop deliberately ships without Predicate screening — no
 `VITE_PREDICATE_*` baked, no `/svc/predicate` proxy; oxide's relayer enforces its policy at sweep
 time regardless of sender.
@@ -120,20 +124,22 @@ degrade in two ways:
   var (`OBSIDION_L1_RPC_URL` / `OBSIDION_NODE_URL` / `OBSIDION_ENCLAVE_TARGET`) > `endpoints.json`
   in the app's user-data dir > the baked/config default. The L1 and node values are injected into
   the served `index.html` as `window.__ZKMONEY_ENDPOINTS__`, which web-wallet's `env.ts` reads ahead
-  of the baked env — so a packaged app retargets with no rebuild; the enclave value retargets the
-  `/svc/enclave` proxy live (transport only — the TEE must still pass attestation). Only
-  non-trust-anchor endpoints are exposed: the registry and oxide-manifest URLs stay non-editable
-  until those documents are signed. A "Reset all to defaults" button clears every override. Users
-  edit them on the **settings page** at `/desktop-settings`: served by the local server (part of
-  this package, not the wallet bundle, so it works even when the wallet can't boot). Reachable four
-  ways — the app opens it automatically when the startup probe finds the effective L1 RPC
-  unresponsive, via the platform entry point ("Endpoint Settings…" on the macOS Dock menu; a tray
-  icon in the Windows/Linux notification area — either opens a second Chrome window, safe alongside
-  the wallet since the page never touches the PXE lock), via the `--settings` CLI flag
-  (`open -a "zk.money Desktop" --args --settings`), or by navigating there. Mutations are gated by a
-  per-boot token so wallet-origin scripts can't rewrite endpoints. Endpoints are read at wallet
-  launch, so "Save & relaunch wallet" restarts the Chrome window to apply them; "Reset all to
-  defaults" only clears the form fields — nothing changes until Save & relaunch.
+  of the baked env — so a packaged app retargets with no rebuild. The enclave value takes whichever
+  transport the build uses: it rewrites the `/svc/enclave` proxy target live where one is configured
+  (sandbox), and otherwise rides `__ZKMONEY_ENDPOINTS__` as a direct dial. Either way it is
+  transport only — the TEE must still pass attestation. Only non-trust-anchor endpoints are exposed:
+  the registry and oxide-manifest URLs stay non-editable until those documents are signed. A "Reset
+  all to defaults" button clears every override. Users edit them on the **settings page** at
+  `/desktop-settings`: served by the local server (part of this package, not the wallet bundle, so
+  it works even when the wallet can't boot). Reachable four ways — the app opens it automatically
+  when the startup probe finds the effective L1 RPC unresponsive, via the platform entry point
+  ("Endpoint Settings…" on the macOS Dock menu; a tray icon in the Windows/Linux notification area —
+  either opens a second Chrome window, safe alongside the wallet since the page never touches the
+  PXE lock), via the `--settings` CLI flag (`open -a "zk.money Desktop" --args --settings`), or by
+  navigating there. Mutations are gated by a per-boot token so wallet-origin scripts can't rewrite
+  endpoints. Endpoints are read at wallet launch, so "Save & relaunch wallet" restarts the Chrome
+  window to apply them; "Reset all to defaults" only clears the form fields — nothing changes until
+  Save & relaunch.
 - **Address registry — bundled snapshot fallback, no user action.** `build-web.sh` snapshots the
   registry document into `registry-snapshot/` at bundle time, wallet registry reads are routed
   through the local `/svc/registry` proxy, and when the live registry is unreachable (network error
@@ -191,11 +197,30 @@ User-facing caveats (single window, per-profile state, per-platform passkey avai
 `.github/workflows/release-web-wallet-desktop.yml` builds the bundle once on Linux (same
 `WEB_WALLET_*` vars/secrets and caches as `deploy-web-wallet.yml`), packages installers on a
 macos/windows/ubuntu matrix (composing `config/default.json` for the tier — hostname from
-`WEB_WALLET_PASSKEY_RP_ID`, enclave target parsed from web-wallet's `vercel.json`), and attaches
-them — plus a `SHA256SUMS` file — to a draft GitHub release. Trigger: push a `desktop-v*` tag (the
-suffix becomes the installer version), or `workflow_dispatch` for artifacts without a release.
-**Currently disabled**: it no-ops until the repo variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is
-set to `true`.
+`WEB_WALLET_PASSKEY_RP_ID`, no enclave proxy), and attaches them — plus a `SHA256SUMS` file and
+electron-updater's `latest*.yml` metadata — to a draft GitHub release. Trigger: push a `desktop-v*`
+tag (the suffix becomes the installer version), or `workflow_dispatch` for artifacts without a
+release. **Currently disabled**: it no-ops until the repo variable
+`WEB_WALLET_DESKTOP_RELEASE_ENABLED` is set to `true`.
+
+**GitHub releases are the distribution channel** — there is no self-hosted CDN. Users download
+either from the releases page directly or through the download page's stable permalinks
+(`releases/latest/download/<asset>`), which work because the artifact names carry no version:
+`zkmoney-desktop-mac-arm64.dmg`/`.zip` and `zkmoney-desktop-mac-x64.dmg`/`.zip`,
+`zkmoney-desktop-windows-setup.exe`, `zkmoney-desktop-linux-x64.AppImage` (package.json
+`build.*.artifactName`). Those names and the repo slug are the permanent public contract — the
+download page embeds them, and once auto-update ships every installed app polls them — so treat
+renaming either like changing the passkey RP ID. The `${arch}` half of a name is pinned by the
+explicit `--arm64`/`--x64` flags in the release workflow's matrix, so it cannot drift when a
+`*-latest` runner label moves to a different architecture.
+
+**Two channels, one human gesture.** Publishing the draft as a **full release** is the prod channel:
+`releases/latest` permalinks resolve to it immediately. Publishing it as a **pre-release** is the
+staging channel: GitHub excludes pre-releases from `latest`, so permalinks and (later) default
+updaters never see it — testers install it from the release page itself. A hyphenated tag
+(`desktop-v1.2.3-rc1`) drafts as pre-release automatically; the checkbox can still be toggled before
+publishing. Promoting to prod is publishing a full release of its own tag, not re-flagging the
+pre-release.
 
 **macOS signing + notarization** activates automatically when these repo secrets exist (absent →
 deterministic unsigned build, so releases never block on credentials):
@@ -209,11 +234,53 @@ deterministic unsigned build, so releases never block on credentials):
 | `DESKTOP_APPLE_TEAM_ID`               | the team id (`YL5MS3Z639`)                                                                                                                                   |
 
 With only the first two set, builds are signed but not notarized; all five gives sign + notarize +
-staple. Windows signing stays a follow-up (see Security notes); the workflow carries a commented
-Azure Trusted Signing skeleton for when the service is procured.
+staple.
+
+**Windows signing (Azure Trusted Signing)** is wired the same way — it activates when all six of
+these secrets exist and builds unsigned when the first is absent (a partial set fails the build
+rather than shipping unsigned by accident):
+
+| Secret                                   | Value                                                                                   |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `DESKTOP_WIN_AZURE_TENANT_ID`            | Entra tenant id of the Azure subscription                                               |
+| `DESKTOP_WIN_AZURE_CLIENT_ID`            | service principal with the Trusted Signing Certificate Profile Signer role              |
+| `DESKTOP_WIN_AZURE_CLIENT_SECRET`        | that service principal's client secret                                                  |
+| `DESKTOP_WIN_AZURE_ENDPOINT`             | the Trusted Signing account's region endpoint, e.g. `https://eus.codesigning.azure.net` |
+| `DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT` | the Trusted Signing account name                                                        |
+| `DESKTOP_WIN_AZURE_CERT_PROFILE`         | the certificate profile name inside that account                                        |
+
+The code side is complete; what remains is procurement (see Follow-ups): an Azure subscription with
+a Trusted Signing account, and Microsoft's identity validation of the legal entity — that validation
+is also what determines the certificate's publisher name.
+
+### One-time enablement runbook
+
+Everything needed to turn releases on. No infrastructure, no cloud accounts — the repo being
+**public** is the one hard prerequisite (release assets on a private repo aren't anonymously
+downloadable).
+
+1. **GitHub settings** (Settings → Secrets and variables → Actions): set the repo variable
+   `WEB_WALLET_DESKTOP_RELEASE_ENABLED` to `true`, and make sure the `WEB_WALLET_*` build vars and
+   secrets used by `deploy-web-wallet.yml` exist (the desktop bundle bakes the same tier). Signing
+   is optional and independently switchable — the macOS and Windows secret tables above; unsigned
+   releases still ship.
+2. **Cut a release**: push a `desktop-v*` tag, wait for the draft release, check it, publish
+   (pre-release for the staging channel, full release for prod). That's the whole pipeline.
+
+**The download page is optional and can come later.** Users can be pointed straight at the GitHub
+releases page from day one. When the page is wanted, its Vercel project + `download.zk.money` domain
+are a separate one-time setup documented in `packages/desktop-download-web/README.md` ("Deploy" →
+one-time setup); until then its deploy workflow skips PR previews with a notice and nothing blocks.
+A `dl.zk.money`-style redirect subdomain to the GitHub release is likewise optional (a redirect rule
+on the Vercel project — no AWS) and not set up yet.
+
+One maintenance note: the download-verification commands live in two places — USER-GUIDE.md
+("Verifying your download", the canonical copy) and `packages/desktop-download-web/src/platform.ts`
+— and must stay identical.
 
 ## Follow-ups
 
-Windows code signing (Azure Trusted Signing); auto-update via electron-updater (viable for macOS
-once signing secrets are configured); `wallet.zk.money` migration once the web wallet itself moves
-(U9); Windows registry App-Paths Chrome lookup.
+- auto-update via electron-updater’s GitHub provider (the releases already attach `latest*.yml`, so
+  releases shipped before the updater still count as update targets; viable for macOS once signing
+  secrets are configured).
+- `wallet.zk.money` migration once the web wallet itself moves (U9)

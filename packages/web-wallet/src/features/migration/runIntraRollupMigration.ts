@@ -94,7 +94,7 @@ export async function runIntraRollupMigration(params: {
     sponsor: () =>
       claimSponsorContext(
         { wallet: params.wallet, account: params.account, contractService: params.contractService },
-        { register: true, targets: [AztecAddress.fromStringUnsafe(params.historic.l2Token)] },
+        { targets: [AztecAddress.fromStringUnsafe(params.historic.l2Token)] },
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,

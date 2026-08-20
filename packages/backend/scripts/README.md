@@ -14,18 +14,17 @@ pnpm oxide:sandbox:roll-portal
 # Mint local L1 sandbox tokens and transfer them to a SIPA deposit address
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 
-# Full testnet deployment
+# Full testnet deployment (always the whole contract graph)
 export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="your-l1-private-key"
-pnpm run:deploy -n testnet --version 0.0.2
+export FPC_PASSWORD="..."
+export CLAIM_FPC_PASSWORD="..."
+pnpm run:deploy -n testnet
 
-# Partial deployment (specific contracts only)
-pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry
+# Recompile paylink contracts after a paylink/zkJWT source change (offline, no on-chain txs)
+pnpm recompile:paylinks
 
-# Recompile paylink contracts after switching networks (no on-chain txs)
-pnpm run:deploy -n testnet --version 0.0.2 --recompilePaylinks
-
-# One-off: publish Aztec PublicChecks (needed for paylink claim) if deploy skipped it
+# One-off: publish Aztec PublicChecks (needed for paylink claim) without a full deploy
 pnpm publish:public-checks -n testnet --version 0.0.3
 ```
 
@@ -36,7 +35,7 @@ When you select a network, URLs and chain IDs are automatically configured:
 | Network | Node URL                              | L1 RPC URL                                                | L1 Chain ID |
 | ------- | ------------------------------------- | --------------------------------------------------------- | ----------- |
 | sandbox | http://localhost:8080                 | http://localhost:8545                                     | 31337       |
-| testnet | https://v4.testnet.rpc.aztec-labs.com | https://eth-sepolia.g.alchemy.com/v2/...                  | 11155111    |
+| testnet | https://v5.testnet.rpc.aztec-labs.com | public Sepolia (override via `L1_RPC_URL_TESTNET`)        | 11155111    |
 | mainnet | requires `--nodeUrl` (no default)     | requires `L1_RPC_URL_MAINNET` / `--l1RpcUrl` (no default) | 1           |
 
 You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`, `--l1ChainId`).
@@ -48,10 +47,9 @@ For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configure
 files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record
 that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are
 already supplied, the command skips deployment and only writes config from those addresses. The
-normal `run:deploy` command is only for Obsidion-owned contracts/classes/paylinks and no longer
-deploys local L1/token infrastructure; on sandbox it uses Aztec's canonical SponsoredFPC only as the
-temporary deploy payer, while the `sponsorFPC` registry slot is still Obsidion's custom FPC
-artifact/deployment.
+normal `run:deploy` command is only for Obsidion-owned contracts and never deploys local L1/token
+infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the
+`sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
 local `TestERC20` to the sandbox token-owner EOA, transfers it to the provided SIPA address, and
@@ -67,84 +65,78 @@ relayer that still finalizes withdrawals on portal A. Fund private notes on A **
 `fund-sipa` / `fund-asserted` read the live current tuple and would hit B afterwards. Do not
 re-run `oxide:sandbox:deploy` or restart `mock-oxide-tee`.
 
-The `run:deploy` script runs these steps in order. Each step is skipped if its contracts are excluded or already
-deployed — every skip prints a `⏭ Step X: … skipping (reason)` banner, so absence from the log
-always means a bug, never a silent skip.
+The deployer (`scripts/deploy.ts`, on the declarative framework at `@aztec/aztec/deploy`) declares
+the whole step graph and always walks all of it — there is no per-contract scoping and no force
+flag. Idempotency is on-chain: every address is deterministic in (artifact, config, slot salt), so a
+step whose contract is already live no-ops, and changing an artifact or a config moves that
+contract's address and redeploys just it.
 
-| Step | Name            | What it does                                                                                |
-| ---- | --------------- | ------------------------------------------------------------------------------------------- |
-| A    | Initialization  | Connect to Aztec node, create ContractService, load registry                                |
-| B    | L1 wiring       | Build the L1 client + fee-juice bridge handler (admin bootstrap and FPC funding reuse it)   |
-| C    | Admin Account   | Create or load admin Schnorr account                                                        |
-| D1   | SponsorFPC      | Deploy our Sponsored FPC with fee juice bridging from L1                                    |
-| D2   | PublicChecks    | Publish Aztec's canonical PublicChecks class+instance if missing (needed for paylink claim) |
-| D3   | ObsidionFPC     | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                             |
-| D4   | PasswordFPC     | Deploy PasswordFPC (testnet+ only)                                                          |
-| D5   | OidcKeyRegistry | Deploy the OIDC key registry (AUDs + JWKs batched in)                                       |
-| D6   | ClaimFPC        | Deploy + fund ClaimFPC (config-fingerprinted; redeploys on config or artifact drift)        |
-| E    | Local L1 stack  | Sandbox only: deploy MockERC20 + OxidePortal + pool on anvil                                |
-| F    | AssertedToken   | Deploy the consolidated bridge/token, or register pre-deployed addresses                    |
-| G    | Portal link     | Sandbox only: initialize the L1 portal → L2 bridge link                                     |
-| H    | Paylinks        | Patch Noir sources with assertedToken address, compile, register classes                    |
+| Step                                           | What it does                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `sponsorFPC`                                   | Deploy our Sponsored FPC                                                              |
+| `obsidionFPC`                                  | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                       |
+| `passwordFPC`                                  | Deploy PasswordFPC (testnet/mainnet only; password baked from `FPC_PASSWORD`)         |
+| `oidcKeyRegistry`                              | Deploy the OIDC key registry                                                          |
+| `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
+| `claimFpc`                                     | Deploy ClaimFPC (universal deploy at a fixed salt; checked against the address pin)   |
+| `claimFpc:configure`                           | One-shot configure; a live instance with drifted config fails loud                    |
+| `publicChecks:class` / `publicChecks:instance` | Publish Aztec's canonical PublicChecks (needed for paylink claim)                     |
+| `fund:*`                                       | Bridge a fee-juice float into each FPC below threshold (`sponsorFPC` never on mainnet)|
 
-### `--recompilePaylinks` (offline mode)
+### Paylink recompilation (`pnpm recompile:paylinks`)
 
-Skips the entire pipeline above. Instead:
+Separate offline command — run it when the paylink Noir source or the zkJWT circuit changes:
 
-1. Reads the assertedToken address from the registry for the target network
-2. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
-3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-4. Compiles the paylink contracts (email, direct)
-5. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
+1. Refreshes `ZKJWT_VKEY_HASH` in `@obsidion/core/constants` from the current zkJWT circuit
+2. Compiles the paylink contracts (email, direct)
+3. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
    (`EXPECTED_PAYLINK_CLASS_IDS`); consumers in the SDK
    import from there
 
-No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.
+No wallet, PXE, or node connection needed. Checks C/D in `check-paylink-freshness.ts` enforce the
+output in CI.
 
 ## Options
 
-| Option                  | Description                                             | Default                                    |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------ |
-| `-n, --network`         | Target network: sandbox, testnet, mainnet               | sandbox                                    |
-| `--version`             | Contract version (required)                             | -                                          |
-| `--includes`            | Comma-separated contracts to deploy                     | all                                        |
-| `--excludes`            | Comma-separated contracts to skip                       | none                                       |
-| `--force`               | Force redeploy even if exists                           | false                                      |
-| `--nodeUrl`             | Aztec node URL                                          | per network                                |
-| `--l1RpcUrl`            | L1 RPC URL for fee bridging                             | per network                                |
-| `--l1ChainId`           | L1 chain ID                                             | per network                                |
-| `--adminSecretKey`      | Admin account secret key (hex)                          | from env                                   |
-| `--adminSalt`           | Salt for admin account derivation                       | Fr.ONE                                     |
-| `--sponsoredFpcAddress` | Override Aztec's SponsoredFPC address for bootstrapping | -                                          |
-| `--registryPath`        | Path to deployed-contracts.json                         | ./address-registry/deployed-contracts.json |
-| `--recompilePaylinks`   | Recompile paylink contracts offline (no on-chain txs)   | false                                      |
-| `-h, --help`            | Show help message                                       | -                                          |
+| Option             | Description                                                        | Default                                    |
+| ------------------ | ------------------------------------------------------------------ | ------------------------------------------ |
+| `-n, --network`    | Target network: sandbox, testnet, mainnet                          | sandbox                                    |
+| `--version`        | Registry slot                                                      | `CONTRACT_SERVICE_VERSION` (the slot clients read) |
+| `--nodeUrl`        | Aztec node URL                                                     | per network                                |
+| `--l1RpcUrl`       | L1 RPC URL for fee bridging                                        | per network                                |
+| `--l1ChainId`      | L1 chain ID                                                        | per network                                |
+| `--adminSecretKey` | Admin account secret key (hex)                                     | from env                                   |
+| `--registryPath`   | Path to deployed-contracts.json                                    | ./address-registry/deployed-contracts.json |
+| `--dryRun`         | Print the resolved deploy params and exit before any network calls | false                                      |
+| `-h, --help`       | Show help message                                                  | -                                          |
 
 ## Available Contracts
 
-| Contract          | Description                                            |
-| ----------------- | ------------------------------------------------------ |
-| `sponsorFPC`      | Sponsored Fee Payment Contract (L1 fee juice bridging) |
-| `obsidionFPC`     | Obsidion FPC with sponsor-zk App Attest verification   |
-| `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification   |
-| `obsidionAccount` | Obsidion account contract (class registration)         |
+| Contract          | Description                                              |
+| ----------------- | -------------------------------------------------------- |
+| `sponsorFPC`      | Sponsored Fee Payment Contract (unconditional sponsor)   |
+| `obsidionFPC`     | Obsidion FPC with sponsor-zk App Attest verification     |
+| `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the JWK cron)  |
+| `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification     |
+| `claimFpc`        | Skim-funded FPC sponsoring paylink claims                |
 
 ## Environment Variables
 
-| Variable                       | Description                                               | Required                                       |
-| ------------------------------ | --------------------------------------------------------- | ---------------------------------------------- |
-| `ADMIN_SECRET_KEY`             | Secret key for admin account                              | On testnet (or generates new)                  |
-| `L1_PRIVATE_KEY`               | L1 private key for fee bridging                           | For testnet/mainnet                            |
-| `FPC_PASSWORD`                 | PasswordFPC secret (≤31 printable ASCII; baked immutably) | For testnet/mainnet (fresh PasswordFPC deploy) |
-| `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                                  | For mainnet (or `--nodeUrl`; no default)       |
-| `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                                      | For mainnet (or `--l1RpcUrl`; no default)      |
-| `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                                      | Optional (falls back to public Sepolia)        |
-| `GOOGLE_CLIENT_ID`             | Google OAuth client ID(s), comma-separated                | For oidcKeyRegistry                            |
-| `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID(s) (sandbox override)              | Optional                                       |
-| `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID(s) (testnet override)              | Optional                                       |
-| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID(s) (mainnet override)              | Optional                                       |
-| `APPLE_AUD`                    | Apple Sign-In audience                                    | Default: xyz.obsidion.mobile                   |
-| `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService                | Default: true on mainnet, else false           |
+| Variable                       | Description                                               | Required                                             |
+| ------------------------------ | --------------------------------------------------------- | ---------------------------------------------------- |
+| `ADMIN_SECRET_KEY`             | Secret key for admin account                              | Always (never auto-generated; create out-of-band)    |
+| `L1_PRIVATE_KEY`               | L1 private key for fee bridging                           | For testnet/mainnet                                  |
+| `FPC_PASSWORD`                 | PasswordFPC secret (≤31 printable ASCII; baked immutably) | For testnet/mainnet                                  |
+| `CLAIM_FPC_PASSWORD`           | ClaimFPC configure password                               | For testnet/mainnet (sandbox has a built-in default) |
+| `CLAIM_FPC_DOMAIN_OWNER_PUBKEY`| Domain-owner pubkey bound into the ClaimFPC config        | For testnet/mainnet (or via `ACCOUNT_SERVICE_URL`)   |
+| `NODE_URL_MAINNET`             | Aztec node URL (mainnet)                                  | For mainnet (or `--nodeUrl`; no default)             |
+| `L1_RPC_URL_MAINNET`           | L1 RPC URL (mainnet)                                      | For mainnet (or `--l1RpcUrl`; no default)            |
+| `L1_RPC_URL_TESTNET`           | L1 RPC URL (testnet)                                      | Optional (falls back to public Sepolia)              |
+| `GOOGLE_CLIENT_ID`             | Google OAuth client ID(s), comma-separated                | For oidcKeyRegistry                                  |
+| `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID(s) (sandbox override)              | Optional                                             |
+| `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID(s) (testnet override)              | Optional                                             |
+| `GOOGLE_CLIENT_ID_MAINNET`     | Google OAuth client ID(s) (mainnet override)              | Optional                                             |
+| `APPLE_AUD`                    | Apple Sign-In audience                                    | Default: xyz.obsidion.mobile                         |
 
 ## Examples
 
@@ -158,9 +150,9 @@ aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 # Deploy/configure local oxide contracts and generated env files
 pnpm oxide:sandbox:deploy
 
-# Deploy Obsidion's custom sponsorFPC registry entry for mobile boot parity
+# Deploy the whole Obsidion contract graph (funding included)
 GOOGLE_CLIENT_ID_SANDBOX=local-sandbox-google-client-id \
-pnpm run:deploy -n sandbox --version 0.0.2 --includes sponsorFPC
+pnpm run:deploy -n sandbox
 
 # Fund a SIPA deposit address shown by the mobile app
 pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
@@ -172,62 +164,28 @@ pnpm oxide:sandbox:fund-sipa --sipa 0xSipaAddress --amount 1000
 export ADMIN_SECRET_KEY="0x..."
 export L1_PRIVATE_KEY="0x..."
 export GOOGLE_CLIENT_ID="..."
+export FPC_PASSWORD="..."
+export CLAIM_FPC_PASSWORD="..."
 
-pnpm run:deploy -n testnet --version 0.0.2
+pnpm run:deploy -n testnet
 ```
 
-### Partial Deployment
+### Redeploying a changed contract
 
-```bash
-# Deploy only OIDC key registry (reuses existing FPC from registry)
-pnpm run:deploy -n testnet --version 0.0.2 --includes oidcKeyRegistry
-
-```
-
-### Switch Networks (recompile paylinks)
-
-When switching between sandbox and testnet, paylink artifacts become stale because they hardcode the
-assertedToken address. Recompile without needing a running node:
-
-```bash
-pnpm run:deploy -n testnet --version 0.0.2 --recompilePaylinks
-```
-
-### Force Redeploy
-
-Force redeploy specific contracts (even if already deployed). Note: `--force` does NOT apply to
-`sponsorFPC` because fee juice minting has limited supply per sandbox instance.
-
-```bash
-pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry --force
-```
+There is nothing to force: a contract's address is deterministic in (artifact, config, slot salt),
+so changing its artifact or config moves the address and the next run deploys the new instance,
+while everything unchanged no-ops. To redeploy everything, use a fresh `--version` slot.
 
 ## How It Works
 
-### Contract Selection
+### Fee Payment
 
-```
-includes = [] (empty)     -> Deploy ALL contracts
-includes = [A, B]         -> Deploy ONLY A and B
-excludes = [C]            -> Deploy ALL except C
-includes = [A,B], excl=[B]-> Deploy ONLY A (excludes wins)
-```
-
-### Fee Payment Resolution
-
-The script resolves fee payment in this order:
-
-1. **Our SponsorFPC from registry** - If we've previously deployed one (uses
-   `ObsidionFeeJuicePaymentMethod`)
-2. **Aztec's existing SponsoredFPC** - Bootstrap fallback (uses `--sponsoredFpcAddress` if provided)
-
-Once our SponsorFPC is deployed (Step D1), all subsequent operations use it automatically via
-`wallet.getDefaultSendOptions()`.
-
-Fee-juice bridging waits differently by network: sandbox passes a block-advancer account (drives
-empty blocks); testnet/mainnet omit it and poll wall-clock readiness. A deploy that succeeds but
-fails mid-fund still writes `sponsorFPC` to the registry; the next run funds-if-empty before Step
-D2.
+Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Testnet/mainnet
+deploys pay real fee juice from the admin account, which self-funds by bridging from L1
+(`L1_PRIVATE_KEY`) whenever its balance drops below the threshold. The `fund:*` steps bridge a float
+into each FPC the same way; mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2
+bridge claim resumes from `address-registry/.deploy-state/<network>/state.json` (gitignored); CI
+round-trips that file through the registry S3 bucket.
 
 ### Registry File
 
@@ -255,14 +213,13 @@ Deployed addresses are saved to `address-registry/deployed-contracts.json`:
 }
 ```
 
-Progress is saved **immediately after each deployment**, so if the script crashes mid-way, you can
-safely re-run it and it will skip already deployed contracts.
+Re-running is safe at any time: the on-chain inventory — not this file — decides whether a step
+deploys, and the ledger is rewritten after every run.
 
 ### Stale Contract Detection
 
-On sandbox, the script checks whether registry addresses actually exist on-chain before skipping. If
-the sandbox was restarted (wiping all state), stale addresses are detected and the contract is
-redeployed automatically.
+Because idempotency is against the chain, a restarted sandbox (wiping all state) is handled
+automatically: the recorded addresses no longer exist on-chain, so the whole graph deploys fresh.
 
 ## Troubleshooting
 
@@ -272,7 +229,7 @@ Testnet/mainnet deployments require L1 configuration for fee bridging:
 
 ```bash
 export L1_PRIVATE_KEY="0x..."
-pnpm run:deploy -n testnet --version 0.0.2
+pnpm run:deploy -n testnet
 ```
 
 ### "GOOGLE_CLIENT_ID is not set"
@@ -285,30 +242,13 @@ for the web wallet:
 export GOOGLE_CLIENT_ID="<ios-client-id>,<web-client-id>"
 ```
 
-### "No assertedToken address found in registry"
-
-When using `--recompilePaylinks`, the registry must already contain an assertedToken address for the
-target network. Run a full deployment first, or manually add the address to
-`deployed-contracts.json`.
-
 ### Contract Already Deployed
 
-If you need to redeploy an existing contract, use `--force`:
+Expected: re-runs no-op for contracts already live at their deterministic address. To ship a changed
+contract, change its artifact or config (the address moves and the next run deploys it); to redeploy
+everything, use a fresh `--version` slot.
 
-```bash
-pnpm run:deploy -n sandbox --version 0.0.2 --includes oidcKeyRegistry --force
-```
+### "ADMIN_SECRET_KEY is required"
 
-### Admin Key Warning
-
-If `ADMIN_SECRET_KEY` is not set, a new key is generated. **Save this key!**
-
-```
-New admin secret key generated: 0x...
-Save this key to ADMIN_SECRET_KEY env var for future deployments!
-```
-
-### SponsorFPC cannot be force-redeployed
-
-`--force` is ignored for `sponsorFPC` because fee juice minting has limited supply per sandbox
-instance. To deploy a modified SponsorFPC, restart the sandbox and redeploy everything from scratch.
+The deployer never auto-generates the admin key (it would leak to logs). Generate one out-of-band —
+e.g. `openssl rand -hex 32` — and set `ADMIN_SECRET_KEY`.

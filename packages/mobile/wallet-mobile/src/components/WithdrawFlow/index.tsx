@@ -17,6 +17,7 @@
  * unaware of the internal state machine.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { forwardRef, useEffect, useImperativeHandle } from "react"
 import { StyleSheet } from "react-native"
 
@@ -33,11 +34,11 @@ export type { WithdrawFlowHandle } from "./types"
 
 export interface WithdrawFlowNativeProps {
   /**
-   * Current L2 balance in token units (BOLD). Used to drive the amount
+   * Current L2 balance in token units. Used to drive the amount
    * screen's balance display + Max button gate.
    */
   balance: number
-  /** Optional pre-formatted balance label. Falls back to `${balance.toFixed(2)} BOLD`. */
+  /** Optional pre-formatted balance label. Falls back to the amount plus the token symbol. */
   balanceDisplay?: string
   /** ETA copy rendered on the confirm + detail screens' "Estimated time" row. */
   etaText?: string
@@ -131,7 +132,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       handleWithdrawRetry,
     } = integration
 
-    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} BOLD`
+    const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} ${WALLET_TOKEN_SYMBOL}`
     const recentWalletsJson = JSON.stringify(recentWallets)
 
     return (
@@ -144,7 +145,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           recentWallets={recentWalletsJson}
           balance={resolvedBalanceDisplay}
           balanceRaw={balance}
-          tokenSymbol="BOLD"
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
           etaText={etaText}
           prefillAddress={prefillAddress}
           prefillAlias={prefillAlias}

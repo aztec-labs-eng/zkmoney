@@ -103,7 +103,7 @@ program
 program
   .command("send-payment <recipient> <amount>")
   .description(
-    "Send <amount> BOLD (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
+    "Send <amount> DAI (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
   )
   .action(async (recipient: string, amount: string) => {
     const { tag, config } = await buildConfig(program)
@@ -112,7 +112,7 @@ program
 
 program
   .command("balance")
-  .description("Print the bot's private BOLD balance")
+  .description("Print the bot's private DAI balance")
   .action(async () => {
     const { tag, config } = await buildConfig(program)
     await runBalance({ tag, config })
@@ -121,7 +121,7 @@ program
 program
   .command("send-bad-metadata <recipient> <amountAtomic>")
   .description("Send a hand-crafted (unverified) payment metadata message")
-  .option("--token <address>", "token contract address (defaults to BOLD fixture)")
+  .option("--token <address>", "token contract address (defaults to DAI fixture)")
   .action(async (recipient: string, amountAtomic: string, cmdOpts: { token?: string }) => {
     const { tag, config } = await buildConfig(program)
     await runSendBadMetadata({
@@ -157,7 +157,7 @@ program
 
 program
   .command("send-request <recipient> <amount>")
-  .description("Request <amount> BOLD (human-readable) from <recipient> over XMTP")
+  .description("Request <amount> DAI (human-readable) from <recipient> over XMTP")
   .option("--note <text>", "optional note shown with the request")
   .action(async (recipient: string, amount: string, cmdOpts: { note?: string }) => {
     const { tag, config } = await buildConfig(program)
@@ -178,7 +178,9 @@ program
       status !== undefined &&
       !["pending", "cancelled", "declined", "fulfilled"].includes(status)
     ) {
-      throw new Error(`--status must be pending|cancelled|declined|fulfilled, got "${cmdOpts.status}"`)
+      throw new Error(
+        `--status must be pending|cancelled|declined|fulfilled, got "${cmdOpts.status}"`,
+      )
     }
     if (direction !== undefined && !["incoming", "outgoing"].includes(direction)) {
       throw new Error(`--direction must be incoming|outgoing, got "${cmdOpts.direction}"`)

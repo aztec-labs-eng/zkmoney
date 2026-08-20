@@ -530,7 +530,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   currentUserAvatarColorHex?: [string, string]
   /** Used to render the "Balance: $X" line on the current-user card. */
   balance?: number
-  /** True once the BOLD asset has loaded — distinguishes a genuine $0 balance from a still-loading one. */
+  /** True once the wallet asset has loaded — distinguishes a genuine $0 balance from a still-loading one. */
   balanceLoaded?: boolean
   errorMessage?: string
   provingStage?: string
@@ -1098,7 +1098,13 @@ export interface NativeTxDetailInfoRowDTO {
 
 export interface NativeTxDetailDTO {
   id: string
-  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived" | "paylink" | "paidRequestLink"
+  kind:
+    | "deposit"
+    | "withdrawal"
+    | "transferSent"
+    | "transferReceived"
+    | "paylink"
+    | "paidRequestLink"
   counterparty: string
   amountFormatted: string
   createdOn: string
@@ -1390,7 +1396,7 @@ export interface NativeManualTransferViewProps extends ViewProps {
   visible: boolean
   /** CREATE2 stealth deposit address — regenerates on refresh tap. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "BOLD". */
+  /** Display ticker for the supported token, e.g. "DAI". */
   tokenSymbol: string
   /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string
@@ -1427,7 +1433,7 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   visible: boolean
   /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
   depositAddress: string
-  /** Display ticker for the supported token, e.g. "BOLD". */
+  /** Display ticker for the supported token, e.g. "DAI". */
   tokenSymbol: string
   /** Display name for the supported chain, e.g. "Ethereum". */
   networkName: string

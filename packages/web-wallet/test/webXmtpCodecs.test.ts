@@ -47,7 +47,7 @@ describe("web XMTP codec registration", () => {
       requestId: "req-1",
       requesterTag: "alice",
       amountAtomic: "25000000000",
-      token: { address: "0x" + "1".repeat(64), symbol: "BOLD", decimals: 9 },
+      token: { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 },
       networkId: "testnet",
       note: "lunch",
     })

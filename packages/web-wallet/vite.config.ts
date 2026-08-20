@@ -41,6 +41,13 @@ const backendProxies = {
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/predicate/, ""),
   },
+  // zkmoney-api (analytics + error reports). The AWS slot serves this path from its CDN's
+  // svc-proxy Lambda; here it lets a local prod-mode build bake VITE_ZKMONEY_API_URL=/svc/analytics.
+  "/svc/analytics": {
+    target: process.env.ANALYTICS_TARGET ?? "http://localhost:5070",
+    changeOrigin: true,
+    rewrite: (path: string) => path.replace(/^\/svc\/analytics/, ""),
+  },
 }
 
 // vite-plugin-node-polyfills#81 (still open at 0.28.0): the plugin rewrites node

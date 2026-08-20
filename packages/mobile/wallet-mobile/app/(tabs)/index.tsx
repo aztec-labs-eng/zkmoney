@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import {
   View,
@@ -156,7 +157,7 @@ function HomeWithAccount() {
   // Cold-start balance fetch. The `useAsset` hook in front-core fires its
   // own `loadAssets` when `tokenService` is first created, but on a fresh
   // app load that call can land before `ContractService` has resolved the
-  // BOLD address from the registry. The resulting `initialTokens` ends
+  // token address from the registry. The resulting `initialTokens` ends
   // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
   // return, and `assets` is set to `[]` — leaving the home-screen balance
   // stuck at $0.00 until the user pulls to refresh.
@@ -189,9 +190,9 @@ function HomeWithAccount() {
           tokensToUpdateBalance: [
             {
               address: tokenAddr.toString(),
-              symbol: "BOLD",
+              symbol: WALLET_TOKEN_SYMBOL,
               decimals: TOKEN_DECIMALS,
-              name: "BOLD",
+              name: WALLET_TOKEN_SYMBOL,
             },
           ],
         })
@@ -220,9 +221,9 @@ function HomeWithAccount() {
         tokensToUpdateBalance: [
           {
             address: tokenAddr.toString(),
-            symbol: "BOLD",
+            symbol: WALLET_TOKEN_SYMBOL,
             decimals: TOKEN_DECIMALS,
-            name: "BOLD",
+            name: WALLET_TOKEN_SYMBOL,
           },
         ],
       })
@@ -542,9 +543,9 @@ function HomeWithAccount() {
           tokensToUpdateBalance: [
             {
               address: tokenAddr.toString(),
-              symbol: "BOLD",
+              symbol: WALLET_TOKEN_SYMBOL,
               decimals: TOKEN_DECIMALS,
-              name: "BOLD",
+              name: WALLET_TOKEN_SYMBOL,
             },
           ],
         })

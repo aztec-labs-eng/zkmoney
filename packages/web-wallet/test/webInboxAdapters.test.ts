@@ -38,7 +38,7 @@ const REQUEST_TYPE_ID = "obsidion.xyz/payment-request:1.0"
 const transferContent = {
   senderTag: "alice",
   token: TOKEN,
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   amount: "1000000",
   decimals: 6,
   networkId: "aztec-dev",
@@ -248,7 +248,7 @@ describe("createRequestStoreWrites", () => {
       amountAtomic: "5000000",
       decimals: 6,
       token: TOKEN,
-      tokenSymbol: "BOLD",
+      tokenSymbol: "DAI",
       networkId: "aztec-dev",
       note: "lunch",
     }
@@ -262,7 +262,7 @@ describe("createRequestStoreWrites", () => {
       id: "req-1",
       contactTag: "alice",
       amount: 5,
-      asset: "BOLD",
+      asset: "DAI",
       direction: "incoming",
       status: "pending",
       kind: "contact",

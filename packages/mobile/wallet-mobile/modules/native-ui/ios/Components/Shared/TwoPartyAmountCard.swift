@@ -193,7 +193,7 @@ struct TwoPartyAmountCard<Amount: View>: View {
                 ),
                 cornerStyle: .roundedBottom,
                 amount: {
-                    Text("25 BOLD")
+                    Text("25 DAI")
                         .font(.appCardTitle)
                         .foregroundColor(AppTheme.primaryText)
                 }

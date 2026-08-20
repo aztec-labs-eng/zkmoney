@@ -126,7 +126,6 @@ export class FpcRefuelService {
     )
     await this.wallet.sendTx(payload, {
       from: NO_FROM,
-      additionalScopes: [fpc.address],
       fee: claimFpcRefuelFee(),
       wait: NO_WAIT,
     })

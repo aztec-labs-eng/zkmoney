@@ -1,12 +1,15 @@
 /**
- * Read/write helpers for the deployed-contracts.json registry record. Kept dependency-free so the
- * deploy script and its tests both consume it without the heavy @aztec/@oxide deploy imports.
+ * Write helpers for the deployed-contracts.json registry record — the address ledger backend
+ * services and clients read (served via address-registry / S3). The deploy's idempotency does NOT
+ * read this file: addresses are deterministic and inventoried on-chain, so the record is pure
+ * output. Kept dependency-free so the deploy script and its tests both consume it without the
+ * heavy @aztec deploy imports.
  */
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { isNetworkScoped } from "@obsidion/core/constants"
-import type { DeployOptions, NetworkType, ContractInfoByVersion } from "./deploy.types.js"
+import type { DeployOptions, ContractInfoByVersion } from "./deploy.types.js"
 
 export const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
@@ -46,11 +49,7 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
   }
 }
 
-/**
- * Persist one contract's deploy result. Written per contract so a crashed run keeps whatever
- * already deployed. A record that arrives with no artifact hash stays drift-blind until a
- * `--force` redeploy, since only a real deploy stamps one.
- */
+/** Persist one contract's deploy result, merging over the other networks' entries. */
 export function saveDeploymentProgress(
   contractName: string,
   address: string,
@@ -77,7 +76,7 @@ export function saveDeploymentProgress(
   const existingEntry = registry[options.version][contractName] || {
     address: { testnet: "", mainnet: "", sandbox: "" },
   }
-  const existingRecord = existingEntry as Record<string, unknown>
+  const existingRecord = existingEntry as unknown as Record<string, unknown>
   const existingConfigHashes =
     existingRecord.configHash && typeof existingRecord.configHash === "object"
       ? (existingRecord.configHash as Record<string, string>)
@@ -111,7 +110,6 @@ export function saveDeploymentProgress(
       ...(existingEntry as any).address,
       [options.network]: address,
     },
-    // Stamped only by a real deploy — a skip is no evidence the live instance matches.
     ...(artifactHash
       ? { artifactHashByNetwork: { ...existingArtifactHashes, [options.network]: artifactHash } }
       : {}),
@@ -129,12 +127,11 @@ export function saveDeploymentProgress(
   checkpointRegistryToS3(registryPath, options.version)
 }
 
-// NOTE: Kind of useless, config service stuff makes this was easier. Just for test.
 /**
  * Move the current claimFpc record for this network into `retired[network]` before a redeploy
- * replaces it. Called from the deploy fn only (never the skip path, which would append on every
- * rerun). Deduped by address, so `--force` with an unchanged config is a no-op; readers must also
- * drop retired entries equal to the live address (crash-after-retire leaves one behind).
+ * replaces it. Called from the deploy output hook only. Deduped by address, so an unchanged
+ * rerun is a no-op; readers must also drop retired entries equal to the live address
+ * (crash-after-retire leaves one behind).
  */
 export function retireClaimFpcGeneration(contractName: string, options: DeployOptions): void {
   const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
@@ -167,75 +164,4 @@ export function retireClaimFpcGeneration(contractName: string, options: DeployOp
   }
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Retired ${contractName} ${address} on ${options.network}`)
-}
-
-/** The config fingerprint recorded at the last deploy, or undefined if the record predates it. */
-export function getSavedConfigHash(
-  contractName: string,
-  options: DeployOptions,
-): string | undefined {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-  try {
-    if (!existsSync(registryPath)) return undefined
-    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName] as
-      | { configHash?: string | Partial<Record<NetworkType, string>> }
-      | undefined
-    return typeof entry?.configHash === "string"
-      ? entry.configHash
-      : entry?.configHash?.[options.network]
-  } catch {
-    return undefined
-  }
-}
-
-export function getSavedArtifactHash(
-  contractName: string,
-  options: DeployOptions,
-): string | undefined {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-
-  try {
-    if (!existsSync(registryPath)) {
-      return undefined
-    }
-
-    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName] as
-      | { artifactHash?: string; artifactHashByNetwork?: Partial<Record<NetworkType, string>> }
-      | undefined
-    // This network's stamp only. A legacy record carries just the flat hash, which belongs to
-    // whichever network deployed last — honoring it can match this network's live instance against
-    // another chain's deployment and SKIP a redeploy the artifact actually needs. Absent reads as
-    // drift, so a legacy record redeploys once and earns its own stamp, which is the safe
-    // direction and completes the migration on its own.
-    return entry?.artifactHashByNetwork?.[options.network] || undefined
-  } catch {
-    return undefined
-  }
-}
-
-export function savedMetadataMatches(
-  contractName: string,
-  options: DeployOptions,
-  metadata: Record<string, unknown>,
-): boolean {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-  try {
-    if (!existsSync(registryPath)) return false
-    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-    const entry = registry[options.version]?.[contractName] as Record<string, unknown> | undefined
-    return Boolean(
-      entry &&
-        Object.entries(metadata).every(([key, value]) => {
-          const savedValue =
-            key === "policyManifest" && entry[key] && typeof entry[key] === "object"
-              ? (entry[key] as Record<string, unknown>)[options.network]
-              : entry[key]
-          return JSON.stringify(savedValue) === JSON.stringify(value)
-        }),
-    )
-  } catch {
-    return false
-  }
 }

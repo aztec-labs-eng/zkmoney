@@ -62,8 +62,8 @@ function receiveTx(overrides: Partial<TokenTransaction["token"]> = {}): TokenTra
     txHash: TX,
     token: {
       address: TOKEN,
-      name: "BOLD",
-      symbol: "BOLD",
+      name: "DAI",
+      symbol: "DAI",
       decimals: 6,
       logo: "",
       amount: 1,
@@ -79,7 +79,7 @@ const requestContent: AztecPaymentRequestContent = {
   requesterTag: "alice",
   amountAtomic: "1000000",
   token: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-  tokenSymbol: "BOLD",
+  tokenSymbol: "DAI",
   decimals: 6,
   networkId: "aztec-sandbox",
 }
@@ -322,7 +322,12 @@ describe("RequestReceiver", () => {
     it("flips the row when the cited tx is verified and satisfies the request", async () => {
       const store = new FakeStore()
       store.rows["req-1"] = outgoingRow()
-      const receiver = new RequestReceiver(store, noopLogger, undefined, txReads({ tx: matchingTx }))
+      const receiver = new RequestReceiver(
+        store,
+        noopLogger,
+        undefined,
+        txReads({ tx: matchingTx }),
+      )
       const result = await receiver.process({ content: fulfilledContent })
       expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
       expect(store.applies[0]).toEqual({ requestId: "req-1", status: "fulfilled", txHash: TX })
@@ -372,7 +377,12 @@ describe("RequestReceiver", () => {
     it("ignores a fulfilled signal aimed at an incoming row", async () => {
       const store = new FakeStore()
       store.rows["req-1"] = outgoingRow({ direction: "incoming" })
-      const receiver = new RequestReceiver(store, noopLogger, undefined, txReads({ tx: matchingTx }))
+      const receiver = new RequestReceiver(
+        store,
+        noopLogger,
+        undefined,
+        txReads({ tx: matchingTx }),
+      )
       const result = await receiver.process({ content: fulfilledContent })
       expect(result).toEqual({ status: "ignored", reason: "not-outgoing" })
     })
@@ -419,7 +429,6 @@ describe("RequestReceiver", () => {
       })
       expect(result).toEqual({ status: "accepted", kind: "request-fulfilled" })
     })
-
   })
 
   describe("fulfillmentSatisfiesRequest", () => {

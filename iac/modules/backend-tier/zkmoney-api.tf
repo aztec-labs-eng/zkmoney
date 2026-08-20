@@ -30,7 +30,7 @@ module "zkmoney_api" {
     AWS_REGION              = var.aws_region
   }
 
-  runtime_secret_arns = [module.secrets["zkmoney-api"].arn_pattern, module.secrets["zkmoney-api"].path_arn]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["zkmoney-api"].arn_pattern, module.secrets["zkmoney-api"].path_arn]
 
   listener_rule = {
     host_headers = [local.zkmoney_api_host]

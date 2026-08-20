@@ -14,7 +14,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
 const deposit = vi.fn()
-/** Raw `balanceOf` result the hook's publicClient mock returns (10 BOLD at 6 decimals). */
+/** Raw `balanceOf` result the hook's publicClient mock returns (10 DAI at 6 decimals). */
 const balanceOf = vi.fn(async () => 10_000_000n)
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
@@ -62,7 +62,7 @@ vi.mock("viem", async (importOriginal) => {
       readContract: async ({ functionName }: { functionName: string }) => {
         if (functionName === "balanceOf") return balanceOf()
         if (functionName === "decimals") return 6
-        if (functionName === "symbol") return "BOLD"
+        if (functionName === "symbol") return "DAI"
         throw new Error(`unexpected ${functionName}`)
       },
     }),
@@ -113,8 +113,9 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
-const { applyIdentityOutcome, getPendingStore, runBootDetection } =
-  await import("../src/features/onboarding/webRegistration")
+const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
+  "../src/features/onboarding/webRegistration"
+)
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -266,7 +267,7 @@ describe("ReceiveScreen — overspend gate", () => {
     network = "testnet"
     l1.account = ACCOUNT
     l1.accounts = [ACCOUNT]
-    // 10 BOLD at 6 decimals.
+    // 10 DAI at 6 decimals.
     balanceOf.mockResolvedValue(10_000_000n)
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
 
@@ -283,7 +284,7 @@ describe("ReceiveScreen — overspend gate", () => {
   it("blocks more than the wallet holds, allows up to it", async () => {
     await type("25")
     expect(cta("Deposit")!.disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds — your wallet holds 10 BOLD")
+    expect(container.textContent).toContain("Not enough funds — your wallet holds 10 DAI")
 
     await type("10")
     expect(cta("Deposit")!.disabled).toBe(false)

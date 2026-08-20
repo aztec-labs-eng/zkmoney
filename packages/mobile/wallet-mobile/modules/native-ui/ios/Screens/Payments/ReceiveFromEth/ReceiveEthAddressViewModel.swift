@@ -10,7 +10,7 @@ class ReceiveEthAddressViewModel: ObservableObject {
     @Published var visible: Bool = false
     /// Full 0x CREATE2 stealth deposit address. Empty while generating.
     @Published var depositAddress: String = ""
-    @Published var tokenSymbol: String = "BOLD"
+    @Published var tokenSymbol: String = "DAI"
     @Published var networkName: String = "Ethereum"
     @Published var isGenerating: Bool = false
     /// Flat deposit fee as a decimal string (e.g. "0.25"). Empty until read.
