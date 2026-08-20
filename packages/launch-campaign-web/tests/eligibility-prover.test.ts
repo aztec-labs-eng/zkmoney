@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
-import type { Hex } from "viem"
+import { hexToBytes, recoverPublicKey, toHex, type Hex } from "viem"
 import { ELIGIBLE_ADDRESS_CATEGORY_ID, SIGN_MESSAGE } from "../lib/eligibility/constants"
 import { EligibilityChecker } from "../lib/eligibility/local-check"
+import { addressToField } from "../lib/eligibility/imt"
 import { buildEligibilityInputs, recoverSignerAddress } from "../lib/eligibility/prover/inputs"
+import { normalizeSignature } from "../lib/eligibility/prover/signature"
 import { eligibilityNullifier } from "../lib/eligibility/prover/nullifier"
 import { eligibilityPublicInputs } from "../lib/eligibility/prover/public-inputs"
 import { proveEligibility } from "../lib/eligibility/prover/prove"
@@ -53,6 +55,30 @@ describe("UltraHonk eligibility proving (sample tree)", () => {
     })
     expect(await verifyEligibilityProof(raw.proof, wrong)).toBe(false)
   }, 300_000)
+
+  it("refuses to prove with a signature over a different digest", async () => {
+    // The forgery shape: a valid signature by the eligible key over some other 32-byte digest
+    // (what any of the address's public on-chain tx signatures looks like). The circuit pins the
+    // campaign message digest, so witness generation must fail.
+    const digest = `0x${"ab".repeat(32)}` as Hex
+    const signature = (await account.sign({ hash: digest })) as Hex
+    const pubKey = hexToBytes(await recoverPublicKey({ hash: digest, signature }))
+    const path = checker.merklePath(account.address, ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER)!
+
+    await expect(
+      proveEligibility({
+        merkle_root: path.root,
+        category: ELIGIBLE_ADDRESS_CATEGORY_ID.ZKMONEY_USER.toString(),
+        address: toHex(addressToField(account.address), { size: 32 }),
+        signature: Array.from(hexToBytes(normalizeSignature(signature))),
+        pub_key_x: Array.from(pubKey.slice(1, 33)),
+        pub_key_y: Array.from(pubKey.slice(33, 65)),
+        message_hash: Array.from(hexToBytes(digest)),
+        merkle_path: path.siblings,
+        merkle_index_bits: path.pathIndices.map((bit) => bit === 1),
+      }),
+    ).rejects.toThrow(/campaign message/)
+  }, 60_000)
 
   it("refuses to build a witness for an ineligible category", async () => {
     // Hardhat #1 is only in the sale list; category 1 has no leaf for it.

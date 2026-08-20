@@ -2,6 +2,12 @@
 // same value as its public output, so the client can compute it up front and the server can use
 // the submitted value directly once the proof verifies. It is derived from the (low-s normalized)
 // wallet signature, so it is deterministic per signature and never reveals the address.
+//
+// Per signature, not per address: ECDSA lets the signer pick the nonce, so a key holder with a
+// custom signer can mint distinct signatures over the campaign message and thus distinct
+// nullifiers. Accepted trade-off: every major wallet signs deterministically (RFC 6979), and the
+// claim only gates early access to zk.money. Determinism here is a UX property (normal wallet
+// users can't double-claim), not a strict security property.
 
 import { keccak256, stringToBytes, toHex, type Hex } from "viem"
 import { poseidon2Hash } from "@zkpassport/poseidon2"

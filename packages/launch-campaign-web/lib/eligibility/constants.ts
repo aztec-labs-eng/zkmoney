@@ -21,9 +21,10 @@ export const TREE_DEPTH = 16
 export const ZERO_LEAF = BigInt(0)
 
 /**
- * The message a wallet signs to prove address ownership. The circuit binds the signature (and the
- * nullifier derived from it) to this exact text via the EIP-191 hash, so changing it invalidates
- * every previously-issued nullifier.
+ * The message a wallet signs to prove address ownership. The EIP-191 digest of this exact text is
+ * baked into the circuit as EXPECTED_MESSAGE_HASH, so changing it means regenerating that
+ * constant, rebuilding the committed artifact (pnpm build:circuit), and invalidating every
+ * previously-issued nullifier.
  */
 export const SIGN_MESSAGE =
   "Verify address ownership for the new zk.money. This does not authorise access to any funds."

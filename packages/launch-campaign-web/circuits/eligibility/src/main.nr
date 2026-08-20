@@ -2,9 +2,10 @@
 //
 // A single Merkle tree commits every eligible (category, address) pair as a leaf
 // H(category, address). One proof covers one (category, address): the circuit verifies a
-// secp256k1 signature, binds it to the address, asserts H(category, address) is in the committed
-// tree, and emits a nullifier H(DOMAIN_SEPARATOR, signature). A user eligible under several
-// categories generates one proof per category.
+// secp256k1 signature over the pinned EIP-191 digest of the campaign message, binds it to the
+// address, asserts H(category, address) is in the committed tree, and emits a nullifier
+// H(DOMAIN_SEPARATOR, signature). A user eligible under several categories generates one proof
+// per category.
 //
 //   Public inputs : merkle_root, category
 //   Public output : nullifier
@@ -27,6 +28,13 @@ global TREE_DEPTH: u32 = 16;
 global DOMAIN_SEPARATOR: Field =
     15933627273728771157097423285708830975907896828959796420780278569037500211443;
 
+// EIP-191 digest of SIGN_MESSAGE (lib/eligibility/constants.ts). Changing the message means
+// regenerating this constant and the committed artifact.
+global EXPECTED_MESSAGE_HASH: [u8; 32] = [
+    253, 167, 164, 191, 152, 41, 134, 48, 250, 46, 228, 130, 9, 207, 184, 172, 61, 96, 202, 56, 73,
+    154, 124, 225, 233, 91, 78, 52, 84, 81, 114, 54,
+];
+
 fn main(
     merkle_root: pub Field,
     category: pub Field,
@@ -38,19 +46,23 @@ fn main(
     merkle_path: [Field; TREE_DEPTH],
     merkle_index_bits: [bool; TREE_DEPTH],
 ) -> pub Field {
-    // 1. The signature must be valid for the supplied public key + message.
+    // 1. The signature must be over the campaign message, not just any digest: without this pin,
+    //    any public signature by the key (every on-chain tx) would prove eligibility.
+    assert(message_hash == EXPECTED_MESSAGE_HASH, "signature is not over the campaign message");
+
+    // 2. The signature must be valid for the supplied public key + message.
     assert(
         verify_signature(pub_key_x, pub_key_y, signature, message_hash),
         "invalid secp256k1 signature",
     );
 
-    // 2. The address must be the one derived from the key that signed.
+    // 3. The address must be the one derived from the key that signed.
     assert(
         address == address_from_pubkey(pub_key_x, pub_key_y),
         "address does not match public key",
     );
 
-    // 3. H(category, address) must be in the committed tree.
+    // 4. H(category, address) must be in the committed tree.
     let leaf = hash_2(category, address);
     let root = compute_merkle_root(leaf, merkle_index_bits, merkle_path);
     assert(root == merkle_root, "address not eligible for category");
@@ -95,6 +107,13 @@ fn compute_merkle_root(
 
 // nullifier = Poseidon2(DOMAIN_SEPARATOR, sig): pack the 64-byte signature into four 16-byte
 // field chunks and hash them with the domain separator.
+//
+// Deriving from the signature makes the nullifier deterministic per signature, not per address:
+// ECDSA lets the signer pick the nonce, so a key holder using a custom signer can mint distinct
+// valid signatures over the same message and thus distinct nullifiers. That is an accepted
+// trade-off for this campaign: every major wallet signs deterministically (RFC 6979), and the
+// claim only gates early access to zk.money. Nullifier determinism here is a UX property (normal
+// wallet users can't double-claim), not a strict security property.
 fn compute_nullifier(signature: [u8; 64]) -> Field {
     let mut chunks: [Field; 4] = [0; 4];
     for c in 0..4 {
@@ -111,10 +130,11 @@ fn compute_nullifier(signature: [u8; 64]) -> Field {
 }
 
 // ---------------------------------------------------------------------------
-// Tests. Vectors are a real secp256k1 signature over the EIP-191 digest of the campaign message
-// (private key 0x1111...1111); T_ADDRESS is the keccak-derived ETH address of that key
-// (0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a). The parity test pins values computed off-chain
-// with @zkpassport/poseidon2; the other trees are built from the circuit's own hashing.
+// Tests. T_SIGNATURE is a real secp256k1 signature over EXPECTED_MESSAGE_HASH and W_SIGNATURE
+// one over W_MSG_HASH (32 bytes of 0xab), both by private key 0x1111...1111; T_ADDRESS is the
+// keccak-derived ETH address of that key (0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a). The
+// parity test pins values computed off-chain with @zkpassport/poseidon2; the other trees are
+// built from the circuit's own hashing.
 // ---------------------------------------------------------------------------
 
 global T_PUBKEY_X: [u8; 32] = [
@@ -126,15 +146,18 @@ global T_PUBKEY_Y: [u8; 32] = [
     44, 74, 190, 43, 7, 240, 251, 219, 178, 241, 193,
 ];
 global T_SIGNATURE: [u8; 64] = [
-    224, 197, 46, 12, 128, 134, 109, 205, 148, 232, 156, 100, 109, 211, 235, 88, 90, 32, 170, 27,
-    20, 239, 143, 241, 224, 137, 221, 177, 82, 43, 231, 243, 15, 251, 101, 28, 122, 197, 148, 230,
-    155, 73, 154, 115, 5, 48, 83, 159, 31, 226, 117, 171, 252, 82, 66, 115, 28, 104, 17, 175, 159,
-    255, 94, 38,
+    205, 181, 73, 249, 194, 225, 217, 224, 41, 105, 193, 194, 24, 26, 63, 186, 62, 153, 24, 186, 83,
+    179, 68, 6, 69, 98, 186, 9, 167, 181, 112, 38, 28, 164, 32, 237, 214, 158, 180, 145, 81, 8, 192,
+    146, 214, 55, 254, 250, 7, 208, 222, 108, 166, 180, 78, 87, 52, 164, 12, 232, 224, 161, 42, 215,
 ];
-global T_MSG_HASH: [u8; 32] = [
-    253, 221, 182, 23, 232, 138, 240, 137, 206, 191, 110, 5, 2, 228, 126, 67, 166, 53, 80, 98, 141,
-    90, 132, 63, 60, 169, 133, 152, 203, 33, 125, 153,
+// A valid signature by the same key over W_MSG_HASH instead of the campaign digest.
+global W_SIGNATURE: [u8; 64] = [
+    91, 132, 120, 219, 122, 202, 92, 230, 28, 176, 90, 150, 174, 26, 130, 246, 61, 60, 246, 142,
+    116, 1, 45, 254, 116, 248, 55, 154, 238, 111, 46, 30, 15, 166, 178, 27, 168, 198, 208, 62, 72,
+    119, 204, 177, 31, 58, 191, 219, 190, 3, 61, 149, 148, 235, 140, 43, 64, 85, 128, 126, 225, 150,
+    75, 29,
 ];
+global W_MSG_HASH: [u8; 32] = [171; 32];
 global T_ADDRESS: Field = 147896056361741740851429730701358742406088556330;
 
 // Empty-subtree hash at each level; the sibling list for a leaf at index 0.
@@ -164,7 +187,7 @@ fn matches_offchain_poseidon2_values() {
     );
     assert(
         compute_nullifier(T_SIGNATURE)
-            == 7218992220862789219445271793808706614448200814979005297118249382973534129242,
+            == 18446540441679897329889196622992952050830878484121347127091100538641101703449,
     );
 }
 
@@ -196,7 +219,7 @@ fn proves_each_category_with_its_own_proof() {
             T_SIGNATURE,
             T_PUBKEY_X,
             T_PUBKEY_Y,
-            T_MSG_HASH,
+            EXPECTED_MESSAGE_HASH,
             path0,
             bits0,
         )
@@ -210,7 +233,7 @@ fn proves_each_category_with_its_own_proof() {
             T_SIGNATURE,
             T_PUBKEY_X,
             T_PUBKEY_Y,
-            T_MSG_HASH,
+            EXPECTED_MESSAGE_HASH,
             path1,
             bits1,
         )
@@ -232,7 +255,28 @@ fn rejects_a_category_the_address_is_not_in() {
         T_SIGNATURE,
         T_PUBKEY_X,
         T_PUBKEY_Y,
-        T_MSG_HASH,
+        EXPECTED_MESSAGE_HASH,
+        z,
+        bits,
+    );
+}
+
+#[test(should_fail_with = "signature is not over the campaign message")]
+fn rejects_a_signature_over_another_digest() {
+    let z = zero_hashes();
+    let bits: [bool; TREE_DEPTH] = [false; TREE_DEPTH];
+    let root = compute_merkle_root(hash_2(1, T_ADDRESS), bits, z);
+
+    // W_SIGNATURE verifies over W_MSG_HASH (this is what any public on-chain tx signature by the
+    // key looks like), but the digest is not the campaign message's.
+    let _ = main(
+        root,
+        1,
+        T_ADDRESS,
+        W_SIGNATURE,
+        T_PUBKEY_X,
+        T_PUBKEY_Y,
+        W_MSG_HASH,
         z,
         bits,
     );
@@ -253,7 +297,7 @@ fn rejects_an_invalid_signature() {
         bad,
         T_PUBKEY_X,
         T_PUBKEY_Y,
-        T_MSG_HASH,
+        EXPECTED_MESSAGE_HASH,
         z,
         bits,
     );
@@ -273,7 +317,7 @@ fn rejects_a_mismatched_address() {
         T_SIGNATURE,
         T_PUBKEY_X,
         T_PUBKEY_Y,
-        T_MSG_HASH,
+        EXPECTED_MESSAGE_HASH,
         z,
         bits,
     );
