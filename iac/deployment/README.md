@@ -56,7 +56,7 @@ shells created by Terraform on staging (`create_secret_parameters = true`), crea
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
 The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/nonprod`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
 
 ## Bring-up
 

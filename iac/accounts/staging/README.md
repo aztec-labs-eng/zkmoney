@@ -1,4 +1,4 @@
-# accounts/nonprod
+# accounts/staging
 
 DNSSEC signing for `staging.zk.money` (`dnssec.tf`) and the staging tier's two CI OIDC roles
 (`oidc.tf`). Account/DNS/IAM governance for the Non-Production account, separate from the service
@@ -33,7 +33,7 @@ From a workstation — this root has no CI job. A change that widens either role
 before the PR that needs it merges, or the `iac/deployment` job fails with `AccessDenied`.
 
 ```sh
-cd iac/accounts/nonprod
+cd iac/accounts/staging
 cp terraform.tfvars.example terraform.tfvars
 # Edit terraform.tfvars
 

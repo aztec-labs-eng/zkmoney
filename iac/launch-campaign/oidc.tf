@@ -14,7 +14,7 @@ locals {
     staging = "repo:${var.github_repo}:ref:refs/heads/next"
   }
   # One provider per URL per account: the dev account gets it created here; the staging account
-  # already carries one (iac/accounts/nonprod), looked up instead.
+  # already carries one (iac/accounts/staging), looked up instead.
   manage_ci_oidc_provider = var.environment == "dev"
 }
 

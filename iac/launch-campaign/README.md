@@ -4,7 +4,7 @@ Per-environment AWS resources for the launch campaign (see `packages/launch-camp
 
 One root, three environments (`dev`, `staging`, `prod`), each in its **own AWS account** with its own state. The account interlock in `main.tf` refuses a mismatched `-var environment` before anything is planned.
 
-For the end-to-end staging sequence (init through Vercel deploy and smoke test), see [RUNBOOK-staging.md](./RUNBOOK-staging.md).
+For the end-to-end staging sequence (init through Vercel deploy and smoke test), see [launch-campaign-staging-deploy-runbook.md](../docs/launch-campaign-staging-deploy-runbook.md).
 
 ## Apply
 
