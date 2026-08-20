@@ -82,8 +82,8 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
   CI-rolled image automatically.
 
-The address registry (S3 + CloudFront) is created here but **populated by the contract deploy**
-(Phase 5), not the backend workflow.
+The address registry (S3 + CloudFront) is created here; its addresses/* objects are frozen
+(released pre-profile builds read them) — services boot from the config profile (Phase 5).
 
 ## Phase 3 — Seed the remaining SSM secrets
 

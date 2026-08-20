@@ -43,8 +43,8 @@ export interface ContractServiceOptions {
   /**
    * Where contract addresses come from.
    * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
-   * address mutators throw. `"local-ledger"` → storage alone, written by the caller
-   * (the deploy scripts, whose local ledger file is the source of truth).
+   * address mutators throw. `"local-ledger"` → storage alone, written by the caller (the deploy
+   * tooling's mode: the run records its own deployments).
    * Independent of the oxide overlay — disable that with `oxideEnvProfile: null`.
    */
   source: "profile" | "local-ledger"

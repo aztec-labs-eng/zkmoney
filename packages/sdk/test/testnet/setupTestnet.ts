@@ -100,7 +100,7 @@ export interface TestnetSetupResult {
   authProvider?: EcdsaK256AlphaAuthProvider
   /** Obsidion sponsorFPC payment method, ready to thread through fee opts. */
   sponsoredFeePaymentMethod: ObsidionFeeJuicePaymentMethod
-  /** Obsidion sponsorFPC contract address, resolved from the address registry. */
+  /** Obsidion sponsorFPC contract address, resolved from the profile document. */
   sponsorFpcAddress: AztecAddress
   /** Obsidion passwordFPC contract address (testnet sponsored-fee path). */
   passwordFpcAddress?: AztecAddress

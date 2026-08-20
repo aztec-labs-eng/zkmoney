@@ -13,8 +13,7 @@ packages/
   sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services + workers
-                       (config-service, account-service,
-                        oidc-jwk-cron) + the deployed-contracts ledger
+                       (config-service, account-service, oidc-jwk-cron)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
@@ -143,6 +142,6 @@ pnpm run:deploy:testnet
 ```
 
 The run always covers the whole contract graph: sponsorFPC, obsidionFPC, passwordFPC,
-oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. Addresses are committed to
-`packages/backend/address-registry/deployed-contracts.json`, the ledger the config profiles are
-built from (point services at `CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).
+oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. The deploy emits its
+manifest-slice envelope, from which the config profiles are built (point services at
+`CONFIG_PROFILE_URL=http://localhost:8083/profiles/<id>.json`).

@@ -164,8 +164,8 @@ manifest) aimed at **testnet**, then `expo run:ios --device`.
 which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
 document whose **mainnet** L2 entries — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`,
 `passwordFPC`, `assertedToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
-served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, generated from a
-`deployed-contracts.json` copy with mainnet := testnet values).
+served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, hand-authored from the staging
+document with mainnet := testnet values).
 
 **Reliably validates:** config-boot → oxide-profile resolution → tag-resolution →
 deposit-**address** generation.

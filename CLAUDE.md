@@ -148,7 +148,6 @@ packages/
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Backend services and sandbox runners
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
-    address-registry/ — The deployed-contracts ledger (deploy output record; profile generator input). No server.
     config-service/   — Host for the @obsidion/config-service leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service

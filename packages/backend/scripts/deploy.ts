@@ -7,7 +7,7 @@
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
- *   --version             Registry slot (default: CONTRACT_SERVICE_VERSION, the slot clients read)
+ *   --version             Version slot (default: CONTRACT_SERVICE_VERSION, the slot clients read)
  *   --nodeUrl             Aztec node URL (default per network)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default per network)
@@ -72,14 +72,15 @@ Usage:
 
 Options:
   -n, --network <network>     Target network: sandbox, testnet, mainnet (default: sandbox)
-  --version <version>         Registry slot (default: CONTRACT_SERVICE_VERSION)
+  --version <version>         Version slot (default: CONTRACT_SERVICE_VERSION)
   --nodeUrl <url>             Aztec node URL (default per network)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default per network)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --dryRun                    Print the resolved deploy params and exit before any
-                              network calls or contract deployments. Use to verify
-                              workflow inputs before a real apply.
+  --dryRun                    Print the resolved deploy params and exit — deploys and
+                              persists nothing. A mainnet dry run still resolves the
+                              factory over S3 + L1 RPC. Use to verify workflow inputs
+                              before a real apply.
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
@@ -88,7 +89,7 @@ Paylink recompilation: pnpm recompile:paylinks
   process.exit(0)
 }
 
-// Omitting --version means "the slot clients read": address-registry serves CONTRACT_SERVICE_VERSION
+// Omitting --version means "the slot clients read": every ContractService stamps CONTRACT_SERVICE_VERSION
 // as latest and every ContractService stamps it locally, so any other value is a deliberate pin.
 if (!values.version) {
   values.version = CONTRACT_SERVICE_VERSION

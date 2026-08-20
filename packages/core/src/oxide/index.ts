@@ -45,10 +45,9 @@ export class OxideManifestValidationError extends Error {}
  * inspects the exact URL the runtime will fetch. A profile forces it; `null`
  * disables; nothing supplied resolves nothing — there is no baked default,
  * the pointer comes from the config profile's version or an explicit
- * selector. Callers that own their own address ledger (the deploy scripts)
- * pass `null` — an overlay there would report addresses absent from the
- * local ledger file and the deploy would skip contracts that aren't
- * on-chain.
+ * selector. Callers that own their own address store (the deploy scripts)
+ * pass `null` — an overlay there would report addresses the run has not
+ * written yet and the deploy would skip contracts that aren't on-chain.
  */
 export function resolveOxideEnvProfile(
   network: Network | undefined,
@@ -116,7 +115,7 @@ export interface ExtractOxideEnvTupleOptions {
    * surface present as well-formed NON-ZERO addresses and a numeric
    * `rollupVersion`. `accountFactory`/`entryPoint`/`ensDomain` are NOT required
    * here — the app hardcodes entryPoint/ensDomain and reads the self-deployed
-   * factory from the address registry. Off for testnet/staging/dev/sandbox,
+   * factory from the profile document. Off for testnet/staging/dev/sandbox,
    * which tolerate the leaner tuple.
    */
   requireProdSchema?: boolean

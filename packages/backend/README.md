@@ -56,7 +56,7 @@ L1_RPC_URL_TESTNET=https://eth-sepolia.g.alchemy.com/v2/<key>   # optional; fall
 
 > **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic
 > for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
-> GitHub Actions OIDC role; never commit a real key to `.env` or `deployed-contracts.json`.
+> GitHub Actions OIDC role; never commit a real key to `.env` or any tracked file.
 
 ## Server Operations
 

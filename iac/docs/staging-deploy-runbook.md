@@ -70,7 +70,7 @@ TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, and the bastion.
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
-> no `DATABASE_URL` yet (5b) and the address registry isn't published until
+> no `DATABASE_URL` yet (5b) and the config profile isn't published until
 > Step 6. Each ECS service has a `deployment_circuit_breaker`, so failed
 > deployments auto-roll-back rather than wedge. You stabilize everything with the
 > re-roll in 5c.
@@ -145,7 +145,7 @@ ZONE=staging.zk.money
 curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
 ```
 
-Once the registry is live, any registry-reading service goes healthy. Re-roll
+Once the profile is live, any profile-reading service goes healthy. Re-roll
 one that is still crashlooping from Step 5a:
 
 ```sh

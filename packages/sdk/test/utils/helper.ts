@@ -89,7 +89,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  // Sandbox tests never have an address-registry backend running, so registry
+  // Sandbox tests have no artifact server running, so remote artifact
   // fetches just emit noisy `ECONNREFUSED` stderr before falling back to local
   // artifacts. Default to local artifacts here (testnet's setup does the same
   // — see test/testnet/setupTestnet.ts:130-131). Honor `USE_LOCAL_ARTIFACT`

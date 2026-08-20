@@ -8,7 +8,7 @@
 
 const L2 = (n: string) => `0x${n.repeat(64).slice(0, 64)}`
 
-/** Ours, from the address registry. Correct on mainnet only. */
+/** Ours, published by the deploy's envelope. Correct on mainnet only. */
 export const PROFILE_ACCOUNT_FACTORY = "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
 
 export function configProfile(
