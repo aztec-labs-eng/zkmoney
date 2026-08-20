@@ -182,12 +182,13 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own gantry spot runner (8 vCPU / 100 GB gp3). No registry cache on prod —
-  # the buildcache fact is NONE, so every image builds its deps and build stages from scratch.
+  # Each image gets its own gantry spot runner — 16 vCPU / 100 GB gp3, sized for prod's cache
+  # situation: while the tier's buildcache fact is NONE, every image builds its deps and build
+  # stages from scratch, so cores are what bound the run.
   build-images:
     name: Build ${{ matrix.service.name }}
     needs: [preflight, contracts]
-    runs-on: gantry-x64-8cpu
+    runs-on: gantry-x64-16cpu
     environment: production
     timeout-minutes: 60
     strategy:
