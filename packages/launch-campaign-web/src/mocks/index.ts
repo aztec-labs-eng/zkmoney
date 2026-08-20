@@ -19,6 +19,10 @@ export interface WaitlistUser {
   /** Payment tag, derived from the handle. */
   tag: string
   avatarUrl: string
+  /** Sign-ups through this user's invite links, per source type (the user row's
+   * invite_count_general / invite_count_share_on_x columns). */
+  inviteCountGeneral: number
+  inviteCountShareOnX: number
 }
 
 /**
@@ -37,24 +41,7 @@ export interface QueueStats {
   joined24h: number
 }
 
-export type RoleLookupResult = { kind: "not-found" } | { kind: "found"; roles: RoleId[] }
-
 export type SignOutcome = "success" | "already-claimed" | "failure"
-
-/** Signature verification result; success carries the verifier-granted roles. */
-export type SignResult =
-  | { outcome: "success"; roles: RoleId[] }
-  | { outcome: "already-claimed" }
-  | { outcome: "failure" }
-
-export interface ReferralStats {
-  /** Referral link shown and copied everywhere it is user-facing. */
-  link: string
-  /** Running count of friends who joined via the link. Never locks the row. */
-  joinedCount: number
-}
-
-export type WalletId = "rainbow" | "metamask" | "coinbase" | "walletconnect"
 
 /** Pre-filled X post draft used by both share-tag entry points. */
 export const SHARE_POST_DRAFT =
@@ -71,12 +58,29 @@ export const SHARE_POST_DRAFT =
 export const DEV_TOOLS_ENABLED =
   import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEV_TOOLS === "true"
 
+/**
+ * Deployment tier, from VITE_CAMPAIGN_ENV in the Vercel project env ("prod" on production,
+ * "staging" on the staging environment, "dev" on preview). `pnpm dev` reports "local"; a built
+ * bundle missing the var counts as "dev" so nothing can accidentally pass for production.
+ */
+export type CampaignEnv = "local" | "dev" | "staging" | "prod"
+
+export const CAMPAIGN_ENV: CampaignEnv = import.meta.env.DEV
+  ? "local"
+  : import.meta.env.VITE_CAMPAIGN_ENV === "prod"
+    ? "prod"
+    : import.meta.env.VITE_CAMPAIGN_ENV === "staging"
+      ? "staging"
+      : "dev"
+
+export const IS_PRODUCTION = CAMPAIGN_ENV === "prod"
+
 export interface DevKnobs {
-  /** Outcome of the next address lookup. "auto" resolves to one role. */
+  /** Outcome of the next address lookup. "auto" runs the real local tree check (src/eligibility). */
   lookup: "auto" | "not-found" | "one-role" | "two-roles"
-  /** Outcome of the next signature attempt. */
+  /** Outcome of the next signature attempt. "success" runs the real sign/prove/submit flow. */
   sign: SignOutcome
-  /** Mock latency in ms for lookups / signing / OAuth. */
+  /** Mock latency in ms for forced lookup / signing outcomes. */
   latencyMs: number
 }
 
@@ -98,7 +102,7 @@ const KEYS = {
   NOTIF_SEEN: "lcw.notifications-seen",
   VERIFIED_ROLES: "lcw.verified-roles",
   TAG_SHARED: "lcw.tag-shared",
-  EMAIL: "lcw.notification-email",
+  LAST_USER: "lcw.last-user",
 }
 
 const params = new URLSearchParams(window.location.search)
@@ -123,8 +127,6 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 // ---------------------------------------------------------------------------
 // Mock API. Every method mirrors a backend call the integration will supply.
 // ---------------------------------------------------------------------------
@@ -137,70 +139,12 @@ export const mockUser: WaitlistUser = {
   handle: "honktheg00se",
   tag: tagForHandle("honktheg00se"),
   avatarUrl: new URL("../assets/avatar-goose.png", import.meta.url).href,
+  inviteCountGeneral: 3,
+  inviteCountShareOnX: 0,
 }
 
 export function referralLink(user: WaitlistUser): string {
   return `invite.zk.money/?${user.handle}`
-}
-
-/** Simulates the native X OAuth round-trip and returns the joined user. */
-export async function joinWithX(): Promise<WaitlistUser> {
-  await delay(devKnobs.latencyMs)
-  return mockUser
-}
-
-/**
- * Address lookup, runs automatically on paste; claim status is NOT knowable here (the nullifier
- * check needs a signature). `flavor` is the role of the flow the lookup was started from, used as
- * the single-role result.
- *
- * Integration constraint (ULT-453): the caller is signed in with X, so the transport must not let
- * the backend link this address to that identity — eligibility discovery needs local data or an
- * unlinkable membership proof, never an authenticated request carrying the raw address.
- */
-export async function lookupRoles(_address: string, flavor: RoleId): Promise<RoleLookupResult> {
-  await delay(devKnobs.latencyMs)
-  switch (devKnobs.lookup) {
-    case "not-found":
-      return { kind: "not-found" }
-    case "two-roles":
-      return { kind: "found", roles: ["past-zk-user", "aztec-sale"] }
-    default:
-      return { kind: "found", roles: [flavor] }
-  }
-}
-
-/**
- * One signature verifies every role the address holds; already-claimed only surfaces here.
- *
- * Integration constraint (ULT-453): the real request carries a signed challenge / unlinkable proof
- * binding wallet ownership, eligible-set membership, and the claim nullifier. Granted roles come
- * from the verified proof outputs, never from client-supplied role IDs or the raw address.
- * `flavor` is mock plumbing standing in for those outputs, like the `lookupRoles` single-role
- * result.
- */
-export async function signToVerify(flavor: RoleId): Promise<SignResult> {
-  await delay(devKnobs.latencyMs * 2)
-  if (devKnobs.sign !== "success") return { outcome: devKnobs.sign }
-  return {
-    outcome: "success",
-    roles: devKnobs.lookup === "two-roles" ? [...ROLE_ORDER] : [flavor],
-  }
-}
-
-/**
- * Mock stand-in: the permission prompt alone cannot deliver web push. The real implementation
- * registers a service worker, creates a PushManager subscription, and uploads it to the backend;
- * "granted" must only be reported after all of that completes.
- */
-export async function enablePushNotifications(): Promise<NotificationPermission> {
-  if (!("Notification" in window)) return "denied"
-  return Notification.requestPermission()
-}
-
-export async function addNotificationEmail(email: string): Promise<void> {
-  await delay(devKnobs.latencyMs)
-  localStorage.setItem(KEYS.EMAIL, email)
 }
 
 // ---------------------------------------------------------------------------
@@ -249,23 +193,6 @@ export function subscribeQueueStats(cb: StatsListener): () => void {
 }
 
 // ---------------------------------------------------------------------------
-// Referrals. The joined count keeps growing; the invite row never completes.
-// ---------------------------------------------------------------------------
-
-let referralJoined = 3
-
-export function getReferralStats(user: WaitlistUser): ReferralStats {
-  return { link: referralLink(user), joinedCount: referralJoined }
-}
-
-export function setReferralJoined(count: number): void {
-  referralJoined = count
-  // Referral counts render alongside queue stats; nudge subscribers so the row updates.
-  stats = { ...stats }
-  statsListeners.forEach((cb) => cb(stats))
-}
-
-// ---------------------------------------------------------------------------
 // Completed-action persistence.
 // ---------------------------------------------------------------------------
 
@@ -305,6 +232,23 @@ export function isNotificationsModalSeen(): boolean {
 
 export function setNotificationsModalSeen(seen: boolean): void {
   localStorage.setItem(KEYS.NOTIF_SEEN, JSON.stringify(seen))
+}
+
+/** Handle of the account the persisted completion state below belongs to. */
+export function getLastUserHandle(): string | null {
+  return readJson<string | null>(KEYS.LAST_USER, null)
+}
+
+export function setLastUserHandle(handle: string): void {
+  localStorage.setItem(KEYS.LAST_USER, JSON.stringify(handle))
+}
+
+/** Wipes everything scoped to one account: verified roles, tag-shared, notifications-seen. A
+ * different X account on the same browser must never inherit these. */
+export function clearCompletionState(): void {
+  for (const key of [KEYS.VERIFIED_ROLES, KEYS.TAG_SHARED, KEYS.NOTIF_SEEN, KEYS.LAST_USER]) {
+    localStorage.removeItem(key)
+  }
 }
 
 export function resetAllPersistence(): void {

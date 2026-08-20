@@ -7,7 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import { fetchSessionUser } from "../auth"
+import { fetchClaimedRoles } from "../eligibility"
+import { prefetchInviteLinks } from "../invites"
 import {
+  clearCompletionState,
+  DEV_TOOLS_ENABLED,
+  getLastUserHandle,
   getVerifiedRoles,
   initialScreenParam,
   isJoined,
@@ -15,6 +21,7 @@ import {
   isTagShared,
   mockUser,
   setJoined,
+  setLastUserHandle,
   setNotificationsModalSeen,
   setTagShared,
   setVerifiedRoles,
@@ -37,6 +44,11 @@ interface AppState {
   flow: Flow
   /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
   notificationsAutoOpened: boolean
+  /** True while the return leg from X OAuth (/?joined=1) waits for get-session. */
+  completingSignIn: boolean
+  /** True while a restored session waits for get-session; the shell shows the boot splash
+   * instead of user-bearing screens, so placeholder identity is never painted. */
+  booting: boolean
   /** Admission state; comes from the backend at integration, driven by the dev window until then. */
   queueStatus: QueueStatus
   /** Dev-tools-only window toggled by clicking the header avatar. */
@@ -53,6 +65,8 @@ interface AppState {
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
   devSetHandle: (handle: string) => void
+  /** Dev-tools-only: overrides the joined user's invite sign-up tallies. */
+  devSetInviteCounts: (general: number, shareOnX: number) => void
 }
 
 const AppContext = createContext<AppState | null>(null)
@@ -68,8 +82,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // resumes at Queue Actions; the one-time verified screen is not repeated.
   const initialScreen = devScreen ?? (isJoined() ? "queue" : "landing")
   const [screen, setScreen] = useState<Screen>(initialScreen)
-  const [user, setUser] = useState<WaitlistUser | null>(
-    initialScreen === "landing" ? null : mockUser,
+  // Only dev screen jumps start on the placeholder identity; a real restored session starts
+  // empty behind the boot splash and paints nothing until get-session answers.
+  const [user, setUser] = useState<WaitlistUser | null>(devScreen ? mockUser : null)
+  const [booting, setBooting] = useState(() => !devScreen && initialScreen !== "landing")
+  const [completingSignIn, setCompletingSignIn] = useState(
+    () => !devScreen && !isJoined() && new URLSearchParams(window.location.search).has("joined"),
   )
   const [verifiedRoles, setVerified] = useState<RoleId[]>(getVerifiedRoles)
   const [tagShared, setShared] = useState<boolean>(isTagShared)
@@ -107,6 +125,73 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Reconcile with the backend session. The localStorage flag renders the
+  // right screen instantly; the session then either completes a fresh X
+  // OAuth return (join -> one-time verified screen), swaps the placeholder
+  // identity for the signed-in one, or, when the server session is gone,
+  // sends a stale joined client back to the landing page. Backend
+  // unreachable (front-end-only dev) keeps the localStorage behavior; dev
+  // screen jumps skip the check entirely.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("joined")) {
+      const url = new URL(window.location.href)
+      url.searchParams.delete("joined")
+      window.history.replaceState(null, "", url)
+    }
+    if (devScreen) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const sessionUser = await fetchSessionUser()
+        if (cancelled) return
+        if (sessionUser) {
+          // Completion state persisted by a DIFFERENT account on this browser must not leak into
+          // this one (eligibility badges would expose the prior account's status and hide the CTA).
+          if (getLastUserHandle() !== sessionUser.handle) {
+            clearCompletionState()
+            setVerified([])
+            setShared(false)
+          }
+          setLastUserHandle(sessionUser.handle)
+          if (isJoined()) setUser(sessionUser)
+          else join(sessionUser)
+          // Warm the invite-link cache so share buttons have the real link on first click.
+          void prefetchInviteLinks()
+          // Server-recorded eligibility claims are the durable verified state; REPLACE the local
+          // roles with them (an empty answer is an answer), keeping local only when the request
+          // itself failed.
+          void fetchClaimedRoles()
+            .then((roles) => {
+              if (!cancelled) replaceRoles(roles)
+            })
+            .catch(() => {})
+        } else if (isJoined()) {
+          setJoined(false)
+          clearCompletionState()
+          setUser(null)
+          setScreen("landing")
+        }
+      } catch {
+        // Backend unreachable. Front-end-only dev keeps the localStorage-driven flow on the
+        // placeholder identity; production has no real data to show a joined user, so it lands
+        // on the landing page (the joined flag survives for the next successful load).
+        if (!cancelled) {
+          if (DEV_TOOLS_ENABLED) setUser((prev) => prev ?? (isJoined() ? mockUser : null))
+          else if (isJoined()) setScreen("landing")
+        }
+      } finally {
+        if (!cancelled) {
+          setCompletingSignIn(false)
+          setBooting(false)
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const openFlow = useCallback((next: Flow) => {
     setNotificationsAutoOpened(false)
     setFlow(next)
@@ -122,6 +207,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  // Server truth on sign-in: replaces (never merges into) whatever localStorage held.
+  const replaceRoles = useCallback((roles: RoleId[]) => {
+    setVerified(roles)
+    setVerifiedRoles(roles)
+  }, [])
+
   const markTagShared = useCallback(() => {
     setShared(true)
     setTagShared(true)
@@ -133,6 +224,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUser((prev) => (prev ? { ...prev, handle, tag: tagForHandle(handle) } : prev))
   }, [])
 
+  const devSetInviteCounts = useCallback((general: number, shareOnX: number) => {
+    setUser((prev) =>
+      prev ? { ...prev, inviteCountGeneral: general, inviteCountShareOnX: shareOnX } : prev,
+    )
+  }, [])
+
   const value = useMemo<AppState>(
     () => ({
       screen,
@@ -141,6 +238,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      completingSignIn,
+      booting,
       queueStatus,
       devWindowOpen,
       setScreen,
@@ -153,6 +252,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setQueueStatus,
       toggleDevWindow,
       devSetHandle,
+      devSetInviteCounts,
     }),
     [
       screen,
@@ -161,6 +261,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tagShared,
       flow,
       notificationsAutoOpened,
+      completingSignIn,
+      booting,
       queueStatus,
       devWindowOpen,
       join,
@@ -171,6 +273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markTagShared,
       toggleDevWindow,
       devSetHandle,
+      devSetInviteCounts,
     ],
   )
 

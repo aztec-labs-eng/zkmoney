@@ -53,6 +53,7 @@ export function UserHeader({ user }: { user: WaitlistUser }) {
           className="lcw-avatar"
           src={user.avatarUrl}
           alt=""
+          draggable={false}
           onClick={DEV_TOOLS_ENABLED ? toggleDevWindow : undefined}
           style={DEV_TOOLS_ENABLED ? { cursor: "pointer" } : undefined}
         />

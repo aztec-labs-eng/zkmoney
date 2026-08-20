@@ -5,6 +5,10 @@ import { GradientButton, GlassPill, XGlyph } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
 import { Modal } from "../components/Modal"
 import { ShareCard } from "../components/ShareCard"
+import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
+import { useInviteUrl, useOgCardUrl } from "../invites"
+import { IS_PRODUCTION } from "../mocks"
+import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
 
@@ -15,10 +19,14 @@ import { useApp } from "../state/app"
 export function ShareTagFlow() {
   const { user, closeFlow, markTagShared } = useApp()
   const [step, setStep] = useState<"entry" | "success">("entry")
+  const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
+  const ogCard = useOgCardUrl()
   if (!user) return null
 
   const onShare = () => {
-    openXCompose(user)
+    if (!ready) return
+    openXCompose(shareUrl)
+    postRewardAction("share-tag-on-x")
     markTagShared()
     setStep("success")
   }
@@ -32,7 +40,7 @@ export function ShareTagFlow() {
           <p className="lcw-result__caption">▲ Moved up the queue!</p>
           <img className="lcw-result__badge" src={badgeSuccess} alt="" />
           <h2>You&rsquo;re getting closer to access!</h2>
-          <p>Every friend who joins using your link moves you up one spot.</p>
+          <p>Every friend who joins using your link moves you up the queue.</p>
           <GlassPill onClick={closeFlow}>
             Back to dashboard
             <span aria-hidden> →</span>
@@ -50,8 +58,13 @@ export function ShareTagFlow() {
         <p className="lcw-share__subtext">
           Show your support for private payments by sharing your @tag.
         </p>
-        <ShareCard user={user} />
-        <GradientButton className="lcw-share__cta" onClick={onShare}>
+        <ShareCard user={user} ogImageUrl={ogCard.url} ogImagePending={ogCard.pending} />
+        {/* Sharing outside production would post links to a gated environment. */}
+        <GradientButton
+          className="lcw-share__cta"
+          onClick={onShare}
+          disabled={!ready || !IS_PRODUCTION}
+        >
           Share on <XGlyph />
         </GradientButton>
         <p className="lcw-helper">
