@@ -3673,10 +3673,12 @@ either way). A shared per-tier ECR repo completes the tier. Each service is buil
 compile and image builds run on gantry self-hosted ephemeral spot runners (`gantry-aztec-8cpu` with the Aztec
 toolchain and Foundry baked into the AMI, `gantry-x64-8cpu` per image — 8 vCPU / 100 GB gp3, so the hosted runners'
 ~14 GB root-filesystem constraint and its disk-juggling steps don't apply; install steps keep hosted fallbacks, and
-the cache export uses zstd). The prod workflow still builds on `ubuntu-latest` and relocates the Docker data-root to
-`/mnt` before creating the buildx builder: a service image carries three copies of the workspace `node_modules`, and
-buildkit's cache under `/var/lib/docker` overruns the runner's ~14 GB root filesystem partway through the second
-image.
+the cache export uses zstd). The prod deploy (`deploy-new-version.yml`) runs its single all-layer job on
+`gantry-x64-16cpu`: it compiles contracts and the web bundle before the three image builds, and a service image
+carries three copies of the workspace `node_modules` — buildkit's cache alone overruns a hosted runner's ~14 GB root
+filesystem partway through the second image. Both tiers own a mutable buildx cache repository
+(`create_buildcache_repo` in `iac/deployment/environment.tf`); a tier without one would publish the `NONE`
+buildcache fact and `backend-build.sh` would build from scratch.
 The `web-wallet` module (`iac/modules/backend-tier/modules/web-wallet`, behind `enable_web_wallet`) hosts the built web wallet: private S3 behind CloudFront, a viewer-request CloudFront Function doing HTTP basic auth (credential in a KeyValueStore, written out-of-band — never in tfstate) plus the SPA rewrite for extension-less non-`/assets/` paths only (a missing asset must 404 — `index.html` served as `sqlite3.wasm` hangs the PXE boot), COOP/COEP + security headers via a response-headers policy (deliberately no CSP), and a generic `/svc/*` proxy Lambda whose SSM route table (`web-wallet/PROXY_ROUTES`) fronts Predicate (key injected server-side) and zkmoney-api same-origin. The alias (`wallet.<zone>`) is the passkey RP ID — permanent once users onboard. Bring-up + publish procedure: `docs/deploy-runbook.md` Part 3.
 Live services: `oidc-jwk-cron` (scheduled worker, no HTTP surface), `paylink` (DynamoDB + two Lambdas + API
 Gateway), `address-registry` (S3 + CloudFront), `config-service` (S3 + CloudFront, `iac/modules/backend-tier/modules/config-service` — profile documents, publish grant on the deploy role in `accounts/staging/oidc.tf`), `account-service` (§3.5), and `zkmoney-api` (§3.5). `ens-gateway`,
