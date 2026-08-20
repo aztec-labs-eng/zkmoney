@@ -478,7 +478,7 @@ export class TxLifecycleService {
        * write a row with the wrong flavor that the read-time projection
        * cannot recover (the heuristic only fires when `flavor` is missing).
        */
-      flavor?: "direct" | "email" | "zk"
+      flavor?: "direct" | "email" | "zk" | "split"
     } = {},
   ): void {
     const {
@@ -832,7 +832,7 @@ export class TxLifecycleService {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email" | "zk"
+      flavor: "direct" | "email" | "zk" | "split"
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string

@@ -34,6 +34,12 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ VITE_NETWORK: "stagenet" })).toThrow(/Unknown VITE_NETWORK/)
   })
 
+  it("gates split links behind VITE_ENABLE_SPLIT_LINKS, default off", () => {
+    expect(loadConfig({}).splitLinksEnabled).toBe(false)
+    expect(loadConfig({ VITE_ENABLE_SPLIT_LINKS: "false" }).splitLinksEnabled).toBe(false)
+    expect(loadConfig({ VITE_ENABLE_SPLIT_LINKS: "true" }).splitLinksEnabled).toBe(true)
+  })
+
   describe("enclaveUrl", () => {
     it("dials the manifest's enclaveUrl off sandbox, and proxies on sandbox", () => {
       // Empty = "use the manifest's own enclaveUrl" — the URL attestation binds to portal/pcr0.

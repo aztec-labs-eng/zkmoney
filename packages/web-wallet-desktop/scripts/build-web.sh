@@ -65,7 +65,7 @@ fi
 BAKE_KEYS=("${REQUIRED_KEYS[@]}" VITE_APP_VERSION)
 # Optional keys, baked only when set — mirrors deploy-web-wallet.yml's optional block.
 for optional in VITE_ACCOUNT_SERVICE_URL VITE_ZKMONEY_API_URL VITE_GOOGLE_CLIENT_ID \
-                VITE_NODE_API_KEY; do
+                VITE_NODE_API_KEY VITE_ENABLE_SPLIT_LINKS; do
   [[ -n "${!optional:-}" ]] && BAKE_KEYS+=("$optional")
 done
 : > "$WALLET_DIR/.env.production"

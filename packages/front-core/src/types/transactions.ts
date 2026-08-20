@@ -106,10 +106,11 @@ export type PaylinkTransaction = BaseTransaction & {
   emailPaymentAction: PaylinkAction
   /**
    * Discriminates direct paylinks (no recipient validation) from email
-   * paylinks (email-bound). Required on new writes; legacy rows missing this
-   * field get a recipient-shape heuristic projection at read time.
+   * paylinks (email-bound) and split links (shared pot). Required on new
+   * writes; legacy rows missing this field get a recipient-shape heuristic
+   * projection at read time.
    */
-  flavor: "direct" | "email" | "zk"
+  flavor: "direct" | "email" | "zk" | "split"
   from?: string
   to?: string
   payToEmailSecret?: string

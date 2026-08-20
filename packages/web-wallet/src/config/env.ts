@@ -52,6 +52,12 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
+   * Split links (shared-pot paylinks), default off. Gates the create-flow entry and the
+   * /link split view; the codec always decodes split fragments, so a flag-off build shows
+   * "not enabled in this build" instead of a decode error.
+   */
+  splitLinksEnabled: boolean
+  /**
    * XMTP network. Matches mobile's mapping — `XmtpClientManager.getInstance` defaults every build
    * to `"dev"` — so web and mobile land on the same messaging network for the same account.
    * `VITE_XMTP_ENV` overrides.
@@ -300,6 +306,7 @@ export function loadConfig(
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",
+    splitLinksEnabled: env.VITE_ENABLE_SPLIT_LINKS === "true",
     xmtpEnv: resolveXmtpEnv(env, network),
     googleClientId: env.VITE_GOOGLE_CLIENT_ID || undefined,
     predicate: resolvePredicateConfig(env, network),

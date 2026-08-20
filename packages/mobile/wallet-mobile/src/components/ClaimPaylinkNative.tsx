@@ -470,6 +470,10 @@ export function ClaimPaylinkNative({
 
       try {
         const params = await PaylinkService.parsePaylinkUrl(url)
+        // Split links (shared pot) have no mobile claim flow — web wallet only.
+        if (params.paylinkType === "paylinkSplit") {
+          throw new Error("This is a split link — open it in the zk.money web wallet")
+        }
         parsedParamsRef.current = params
         setParsedAmount(formatAmount(params.amount))
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)

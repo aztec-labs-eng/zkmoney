@@ -79,6 +79,13 @@ interface PendingDeposit {
   messageSecret: string
 }
 
+/** Fragment paylinkType → UI flavor. Split has its own screen and never rides the claim path. */
+export function flavorOf(paylinkType: string): LinkFlavor {
+  if (paylinkType === DEFAULT_CONTRACTS.paylinkEmail) return "email"
+  if (paylinkType === DEFAULT_CONTRACTS.paylinkSplit) return "split"
+  return "direct"
+}
+
 function service(deps: SponsoredPaylinkDeps): PaylinkService {
   return new PaylinkService(
     deps.wallet,
@@ -265,8 +272,7 @@ export async function markCreateRowRefunded(
 export async function creatorRowFor(fragment: string): Promise<PaylinkTransaction | null> {
   try {
     const params = decodePaylinkInline(fragment)
-    const flavor: LinkFlavor =
-      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+    const flavor: LinkFlavor = flavorOf(params.paylinkType)
     const rows = await TransactionStorage.get(webStorage).getTransactions()
     const row = rows.find(createRowMatcher(params.secret.toString(), flavor)) as
       | PaylinkTransaction
@@ -412,6 +418,9 @@ export async function claimSponsoredLink(
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
+  if (params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit) {
+    throw new Error("split links are not claimable — use the split link view")
+  }
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
     throw new Error("This link is locked to an email — sign in first to prove ownership")
@@ -577,7 +586,7 @@ export function decodeLink(fragment: string): PaymentLink {
     fragment,
     params.amount,
     tokenDecimalsForNetwork(getConfig().network),
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+    flavorOf(params.paylinkType),
     params.email,
     params.txHash,
   )

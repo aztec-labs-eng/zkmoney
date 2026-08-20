@@ -736,7 +736,7 @@ export class TransactionStorage {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email" | "zk"
+      flavor: "direct" | "email" | "zk" | "split"
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string
@@ -979,7 +979,7 @@ export class TransactionStorage {
     queueId: string,
     txHash: string,
     paylinkAction: PaylinkAction,
-    flavor: "direct" | "email" | "zk",
+    flavor: "direct" | "email" | "zk" | "split",
     token?: TokenInTxService | null,
     recipient?: string,
     payToEmailSecret?: string,

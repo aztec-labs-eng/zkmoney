@@ -35,6 +35,7 @@ import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/g
 import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
+import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { DepositScreen } from "./features/deposit/DepositScreen"
@@ -303,6 +304,7 @@ export function App() {
                               <Route path="activity" element={<ActivityScreen />} />
                               <Route path="settings" element={<SettingsScreen />} />
                               <Route path="links/new" element={<NewLinkScreen />} />
+                              <Route path="links/new-split" element={<NewSplitLinkScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />
                               <Route path="deposit" element={<DepositScreen />} />
                               <Route path="receive" element={<ReceiveScreen />} />

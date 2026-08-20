@@ -11,6 +11,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
+import { getConfig } from "../../config/env"
 import { SendScreen } from "../contacts/SendScreen"
 import { PayWorking } from "../contacts/PayWorking"
 import type { PayStage } from "../contacts/contactPay"
@@ -188,6 +189,22 @@ export function NewLinkScreen() {
                     isDisabled={!canNext}
                     onClick={() => setPhase("options")}
                   />
+                  {getConfig().splitLinksEnabled && (
+                    <button
+                      type="button"
+                      className="zkm-btn-reset"
+                      style={{
+                        display: "block",
+                        margin: "16px auto 0",
+                        color: "var(--text-secondary)",
+                        fontSize: 13,
+                        fontWeight: 500,
+                      }}
+                      onClick={() => navigate("/links/new-split")}
+                    >
+                      Split a pot with friends instead →
+                    </button>
+                  )}
                 </div>
               )}
 
