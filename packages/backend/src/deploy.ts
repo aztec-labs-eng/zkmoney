@@ -140,10 +140,10 @@ const FPC_MIN_BALANCE = process.env.FPC_MIN_BALANCE
 
 // ClaimFPC float off sandbox: skim refuels are the funding path past bootstrap, so testnet+ gets a
 // deliberately small float — it drains within hours of real use, which is what exercises the refuel
-// race on staging. The threshold sits under the float so re-runs skip instead of stacking 20 FJ
+// race on staging. The threshold sits under the float so re-runs skip instead of stacking 100 FJ
 // each run. Sandbox keeps the fat defaults — its e2e suites spend from the deployed FPC and have no
 // skim pool to refuel from.
-const CLAIM_FPC_FEE_JUICE_AMOUNT = 20n * 10n ** 18n
+const CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
 const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
