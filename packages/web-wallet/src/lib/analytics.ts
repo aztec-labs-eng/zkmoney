@@ -21,9 +21,30 @@ export type AnalyticsEvent =
   | "action_failed"
   // A Predicate verdict blocked a flow (`flow` prop only — never the address).
   | "screening_blocked"
-  // Contact-send funnel (ULT-497): one event per settled transfer, confirm-to-mine duration plus
-  // the amount range. The per-phase breakdown (sim/enclave/witgen/proving) rides tx_timing.
+  // Contact-send funnel (ULT-497/ULT-734): per-step drop-off (contact → amount → send) plus one
+  // event per settled transfer with confirm-to-mine duration and the amount range. The per-phase
+  // breakdown (sim/enclave/witgen/proving) rides tx_timing.
+  | "send_contact_selected"
+  | "send_amount_confirmed"
   | "send_submitted"
+  // ── Paylink-create funnel (ULT-734) ── Per-step drop-off: screen → amount confirmed → create
+  // clicked. Success rides the /paylink-events `created` stage; the gap between submitted and
+  // created is the failure rate.
+  | "paylink_create_opened"
+  | "paylink_create_amount_confirmed"
+  | "paylink_create_submitted"
+  // ── Pay-a-request funnel (ULT-734) ── `source` prop separates contact requests (XMTP row) from
+  // request links. Amount ranges only; an any-amount link reports "any".
+  | "request_created"
+  | "request_opened"
+  | "request_paid"
+  | "request_declined"
+  // ── Proving outcomes (ULT-734) ── `proving_cancelled` = the user navigated away in-app while a
+  // prove ran; `proving_abandoned` = the tab/page went away mid-prove; `retry_clicked` = a flow
+  // re-submitted after a failed attempt. All carry the `flow` prop only.
+  | "proving_cancelled"
+  | "proving_abandoned"
+  | "retry_clicked"
   // ── Withdraw funnel (ULT-503) ── The screen emits the first three; the last two ride the
   // persisted record's own timestamps via the phase reporter in `withdrawFunnel.ts`, so an L1
   // wait that outlives the tab still reports on the next mount. `l1_wait_ms` is the headline.
@@ -83,14 +104,39 @@ export const ANALYTICS_CONSENT_COPY =
 export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
-/** Anonymous per-tab session id — survives a reload mid-onboarding, dies with the tab. */
+/**
+ * Anonymous per-device analytics id. Persistent (localStorage) so cross-session funnels and
+ * retention are computable; the key and the `session_id` wire field are unchanged, so the server
+ * schema and views are untouched. Random UUID — never derived from account material.
+ */
 export function sessionId(): string {
-  let id = sessionStorage.getItem("zkm_sid")
+  let id = localStorage.getItem("zkm_sid")
   if (!id) {
     id = crypto.randomUUID()
-    sessionStorage.setItem("zkm_sid", id)
+    localStorage.setItem("zkm_sid", id)
   }
   return id
+}
+
+/**
+ * Separate persistent id for error reports, so a report can never join the analytics history.
+ * Reports bypass the analytics consent gate and may quote raw tags or addresses in free text —
+ * under the analytics id, one report would de-anonymize the device's entire event stream. Reports
+ * still correlate with each other (debugging needs that), just never with `/events` rows.
+ */
+export function reportId(): string {
+  let id = localStorage.getItem("zkm_rid")
+  if (!id) {
+    id = crypto.randomUUID()
+    localStorage.setItem("zkm_rid", id)
+  }
+  return id
+}
+
+/** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
+export function viewportBucket(): "sm" | "md" | "lg" {
+  const w = window.innerWidth
+  return w <= 640 ? "sm" : w <= 1080 ? "md" : "lg"
 }
 
 /** Fire-and-forget POST; keepalive survives page unload. Analytics must never break the app. */
@@ -118,7 +164,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
     session_id: sessionId(),
     platform: "web",
     app_version: appVersion,
-    props,
+    props: { viewport: viewportBucket(), ...props },
   })
 }
 
@@ -137,6 +183,12 @@ export function amountBucket(amount: bigint, decimals: number): string {
   const scale = 10n ** BigInt(decimals)
   for (const [threshold, label] of AMOUNT_BUCKETS) if (amount < threshold * scale) return label
   return ">=1k"
+}
+
+/** Bucket for a display-unit USD amount; 0 means an any-amount request link. */
+export function requestAmountBucket(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "any"
+  return amountBucket(BigInt(Math.floor(amount)), 0)
 }
 
 const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
