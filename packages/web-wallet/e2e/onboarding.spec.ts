@@ -19,6 +19,17 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   // The nav shows the claimed handle from the persisted identity.
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 
+  // Deposit-picker coda: the Add-funds screen renders its Token/Network rows off the live
+  // manifest — the symbol is the manifest token's on-chain `symbol()` read. Off mainnet the pool
+  // accepts only that token, so the picker is a single static row (USDC/USDT are mainnet-only).
+  // In-app navigation, not goto: a reload locks the session behind the passkey gate.
+  await page.getByRole("button", { name: "Add funds" }).click()
+  await expect(page.getByText("Token", { exact: true })).toBeVisible()
+  await expect(page.getByText("DAI", { exact: true })).toBeVisible()
+  await expect(page.getByText("(ERC20)")).toBeVisible()
+  await page.getByRole("button", { name: "Home" }).click()
+  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 60_000 })
+
   // Recovery coda: a browser-data wipe kills the local records but the passkey
   // survives in the authenticator. /enter is passkey-first — the assertion
   // re-derives the MSK (fresh-browser path: pubkey recovered from two
