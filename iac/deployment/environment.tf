@@ -105,8 +105,10 @@ module "backend_tier" {
   # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
   domain_owner_key_mode = "kms"
 
-  zkmoney_api_image_tag            = var.zkmoney_api_image_tag
-  zkmoney_api_track_deployed_image = var.zkmoney_api_track_deployed_image
+  zkmoney_api_image_tag = var.zkmoney_api_image_tag
+  # prod: brand-new family — the track data source errors before the first backend roll registers
+  # it, and the pinned bootstrap tag is never pushed, so the service sits failed until that roll.
+  zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, var.environment == "prod" ? false : true)
 
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
