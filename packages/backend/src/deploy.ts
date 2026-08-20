@@ -96,7 +96,11 @@ import {
   writeManifestEnvelope,
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
-import { DEFAULT_REGISTRY_PATH, saveDeploymentProgress } from "./registryRecord.js"
+import {
+  DEFAULT_REGISTRY_PATH,
+  saveDeploymentProgress,
+  saveL1AccountFactory,
+} from "./registryRecord.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -739,4 +743,15 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
+
+  // Stamped only after the full graph (ClaimFPC config-match included) succeeds: the ledger's S3
+  // checkpoint is client-visible immediately, so stamping earlier would point clients at a factory
+  // the live ClaimFPC and account-service may not carry if the run fails partway.
+  if (network === Network.MAINNET) {
+    saveL1AccountFactory(accountFactory as string, {
+      network,
+      version,
+      registryPath: env.registryPath,
+    })
+  }
 }

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { saveDeploymentProgress } from "../src/registryRecord.js"
+import { saveDeploymentProgress, saveL1AccountFactory } from "../src/registryRecord.js"
 
 const VERSION = "9.9.9"
 const NAME = "claimFpc"
@@ -83,5 +83,42 @@ describe("registry record", () => {
       [Network.SANDBOX]: MANIFEST_A,
       [Network.TESTNET]: MANIFEST_B,
     })
+  })
+
+  it("stamps the L1 factory into both slots ContractService reads, preserving neighbours", () => {
+    const FACTORY = "0x" + "77".repeat(20)
+    writeFileSync(
+      registryPath,
+      JSON.stringify({
+        [VERSION]: {
+          [NAME]: { address: { mainnet: ADDR(1) } },
+          l1Addresses: { mainnet: { token: "0xt", portal: "0xp", factory: "0xold" } },
+        },
+        l1Addresses: {
+          mainnet: { token: "0xt", portal: "0xp", factory: "0xold" },
+          testnet: { factory: "0xtestnet" },
+        },
+      }),
+    )
+    saveL1AccountFactory(FACTORY, opts(Network.MAINNET))
+
+    const registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    // Versioned slot (read first) and legacy top-level both move; nothing beside them does.
+    expect(registry[VERSION].l1Addresses.mainnet).toEqual({
+      token: "0xt",
+      portal: "0xp",
+      factory: FACTORY,
+    })
+    expect(registry.l1Addresses.mainnet).toEqual({ token: "0xt", portal: "0xp", factory: FACTORY })
+    expect(registry.l1Addresses.testnet).toEqual({ factory: "0xtestnet" })
+    expect(registry[VERSION][NAME]).toEqual({ address: { mainnet: ADDR(1) } })
+  })
+
+  it("creates the l1Addresses blocks when the ledger has none", () => {
+    const FACTORY = "0x" + "77".repeat(20)
+    saveL1AccountFactory(FACTORY, opts(Network.MAINNET))
+    const registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    expect(registry[VERSION].l1Addresses.mainnet.factory).toBe(FACTORY)
+    expect(registry.l1Addresses.mainnet.factory).toBe(FACTORY)
   })
 })
