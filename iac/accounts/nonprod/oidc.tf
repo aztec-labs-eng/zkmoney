@@ -218,6 +218,21 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:scheduler:${var.aws_region}:${data.aws_caller_identity.current.account_id}:schedule/default/${local.name_prefix}-oidc-jwk-cron"]
   }
 
+  # The account-service domain-owner signing key (kms-signing-key module). Key ids are
+  # AWS-generated uuids, so key/* is as tight as the scoping gets.
+  statement {
+    sid       = "KmsRead"
+    actions   = ["kms:DescribeKey", "kms:GetKeyPolicy", "kms:GetKeyRotationStatus", "kms:ListResourceTags"]
+    resources = ["arn:aws:kms:${var.aws_region}:${data.aws_caller_identity.current.account_id}:key/*"]
+  }
+
+  # The alias refresh lists aliases; kms:ListAliases has no resource-level permission support.
+  statement {
+    sid       = "KmsListAliases"
+    actions   = ["kms:ListAliases"]
+    resources = ["*"]
+  }
+
   # Every role the tier's modules create follows ${name_prefix}-*; instance-profile/ is the
   # bastion's distinct ARN path under the same name. No PassRole: plan launches nothing.
   statement {
