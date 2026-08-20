@@ -309,6 +309,7 @@ function parseDeploymentEntry(
     resolverGatewayUrl: optionalString(shared.resolverGatewayUrl ?? current.resolverGatewayUrl),
     pool: optionalString(current.pool),
     subsidyManager: optionalString(current.depositSubsidyManager ?? current.subsidyManager),
+    withdrawalSubsidyManager: optionalString(current.withdrawalSubsidyManager),
     l2SipaBroadcaster: optionalString(current.l2SipaBroadcaster),
     frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
     frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),

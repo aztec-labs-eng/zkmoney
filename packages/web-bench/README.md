@@ -41,10 +41,8 @@ aztec start --local-network
 
 # Terminal 2 — deploy sandbox contracts (first run, or after a sandbox restart)
 cd packages/backend
-pnpm run:deploy -n sandbox --version 0.9.0 --deployTokens --force
-#                                            ^^^^^^^^^^^^^  ^^^^^^^
-#   Bridge + USDC deployment              --force works around stale address
-#   (mandatory the first time)            detection gaps in the deploy script
+pnpm oxide:sandbox:deploy    # oxide-owned token/portal stack (the token comes from here)
+pnpm run:deploy -n sandbox   # Obsidion contract graph (idempotent; deploys to the slot clients read)
 
 # Terminal 3 — address registry (default port 8082; matches the hardcoded URL)
 cd packages/backend/address-registry
@@ -57,9 +55,9 @@ pnpm dev
 
 Open the printed URL (default `http://localhost:5173/`).
 
-`--deployL1` is only needed once per machine to deploy the L1 bridge / mock USDC / portal.
-After that, `--deployTokens --force` is enough to restore L2 state after every sandbox
-restart.
+The L1 bridge / token / portal stack is oxide-owned and comes from `pnpm oxide:sandbox:deploy`;
+`pnpm run:deploy -n sandbox` restores the Obsidion L2 state after every sandbox restart
+(idempotent — the on-chain inventory decides what redeploys, no force flag needed).
 
 ## The four buttons
 
@@ -105,7 +103,7 @@ typeof SharedArrayBuffer       // "function"
 ## Fees
 
 We intentionally go through our own `sponsorFPC` (address fetched from the local
-address-registry under `0.9.0.sandbox.sponsorFPC`), **not** the generic `SponsoredFPC`
+address-registry under `<CONTRACT_SERVICE_VERSION>.sandbox.sponsorFPC`), **not** the generic `SponsoredFPC`
 that ships with `aztec.js`. `ObsidionWallet.getDefaultSendOptions` picks
 `ObsidionFeeJuicePaymentMethod` for `FPCPaymentType.SPONSOR_FPC`, so no extra wiring is
 needed — it's whatever the default send options resolve to.
@@ -132,7 +130,8 @@ tsconfig.json
   cache, and both came up empty. Fix: `useHardcodedArtifact: true` in `bench.ts` (already
   set — this note is for when you re-fork).
 - **`Contract instance not found` during boot** — the address-registry has stale sandbox
-  addresses. Rerun `pnpm run:deploy -n sandbox --version 0.9.0 --deployTokens --force`.
+  addresses. Rerun `pnpm run:deploy -n sandbox` (and `pnpm oxide:sandbox:deploy` first if the
+  oxide token/portal stack is gone too).
 - **`crossOriginIsolated` is `false`** — the dev server isn't sending COOP/COEP. Verify
   with `curl -sI http://localhost:5173/ | grep -i cross-origin`.
 - **Passkey prompt appears twice per tx** — expected. The tx signs an inner authwit and

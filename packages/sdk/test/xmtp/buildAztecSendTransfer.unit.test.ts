@@ -13,7 +13,7 @@ function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSe
     senderTag: "alice",
     token: {
       address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-      symbol: "BOLD",
+      symbol: "DAI",
       decimals: 6,
     },
     amountAtomic: "1000000",
@@ -36,10 +36,8 @@ describe("buildAztecSendTransfer — happy path", () => {
   it("builds a content payload with every optional field populated", () => {
     const content = buildAztecSendTransfer(args({ memo: "thanks for the coffee" }))
     expect(content.senderTag).toBe("alice")
-    expect(content.token).toBe(
-      "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    )
-    expect(content.tokenSymbol).toBe("BOLD")
+    expect(content.token).toBe("0x00000000000000000000000000000000000000000000000000000000deadbeef")
+    expect(content.tokenSymbol).toBe("DAI")
     expect(content.amount).toBe("1000000")
     expect(content.decimals).toBe(6)
     expect(content.memo).toBe("thanks for the coffee")
@@ -57,9 +55,7 @@ describe("buildAztecSendTransfer — happy path", () => {
 
 describe("buildAztecSendTransfer — optional field omission", () => {
   it("omits tokenSymbol when not provided", () => {
-    const content = buildAztecSendTransfer(
-      args({ token: { address: "0xdeadbeef", decimals: 6 } }),
-    )
+    const content = buildAztecSendTransfer(args({ token: { address: "0xdeadbeef", decimals: 6 } }))
     expect("tokenSymbol" in content).toBe(false)
   })
 
@@ -71,9 +67,7 @@ describe("buildAztecSendTransfer — optional field omission", () => {
 
 describe("buildAztecSendTransfer — hex normalization", () => {
   it("normalizes the token address (adds 0x, lowercases)", () => {
-    const content = buildAztecSendTransfer(
-      args({ token: { address: "DEADBEEF", decimals: 18 } }),
-    )
+    const content = buildAztecSendTransfer(args({ token: { address: "DEADBEEF", decimals: 18 } }))
     expect(content.token).toBe("0xdeadbeef")
   })
 
@@ -123,8 +117,10 @@ describe("buildAztecSendTransfer — codec roundtrip", () => {
     // should drop it (Zod default is strip), but we assert the round-trip
     // does not preserve it.
     const valid = buildAztecSendTransfer(args())
-    const polluted = { ...valid, offchainEvent: { ciphertext: ["0x00"] } } as unknown as
-      typeof valid
+    const polluted = {
+      ...valid,
+      offchainEvent: { ciphertext: ["0x00"] },
+    } as unknown as typeof valid
     const codec = new AztecSendTransferCodec()
     const roundtripped = codec.decode(codec.encode(polluted))
     expect("offchainEvent" in roundtripped).toBe(false)

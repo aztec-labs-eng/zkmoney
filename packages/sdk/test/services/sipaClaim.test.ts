@@ -37,6 +37,7 @@ import {
   readFundingTransfers,
   readSipaFundingStatus,
   readSweepEvents,
+  TX_AMOUNT_CAP,
 } from "../../src/services/sipaClaim.js"
 import type { SIPABroadcasterContract } from "../../src/index.js"
 
@@ -217,10 +218,30 @@ describe("readSipaFundingStatus", () => {
     depositFeeStore: "0x6f94c6c6014199ae899e086ec75b6a2245371ce3" as Address,
   }
 
-  it("balance must strictly exceed the fee to be sweepable (Pool.tippedDeposit floor)", async () => {
+  it("balance must strictly exceed the fee to be sweepable (Pool.relayedDeposit floor)", async () => {
     expect((await readSipaFundingStatus(client(100n, 100n), params)).sweepable).toBe(false)
     expect((await readSipaFundingStatus(client(101n, 100n), params)).sweepable).toBe(true)
     expect((await readSipaFundingStatus(client(0n, 100n), params)).sweepable).toBe(false)
+  })
+
+  it("measures the cap against the amount forwarded to the portal, not the whole balance", async () => {
+    // The pool keeps the fee and forwards the rest, so the window's top sits a fee above the cap.
+    const at = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 100n, 100n), params)
+    const over = await readSipaFundingStatus(client(TX_AMOUNT_CAP + 101n, 100n), params)
+    expect([at.sweepable, over.sweepable]).toEqual([true, false])
+    // A zero fee collapses that top back onto the cap itself.
+    expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP, 0n), params)).sweepable).toBe(true)
+    expect((await readSipaFundingStatus(client(TX_AMOUNT_CAP + 1n, 0n), params)).sweepable).toBe(
+      false,
+    )
+  })
+
+  it("reports the balance and the fee it read alongside the verdict", async () => {
+    expect(await readSipaFundingStatus(client(101n, 100n), params)).toEqual({
+      balance: 101n,
+      fee: 100n,
+      sweepable: true,
+    })
   })
 })
 

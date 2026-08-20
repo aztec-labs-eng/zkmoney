@@ -11,12 +11,16 @@ export type {
   WithdrawalRecord,
 } from "./types"
 
+export { withdrawalAmounts } from "./withdrawalAmounts"
+export type { WithdrawalAmounts } from "./withdrawalAmounts"
+
 export { WITHDRAWAL_STEPS, withdrawalStepIndex } from "./withdrawalSteps"
 export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
   WithdrawalTrackingService,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
 } from "./WithdrawalTrackingService"
 export type {

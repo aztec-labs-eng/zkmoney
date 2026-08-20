@@ -49,9 +49,7 @@ import {
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
-const RECOMPILE_FIX =
-  "cd packages/backend && pnpm run:deploy:testnet --version " +
-  `${CONTRACT_SERVICE_VERSION} --recompilePaylinks`
+const RECOMPILE_FIX = "cd packages/backend && pnpm recompile:paylinks"
 
 // The token address is not baked into paylink bytecode (it is a per-deposit
 // runtime arg), so a manifest drift is fixed by syncing the registry JSON

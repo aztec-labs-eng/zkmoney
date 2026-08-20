@@ -3,12 +3,12 @@ import { Network } from "@obsidion/sdk"
 import { resolveAssetConstants } from "../../src/utils"
 
 describe("resolveAssetConstants", () => {
-  it("returns 18-decimal BOLD on sandbox", () => {
-    expect(resolveAssetConstants(Network.SANDBOX).BOLD.decimals).toBe(18)
+  it("returns 18-decimal DAI on sandbox", () => {
+    expect(resolveAssetConstants(Network.SANDBOX).DAI.decimals).toBe(18)
   })
 
-  it("returns 18-decimal BOLD on testnet", () => {
-    expect(resolveAssetConstants(Network.TESTNET).BOLD.decimals).toBe(18)
+  it("returns 18-decimal DAI on testnet", () => {
+    expect(resolveAssetConstants(Network.TESTNET).DAI.decimals).toBe(18)
   })
 
   it("keeps the ANY fallback at DEFAULT_DECIMALS across networks", () => {

@@ -25,6 +25,7 @@ import {
 import {
   emptyTransferMeta,
   tokenDecimalsForNetwork,
+  WALLET_TOKEN_SYMBOL,
   WITHDRAW_PROCESSOR_TIP,
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -77,8 +78,8 @@ export type VerifyTransferClaimsResult =
  * `fetchTokenInformation`, rather than reading the on-chain views.
  */
 const TOKEN_DISPLAY_METADATA: Pick<Token, "name" | "symbol"> = {
-  name: "BOLD",
-  symbol: "BOLD",
+  name: WALLET_TOKEN_SYMBOL,
+  symbol: WALLET_TOKEN_SYMBOL,
 }
 
 /**
@@ -184,6 +185,15 @@ export class TokenService extends ServiceContractBase {
       throw new Error(`Token ${this.contractName} not deployed or address not set`)
     }
     return this.contractAddress
+  }
+
+  /**
+   * The token address, or null before it resolves. For render-path callers: `tokenAddress`
+   * throws, and optional chaining does not guard a throwing getter, so reading it during the
+   * window where balances hydrate from cache ahead of deployment lookup would crash.
+   */
+  public get tokenAddressOrNull(): AztecAddress | null {
+    return this.contractAddress ?? null
   }
 
   public async setAccount(account: Account) {
@@ -833,7 +843,7 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,
@@ -970,7 +980,7 @@ export class TokenService extends ServiceContractBase {
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [sponsor.fpcAddress, user, ...op.sendOpts.additionalScopes],
+      additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
       operationId: options?.operationId,

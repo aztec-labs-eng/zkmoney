@@ -48,7 +48,7 @@ function packet(over: Partial<RequestInlinePacket> = {}): RequestInlinePacket {
     networkId: "0xrollup",
     tokenAddress: `0x${"1b".repeat(32)}`,
     tokenDecimals: 6,
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     ...over,
   }
 }

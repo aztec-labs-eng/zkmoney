@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  isPaylinkAlreadySpentRevert,
+  PAYLINK_ALREADY_SPENT_MESSAGE,
   paylinkRefundEligibility,
   useAccountContext,
   useAztecContext,
@@ -205,7 +207,16 @@ export function LinkViewScreen() {
       await refundSponsoredLink(claimDeps, fragment, setStage)
       setPhase("reclaimed")
     } catch (e) {
-      showReportableError(e, "paylink:reclaim")
+      // A claim that beat the reclaim spends the same nullifier; that revert has its own copy.
+      if (isPaylinkAlreadySpentRevert(e)) {
+        showErrorModal({
+          title: "Already claimed",
+          message: PAYLINK_ALREADY_SPENT_MESSAGE,
+          context: "paylink:reclaim",
+        })
+      } else {
+        showReportableError(e, "paylink:reclaim")
+      }
       fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
       setPhase("view")
     }

@@ -57,7 +57,7 @@ public class NativeReceiveDetailModule: Module {
 
             Prop("currency") { (view, currency: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.currency = currency ?? "BOLD"
+                    view.viewModel.currency = currency ?? "DAI"
                 }
             }
 

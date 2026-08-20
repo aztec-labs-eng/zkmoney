@@ -133,12 +133,6 @@ export class IntraRollupMigrationService {
   constructor(private readonly deps: IntraRollupMigrationDeps) {}
 
   /**
-   * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
-   * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
-   * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
-   * as a rollback-roll.
-   */
-  /**
    * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
    * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
    * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
@@ -164,6 +158,12 @@ export class IntraRollupMigrationService {
     }
   }
 
+  /**
+   * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
+   * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
+   * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
+   * as a rollback-roll.
+   */
   static async detectMigration(args: {
     manifestUrl: string
     version: string

@@ -64,9 +64,9 @@ describe("POST /paylink-events", () => {
     const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]]
     expect(sql).toContain("INSERT INTO paylink_events")
     const pid = params[0] as string
-    expect(pid).toMatch(/^[0-9a-f]{16}$/)
+    expect(pid).toMatch(/^[0-9a-f]{32}$/)
     expect(pid).not.toBe(ph)
-    expect(pid).toBe(createHmac("sha256", PEPPER).update(ph).digest("hex").slice(0, 16))
+    expect(pid).toBe(createHmac("sha256", PEPPER).update(ph).digest("hex").slice(0, 32))
     expect(params).toEqual([pid, "created", "direct", "<50", "1.2.3", 1])
   })
 
@@ -78,6 +78,14 @@ describe("POST /paylink-events", () => {
     const [, params2] = query.mock.calls[1] as unknown as [string, unknown[]]
     expect(params1[0]).toBe(params2[0])
     expect(sql1.toUpperCase()).not.toContain("ON CONFLICT")
+  })
+
+  it("stores distinct pids for distinct hashes", async () => {
+    await post(valid)
+    await post({ ...valid, paylink_ph: "b".repeat(64) })
+    const [, params1] = query.mock.calls[0] as unknown as [string, unknown[]]
+    const [, params2] = query.mock.calls[1] as unknown as [string, unknown[]]
+    expect(params1[0]).not.toBe(params2[0])
   })
 
   it("truncates time server-side and sends no client timestamp", async () => {
@@ -148,7 +156,9 @@ describe("analytics pepper gate", () => {
   })
 
   it("rejects the SSM seeding sentinel", () => {
-    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(/ANALYTICS_PEPPER/)
+    expect(() => resolveAnalyticsPepper({ ANALYTICS_PEPPER: "REPLACE" })).toThrow(
+      /ANALYTICS_PEPPER/,
+    )
   })
 
   it("rejects a low-entropy pepper", () => {

@@ -1,12 +1,27 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import coinsHero from "../assets/coins-hero.png"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconFeatureLock from "../assets/icon-feature-lock.svg"
 import iconFeatureX from "../assets/icon-feature-x.svg"
+import { startSignInWithX } from "../auth"
 import { Backdrop, GradientButton, LandingHeader, XGlyph } from "../components/Chrome"
-import { joinWithX } from "../mocks"
-import { useApp } from "../state/app"
+import { Spinner } from "../components/Modal"
 import { useQueueStats } from "../state/useQueueStats"
+
+/** Return leg from X OAuth: shown instead of the landing page while the boot
+ * session check confirms the new session (state/app.tsx). */
+export function SigningIn() {
+  return (
+    <div className="lcw-screen lcw-landing">
+      <Backdrop />
+      <LandingHeader />
+      <div className="lcw-signing-in">
+        <Spinner size={40} />
+        <p>Signing you in with X&hellip;</p>
+      </div>
+    </div>
+  )
+}
 
 function FeatureCallout({
   icon,
@@ -29,23 +44,32 @@ function FeatureCallout({
 }
 
 export function Landing() {
-  const { join } = useApp()
   const stats = useQueueStats()
   const [joining, setJoining] = useState(false)
-  const [joinFailed, setJoinFailed] = useState(false)
+  // A cancelled or failed OAuth attempt returns to /?join-error=1 (the
+  // errorCallbackURL passed at sign-in); surface it as the retryable error.
+  const [joinFailed, setJoinFailed] = useState(
+    () => new URLSearchParams(window.location.search).has("join-error"),
+  )
 
-  // Integration point: this becomes a redirect into X's native OAuth flow; the mock resolves with
-  // the joined user after a short delay. Join only fires on a confirmed session; a cancelled OAuth
-  // or network failure surfaces a retryable error.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("join-error")) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete("join-error")
+    window.history.replaceState(null, "", url)
+  }, [])
+
+  // Redirects into X's OAuth flow; the return leg lands on "/" where the app
+  // boot session check (state/app.tsx) completes the join. On success the
+  // page navigates away, so `joining` stays set until unload.
   const onJoin = async () => {
     if (joining) return
     setJoining(true)
     setJoinFailed(false)
     try {
-      join(await joinWithX())
+      await startSignInWithX()
     } catch {
       setJoinFailed(true)
-    } finally {
       setJoining(false)
     }
   }

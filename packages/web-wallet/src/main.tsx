@@ -1,6 +1,7 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
 import { App } from "./App"
+import { demoScenario } from "./dev/demoFlag"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -33,10 +34,22 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
-  </React.StrictMode>,
-)
+async function boot() {
+  // Dev-only `?demo=<scenario>`: fixtures land before the first render, so every hook's first read
+  // sees a populated wallet. `import.meta.env.DEV` is a build-time literal — production drops the
+  // branch and the chunk behind it.
+  const scenario = import.meta.env.DEV ? demoScenario() : null
+  if (scenario) {
+    const { seedDemo } = await import("./dev/seedDemo")
+    await seedDemo(scenario)
+  }
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
+    </React.StrictMode>,
+  )
+}
+
+void boot()

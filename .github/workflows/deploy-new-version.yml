@@ -1,0 +1,165 @@
+# One-button tier deploy: `deployctl all deploy --promote` — infra apply, contracts into the
+# registry slot, backend build + roll, each layer composing its config-service profile slice and
+# one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
+# environment gates it (prod additionally behind required reviewers), and a credential-free
+# guard job refuses prod off main's tip before any approval is asked.
+# The build steps mirror deploy-contracts-staging; deployctl then drives every layer with the
+# same scripts a workstation runs. Each tier assumes its admin deploy role — the same identity
+# every credentialed job of that tier uses.
+
+name: Deploy new version
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "staging | prod"
+        required: true
+        type: choice
+        options: [staging, prod]
+      skip_infra:
+        description: "Skip the terraform apply"
+        required: false
+        type: boolean
+        default: false
+      skip_contracts:
+        description: "Skip the contracts deploy"
+        required: false
+        type: boolean
+        default: false
+      deploy_web:
+        description: "Also build + publish the web wallet to the tier CDN"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+# One tier-wide mutex with the per-layer deploy workflows: two workflows must never roll the
+# same tier's services or write its registry/profile at once.
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
+  AWS_REGION: eu-west-2
+
+jobs:
+  # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
+  guard:
+    name: Guard (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
+      # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
+      - name: Refuse any prod ref but main's tip
+        if: inputs.target == 'prod'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
+            }
+
+  deploy:
+    name: All-layer deploy (${{ inputs.target }})
+    needs: guard
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+
+      - name: Cache compiled Noir contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts + codegen
+        run: |
+          [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
+          pnpm codegen
+
+      # A poisoned artifact cache would otherwise surface 20 minutes later as deployctl's
+      # clean-worktree refusal, after the environment approval.
+      - name: Assert codegen matches the commit
+        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
+      # environment-scoped (staging / production hold different values). The Predicate API key is
+      # NOT baked — the CDN's /svc proxy injects it from SSM; /svc/analytics is the same-origin
+      # zkmoney-api path the CDN serves.
+      - name: Build front-core
+        if: inputs.deploy_web
+        run: pnpm --filter @obsidion/front-core build
+
+      - name: Build web wallet
+        if: inputs.deploy_web
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_ZKMONEY_API_URL: /svc/analytics
+          VITE_APP_VERSION: ${{ github.sha }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
+          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
+          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+        run: pnpm --filter @obsidion/web-wallet build
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Deploy all layers (promote)
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
+          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+        run: |
+          args=(all deploy --target "${{ inputs.target }}" --promote)
+          [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
+          [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
+          [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
+          scripts/deployctl "${args[@]}"

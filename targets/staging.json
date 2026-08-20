@@ -3,5 +3,10 @@
   "awsAccountId": "482881544723",
   "awsRegion": "eu-west-2",
   "network": "testnet",
-  "ssmPrefix": "/obsidion/staging"
+  "ssmPrefix": "/obsidion/staging",
+  "shared": {
+    "l1ChainId": 11155111,
+    "xmtpEnv": "dev",
+    "rollupVersion": "1821665230"
+  }
 }

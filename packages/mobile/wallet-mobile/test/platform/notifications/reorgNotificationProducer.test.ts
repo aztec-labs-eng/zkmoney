@@ -36,8 +36,8 @@ function sendRow(overrides: Partial<TokenTransaction> = {}): TokenTransaction {
   return {
     action: "send",
     token: {
-      name: "Obsidion BOLD",
-      symbol: "BOLD",
+      name: "Obsidion DAI",
+      symbol: "DAI",
       decimals: 6,
       logo: "x",
       price: 1,
@@ -196,7 +196,7 @@ describe("resolveReorgNotificationTarget", () => {
     expect(resolved?.type).toBe("txDetail")
     if (resolved?.type === "txDetail") {
       expect(resolved.detail.highLevelStatus).toBe("failed")
-      expect(resolved.detail.amountFormatted).toBe("5 BOLD")
+      expect(resolved.detail.amountFormatted).toBe("5 DAI")
       expect(resolved.detail.counterparty).toBe("alice")
     }
   })
