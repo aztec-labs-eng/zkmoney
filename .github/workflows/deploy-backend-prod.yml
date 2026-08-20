@@ -5,8 +5,8 @@
 # before an approval is asked.
 #
 # Same script contract as deploy-backend-staging: compile the Noir contracts once, one image per
-# gantry runner, then a task-def revision + roll per service. Prod publishes the NONE buildcache
-# sentinel, so images build from scratch (deterministic); the contract-artifact cache still applies.
+# gantry runner, then a task-def revision + roll per service. The ECR repo and registry buildcache
+# resolve from the tier's facts bus; the contract-artifact cache applies as in staging.
 
 name: Deploy backend (prod)
 
@@ -182,9 +182,8 @@ jobs:
           if-no-files-found: error
 
   # ── Stage 3: one image per runner, in parallel ──────────────────────────────
-  # Each image gets its own gantry spot runner — 16 vCPU / 100 GB gp3, sized for prod's cache
-  # situation: while the tier's buildcache fact is NONE, every image builds its deps and build
-  # stages from scratch, so cores are what bound the run.
+  # Each image gets its own gantry spot runner (16 vCPU / 100 GB gp3). The registry cache keeps
+  # the cost flat across runs; the extra cores over staging's 8cpu pool bound the cold-cache case.
   build-images:
     name: Build ${{ matrix.service.name }}
     needs: [preflight, contracts]
@@ -224,8 +223,8 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # The same script a workstation runs: it resolves the ECR repo (and the NONE buildcache
-      # sentinel) from the facts bus, logs in, and builds one image per service.
+      # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
+      # facts bus, logs in, and builds one image per service.
       - name: Build + push
         run: scripts/deployctl backend deploy --target prod --services "${{ matrix.service.name }}" --build-only
 
