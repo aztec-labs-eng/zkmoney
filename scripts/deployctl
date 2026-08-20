@@ -23,6 +23,10 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
+  factory provision --target prod
+                    armed, provision-only fresh OxideAccountFactory deploy (mainnet-only): needs
+                    NEW_FACTORY_ARM set to the exact phrase, refuses workflow reruns, deploys,
+                    reports, and stops — ClaimFPC adoption is a second, deliberate deploy run
   web deploy        --target staging|prod
                     publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
                     (build the bundle first; not part of 'all deploy')
@@ -155,9 +159,25 @@ case "${layer} ${action}" in
     require_clean_tracked_worktree
     exec .github/scripts/web-wallet-publish.sh "${target}"
     ;;
+  "factory provision")
+    # Positive allowlist: --target alone. Everything else is rejected — a provision run has no
+    # path into infra, contracts, backend, web, or publish finalize.
+    [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "'factory provision' takes only --target (dry/check mode is DRY_RUN, on by default)"
+    [ "$(jq -r .network "${target_file}")" = mainnet ] || die "'factory provision' is mainnet-only"
+    [ -n "${NEW_FACTORY_ARM:-}" ] || die "'factory provision' requires the NEW_FACTORY_ARM phrase"
+    [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ] ||
+      die "refusing a workflow re-run: a rerun replays the arming confirmation"
+    need pnpm
+    check_aws_account
+    exec .github/scripts/contracts-deploy.sh "${target}" --provision-factory
+    ;;
   "all deploy")
     [ -z "${pr}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
       die "'all deploy' takes only --target, --services, --slot, --dry-run, --promote, and --skip-*"
+    [ -z "${NEW_FACTORY_ARM:-}" ] ||
+      die "NEW_FACTORY_ARM is not a deploy input — provision with 'deployctl factory provision', then adopt"
     [ "${skip_infra}${skip_contracts}${skip_backend}" != truetruetrue ] ||
       die "every layer skipped — nothing to deploy"
     [ "${skip_backend}" != true ] || [ -z "${services}" ] || die "--services with --skip-backend"
@@ -200,6 +220,9 @@ case "${layer} ${action}" in
       trap 'rm -rf "${run_dir}"' EXIT
       export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
       export DEPLOY_SOURCE_COMMIT="${commit}"
+      # The mainnet factory resolution lives beside the envelope: resolved once at the gate,
+      # reused (never re-derived) when the contracts phase runs the same prologue again.
+      export FACTORY_RESOLUTION_PATH="${run_dir}/factory-resolution.json"
     fi
 
     self="${REPO_ROOT}/scripts/deployctl"
@@ -218,6 +241,7 @@ case "${layer} ${action}" in
     if [ "${skip_contracts}" != true ]; then
       p_args=("${target}" --preflight)
       [ -z "${slot}" ] || p_args+=(--slot "${slot}")
+      [ "${dry_run}" != true ] || p_args+=(--dry-run)
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
