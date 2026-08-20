@@ -171,6 +171,15 @@ case "${layer} ${action}" in
       die "refusing a workflow re-run: a rerun replays the arming confirmation"
     need pnpm
     check_aws_account
+    # The creation is irreversible and spends real mainnet ETH — provenance must name the exact
+    # tree it ran from, and a dirty checkout must not reach the broadcast. The factory bytecode
+    # comes from vendor/oxide, whose `.gitmodules` sets ignore=dirty, so the general clean check
+    # is blind there: check it explicitly (untracked build artifacts tolerated, tracked
+    # modifications and a moved pin refused).
+    require_clean_tracked_worktree
+    git diff --quiet --ignore-submodules=untracked -- vendor/oxide ||
+      die "vendor/oxide differs from the pinned state — provisioning deploys its bytecode; restore the pin first"
+    echo "deployctl: factory provision at $(source_commit) (oxide submodule $(git -C vendor/oxide rev-parse HEAD 2>/dev/null || echo unknown))"
     exec .github/scripts/contracts-deploy.sh "${target}" --provision-factory
     ;;
   "all deploy")
@@ -178,6 +187,10 @@ case "${layer} ${action}" in
       die "'all deploy' takes only --target, --services, --slot, --dry-run, --promote, and --skip-*"
     [ -z "${NEW_FACTORY_ARM:-}" ] ||
       die "NEW_FACTORY_ARM is not a deploy input — provision with 'deployctl factory provision', then adopt"
+    if [ -n "${ADOPT_FACTORY:-}${PREVIOUS_PROFILE_ID:-}" ]; then
+      [ "$(jq -r .network "${target_file}")" = mainnet ] && [ "${skip_contracts}" != true ] ||
+        die "ADOPT_FACTORY/PREVIOUS_PROFILE_ID apply only to a mainnet contracts deploy — they would be silently ignored here"
+    fi
     [ "${skip_infra}${skip_contracts}${skip_backend}" != truetruetrue ] ||
       die "every layer skipped — nothing to deploy"
     [ "${skip_backend}" != true ] || [ -z "${services}" ] || die "--services with --skip-backend"
@@ -228,8 +241,8 @@ case "${layer} ${action}" in
     self="${REPO_ROOT}/scripts/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract
-    # deploy's SSM material, and the tier's secret surface — a failure here costs nothing. The
-    # pin sync is the one deploy-time SSM write (public oxide addresses), skipped on dry runs.
+    # deploy's SSM material (and mainnet's factory resolution), and the tier's secret surface —
+    # a failure here costs nothing.
     phase "gates — publish env, deploy params, /obsidion/${target}/*"
     if [ "${dry_run}" != true ]; then
       publish_layers=()
@@ -245,7 +258,6 @@ case "${layer} ${action}" in
       .github/scripts/contracts-deploy.sh "${p_args[@]}"
     fi
     if [ "${skip_contracts}" != true ] || [ "${skip_backend}" != true ]; then
-      [ "${dry_run}" = true ] || .github/scripts/sync-oxide-pins.sh "${target}"
       TIER="${target}" iac/scripts/validate-secrets.sh
     fi
 

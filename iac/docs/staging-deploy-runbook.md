@@ -25,7 +25,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
 | 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
-| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings; `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` come from `sync-oxide-pins.sh`, not the seeder). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
+| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
 | 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
@@ -261,7 +261,7 @@ are created — the operator signers come in as raw secrets in AS-3.
 
 ### AS-3 — Seed the OXIDE_ACCOUNT_* secrets IMMEDIATELY (unblocks the whole tier)
 
-The apply created `/obsidion/staging/account-service/*` `REPLACE` shells —
+Seed `/obsidion/staging/account-service/*` —
 the L1-wiring values plus the Pimlico credentials. The domainOwner needs no
 seeding: it signs from the tier's KMS key (the apply created it; wire-up is
 Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
@@ -269,11 +269,11 @@ Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
 so seed them in the same window. Read secret values from the staging key
 store into the shell, never paste them inline or into a shared log.
 
-> **`OXIDE_ACCOUNT_REGISTRY` and `OXIDE_ACCOUNT_FACTORY` are superseded on any tier with
-> `enable_account_service_profile` on** — the service resolves those, the chain id and the ENS
-> domain from its config profile and the oxide manifest that profile points at, and ignores the
-> values below. They are still seeded during the bridge window so an image predating profile mode
-> can boot, and a follow-up removes them. Mainnet still uses them — profile mode is refused there.
+> **The Registry and factory are not SSM values** — the service resolves those, the chain id and
+> the ENS domain from its config profile and the oxide manifest that profile points at, on every
+> tier. Pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters may still exist in SSM; they
+> are unread, and deleting them is optional hygiene gated on no pre-profile image ever rolling
+> back.
 >
 > **`OXIDE_ACCOUNT_L1_RPC_URL` keeps working and still wins.** A keyed endpoint is a credential and
 > the profile is served publicly, so the document can only carry a public node — seed the paid
@@ -281,10 +281,8 @@ store into the shell, never paste them inline or into a shared log.
 > profile is genuinely what you want.
 
 ```sh
-# addresses + RPC
+# RPC
 for kv in \
-  OXIDE_ACCOUNT_REGISTRY=0x... \
-  OXIDE_ACCOUNT_FACTORY=0x... \
   OXIDE_ACCOUNT_L1_RPC_URL=https://sepolia.example/rpc ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
@@ -641,26 +639,15 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
   ceremony, no raw key to seed. Sponsorship gas is Pimlico's — nothing
   on-chain to fund.
 
-## Turning on account-service profile mode
+## Account-service configuration resolution
 
-Reconcile **before** flipping anything. The oxide manifest's `shared` block has rolled at least once
-since the three SSM addresses were last set by hand, so their freshness is unknown:
+Account-service is profile-fed on every tier: the Registry, factory, chain id and ENS domain come
+from its config profile and the oxide manifest that profile points at, resolved once at boot —
+re-roll the service after an oxide stack move or a profile cutover (resolution is never refreshed
+in place). Verifying a roll:
 
-1. Read the live values:
-   `aws ssm get-parameter --region eu-west-2 --with-decryption --name /obsidion/staging/account-service/OXIDE_ACCOUNT_REGISTRY`
-   (and `…/OXIDE_ACCOUNT_FACTORY`).
-2. Read the manifest the wallet uses — the `oxide.manifestUrl` of the profile version its `current`
-   names — and take `shared.accountRegistry` and `shared.accountFactory`.
-3. If they differ, staging onboarding is **already** broken or about to be, independently of this
-   change. Record that now, so profile mode is not blamed for an outage it fixes.
-
-Then:
-
-1. iac applies on merge. Harmless — old and new variables are both present.
-2. Confirm the staging profile is published and the oxide pointer of the version its `current` names
-   resolves to the manifest the mobile client uses.
-3. Roll the account-service image.
-4. Check the boot event against **both** sources, which are not interchangeable:
+1. Check the `account-service.config.resolved` boot event against **both** sources, which are not
+   interchangeable:
    - against the fetched profile: `profileId`, `versionId`, `network`
    - `l1Rpc` is logged as host + digest, never the URL — the endpoint is a keyed credential. Check the
      host is the paid provider, and compare the digest across deployments to spot a silent change
@@ -671,15 +658,16 @@ Then:
    aws logs tail /ecs/obsidion-staging-account-service --since 10m --region eu-west-2 \
      --filter-pattern '"account-service.config.resolved"'
    ```
-5. Exercise **both** dependent surfaces. `config.registry` feeds the op allowlist *and* the EIP-712
+2. Exercise **both** dependent surfaces. `config.registry` feeds the op allowlist *and* the EIP-712
    `verifyingContract`, so sponsorship passing does not prove signing does:
    - one real `userSignup` through `/paymaster/sponsor`
    - one `/domain/sign` NameClaim accepted on-chain
-6. Follow-up PR drops the profile-owned identity variables — `OXIDE_ACCOUNT_{CHAIN_ID,REGISTRY,FACTORY,ENS_DOMAIN}`
-   — from the task definition and from `seed-prod-secrets.sh` / `secrets-expected` / `validate-secrets.sh`.
-   **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is the one value the env deliberately wins on: the profile
-   is served publicly so its `l1RpcUrl` can only be a public node, and removing the secret would move
-   a funded operator onto that shared node on the next boot.
+
+The task definition may still carry legacy identity variables (`OXIDE_ACCOUNT_{CHAIN_ID,ENS_DOMAIN}`
+and friends) until an iac change removes them — unread. **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is
+the one value the env deliberately wins on: the profile is served publicly so its `l1RpcUrl` can
+only be a public node, and removing the secret would move a funded operator onto that shared node
+on the next boot.
 
 Rolling before publishing is a crash loop by design — the boot is fatal on a missing or mismatched
 document. The bridge removes every silent failure mode and leaves the loud one.
