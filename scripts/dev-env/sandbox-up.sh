@@ -176,10 +176,10 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
   (cd "$BACKEND_DIR" && umask 077 && node -e "import('@aztec/foundation/curves/bn254').then(m => require('fs').appendFileSync('.env', 'ADMIN_SECRET_KEY=' + m.Fr.random().toString() + '\n'))")
 fi
 
-REGISTRY_JSON="$BACKEND_DIR/address-registry/deployed-contracts.json"
-# Deploy into the version slot clients actually read: the profile generator reads the ledger's
-# CONTRACT_SERVICE_VERSION slot and every ContractService stamps the same constant as its local
-# version, so a slot deployed under any other key is invisible to the wallet.
+ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
+# Deploy into the version slot clients actually read: the profile generator refuses an envelope
+# whose slot is not CONTRACT_SERVICE_VERSION, and every ContractService stamps the same constant
+# as its local version, so a deploy under any other key is invisible to the wallet.
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
@@ -193,9 +193,15 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" \
   pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
+# The obsidion contracts come from the envelope the deploy just wrote; the asserted token is
+# oxide's, reached through its manifest (the envelope cannot express it by design).
 node -e "
-const j = require('$REGISTRY_JSON')['$DEPLOY_VERSION']
-const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','claimFpc','assertedToken'].filter(k => !j?.[k]?.address?.sandbox)
+const env = require('$ENVELOPE_JSON')
+const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
+if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
+const manifest = require('$MANIFEST')
+const stack = Object.keys(manifest?.versions ?? {})[0]
+if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('assertedToken (manifest l2Token)')
 if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
 "
 say "obsidion contracts OK"

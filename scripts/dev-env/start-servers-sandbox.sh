@@ -201,16 +201,15 @@ fi
 # of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
 # manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
-# fresh chain redeploys everything without any force flag. `sponsorFPC` is the gate because the
-# deploy PERSISTS it; paylink addresses never reach the registry file, so gating on one of those
-# re-ran the whole deploy on every warm launch.
+# fresh chain redeploys everything without any force flag. The gate is the deploy's persisted
+# envelope: its slot must match this checkout's version and carry a deployed sponsorFPC.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
-REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
+ENVELOPE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
-if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$REGISTRY_PATH" ]; then
+if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$ENVELOPE_PATH" ]; then
   NEEDS_OBSIDION=1
 elif [ "$NEEDS_OBSIDION" = "0" ] && \
-   ! node -e "process.exit(require('$REGISTRY_PATH')['$OBSIDION_VERSION']?.sponsorFPC?.address?.sandbox ? 0 : 1)" 2>/dev/null; then
+   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$OBSIDION_VERSION'&&e?.contracts?.sponsorFPC?.address ? 0 : 1)" 2>/dev/null; then
   NEEDS_OBSIDION=1
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then
