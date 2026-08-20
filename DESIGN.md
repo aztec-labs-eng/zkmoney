@@ -708,7 +708,7 @@ sender is always known. The escrow `/claim#` link carries no creator tag, so a c
 to auto-add. **Single-fulfilment:** the first _verified_ fulfilment for a link's `requestId` closes
 the one row under a monotonic status guard; later payers still transfer on-chain but aren't linked
 to the closed request. "Any amount" links store amount 0 and fulfil on the first payment. No backend
-and no new contract — the `paylinkStorage` API host stays untouched. (Out of scope for now: a no-app web landing page, and multi/donation links.)
+and no new contract. (Out of scope for now: a no-app web landing page, and multi/donation links.)
 
 **Funnel analytics — the privacy transform.** L2 hides paylink activity by design, so drop-off and unclaimed aging are only measurable if the app reports them; the transform below is what keeps that reporting from becoming the leak the protocol avoids. The web wallet emits three consent-gated events — `created` from the creator's device, `claimed` from the claimant's, `refunded` from the creator's again when a recovery returns the escrow — to zkmoney-api's `/paylink-events`, carrying only a stage, a flavor, an amount **range**, an app version, and a join key. Exact amounts, precise timestamps, addresses, tags, and every raw link value (`secret`, the tagging public key, the URL/fragment) stay on the device — only the hash derived from the tagging key crosses the wire; failures reuse the closed `FailureCode` enum, never error text. Emission sits outside each transaction's `try/catch` and swallows its own failures, so a funnel event can never fail a settled payment.
 

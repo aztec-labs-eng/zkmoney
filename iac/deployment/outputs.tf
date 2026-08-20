@@ -87,20 +87,6 @@ output "domain_owner_alias" {
   value = module.backend_tier.domain_owner_alias
 }
 
-output "paylink_table_name" {
-  value = module.backend_tier.paylink_table_name
-}
-
-output "paylink_api_endpoint" {
-  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
-  value       = module.backend_tier.paylink_api_endpoint
-}
-
-output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink-api.<service_domain_suffix>` Route53 ALIAS points here automatically."
-  value       = module.backend_tier.paylink_cloudfront_domain
-}
-
 output "config_service_bucket" {
   description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
   value       = module.backend_tier.config_service_bucket

@@ -7,7 +7,7 @@
 # The /svc/* proxy is GENERIC: its route table and any injected header values live in SSM under
 # the tier's web-wallet/ bundle (iac/secrets/manifest.json, seeded by iac/scripts/seed-secrets.sh)
 # — Terraform knows nothing about the upstreams. The Lambda ships as the stub zip; the publish
-# script's update-function-code owns the real code (same contract as the paylink Lambdas).
+# script's update-function-code owns the real code.
 
 # ─── Bucket ──────────────────────────────────────────────────────────────────
 
