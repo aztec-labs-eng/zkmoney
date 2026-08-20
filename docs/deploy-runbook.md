@@ -179,6 +179,16 @@ pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
 
 Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contracts.json`.
 
+### 2.4 Seed the account-service pin
+
+The oxide pin sync never writes this value on prod — `prod.json` publishes the zero address for
+`accountFactory` (self-deployed is ours) and `sync-oxide-pins.sh` skips zero derivations — so seed
+it once by hand with the address from 2.3:
+
+```sh
+aws ssm put-parameter --region eu-west-2 --type SecureString --name /obsidion/prod/account-service/OXIDE_ACCOUNT_FACTORY --value 0x...
+```
+
 ---
 
 ## Part 3 — Web wallet (AWS host + publish)
