@@ -148,6 +148,9 @@ describe("same-rollup portal migration: A → B → C", () => {
   /** Real Publisher used as the chain/PXE source of truth for the refundable portal-A SIPA. */
   let broadcaster: SIPABroadcasterContract
 
+  /** Claim inputs for the swept-unclaimed portal-A SIPA, pinned by the discovery test. */
+  let refundableClaim: { sharedSecretSalt: Fr; amount: bigint; inboxIndex: bigint }
+
   /** Funded on token A in `beforeAll`. */
   let initialBalance: bigint
   let inFlightBurnTxHash: string
@@ -560,7 +563,28 @@ describe("same-rollup portal migration: A → B → C", () => {
         masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
       }),
     ).toBe(false)
+    refundableClaim = {
+      sharedSecretSalt: refundableNote!.sharedSecretSalt,
+      amount: sweep.amount,
+      inboxIndex: sweep.index,
+    }
   })
+
+  it(
+    "recovers the unclaimed portal-A SIPA: a private claim on the retired token makes it balance",
+    async () => {
+      const before = await A.tokenService.getBalance(holder)
+      // The sweep's L1→L2 message ripened long ago (the A→B migration mined many blocks since).
+      await A.tokenService.claimSweptDeposit({
+        ...refundableClaim,
+        recipient: holder.getAddress(),
+      })
+      expect(await A.tokenService.getBalance(holder)).toBe(before + refundableClaim.amount)
+      // The claim is a PXE-side capsule write; its deposit nullifier reaches L2 only when the
+      // claimed notes are spent — asserted after the A → C drain below.
+    },
+    STEP_TIMEOUT,
+  )
 
   it(
     "after a second roll to C, drains both the stranded A balance and the B balance into C",
@@ -570,7 +594,13 @@ describe("same-rollup portal migration: A → B → C", () => {
 
       const strandedOnA = await A.tokenService.getBalance(holder)
       const onB = await B.tokenService.getBalance(holder)
-      expect(strandedOnA).toBe(initialBalance - IN_FLIGHT_WITHDRAWAL - FIRST_MIGRATION_AMOUNT)
+      // What was left after the partial A→B migration, plus the SIPA deposit claimed above.
+      expect(strandedOnA).toBe(
+        initialBalance -
+          IN_FLIGHT_WITHDRAWAL -
+          FIRST_MIGRATION_AMOUNT +
+          (REFUNDABLE_DEPOSIT_AMOUNT - DEPOSIT_FEE),
+      )
       expect(onB).toBeGreaterThan(0n)
       expect(await C.tokenService.getBalance(holder)).toBe(0n)
 
@@ -580,19 +610,34 @@ describe("same-rollup portal migration: A → B → C", () => {
 
       expect(fromA.grossAmount).toBe(strandedOnA)
       expect(fromB.grossAmount).toBe(onB)
+      // The drain spent the claimed SIPA deposit, so its nullifier is now live on L2.
+      const depositMetadata = await resolveDepositSpendMetadata(holder.getAddress())
+      expect(
+        await isSipaDepositClaimed(node, {
+          l1Portal: A.stack.l1Deployment.tokenPortal as Address,
+          l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+          l2Token: A.token.address,
+          rollupVersion,
+          recipient: holder.getAddress(),
+          messageSecret: refundableClaim.sharedSecretSalt,
+          amount: refundableClaim.amount,
+          inboxIndex: refundableClaim.inboxIndex,
+          masterNullifierHidingKey: depositMetadata.masterNullifierHidingKey,
+        }),
+      ).toBe(true)
       expect(await A.tokenService.getBalance(holder)).toBe(0n)
       expect(await B.tokenService.getBalance(holder)).toBe(0n)
       expect(await C.tokenService.getBalance(holder)).toBe(
         fromA.forwardedAmount + fromB.forwardedAmount,
       )
-      // Portal A keeps only the swept-but-unclaimed SIPA deposit's escrow; B is fully drained.
+      // Both retired portals are fully drained — the claimed SIPA deposit left A with the rest.
       expect(
         await erc20BalanceOf(
           C.stack.publicClient,
           underlying,
           A.stack.l1Deployment.tokenPortal as Address,
         ),
-      ).toBe(REFUNDABLE_DEPOSIT_AMOUNT - DEPOSIT_FEE)
+      ).toBe(0n)
       expect(
         await erc20BalanceOf(
           C.stack.publicClient,
