@@ -4,7 +4,7 @@ import { formatUnits } from "viem"
 import { computeSplitProposalHash, type PaylinkParams } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
-import { parseEscrowAmount } from "@obsidion/front-core"
+import { parseEscrowAmount, useAccountContext } from "@obsidion/front-core"
 import {
   Card,
   DoubleCheckIcon,
@@ -37,6 +37,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const back = useBack("/")
   const deps = usePaylinkDeps()
+  const { accountExists } = useAccountContext()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
 
   const params = useMemo<PaylinkParams | null>(() => {
@@ -86,16 +87,29 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
       </Shell>
     )
   }
+  // Pre-auth invite pane: the roster is fragment-carried, so the invitation renders before any
+  // wallet exists. `accountExists === false` is a browser with no account record — onboarding via
+  // /enter, which returns here through `state.next` (same round-trip as the direct-claim path).
   if (!deps) {
+    const memberCount = params.members?.length ?? 0
+    const noAccount = accountExists === false
     return (
       <Shell title="Split link" onBack={back}>
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, margin: "24px 0" }}>
-          Sign in to your wallet to see the pot and take part.
+        <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>You're invited to a shared pot</div>
+          <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
+            {memberCount} members share this split link.{" "}
+            {noAccount
+              ? "Create your wallet to see the pot and take part — this link brings you right back."
+              : "Open your wallet to see the pot and take part."}
+          </div>
         </div>
-        <PrimaryGradientButton
-          title="Open wallet"
-          onClick={() => navigate("/enter", { state: { next: `/link#${fragment}` } })}
-        />
+        <div style={{ marginTop: 24 }}>
+          <PrimaryGradientButton
+            title={noAccount ? "Create your wallet" : "Open wallet"}
+            onClick={() => navigate("/enter", { state: { next: `/link#${fragment}` } })}
+          />
+        </div>
       </Shell>
     )
   }

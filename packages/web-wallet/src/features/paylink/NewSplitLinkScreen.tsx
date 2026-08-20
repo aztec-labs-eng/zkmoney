@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { useBalance } from "@obsidion/front-core"
+import { IssuedConnectStorage, useBalance, useContactsDirectory } from "@obsidion/front-core"
 import {
   Card,
   ConfirmationSheetDetailRow,
@@ -14,8 +14,18 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { mintMyConnectLink } from "../contacts/myCode"
 import type { CreateStage, PaymentLink } from "./types"
 import { createSplitLink } from "./splitLink"
+import {
+  clearSplitDraft,
+  draftHasContent,
+  loadSplitDraft,
+  saveSplitDraft,
+  splitMemberContactOptions,
+} from "./splitInvite"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
@@ -48,12 +58,49 @@ export function NewSplitLinkScreen() {
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [phase, setPhase] = useState<Phase>("details")
-  const [memberInputs, setMemberInputs] = useState<string[]>([""])
-  const [threshold, setThreshold] = useState(2)
-  const [seedAmount, setSeedAmount] = useState("")
+  // Deferred creation: the roster draft survives leaving to invite someone (connect handshake,
+  // onboarding on their side), so seed the form from any saved draft.
+  const draft = useMemo(() => loadSplitDraft(localStorage), [])
+  const [memberInputs, setMemberInputs] = useState<string[]>(
+    draftHasContent(draft) ? draft.memberInputs : [""],
+  )
+  const [threshold, setThreshold] = useState(draftHasContent(draft) ? draft.threshold : 2)
+  const [seedAmount, setSeedAmount] = useState(draftHasContent(draft) ? draft.seedAmount : "")
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const { copied, copy } = useCopy()
+  const { contacts } = useContactsDirectory()
+  const contactOptions = useMemo(() => splitMemberContactOptions(contacts), [contacts])
+  const [inviteLink, setInviteLink] = useState<string>()
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+
+  useEffect(() => {
+    if (phase !== "details") return
+    saveSplitDraft(localStorage, { memberInputs, threshold, seedAmount })
+  }, [phase, memberInputs, threshold, seedAmount])
+
+  // The creator's own connect link: the invite for someone without a wallet. Once they onboard and
+  // confirm, connect-back lands them in this browser's contacts and their address is pickable.
+  const mintInvite = useCallback(async () => {
+    try {
+      const msk = await getAuthService().getSecretKey()
+      if (!msk) throw new Error("wallet locked")
+      const identity = loadWalletIdentity()
+      setInviteLink(
+        await mintMyConnectLink({
+          ownTag: identity?.handle,
+          masterSecret: msk,
+          chain: getConfig().network,
+          l2Address: identity?.address,
+          record: (uuid) => IssuedConnectStorage.get().recordHandshake(uuid),
+        }),
+      )
+    } catch (e) {
+      showReportableError(e, "paylink:split-invite", {
+        message: "Couldn't create an invite link — try again in a moment",
+      })
+    }
+  }, [])
 
   const creator = deps?.account.getAddress()
   const others = memberInputs.map((raw) => ({ raw, parsed: parseAddress(raw) }))
@@ -88,6 +135,7 @@ export function NewSplitLinkScreen() {
           setStage,
         ),
       )
+      clearSplitDraft(localStorage)
       setPhase("success")
     } catch (e) {
       showReportableError(e, "paylink:split-create")
@@ -171,6 +219,55 @@ export function NewSplitLinkScreen() {
                   </button>
                 )}
               </div>
+              {contactOptions.length > 0 && memberInputs.length < MAX_MEMBERS - 1 && (
+                <select
+                  aria-label="Add member from contacts"
+                  value=""
+                  style={contactSelectStyle}
+                  onChange={(e) => {
+                    const address = e.target.value
+                    if (!address) return
+                    setMemberInputs((prev) => {
+                      if (prev.includes(address)) return prev
+                      const empty = prev.findIndex((p) => p.trim() === "")
+                      return empty >= 0
+                        ? prev.map((p, j) => (j === empty ? address : p))
+                        : [...prev, address]
+                    })
+                  }}
+                >
+                  <option value="">Add from contacts…</option>
+                  {contactOptions.map((c) => (
+                    <option key={c.address} value={c.address}>
+                      {c.name} (@{c.tag})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Card>
+
+            <Card radius={16} padding={16}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>Inviting someone without a wallet?</div>
+              <div style={{ color: "var(--text-secondary)", fontSize: 12, margin: "4px 0 12px" }}>
+                Share your connect link. Once they create a wallet and add you, they appear in your
+                contacts — your draft is saved here, so come back and pick them.
+              </div>
+              {inviteLink ? (
+                <CopyableLinkRow
+                  url={inviteLink}
+                  copied={inviteCopied}
+                  onCopy={() => copyInvite(inviteLink)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  style={{ color: "var(--text-secondary)", fontSize: 13, fontWeight: 500 }}
+                  onClick={() => void mintInvite()}
+                >
+                  + Get invite link
+                </button>
+              )}
             </Card>
 
             <Card radius={16} padding={16}>
@@ -328,6 +425,18 @@ export function NewSplitLinkScreen() {
       )}
     </div>
   )
+}
+
+const contactSelectStyle: React.CSSProperties = {
+  marginTop: 12,
+  width: "100%",
+  padding: "10px 12px",
+  borderRadius: 12,
+  background: "rgba(255,255,255,0.06)",
+  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
+  color: "var(--text-secondary)",
+  fontSize: 13,
+  border: "none",
 }
 
 const stepBtnStyle: React.CSSProperties = {

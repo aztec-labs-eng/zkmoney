@@ -102,7 +102,20 @@ registration: no per-flavor policy entries or budgets, no redeploy. The web UI u
 `distributeSponsoredSplit`, `claimSponsoredSplitPayout`, `refundSponsoredSplitLink`); the
 self-paid twins remain for integration tests and non-sponsored callers.
 
-## 7. Known limits
+## 7. Invites
+
+The share link doubles as the invite. A visitor with no wallet opening `/link#<fragment>` sees the
+invitation (member count comes from the fragment's roster) and is routed through `/enter` with a
+`next` that returns to the link once onboarding finishes; if their fresh address is not in the
+roster they land on a watch-only view, because the roster is fixed at creation. Inviting someone
+who has no address yet is a two-visit flow on the existing connect handshake: the creation screen
+persists the roster as a draft (`splitInvite.ts`), hands out the creator's `/connect#…` link, and
+the invitee's post-onboarding connect-back lands them in the creator's contacts — a picker on the
+creation screen then fills the drafted slot. The address returns via the handshake's XMTP
+connect-back, so the creator finishes the link on their next visit rather than the roster
+resolving automatically.
+
+## 8. Known limits
 
 - Contributions are member-only; outsiders holding the link can watch the pot but not add to it.
 - `distribute` requires the executor's approval to be mined first (two txs for the last signer).
