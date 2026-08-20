@@ -163,6 +163,23 @@ export const accountSetupEffects = (): SideEffects => ({
   l2ToL1Msgs: 0,
 })
 
+/** recover_account: key-enable init nullifier, BoolNote, delivery log. Fixed shape. */
+export const recoverAccountEffects = (): SideEffects => ({
+  nullifiers: 1,
+  noteHashes: 1,
+  privateLogEmittedLengths: [DELIVERY_LOG_LENGTH],
+  l2ToL1Msgs: 0,
+})
+
+/** recover_account_setup: initializer + key-enable nullifiers, BoolNote, delivery log.
+ * Fixed shape. */
+export const recoverAccountSetupEffects = (): SideEffects => ({
+  nullifiers: 2,
+  noteHashes: 1,
+  privateLogEmittedLengths: [DELIVERY_LOG_LENGTH],
+  l2ToL1Msgs: 0,
+})
+
 /** SIPABroadcaster.broadcast_sipa: SIPANote + delivery log, broadcast tag log. Fixed shape. */
 export const sipaBroadcastEffects = (): SideEffects => ({
   nullifiers: 0,

@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   FunctionCall,
   FunctionSelector,
+  FunctionType,
   encodeArguments,
   type FunctionAbi,
 } from "@aztec/stdlib/abi"
@@ -125,6 +126,44 @@ export async function buildRecoveryTxRequestFromSecrets(
     authWitnesses: [],
     capsules: [],
     salt: Fr.random(),
+  })
+}
+
+/**
+ * The recovery entrypoint as a ClaimFPC-sponsored inner call: same MSK proof and key enable,
+ * fee handled by the sponsoring FPC (`fee_method` 0 with an empty call is a no-op inside
+ * `handle_recovery_fee`). Whitelist-matched ByClass, so the batch carries the account's class
+ * witness beside it.
+ */
+export async function buildRecoverAccountCall(
+  accountAddress: AztecAddress,
+  secretKey: Fr,
+  newPubKeyX: Uint8Array,
+  newPubKeyY: Uint8Array,
+  isSetup: boolean = false,
+): Promise<FunctionCall> {
+  const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
+  const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
+  const abi = (isSetup ? RECOVER_ACCOUNT_SETUP_ABI : RECOVER_ACCOUNT_ABI) as unknown as FunctionAbi
+  const args = encodeArguments(abi, [
+    0, // EXTERNAL: the sponsoring FPC already set itself fee payer before this call runs
+    EMPTY_ENCODED_CALL,
+    ovsk.hi,
+    ovsk.lo,
+    tsk.hi,
+    tsk.lo,
+    Array.from(newPubKeyX),
+    Array.from(newPubKeyY),
+  ])
+  return FunctionCall.from({
+    name: abi.name,
+    to: accountAddress,
+    selector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
+    type: FunctionType.PRIVATE,
+    isStatic: false,
+    hideMsgSender: false,
+    args,
+    returnTypes: [],
   })
 }
 

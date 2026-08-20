@@ -12,24 +12,20 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
-  // Used only by the temporarily-disabled recoverSigningKey (see below):
-  // buildRecoveryTxRequest,
-  // ContractService,
-  // DEFAULT_CONTRACTS,
-  // DEFAULT_WAIT_OPTS,
-  // proveTxWithProgress,
+  ContractService,
+  DEFAULT_CONTRACTS,
+  buildSponsoredRecovery,
+  hasClaimFpcSubscription,
+  loadClaimFpcPolicy,
+  registerSponsorFpc,
 } from "@obsidion/sdk"
-// Used only by the temporarily-disabled recoverSigningKey (see below):
-// import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { useAztecContext } from "src/contexts"
 import { completeAddressWireFormat, isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { logger } from "src/utils/logger"
-import { Gas, GasSettings } from "@aztec/stdlib/gas"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -349,17 +345,12 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
    * a self-service recovery transaction to the account contract.
    *
    * Assumes the master secret key is available (stored in Keychain).
-   * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
+   * The recovery entrypoint proves MSK knowledge and enables the new key on-chain. It rides a
+   * ClaimFPC-sponsored batch as a ByClass-whitelisted call, paid from the account's own
+   * SubscriptionNote — the fee rail every shipped network carries (the drainable sponsorFPC
+   * deliberately runs dry on mainnet).
    */
   const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
-    // Temporarily disabled for the mainnet launch: recovery pays its fee through
-    // the SponsorFPC (fee_entrypoint_private), which is not deployed on mainnet.
-    // Re-enable by uncommenting the body below once SponsorFPC is available, or
-    // repoint the fee call to ObsidionFPC.
-    updateStatus?.("Recovery is temporarily unavailable.")
-    return false
-
-    /* Temporarily disabled — see note above.
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
     assert(obsidionAccount, "account not found")
@@ -385,69 +376,41 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // 3. Get the new public key for the recovery tx
       const [newPubKeyX, newPubKeyY] = await authProvider.getPubkeys()
 
-      // 4. Build the self-service recovery TxExecutionRequest
+      // 4. Build the sponsored recovery batch
       updateStatus?.("Building recovery transaction...")
-      const nodeInfo = await obsidionWallet.node.getNodeInfo()
-      const minFees = await obsidionWallet.node.getCurrentMinFees()
-      const gasSettings = GasSettings.fallback({
-        maxFeesPerGas: minFees,
-        gasLimits: Gas.from(nodeInfo.txsLimits.gas),
-      })
+      const contractService = ContractService.getInstance()
+      const { policy, fpcAddress } = await loadClaimFpcPolicy(contractService)
+      if (!fpcAddress) throw new Error("ClaimFPC not deployed on this network")
+      const fpcArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
+      const sponsor = { fpcAddress, fpcArtifact, policy }
+      await registerSponsorFpc(obsidionWallet, sponsor)
 
-      // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
-      const fpcAddress = await ContractService.getInstance().getContractAddress(
-        DEFAULT_CONTRACTS.sponsorFPC,
-      )
-      if (!fpcAddress) throw new Error("SponsorFPC address not found")
-      const feeLimit = gasSettings.getFeeLimit()
-      const feeSetupCall = FunctionCall.from({
-        name: "fee_entrypoint_private",
-        to: fpcAddress,
-        selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
-        type: FunctionType.PRIVATE,
-        hideMsgSender: false,
-        isStatic: false,
-        args: [feeLimit, Fr.random()],
-        returnTypes: [],
-      })
-
-      // Check if account is initialized — use setup variant if not
+      const address = obsidionAccount.getAddress()
+      // The subscription IS the fee eligibility. An account that never onboarded through this
+      // FPC instance holds none and must re-onboard rather than recover.
+      if (!(await hasClaimFpcSubscription(obsidionWallet, fpcAddress, fpcArtifact, address))) {
+        throw new Error("account holds no ClaimFPC subscription — recovery cannot be sponsored")
+      }
       const isInitialized = await obsidionAccount.getIsInitialized()
-
-      const txRequest = await buildRecoveryTxRequest(
-        obsidionAccount.getAddress(),
+      const { payload, fee } = await buildSponsoredRecovery(
+        obsidionWallet,
+        sponsor,
+        address,
         secretKey,
         newPubKeyX,
         newPubKeyY,
-        gasSettings,
-        nodeInfo.l1ChainId,
-        nodeInfo.rollupVersion,
-        0, // EXTERNAL — SponsorFPC pays
-        feeSetupCall,
-        !isInitialized, // use recover_account_setup if not initialized
+        !isInitialized, // recover_account_setup if never initialized
       )
 
-      // 5. Submit directly to PXE (no signing key needed)
+      // 5. Prove + submit as a NO_FROM sponsored batch; the account's notes stay readable
+      // through additionalScopes.
       updateStatus?.("Proving recovery transaction...")
-      const provenTx = await proveTxWithProgress(
-        obsidionWallet.pxe,
-        txRequest,
-        {
-          scopes: [txRequest.origin],
-        },
-        // Recovery proves outside `wallet.sendTx`, so the prove owns its
-        // sync: the recovery circuit reads the account's settled init
-        // nullifier, which needs a fresh anchor block.
-        { sync: true },
-      )
-      const tx = await provenTx.toTx()
-      const txHash = tx.getTxHash()
-
-      updateStatus?.("Submitting recovery transaction...")
-      provingProgress.emitStageStart(ProvingStage.Mining)
-      await obsidionWallet.node.sendTx(tx)
-      await waitForTx(obsidionWallet.node, txHash, DEFAULT_WAIT_OPTS)
-      provingProgress.emitStageComplete(ProvingStage.Mining)
+      await obsidionWallet.sendTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: address,
+        additionalScopes: [address],
+        fee,
+      })
 
       // 6. Switch to the new auth provider, and refresh the service's cached
       // signer + MSK. The MSK is unchanged (rotation keeps it); createPasskey no
@@ -479,12 +442,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Recovery complete!")
       return true
     } catch (error) {
-      provingProgress.emitReset()
       logger.error("recoverSigningKey failed:", error)
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false
     }
-    */
   }
 
   return {

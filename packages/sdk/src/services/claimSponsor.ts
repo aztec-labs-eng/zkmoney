@@ -16,14 +16,20 @@ import {
   ensureContractRegisteredInPXE,
 } from "@obsidion/contracts"
 
+import type { ExecutionPayload } from "@aztec/stdlib/tx"
+
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
 import {
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
   parseClaimFpcPolicyManifest,
   type ClaimFpcPolicy,
   type ClassWitnessInput,
   type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
+import { buildRecoverAccountCall } from "../obsidion/alpha/account/recovery.js"
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides
@@ -162,4 +168,47 @@ export async function chainInfoFields(
 ): Promise<{ chainId: Fr; version: Fr }> {
   const info = await wallet.node.getNodeInfo()
   return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+}
+
+/**
+ * A ClaimFPC-sponsored self-service recovery batch: the recover entrypoint rides as a
+ * ByClass-whitelisted inner call, paid by the account's SubscriptionNote — the rail that works
+ * on live networks, where the drainable sponsorFPC deliberately runs dry. The account must hold
+ * a subscription; `sponsor.subscribe` switches to `subscribe_with_name_claim` for an account
+ * that mints one in the same tx. `isSetup` picks `recover_account_setup` for a never-initialized
+ * account, independent of the rail (an initialized account can re-subscribe after an FPC move).
+ *
+ * Send with `{ from: NO_FROM, sendMessagesAs: user, additionalScopes: [user], fee }`.
+ */
+export async function buildSponsoredRecovery(
+  wallet: ObsidionWallet,
+  sponsor: ClaimSponsorContext,
+  user: AztecAddress,
+  secretKey: Fr,
+  newPubKeyX: Uint8Array,
+  newPubKeyY: Uint8Array,
+  isSetup: boolean,
+): Promise<{ payload: ExecutionPayload; fee: ReturnType<typeof claimFpcSponsoredFee> }> {
+  const recoverCall = await buildRecoverAccountCall(
+    user,
+    secretKey,
+    newPubKeyX,
+    newPubKeyY,
+    isSetup,
+  )
+  const instance = await wallet.pxe.getContractInstance(user)
+  if (!instance) throw new Error("user account instance not registered in PXE")
+  const classWitness = await contractClassWitness(instance)
+  const opts = {
+    fpcAddress: sponsor.fpcAddress,
+    fpcArtifact: sponsor.fpcArtifact,
+    policy: sponsor.policy,
+    user,
+    innerCalls: [recoverCall],
+    classWitnesses: [classWitness],
+  }
+  const payload = sponsor.subscribe
+    ? await buildClaimSubscribePayload({ ...opts, claim: sponsor.subscribe.claim })
+    : await buildClaimSponsorPayload(opts)
+  return { payload, fee: claimFpcSponsoredFee([recoverCall]) }
 }

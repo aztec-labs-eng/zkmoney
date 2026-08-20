@@ -191,6 +191,8 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     mAuth,
     mSipa,
     mSetup,
+    mRecover,
+    mRecoverSetup,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,
@@ -268,6 +270,20 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
       target: accountClassId,
       selector: await selectorField(artifacts.account, "authorize_intents"),
       max_fee: pricedFee(mAuth),
+    },
+    // Self-service recovery rides the sponsored rail — the only fee path on live networks
+    // (sponsorFPC deploys dry on mainnet).
+    {
+      kind: KIND_BY_CLASS,
+      target: accountClassId,
+      selector: await selectorField(artifacts.account, "recover_account"),
+      max_fee: pricedFee(mRecover),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: accountClassId,
+      selector: await selectorField(artifacts.account, "recover_account_setup"),
+      max_fee: pricedFee(mRecoverSetup),
     },
     {
       kind: KIND_BY_ADDRESS,

@@ -16,6 +16,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 224,
     l2Gas: 659123,
   },
+  "sponsor[alpha_account.recover_account]": {
+    daGas: 1408,
+    l2Gas: 511400,
+  },
   "sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]": {
     daGas: 5440,
     l2Gas: 673500,
@@ -79,5 +83,9 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
   "subscribe[account_setup]": {
     daGas: 2048,
     l2Gas: 555100,
+  },
+  "subscribe[alpha_account.recover_account_setup]": {
+    daGas: 1440,
+    l2Gas: 527400,
   },
 } /* TABLE_END */

@@ -27,6 +27,8 @@ import {
   authorizeIntentsEffects,
   privateSideEffectGas,
   publishDaEffects,
+  recoverAccountEffects,
+  recoverAccountSetupEffects,
   sipaBroadcastEffects,
   worstPaylinkClaimMarginal,
   worstPaylinkDepositMarginal,
@@ -168,6 +170,23 @@ export function deriveClaimFpcGasBudgets(
     ),
   )
 
+  const mRecover = privateSideEffectGas(recoverAccountEffects())
+  assertModelExact(
+    "recover_account",
+    mRecover,
+    gasSub(measuredTx("sponsor[alpha_account.recover_account]"), base, "recover_account"),
+  )
+  const mRecoverSetup = privateSideEffectGas(recoverAccountSetupEffects())
+  assertModelExact(
+    "recover_account_setup",
+    mRecoverSetup,
+    gasSub(
+      measuredTx("subscribe[alpha_account.recover_account_setup]"),
+      base,
+      "recover_account_setup",
+    ),
+  )
+
   // publish_da chunking canary: the measured claim pair differs by exactly the floor payload
   // (1 created note, 1 required nullifier, no withdrawals).
   assertModelExact(
@@ -233,6 +252,8 @@ export function deriveClaimFpcGasBudgets(
     mAuth,
     mSipa,
     mSetup,
+    mRecover,
+    mRecoverSetup,
     mTransfer,
     mWithdraw,
     mPaylinkDeposit,

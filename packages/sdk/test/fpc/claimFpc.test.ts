@@ -55,6 +55,7 @@ import {
 } from "../../src/feePaymentMethod/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { buildRecoverAccountCall } from "../../src/obsidion/alpha/account/recovery.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { TIMEOUT, deployTestToken, getChainTimestamp, mintTokensToPrivate } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
@@ -84,6 +85,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let recipient: AztecAddress
   let user: ObsidionAccount
+  let userSecret: Fr
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let token: TestTokenContract
   let fpc: ClaimFPCFixture
@@ -138,7 +140,8 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     // Fresh user: registered + funded with tokens, NEVER initialized (no self-tx).
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
-    user = await wallet.createObsidionAccount(Fr.random(), userAuthProvider)
+    userSecret = Fr.random()
+    user = await wallet.createObsidionAccount(userSecret, userAuthProvider)
 
     const deployed = await deployTestToken(
       wallet,
@@ -172,7 +175,8 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     const sampleCall = (await transferInteraction(user.getAddress(), 0).request()).calls[0]!
     const noopSelector = await token.methods.noop.selector()
     // Allowance budget: subscribe burns 1, then the sponsor test, the sponsored paylink
-    // creation + claim (direct), and the email creation + claim each burn one more.
+    // creation + claim (direct), the email creation + claim, and the recovery + its
+    // proof transfer each burn one more.
     whitelistEntries = [
       {
         kind: KIND_BY_CLASS,
@@ -221,6 +225,18 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         kind: KIND_BY_CLASS,
         target: accountWitness.classId,
         selector: (await accountSelector("authorize_intents")).toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountWitness.classId,
+        selector: (await accountSelector("recover_account")).toField(),
+        max_fee: MAX_FEE,
+      },
+      {
+        kind: KIND_BY_CLASS,
+        target: accountWitness.classId,
+        selector: (await accountSelector("recover_account_setup")).toField(),
         max_fee: MAX_FEE,
       },
     ]
@@ -905,6 +921,135 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         })
       ).result
       expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "sponsor: recovery enables a new key through the subscription rail",
+    async () => {
+      const newProvider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const [newPubKeyX, newPubKeyY] = await newProvider.getPubkeys()
+      const recoverCall = await buildRecoverAccountCall(
+        user.getAddress(),
+        userSecret,
+        newPubKeyX,
+        newPubKeyY,
+        false,
+      )
+
+      const usesBefore = Number(
+        (
+          await fpcContract.methods
+            .get_subscription_uses(user.getAddress())
+            .simulate({ from: user.getAddress() })
+        ).result,
+      )
+
+      const payload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: user.getAddress(),
+        innerCalls: [recoverCall],
+        classWitnesses: [accountWitness],
+      })
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("sponsor[alpha_account.recover_account]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [user.getAddress()],
+          fee: sponsoredFeeFor("sponsor[alpha_account.recover_account]"),
+        }),
+      )
+
+      const usesAfter = Number(
+        (
+          await fpcContract.methods
+            .get_subscription_uses(user.getAddress())
+            .simulate({ from: user.getAddress() })
+        ).result,
+      )
+      expect(usesAfter).toBe(usesBefore - 1)
+
+      // The new key works: a follow-up sponsored transfer signed by the RECOVERED provider.
+      const { call, intentHash, combinedWitness } = await buildSponsoredTransfer(
+        user,
+        newProvider,
+        90,
+      )
+      const transferPayload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: user.getAddress(),
+        innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+        classWitnesses: [accountWitness, undefined],
+        intentHashes: [intentHash],
+        combinedAuthWitness: combinedWitness,
+      })
+      await wallet.sendTx(transferPayload, {
+        from: NO_FROM,
+        sendMessagesAs: user.getAddress(),
+        additionalScopes: [user.getAddress()],
+        fee: sponsoredFeeFor("sponsor[authorize_intents,test_token.transfer]"),
+      })
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "subscribe: recovery-setup claims and initializes a never-initialized account",
+    async () => {
+      const user2Secret = Fr.random()
+      const user2Provider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const user2 = await wallet.createObsidionAccount(user2Secret, user2Provider)
+      expect(await user2.getIsInitialized()).toBe(false)
+
+      const recoveredProvider = new EcdsaK256AlphaAuthProvider(
+        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      )
+      const [pubKeyX, pubKeyY] = await recoveredProvider.getPubkeys()
+      const recoverSetupCall = await buildRecoverAccountCall(
+        user2.getAddress(),
+        user2Secret,
+        pubKeyX,
+        pubKeyY,
+        true,
+      )
+      // Distinct bootstrap identity: the claim's eligibility nullifier is siloed per L1
+      // identity, and BOOTSTRAP_PK already subscribed `user` to this instance.
+      const { witness } = await makeNameClaimWitness(
+        user2.getAddress(),
+        toBytes(keccak256(toBytes("grego-recovered"))),
+        "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffbb" as Hex,
+      )
+
+      const payload = await buildClaimSubscribePayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: user2.getAddress(),
+        innerCalls: [recoverSetupCall],
+        classWitnesses: [await classWitnessFor(await user2.getContractInstance())],
+        claim: witness,
+      })
+      await wallet.sendTx(
+        payload,
+        withClaimFpcGasRecord("subscribe[alpha_account.recover_account_setup]", payload, {
+          from: NO_FROM,
+          sendMessagesAs: user2.getAddress(),
+          additionalScopes: [user2.getAddress()],
+          fee: sponsoredFeeFor("subscribe[alpha_account.recover_account_setup]"),
+        }),
+      )
+
+      expect(await user2.getIsInitialized()).toBe(true)
     },
     TIMEOUT,
   )
