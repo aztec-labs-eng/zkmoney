@@ -258,6 +258,7 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
+    paylink_split: "paylinkSplit",
   }
   const classIds: Record<string, string> = {}
 
@@ -310,6 +311,7 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
   const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
+    { dir: "paylink_split", pascal: "PaylinkSplit", key: "paylinkSplit" as ContractName },
   ]
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -353,9 +355,9 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
 
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
-  const sortedKeys: ContractName[] = (["paylinkDirect", "paylinkEmail"] as ContractName[]).filter(
-    (k) => paylinks[k] !== undefined,
-  )
+  const sortedKeys: ContractName[] = (
+    ["paylinkDirect", "paylinkEmail", "paylinkSplit"] as ContractName[]
+  ).filter((k) => paylinks[k] !== undefined)
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
     PAYLINK_CLASS_IDS_BEGIN +
@@ -393,7 +395,7 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)
   await refreshZkJwtVkeyHash()
-  const result = await compilePaylinks(["paylink_email", "paylink_direct"])
+  const result = await compilePaylinks(["paylink_email", "paylink_direct", "paylink_split"])
   await refreshPaylinkClassIdSnapshot()
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   return result

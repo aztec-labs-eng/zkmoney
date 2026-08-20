@@ -42,6 +42,7 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
   paylinkDirect: "paylinkDirect",
+  paylinkSplit: "paylinkSplit",
   passwordFPC: "passwordFPC",
 } as const
 
@@ -58,6 +59,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
   DEFAULT_CONTRACTS.paylinkDirect,
+  DEFAULT_CONTRACTS.paylinkSplit,
   DEFAULT_CONTRACTS.passwordFPC,
 ] as const
 
@@ -486,6 +488,7 @@ export const SERVICE_PORTS = {
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
   paylinkDirect: "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
   paylinkEmail: "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
+  paylinkSplit: "0x06e932335f75b8d2a85c8780133b92550592bb87ebbf91b5b43db0fb397143eb",
 }
 // ── END AUTO-GEN: contract class ids ──
 

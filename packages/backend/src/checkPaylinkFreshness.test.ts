@@ -93,7 +93,11 @@ describe("checkArtifactClassIds (Check C)", () => {
   })
 
   it("covers every paylink flavor by enumeration", () => {
-    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual(["paylinkDirect", "paylinkEmail"])
+    expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual([
+      "paylinkDirect",
+      "paylinkEmail",
+      "paylinkSplit",
+    ])
   })
 })
 

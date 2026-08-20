@@ -341,6 +341,42 @@ export type PayLinkAsset = {
   logo?: string
 }
 
+// ── Split paylink (shared pot) pure-data types ─
+
+/** One contribution to a split link's pot, as read back from the escrow's notes. */
+export interface SplitContribution {
+  memberIndex: number
+  amount: bigint
+}
+
+/** One member's signature over a payout proposal (the hash commits the amounts). */
+export interface SplitApproval {
+  memberIndex: number
+  proposalHash: string
+}
+
+/** A decided payout share awaiting (or after) its member's pull. */
+export interface SplitPayout {
+  memberIndex: number
+  amount: bigint
+}
+
+/** Full off-chain view of a split link, assembled from utility views + nullifier probes. */
+export interface SplitLinkStatus {
+  memberCount: number
+  threshold: number
+  expiresAt: bigint
+  tokenAddress: string
+  /** True once `distribute` consumed the pot — terminal. */
+  settled: boolean
+  /** Pot total; 0 once settled (the pot note is gone). */
+  potTotal: bigint
+  contributions: SplitContribution[]
+  approvals: SplitApproval[]
+  /** Unclaimed payout shares; only ever non-empty once settled. */
+  pendingPayouts: SplitPayout[]
+}
+
 /**
  * Base claim input type
  */
