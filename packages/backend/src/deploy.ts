@@ -362,7 +362,24 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
-  const { registry: oxideRegistry, accountFactory, l2Token } = oxideTuple
+  const { registry: oxideRegistry, l2Token } = oxideTuple
+  // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
+  // placeholder — so mainnet's factory is ours to deploy. `Deploy account factory (mainnet)` is
+  // what deploys it and seeds this parameter; every other network reads the oxide tuple.
+  const accountFactory =
+    network === Network.MAINNET ? process.env.OXIDE_ACCOUNT_FACTORY : oxideTuple.accountFactory
+  if (network === Network.MAINNET) {
+    // Zero is rejected explicitly: it is well-formed, and it is exactly what oxide publishes.
+    const wellFormed = /^0x[0-9a-fA-F]{40}$/.test(accountFactory ?? "")
+    if (!wellFormed || BigInt(accountFactory as string) === 0n) {
+      throw new Error(
+        "OXIDE_ACCOUNT_FACTORY must hold the deployed OxideAccountFactory address on mainnet — " +
+          "ClaimFPC binds the factory and its clone implementation immutably at configure time, " +
+          "so a missing, zero, or malformed value would weld a dead address into a config that " +
+          "cannot be fixed in place",
+      )
+    }
+  }
   if (!oxideRegistry || !accountFactory || !l2Token) {
     throw new Error(
       "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
