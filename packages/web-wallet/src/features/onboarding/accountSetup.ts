@@ -25,7 +25,7 @@ import {
 } from "@obsidion/front-core"
 import {
   hasClaimFpcSubscription,
-  loadClaimFpcPolicy,
+  loadClaimFpcAddress,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
@@ -66,8 +66,8 @@ export interface ClaimSponsorDeps {
  * (deploys fail closed without it), so the address is asserted.
  */
 export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<ClaimSponsorContext> {
-  const [{ policy, fpcAddress }, artifact] = await Promise.all([
-    loadClaimFpcPolicy(deps.contractService),
+  const [fpcAddress, artifact] = await Promise.all([
+    loadClaimFpcAddress(deps.contractService),
     deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
   const address = fpcAddress!
@@ -78,12 +78,10 @@ export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<Claim
   const fpcArtifact = await registerSponsorFpc(deps.wallet, {
     fpcAddress: address,
     fpcArtifact: artifact,
-    policy,
   })
   return {
     fpcAddress: address,
     fpcArtifact,
-    policy,
     subscribe: await subscribeContext({
       wallet: deps.wallet,
       account: deps.account,

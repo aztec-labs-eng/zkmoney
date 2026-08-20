@@ -9,7 +9,6 @@ import { buildSponsoredTeeOperation } from "./sponsoredTeeOperation.js"
 import {
   buildAccountBatchCall,
   chainInfoFields,
-  contractClassWitness,
   registerSponsorFpc,
   type ClaimSponsorContext,
 } from "./claimSponsor.js"
@@ -1060,7 +1059,6 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
-        policy: sponsor.policy,
         user,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1075,7 +1073,6 @@ export class PaylinkService extends ServiceBase {
         resolveSpendMetadata: await account.makeSpendMetadataResolver(),
         // The funding pull may lazily consume the sender's unclaimed deposits.
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
@@ -1212,7 +1209,6 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
-        policy: sponsor.policy,
         user,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1232,7 +1228,6 @@ export class PaylinkService extends ServiceBase {
             publicKeys: instance.publicKeys,
           },
         ),
-        operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [claimIntentHash],
         combinedAuthWitness: combinedWitness,
@@ -1272,7 +1267,7 @@ export class PaylinkService extends ServiceBase {
   ): Promise<string> {
     // Direct links don't need a sponsored refund (anyone with the link — the
     // creator included — can sponsored-claim it back), and their refund fns
-    // are still msg_sender-gated and outside the sponsorship policy.
+    // are msg_sender-gated, which an FPC-dispatched call cannot satisfy.
     assert(
       claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail,
       `sponsored refund supports only email paylinks, got ${claimParams.paylinkType}`,
@@ -1327,7 +1322,6 @@ export class PaylinkService extends ServiceBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
-        policy: sponsor.policy,
         user,
         tokenContract: token,
         signer: this.getTeeSigner(),
@@ -1347,7 +1341,6 @@ export class PaylinkService extends ServiceBase {
             publicKeys: instance.publicKeys,
           },
         ),
-        operationClassWitnesses: [await contractClassWitness(instance)],
         accountCall,
         intentHashes: [refundIntentHash],
         combinedAuthWitness: combinedWitness,

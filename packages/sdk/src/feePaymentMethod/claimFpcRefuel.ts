@@ -15,7 +15,6 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { claimFpcRefuelGas } from "@obsidion/contracts"
-import { CLAIM_FPC_GAS_TABLE } from "./claimFpcGasTable.js"
 
 /** Versioned deploy salt ("claim_fpc_v3"). Bump the version to move the address — a config change
  * still means a new instance, it just gets there via the salt instead of the constructor args. */
@@ -52,23 +51,12 @@ export async function getClaimFpcInstance(
 
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
- * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the inventory, and the wallet's priced fee-per-gas is the only variable.
- *
- * refuel is a fixed shape, so the artifact global is asserted equal to the measured gas table to
- * the gas (the same cross-check discipline as `deriveClaimFpcGasBudgets`): a re-measurement or a
- * contract change that moves the number fails loudly here instead of shipping a drifted cap.
+ * limits. The circuit caps a refuel at that same global priced at the config's fee-per-gas, so the
+ * artifact export is self-consistent by construction — the wallet's priced fee-per-gas is the only
+ * variable, and a refuel stops fitting exactly when the network fee exceeds the config's ceiling.
  */
 export function claimFpcRefuelFee(): { gasSettings: { gasLimits: Gas; teardownGasLimits: Gas } } {
   const gas = claimFpcRefuelGas()
-  const measured = CLAIM_FPC_GAS_TABLE["refuel"]
-  if (!measured || measured.daGas !== gas.daGas || measured.l2Gas !== gas.l2Gas) {
-    throw new Error(
-      `REFUEL_OVERHEAD_GAS (da=${gas.daGas}, l2=${gas.l2Gas}) does not match the measured gas ` +
-        `table entry (da=${measured?.daGas}, l2=${measured?.l2Gas}) — re-run the sdk fpc suites ` +
-        "with CLAIMFPC_GAS_REPORT=1 and pin the contract global to the regenerated table",
-    )
-  }
   return {
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),

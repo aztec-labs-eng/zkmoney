@@ -65,7 +65,6 @@ import {
   CLAIM_FPC_SALT,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
-  getSipaBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -83,7 +82,6 @@ import {
   buildClaimFpcConfig,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
-  resolveClaimFpcSipaPins,
   resolveDomainOwnerPubKey,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
@@ -339,9 +337,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const passwordFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.passwordFPC]
   const claimFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.claimFpc]
   const oidcKeyRegistryArtifact = artifactByContract[DEFAULT_CONTRACTS.oidcKeyRegistry]
-  const paylinkDirectArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkDirect]
-  const paylinkEmailArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkEmail]
-  const alphaAccountArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionAccountAlpha]
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
 
@@ -350,8 +345,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     getAppAttestRootCaHash(),
   ])
 
-  // ClaimFPC: policy bound to the live oxide deployment, immutable once configured. The password
-  // gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
+  // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
+  // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
   const registryDir = dirname(env.registryPath)
   const claimFpcPassword =
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
@@ -362,33 +357,23 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
-  const { registry: oxideRegistry, accountFactory, l2Token } = oxideTuple
-  if (!oxideRegistry || !accountFactory || !l2Token) {
+  const { registry: oxideRegistry, accountFactory } = oxideTuple
+  if (!oxideRegistry || !accountFactory) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
-        "eligibility constants without them",
+      "oxide manifest lacks registry / accountFactory — ClaimFPC cannot bind its eligibility " +
+        "constants without them",
     )
   }
-  const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
-    await buildClaimFpcConfig({
-      sipa: resolveClaimFpcSipaPins(oxideTuple),
-      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
-      registry: oxideRegistry as Hex,
-      factory: accountFactory as Hex,
-      chainId: env.l1ChainId,
-      domainOwnerPubKey: await resolveDomainOwnerPubKey({
-        accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-        envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
-      }),
-      token: AztecAddress.fromStringUnsafe(l2Token),
-      artifacts: {
-        token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
-        paylinkDirect: paylinkDirectArtifact,
-        paylinkEmail: paylinkEmailArtifact,
-        account: alphaAccountArtifact,
-        sipaBroadcaster: await getSipaBroadcasterArtifact(),
-      },
-    })
+  const { config: claimFpcConfig } = await buildClaimFpcConfig({
+    l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+    registry: oxideRegistry as Hex,
+    factory: accountFactory as Hex,
+    chainId: env.l1ChainId,
+    domainOwnerPubKey: await resolveDomainOwnerPubKey({
+      accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+      envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
+    }),
+  })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
@@ -628,7 +613,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       alias: DEFAULT_CONTRACTS.claimFpc,
       artifact: claimFpcArtifact,
       configHash: claimFpcConfigHash,
-      metadata: { policyManifest: claimFpcPolicyManifest },
     },
     ...(!isSandbox
       ? [{ alias: DEFAULT_CONTRACTS.passwordFPC, artifact: passwordFpcArtifact }]
@@ -712,7 +696,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           addresses,
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
-            policyManifest: claimFpcPolicyManifest,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),

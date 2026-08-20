@@ -1,11 +1,9 @@
 /**
  * Shared collaborators for ClaimFPC-sponsored (`NO_FROM`) batches — the pieces every sponsored
  * leg needs regardless of the operation it wraps (paylink create/claim, withdraw): the sponsor
- * context shape, FPC registration, the ByClass witness for whitelist matching, and the
- * `authorize_intents` account call that authorizes delegated token spends inside the batch.
+ * context shape, FPC registration, and the `authorize_intents` account call that authorizes
+ * delegated token spends inside the batch.
  */
-import { computeSaltedInitializationHash } from "@aztec/stdlib/contract"
-import type { ContractInstancePreimageWithAddress } from "@aztec/stdlib/contract"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -18,12 +16,7 @@ import {
 
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { padIntentHashes } from "../feePaymentMethod/sponsoredCall.js"
-import {
-  parseClaimFpcPolicyManifest,
-  type ClaimFpcPolicy,
-  type ClassWitnessInput,
-  type NameClaimWitness,
-} from "../feePaymentMethod/index.js"
+import type { NameClaimWitness } from "../feePaymentMethod/index.js"
 
 /**
  * First-transaction subscribe context: when present, the sponsored leg rides
@@ -43,44 +36,21 @@ export interface ClaimSubscribeContext {
 /**
  * ClaimFPC sponsorship inputs for the `NO_FROM`, gasless legs. The account-entrypoint
  * (self-paid) methods take none of this; the sponsored methods wrap the SAME TEE-attested op in
- * a ClaimFPC batch instead of paying through the sender's account. Rate limiting is the FPC's
- * own SubscriptionNote (daily refill) — no client-managed state.
+ * a ClaimFPC batch instead of paying through the sender's account. Sponsorship is open (any
+ * private, non-FPC call), and rate limiting is the FPC's own SubscriptionNote (daily refill) —
+ * no client-managed state.
  */
 export interface ClaimSponsorContext {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
-  policy: ClaimFpcPolicy
   subscribe?: ClaimSubscribeContext
 }
 
-const policyCache = new WeakMap<object, Promise<ClaimFpcPolicy>>()
-
-/**
- * The ClaimFPC address plus the integrity-checked policy committed to its registry record, from one
- * read of that record. On a process's first registry read the metadata fetch is what repopulates
- * the stored address, so the address is taken after it — the other way round, a persisted
- * pre-redeploy address pairs with the freshly published root and every sponsored call fails
- * simulation. A warm service serves a consistent pair either way.
- */
-export async function loadClaimFpcPolicy(
+/** The deployed ClaimFPC address from the registry record, for building a sponsor context. */
+export async function loadClaimFpcAddress(
   contractService: ContractService,
-): Promise<{ policy: ClaimFpcPolicy; fpcAddress: AztecAddress | undefined }> {
-  const metadata = await contractService.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
-  const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-  const manifest = metadata?.policyManifest
-  if (!manifest || typeof manifest !== "object") {
-    return { policy: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
-  }
-
-  const cached = policyCache.get(manifest)
-  if (cached) return { policy: await cached, fpcAddress }
-
-  const policy = parseClaimFpcPolicyManifest(manifest).catch((error) => {
-    policyCache.delete(manifest)
-    throw error
-  })
-  policyCache.set(manifest, policy)
-  return { policy: await policy, fpcAddress }
+): Promise<AztecAddress | undefined> {
+  return contractService.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
 }
 
 /** Register the on-chain ClaimFPC instance in this PXE; returns the artifact for call building. */
@@ -94,17 +64,6 @@ export async function registerSponsorFpc(
   return sponsor.fpcArtifact
 }
 
-/** ByClass whitelist witness proving a call target derives from the whitelisted class. */
-export async function contractClassWitness(
-  instance: ContractInstancePreimageWithAddress,
-): Promise<ClassWitnessInput> {
-  return {
-    classId: instance.originalContractClassId,
-    saltedInitializationHash: await computeSaltedInitializationHash(instance),
-    publicKeys: instance.publicKeys.toNoirStruct(),
-  }
-}
-
 /**
  * The account call riding a sponsored batch: `authorize_intents` normally, or the
  * `entrypoint_setup_intents_only` setup variant when `setupPubkey` is given — same
@@ -116,7 +75,7 @@ export async function buildAccountBatchCall(
   user: AztecAddress,
   intentHashes: Fr[],
   setupPubkey?: { x: number[]; y: number[] },
-): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
+): Promise<FunctionCall> {
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
   )
@@ -128,10 +87,7 @@ export async function buildAccountBatchCall(
         setupPubkey.y,
       )
     : methods.authorize_intents!(padIntentHashes(intentHashes))
-  const call = (await interaction.request()).calls[0]!
-  const instance = await wallet.pxe.getContractInstance(user)
-  if (!instance) throw new Error("user account instance not registered in PXE")
-  return { call, classWitness: await contractClassWitness(instance) }
+  return (await interaction.request()).calls[0]!
 }
 
 /**

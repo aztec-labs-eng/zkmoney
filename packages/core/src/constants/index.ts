@@ -198,6 +198,20 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 
 /**
+ * ClaimFPC flat per-batch gas caps, per dimension. The deploy prices them into the immutable
+ * config (`max_batch_da_gas` / `max_batch_l2_gas`), and a sponsored tx declares exactly these as
+ * its gas limits — the circuit asserts declared gas (limits + teardown) against the caps, so the
+ * two sides must share one number.
+ *
+ * Sized to roughly 2x the most expensive real product flow with the fee-payer public-data write
+ * and publish_da's DA logs included (worst measured sponsored batches before the caps landed:
+ * paylink deposit ~da 8.4k, email paylink claim ~l2 973k). Worst case per sponsored tx is
+ * caps x the config's fee-per-gas ceilings.
+ */
+export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
+export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
+
+/**
  * Counterfactual ClaimFPC addresses per network: the poseidon2 hash of the tier's configure
  * password, and the address it fixes together with `CLAIM_FPC_SALT` and the current claim_fpc
  * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
@@ -211,12 +225,12 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x01cfed1cc5a6e897e0c16b4a96b560f2ff6381090e8630f8c46d8e429a18cb64",
+    address: "0x279653b4d5601b600ecfa423590fa4aab7296849386461ef67025e8194bf2986",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
+    address: "0x02409521f8553fca9e106eddbe41da10d631b6750aeb621db8daae18e0a5d655",
   },
   // Mainnet deliberately reuses the staging password: the address preimage carries no chain id
   // (same artifact + salt + hash → same address on every network), so oxide's skim pool targets
@@ -224,7 +238,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   // CLAIM_FPC_PASSWORD, or the pin guard refuses the divergent counterfactual.
   [Network.MAINNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
+    address: "0x02409521f8553fca9e106eddbe41da10d631b6750aeb621db8daae18e0a5d655",
   },
 }
 
