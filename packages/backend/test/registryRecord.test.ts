@@ -13,10 +13,6 @@ const VERSION = "9.9.9"
 const NAME = "claimFpc"
 const ADDR = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
-const manifest = (root: string) => ({ version: 1, depth: 6, root, entries: [] })
-const MANIFEST_A = manifest("0x0a")
-const MANIFEST_B = manifest("0x0b")
-
 let dir: string
 let registryPath: string
 
@@ -62,26 +58,4 @@ describe("registry record", () => {
     expect(read().artifactHashByNetwork).toEqual({ sandbox: "a-sandbox" })
   })
 
-  it("replaces a legacy flat policy manifest with a network-scoped one", () => {
-    seed({ address: { sandbox: ADDR(1) }, artifactHash: "a1", policyManifest: MANIFEST_A })
-    saveDeploymentProgress(NAME, ADDR(1), "a1", opts(Network.SANDBOX), undefined, {
-      policyManifest: MANIFEST_A,
-    })
-    // The flat keys are replaced, not merged alongside the network key.
-    expect(Object.keys(read().policyManifest)).toEqual([Network.SANDBOX])
-    expect(read().policyManifest[Network.SANDBOX]).toEqual(MANIFEST_A)
-  })
-
-  it("keeps the other network's policy manifest when a second network deploys", () => {
-    saveDeploymentProgress(NAME, ADDR(1), "a1", opts(Network.SANDBOX), undefined, {
-      policyManifest: MANIFEST_A,
-    })
-    saveDeploymentProgress(NAME, ADDR(2), "a2", opts(Network.TESTNET), undefined, {
-      policyManifest: MANIFEST_B,
-    })
-    expect(read().policyManifest).toEqual({
-      [Network.SANDBOX]: MANIFEST_A,
-      [Network.TESTNET]: MANIFEST_B,
-    })
-  })
 })

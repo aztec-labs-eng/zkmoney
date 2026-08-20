@@ -1,8 +1,8 @@
 /**
- * ClaimFPC Merkle-policy benchmark (live sandbox): per-circuit gate counts (profileTx), metered
- * DA/L2 gas, and the mined transactionFee for the same canonical shapes as the pre-Merkle baseline.
- * `noop` emits no side effects, so the 1/2/4-call spread shows fixed-width ClaimFPC policy cost
- * alongside the kernel overhead added by each dispatched call.
+ * ClaimFPC entrypoint benchmark (live sandbox): per-circuit gate counts (profileTx), metered
+ * DA/L2 gas, and the mined transactionFee for the canonical batch shapes. `noop` emits no side
+ * effects, so the 1/2/4-call spread shows the fixed entrypoint cost alongside the kernel overhead
+ * added by each dispatched call.
  *
  * Results: benchmark/claim-fpc-merkle/{claim-fpc-merkle.json,claim-fpc-merkle.md,run-meta.json}
  * (named to dodge the `*benchmark*.json` gitignore so results are committable).
@@ -21,11 +21,10 @@ import type { ExecutionPayload, TxHash } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  type ClaimFpcMeasuredTx,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/index.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -37,14 +36,13 @@ import {
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
 
 const REPORT_NAME = "claim-fpc-merkle"
 const NAME_HASH = toBytes(keccak256(toBytes("bench")))
 
-describe("ClaimFPC: Merkle-policy benchmark", () => {
+describe("ClaimFPC: entrypoint benchmark", () => {
   const entries: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
@@ -76,19 +74,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     token = deployed.contract as TestTokenContract
     noopCall = (await token.methods.noop().request()).calls[0]!
 
-    fpc = await setupClaimFPC(
-      wallet,
-      admin,
-      sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([
-        {
-          kind: KIND_BY_ADDRESS,
-          target: token.address.toField(),
-          selector: (await token.methods.noop.selector()).toField(),
-          max_fee: 10n ** 21n,
-        },
-      ]),
-    )
+    fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, makeTestClaimFpcConfig())
   }, TIMEOUT)
 
   afterAll(async () => {
@@ -124,7 +110,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   })
 
   // Padded limits: capture reports actual simulated gas, so headroom never distorts the
-  // measurement, and the whitelist budget (1e21 per matched call) dwarfs the declared fee.
+  // measurement; the declaration just has to fit the batch caps.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {
@@ -140,6 +126,8 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       ...sendOptsBase(),
       profileMode: "gates",
       skipProofGeneration: true,
+      // Declared within the batch caps; profiling simulates the cap assert too.
+      fee: paddedFee(),
     })
     const profileSteps = profile.executionSteps.map((step) => ({
       method: step.functionName,
@@ -147,15 +135,17 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     }))
     expect(profileSteps.length).toBeGreaterThan(0)
 
-    let measured: ClaimFpcMeasuredTx | undefined
-    const sent = await wallet.sendTx(
-      payload,
-      withClaimFpcGasCapture(
-        payload,
-        { ...sendOptsBase(), fee: paddedFee() },
-        (gas) => (measured = gas),
-      ),
-    )
+    let measured: { daGas: number; l2Gas: number } | undefined
+    const capture: PayloadFinalizer = async (simResult) => {
+      const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas)
+      measured = { daGas: total.daGas, l2Gas: total.l2Gas }
+      return { payload }
+    }
+    const sent = await wallet.sendTx(payload, {
+      ...sendOptsBase(),
+      fee: paddedFee(),
+      finalize: capture,
+    })
     expect(measured).toBeDefined()
 
     const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
@@ -176,7 +166,6 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [noopCall],
         claim: witness,
@@ -193,7 +182,6 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
-          policy: fpc.policy,
           user: user.getAddress(),
           innerCalls: Array(callCount).fill(noopCall),
         })

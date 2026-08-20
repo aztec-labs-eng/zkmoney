@@ -24,21 +24,19 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
+import { Gas } from "@aztec/stdlib/gas"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { TestTokenContract } from "@obsidion/contracts"
 import { claimFpcOverheadGas } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  type ClaimFpcMeasuredTx,
-  type ClassWitnessInput,
   buildClaimSponsorPayload,
+  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import {
   buildSponsoredTeeOperation,
   type SponsoredTeeOperationResult,
@@ -50,19 +48,15 @@ import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
-  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
-import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
-import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
 const REPORT_NAME = "transfer-flow"
-const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-transfer-bench")))
 const AMOUNT = 10n ** 18n
@@ -75,7 +69,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let userSpendResolver: SpendMetadataResolver
   let accountContract: Contract
-  let accountWitness: ClassWitnessInput
   let testToken: TestTokenContract
   let recipient: AztecAddress
 
@@ -105,7 +98,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
 
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
-    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     const admin = sandbox.accounts[0]!
     testToken = (
@@ -118,47 +110,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       )
     ).contract as TestTokenContract
 
-    const artifactSelector = async (artifact: ContractArtifact, name: string) => {
-      const abi = artifact.functions.find((f) => f.name === name)
-      if (!abi) throw new Error(`artifact has no ${name}`)
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-
-    const config = await makeTestClaimFpcConfig(
-      [
-        {
-          kind: KIND_BY_ADDRESS,
-          target: sandbox.tokenContract.address.toField(),
-          selector: await artifactSelector(sandbox.tokenContract.artifact, "transfer"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: sandbox.tokenContract.address.toField(),
-          selector: await artifactSelector(sandbox.tokenContract.artifact, "publish_da"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: testToken.address.toField(),
-          selector: await artifactSelector(testToken.artifact, "transfer"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "entrypoint_setup_intents_only"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "authorize_intents"),
-          max_fee: MAX_FEE,
-        },
-      ],
-      { maxDailyTx: 10 },
-    )
+    const config = makeTestClaimFpcConfig({ maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sandbox.sponsoredFeePaymentMethod, config)
   }, TIMEOUT)
 
@@ -235,7 +187,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
         user: user.getAddress(),
         tokenContract: sandbox.tokenContract as unknown as Contract,
         signer: sandbox.teeSigner,
@@ -243,8 +194,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         buildOperationCall: buildTokenOpCall,
         resolveSpendMetadata: userSpendResolver,
         resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-        operationClassWitnesses: [undefined],
-        accountCall: { call: accountCall, classWitness: accountWitness },
+        accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness,
         claim,
@@ -271,6 +221,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       ...opts,
       profileMode: "gates",
       skipProofGeneration: true,
+      fee: teeOp.sendOpts.fee,
     })
     const profileSteps = profile.executionSteps.map((step) => ({
       method: step.functionName,
@@ -278,15 +229,20 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
     }))
     expect(profileSteps.length).toBeGreaterThan(0)
 
-    let measured: ClaimFpcMeasuredTx | undefined
-    const sent = await sandbox.wallet.sendTx(
-      teeOp.payload,
-      withClaimFpcGasCapture(
-        teeOp.payload,
-        { ...opts, finalize: teeOp.sendOpts.finalize, fee: teeOp.sendOpts.fee },
-        (gas) => (measured = gas),
-      ),
-    )
+    let measured: { daGas: number; l2Gas: number } | undefined
+    const captureFinalize: PayloadFinalizer = async (sim) => {
+      const finalized = await teeOp.sendOpts.finalize(sim)
+      const total = sim.gasUsed.totalGas
+        .add(sim.gasUsed.teardownGas)
+        .add(finalized.gasDelta ?? Gas.empty())
+      measured = { daGas: total.daGas, l2Gas: total.l2Gas }
+      return finalized
+    }
+    const sent = await sandbox.wallet.sendTx(teeOp.payload, {
+      ...opts,
+      finalize: captureFinalize,
+      fee: teeOp.sendOpts.fee,
+    })
     expect(measured).toBeDefined()
 
     const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
@@ -345,10 +301,8 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
-        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [authCall, call],
-        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness,
       })
@@ -361,6 +315,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         ...opts,
         profileMode: "gates",
         skipProofGeneration: true,
+        fee: claimFpcSponsoredFee(),
       })
       const profileSteps = profile.executionSteps.map((step) => ({
         method: step.functionName,
@@ -368,15 +323,17 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       }))
       expect(profileSteps.length).toBeGreaterThan(0)
 
-      let measured: ClaimFpcMeasuredTx | undefined
-      const sent = await sandbox.wallet.sendTx(
-        payload,
-        withClaimFpcGasCapture(
-          payload,
-          { ...opts, fee: sponsoredFeeFor("sponsor[authorize_intents,test_token.transfer]") },
-          (gas) => (measured = gas),
-        ),
-      )
+      let measured: { daGas: number; l2Gas: number } | undefined
+      const capture: PayloadFinalizer = async (sim) => {
+        const total = sim.gasUsed.totalGas.add(sim.gasUsed.teardownGas)
+        measured = { daGas: total.daGas, l2Gas: total.l2Gas }
+        return { payload }
+      }
+      const sent = await sandbox.wallet.sendTx(payload, {
+        ...opts,
+        fee: claimFpcSponsoredFee(),
+        finalize: capture,
+      })
       expect(measured).toBeDefined()
 
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash

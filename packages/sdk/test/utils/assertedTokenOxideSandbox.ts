@@ -103,7 +103,11 @@ export async function tryDeploySandboxTeePortalStack(
       relayerPrivateKey: OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
       l1Chain: foundry,
       l1RpcUrl: httpUrl,
-      l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+      // max(chain, wall): registerTeeSigner warps a lagging chain UP to wall clock before
+      // registering, so a fixture minted at a chain time > TEE_ATTESTATION_MAX_AGE behind wall
+      // would arrive stale; an ahead-of-wall chain needs chain time instead.
+      l1ChainTimestampMillis:
+        Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
     },
   )
 

@@ -28,10 +28,9 @@ import { mnemonicToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
 import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec/stdlib/tx"
-import { KIND_BY_ADDRESS, claimFpcRefuelFee } from "../../src/feePaymentMethod/index.js"
-import type { ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/claimFpcGasTable.js"
+import { Gas } from "@aztec/stdlib/gas"
+import { claimFpcRefuelFee } from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
-import { withClaimFpcGasCapture, withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { FpcRefuelService } from "../../src/services/FpcRefuelService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
@@ -44,8 +43,6 @@ import {
   makeTestClaimFpcConfig,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
-
-const MAX_FEE = 10n ** 21n
 
 describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   let wallet: ObsidionWalletTest
@@ -62,15 +59,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
-    // refuel never touches the policy, so one synthetic entry satisfies config validation.
-    const deploymentConfig = await makeTestClaimFpcConfig([
-      {
-        kind: KIND_BY_ADDRESS,
-        target: new Fr(0x1234n),
-        selector: new Fr(0xabcdn),
-        max_fee: MAX_FEE,
-      },
-    ])
+    const deploymentConfig = makeTestClaimFpcConfig()
     config = deploymentConfig.config
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
@@ -187,27 +176,19 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         fpc.fpcAddress,
       )
       // refuel is a fixed-shape tx (its side effects don't vary with the args), so this send IS
-      // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly, like
-      // CLAIM_FPC_OVERHEAD_GAS to its noop batch.
-      let simulated: ClaimFpcMeasuredTx | undefined
-      const baseOpts: {
-        from: typeof NO_FROM
-        fee: ReturnType<typeof claimFpcRefuelFee>
-        finalize?: PayloadFinalizer
-      } = {
+      // the measurement: the artifact's REFUEL_OVERHEAD_GAS literal is pinned to it exactly via a
+      // pass-through finalizer that reads the simulated gas.
+      let simulated: { daGas: number; l2Gas: number } | undefined
+      const capture: PayloadFinalizer = async (simResult) => {
+        const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas).add(Gas.empty())
+        simulated = { daGas: total.daGas, l2Gas: total.l2Gas }
+        return { payload }
+      }
+      const sent = await wallet.sendTx(payload, {
         from: NO_FROM,
         fee: claimFpcRefuelFee(),
-      }
-      const sent = await wallet.sendTx(
-        payload,
-        withClaimFpcGasCapture(
-          payload,
-          withClaimFpcGasRecord("refuel", payload, baseOpts),
-          (gas) => {
-            simulated = gas
-          },
-        ),
-      )
+        finalize: capture,
+      })
       expect(simulated).toEqual(claimFpcRefuelGas())
 
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash

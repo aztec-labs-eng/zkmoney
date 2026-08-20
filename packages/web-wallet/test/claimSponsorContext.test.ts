@@ -1,28 +1,27 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
 
-const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  loadClaimFpcPolicy: vi.fn(),
+const { loadClaimFpcAddress, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
+  loadClaimFpcAddress: vi.fn(),
   registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  loadClaimFpcPolicy,
+  loadClaimFpcAddress,
   registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
 
 import { claimSponsorContext } from "../src/features/onboarding/accountSetup"
 
-const POLICY = { root: "0xpolicy" }
 const BUNDLED = { name: "ClaimFPC:bundled" }
 const REGISTERED = { name: "ClaimFPC:registered" }
 
 const address = (s: string) => ({ toString: () => s } as never)
 
 function deps(fpc: string, account: string) {
-  loadClaimFpcPolicy.mockResolvedValue({ policy: POLICY, fpcAddress: address(fpc) })
+  loadClaimFpcAddress.mockResolvedValue(address(fpc))
   return {
     wallet: { pxe: {}, node: {} },
     account: { getAddress: () => address(account) },
