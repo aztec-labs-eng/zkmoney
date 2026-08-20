@@ -202,15 +202,13 @@ export interface SipaDepositGateway {
     from?: Hex
     mint?: boolean
     /** The ERC-20 to send — one of `depositTokenOptions()`. Defaults to the manifest token. */
-    token?: Address
+    token?: DepositTokenOption
     onStage?: (stage: DepositStage) => void
     /** Desktop bridge only: receives the helper page's URL for display. */
     onBrowserSubmit?: (submitUrl: string) => void
   }): Promise<{ txHash: Hex; address: Address; name: string }>
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
-  /** Token display metadata (read once off L1 per token). Defaults to the manifest token. */
-  tokenMeta(token?: Address): Promise<{ symbol: string; decimals: number }>
   /** The tokens the pool accepts on this network — the deposit picker's list. */
   depositTokenOptions(): Promise<DepositTokenOption[]>
   /** The current local deposit records (feed). */
@@ -277,7 +275,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return { account: this.account, msk }
   }
 
-  async tokenMeta(token?: Address): Promise<{ symbol: string; decimals: number }> {
+  /** Token display metadata (read once off L1 per token). Defaults to the manifest token. */
+  private async tokenMeta(token?: Address): Promise<{ symbol: string; decimals: number }> {
     const address = token ?? (requireTupleField(await getOxideTuple(this.config), "token") as Address)
     const cached = this.meta.get(address.toLowerCase())
     if (cached) return cached
@@ -589,7 +588,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     amountDisplay: string
     from?: Hex
     mint?: boolean
-    token?: Address
+    token?: DepositTokenOption
     onStage?: (stage: DepositStage) => void
     onBrowserSubmit?: (submitUrl: string) => void
   }): Promise<{ txHash: Hex; address: Address; name: string }> {
@@ -599,21 +598,21 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const { address, name, published } = params.target
     const tuple = await getOxideTuple(this.config)
     const manifestToken = requireTupleField(tuple, "token") as Address
-    const token = params.token ?? manifestToken
-    const meta = await this.tokenMeta(token)
+    const token: DepositTokenOption =
+      params.token ?? { address: manifestToken, ...(await this.tokenMeta(manifestToken)) }
     const depositFeeStore = requireTupleField(tuple, "depositFeeStore") as Address
-    const amount = parseUnits(params.amountDisplay, meta.decimals)
+    const amount = parseUnits(params.amountDisplay, token.decimals)
 
     // A SIPA funded at or below the protocol deposit fee can never be swept
     // (`Pool.relayedDeposit` hard-reverts) and the funds strand — block it here. The fee is
     // denominated in the manifest token (a swapped USDC/USDT deposit is measured post-swap), so a
     // sent amount in fewer decimals is normalized before the comparison.
     const feeMeta =
-      token.toLowerCase() === manifestToken.toLowerCase()
-        ? meta
+      token.address.toLowerCase() === manifestToken.toLowerCase()
+        ? token
         : await this.tokenMeta(manifestToken)
     const fee = await readDepositFee(this.publicClient, depositFeeStore, manifestToken)
-    if (normalizeToFeeUnits(amount, meta.decimals, feeMeta.decimals) <= fee) {
+    if (normalizeToFeeUnits(amount, token.decimals, feeMeta.decimals) <= fee) {
       throw new Error(
         `Amount must exceed the deposit fee (${formatUnits(fee, feeMeta.decimals)} ${feeMeta.symbol})`,
       )
@@ -622,7 +621,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // Form gate should have stopped a known shortfall. Re-check before waiting on publish / mint so
     // an overspend never burns a long prove-and-broadcast wait then a reportable modal.
     if (params.from && !params.mint) {
-      const balance = await readL1DepositTokenBalance(params.from, token)
+      const balance = await readL1DepositTokenBalance(params.from, token.address)
       if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
     }
 
@@ -644,7 +643,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const txHash = await submitViaDesktopBridge({
         onHelperOpened: params.onBrowserSubmit,
         tx: {
-          to: token,
+          to: token.address,
           data: encodeFunctionData({
             abi: erc20Abi,
             functionName: "transfer",
@@ -655,9 +654,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         display: {
           title: "Fund your zk.money deposit",
           lines: [
-            ["Amount", `${params.amountDisplay} ${meta.symbol}`],
+            ["Amount", `${params.amountDisplay} ${token.symbol}`],
             ["Deposit address", address],
-            ["Token contract", token],
+            ["Token contract", token.address],
             ["Network", l1ChainFor(this.config.l1ChainId).name],
           ],
         },
@@ -679,7 +678,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     if (params.mint) {
       onStage("minting")
       const mintHash = await walletClient.writeContract({
-        address: token,
+        address: token.address,
         abi: TEST_ERC20_MINT_ABI,
         functionName: "mint",
         args: [account, amount],
@@ -690,12 +689,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
-    const balance = await readL1DepositTokenBalance(account, token)
+    const balance = await readL1DepositTokenBalance(account, token.address)
     if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
 
     onStage("sending")
     const txHash = await walletClient.writeContract({
-      address: token,
+      address: token.address,
       abi: erc20Abi,
       functionName: "transfer",
       args: [address, amount],

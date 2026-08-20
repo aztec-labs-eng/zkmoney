@@ -15,20 +15,29 @@ export interface DepositTokenOption {
 
 const ETHEREUM_MAINNET_CHAIN_ID = 1
 
-/** Pool.sol's mainnet swap route — pinned in the contract, so pinned here. */
-export const MAINNET_SWAP_TOKENS: DepositTokenOption[] = [
+/**
+ * Every token the mainnet pool accepts, pinned as in Pool.sol: DAI deposits directly through its
+ * portal; USDC/USDT are swapped into DAI. DAI is normally also the manifest token — the options
+ * builder dedupes by address, so it is listed here for completeness, not as a second source.
+ */
+export const MAINNET_DEPOSIT_TOKENS: DepositTokenOption[] = [
+  { address: "0x6B175474E89094C44Da98b954EedeAC495271d0F", symbol: "DAI", decimals: 18 },
   { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", symbol: "USDC", decimals: 6 },
   { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", symbol: "USDT", decimals: 6 },
 ]
 
-/** The manifest token first (the default), plus the swap route where the pool supports it. */
+/** The manifest token first (the default), plus the rest of the mainnet list where the pool takes it. */
 export function depositTokenOptions(
   l1ChainId: number,
   manifestToken: DepositTokenOption,
 ): DepositTokenOption[] {
-  return l1ChainId === ETHEREUM_MAINNET_CHAIN_ID
-    ? [manifestToken, ...MAINNET_SWAP_TOKENS]
-    : [manifestToken]
+  if (l1ChainId !== ETHEREUM_MAINNET_CHAIN_ID) return [manifestToken]
+  return [
+    manifestToken,
+    ...MAINNET_DEPOSIT_TOKENS.filter(
+      (t) => t.address.toLowerCase() !== manifestToken.address.toLowerCase(),
+    ),
+  ]
 }
 
 /**

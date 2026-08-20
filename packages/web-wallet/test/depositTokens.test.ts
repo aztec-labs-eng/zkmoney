@@ -2,22 +2,24 @@ import { describe, expect, it } from "vitest"
 import { parseUnits } from "viem"
 import {
   depositTokenOptions,
-  MAINNET_SWAP_TOKENS,
+  MAINNET_DEPOSIT_TOKENS,
   normalizeToFeeUnits,
 } from "../src/features/deposit/depositTokens"
 
-const DAI = { address: "0x6B175474E89094C44Da98b954EedeAC495271d0F", symbol: "DAI", decimals: 18 } as const
+const [DAI, USDC, USDT] = MAINNET_DEPOSIT_TOKENS
 
 describe("depositTokenOptions", () => {
-  it("offers the swap route only on mainnet — anywhere else the pool hard-reverts on it", () => {
-    expect(depositTokenOptions(1, DAI)).toEqual([DAI, ...MAINNET_SWAP_TOKENS])
+  it("offers the mainnet list only on mainnet — anywhere else the pool hard-reverts on it", () => {
+    expect(depositTokenOptions(1, DAI)).toEqual([DAI, USDC, USDT])
     for (const chainId of [31337, 11155111]) {
       expect(depositTokenOptions(chainId, DAI)).toEqual([DAI])
     }
   })
 
-  it("puts the manifest token first — the picker's default", () => {
-    expect(depositTokenOptions(1, DAI)[0]).toEqual(DAI)
+  it("puts the manifest token first and dedupes it from the pinned list", () => {
+    // The manifest token IS mainnet DAI (case differences must not defeat the dedupe).
+    const manifest = { ...DAI, address: DAI.address.toLowerCase() as typeof DAI.address }
+    expect(depositTokenOptions(1, manifest)).toEqual([manifest, USDC, USDT])
   })
 })
 

@@ -245,7 +245,7 @@ export function ReceiveScreen() {
         amountDisplay: amount.trim(),
         from: l1.account ?? undefined,
         mint,
-        token: tokenChoice?.address,
+        token: tokenChoice,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
       })
