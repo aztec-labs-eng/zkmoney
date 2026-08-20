@@ -1,48 +1,73 @@
 /**
- * Withdrawal detail — while the L2→L1 exit is in flight the sheet shows the
- * phase ladder the tracker is walking (front-core's `WITHDRAWAL_STEPS`, the same
- * table mobile's tx-detail renders), so a pending withdrawal reads as "proven,
- * finalizing on L1" rather than a flat "Finalizing". Terminal rows drop the
- * ladder and show the burn / release transactions.
+ * Withdrawal detail — the L2→L1 counterpart of the deposit detail modal: hero amount and phase
+ * badge over the times, the amount breakdown, the recipient and every leg of the transfer, each
+ * linked to its explorer, closing on what the record is still waiting for (`waitingNote`).
+ *
+ * While the exit is in flight the sheet also walks the phase ladder the tracker is on
+ * (`WITHDRAWAL_STEPS`, the same table mobile's tx-detail renders), so a pending withdrawal reads as
+ * "proven, finalizing on L1" rather than a flat "Finalizing".
+ *
+ * The re-check and the manual finalize it offers are the row's own, handed back so one owner drives
+ * the chain watcher and the exit handoff.
  */
 import {
-  WITHDRAWAL_STEPS,
-  isWithdrawalDelayed,
   truncateMiddle,
+  withdrawalAmounts,
+  WITHDRAWAL_STEPS,
   withdrawalStepIndex,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow, StatusBadge, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  ConfirmationSheetDetailRow,
+  PrimaryGradientButton,
+  StatusBadge,
+  TopNavIconButton,
+  type StatusBadgeStyle,
+} from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
-import { rowTimestamp, shortAddr } from "../format"
+import { waitingNote } from "../../features/withdraw/waitingNote"
+import { HashRow, l1TxUrl, whenLabel } from "../detailRows"
 import { StageProgress } from "../StageProgress"
 
-function hashRow(value: string | undefined, href: string | null) {
-  if (!value) return "Pending"
-  const label = truncateMiddle(value, 12)
-  if (!href) return label
-  return (
-    <a href={href} target="_blank" rel="noreferrer" style={{ color: "var(--text-primary)" }}>
-      {label}
-    </a>
-  )
+/** Phase wording shared with the feed row, where a `done` withdrawal carries no status at all. */
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+  submitting: "Pending",
+  l2_mined: "Finalizing",
+  awaiting_proven: "Finalizing",
+  finalizing_l1: "Finalizing",
+  done: undefined,
+  failed: "Failed",
+}
+
+function badgeStyleFor(phase: WithdrawalRecord["phase"]): StatusBadgeStyle {
+  if (phase === "failed") return "failed"
+  return phase === "done" ? "awaitingClaim" : "pending"
 }
 
 export function WithdrawalDetailModal({
   record,
-  onClose,
+  amount,
   onCheckAgain,
+  onFinalize,
+  onClose,
 }: {
   record: WithdrawalRecord
+  /** Headline figure, as the feed row shows it. */
+  amount: string
+  /** The re-check the row offers, if any. */
+  onCheckAgain?: () => void
+  /** The manual-finalize exit the row offers, if any. */
+  onFinalize?: () => void
   onClose: () => void
-  onCheckAgain: (l2TxHash: string) => void
 }) {
   const config = getConfig()
+  const note = waitingNote(record)
   const pending = record.phase !== "done" && record.phase !== "failed"
-  const delayed = pending && isWithdrawalDelayed(record)
-  // viem's chain metadata is the L1 explorer source; local anvil carries none.
-  const l1Explorer = config.l1Chain.blockExplorers?.default.url
+  const amounts = withdrawalAmounts(record)
+  // The hero already carries the burn amount, so the breakdown only accounts for where it goes. A
+  // failed exit released nothing, so it names no recipient figure.
+  const showBreakdown = amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -62,15 +87,11 @@ export function WithdrawalDetailModal({
         </div>
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>
-            {`-${record.amount} ${record.tokenSymbol}`}
-          </div>
+          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
           <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
             <StatusBadge
-              label={record.phase === "failed" ? "Failed" : pending ? "Pending" : "Completed"}
-              badgeStyle={
-                record.phase === "failed" ? "failed" : pending ? "pending" : "awaitingClaim"
-              }
+              label={WITHDRAWAL_PHASE_LABEL[record.phase] ?? "Complete"}
+              badgeStyle={badgeStyleFor(record.phase)}
             />
           </div>
         </div>
@@ -81,58 +102,70 @@ export function WithdrawalDetailModal({
               stages={WITHDRAWAL_STEPS.map((step) => ({ key: step.phase, label: step.label }))}
               activeKey={WITHDRAWAL_STEPS[withdrawalStepIndex(record.phase)]?.phase}
             />
-            {delayed && (
-              <div
-                style={{
-                  marginTop: 10,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  fontSize: 13,
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <span>Taking longer than usual — the burn stays finalizable.</span>
-                {record.l2TxHash && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable"
-                    style={{ color: "var(--text-primary)", textDecoration: "underline" }}
-                    onClick={() => onCheckAgain(record.l2TxHash!)}
-                  >
-                    Check again
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         )}
 
+        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+        {record.endTime && (
+          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
+        )}
+        {showBreakdown && (
+          <>
+            <ConfirmationSheetDetailRow
+              label="Withdrawal fee"
+              value={`${amounts.tipDisplay} ${record.tokenSymbol}`}
+            />
+            <ConfirmationSheetDetailRow
+              label="Recipient receives"
+              value={`${amounts.netDisplay} ${record.tokenSymbol}`}
+            />
+          </>
+        )}
         <ConfirmationSheetDetailRow
-          label="Date"
-          value={rowTimestamp(record.endTime ?? record.startTime)}
+          label="Recipient"
+          value={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
         />
-        <ConfirmationSheetDetailRow
-          label="To"
-          value={record.recipientAlias ?? shortAddr(record.recipient)}
-        />
-        <ConfirmationSheetDetailRow
-          label="Burn transaction"
-          value={hashRow(
-            record.l2TxHash,
-            record.l2TxHash ? l2TxUrl(config.network, config.nodeUrl, record.l2TxHash) : null,
-          )}
-        />
-        <ConfirmationSheetDetailRow
-          label="Release transaction"
-          value={hashRow(
-            record.l1TxHash,
-            l1Explorer && record.l1TxHash ? `${l1Explorer}/tx/${record.l1TxHash}` : null,
-          )}
-        />
-        {record.phase === "failed" && record.error && (
-          <ConfirmationSheetDetailRow label="Reason" value={record.error} />
+        {record.l2TxHash && (
+          <HashRow
+            label="L2 transaction"
+            hash={record.l2TxHash}
+            url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
+          />
+        )}
+        {record.l1TxHash && (
+          <HashRow label="L1 transaction" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
+        )}
+        {record.finalizeTxHash && (
+          <HashRow
+            label="Finalization"
+            hash={record.finalizeTxHash}
+            url={l1TxUrl(record.finalizeTxHash)}
+          />
+        )}
+
+        {note && (
+          <p
+            style={{
+              color: "var(--text-secondary)",
+              fontSize: 13,
+              lineHeight: 1.5,
+              margin: "16px 0 0",
+            }}
+          >
+            {note}
+          </p>
+        )}
+        {(onCheckAgain || onFinalize) && (
+          <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+            {onCheckAgain && (
+              <PrimaryGradientButton
+                title="Check again"
+                buttonStyle={onFinalize ? "dark" : undefined}
+                onClick={onCheckAgain}
+              />
+            )}
+            {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
+          </div>
         )}
       </div>
     </div>

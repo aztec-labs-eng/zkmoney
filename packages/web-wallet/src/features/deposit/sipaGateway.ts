@@ -245,6 +245,8 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private meta?: { symbol: string; decimals: number }
   private resolverRecord?: SipaResolverRecord
   private readonly publishing = new Map<string, Promise<void>>()
+  /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
+  private readonly pendingFundingTx = new Map<string, Hex>()
 
   private bind(wallet: ObsidionWallet): void {
     if (this.wallet === wallet) return
@@ -480,15 +482,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       throw new Error("derived deposit address changed — refusing to broadcast a different one")
     }
 
-    // The PXE has to hold the FPC to execute its entrypoint — and to read its subscription utility
-    // below — and this rail is the first tx a fresh wallet ever sends, so nothing upstream has
-    // registered it (`register`). The setup call's WebAuthn assertion has to happen while the
-    // click that started this is still recent — browsers only honour `credentials.get()` inside a
-    // live user-activation window — so the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext(
-      { wallet, account: keys.account, contractService },
-      { register: true },
-    )
+    // The setup call's WebAuthn assertion has to happen while the click that started this is still
+    // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
+    // the subscribe leg is collected before anything slow.
+    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
+      wallet,
+      account: keys.account,
+      contractService,
+    })
     const batch = subscribe?.setupPubkey
       ? await this.accountSetupCall(wallet, contractService, keys.account, subscribe.setupPubkey)
       : undefined
@@ -590,7 +591,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const amount = parseUnits(params.amountDisplay, meta.decimals)
 
     // A SIPA funded at or below the protocol deposit fee can never be swept
-    // (`Pool.tippedDeposit` hard-reverts) and the funds strand — block it here.
+    // (`Pool.relayedDeposit` hard-reverts) and the funds strand — block it here.
     const fee = await readDepositFee(this.publicClient, depositFeeStore, token)
     if (amount <= fee) {
       throw new Error(
@@ -643,6 +644,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       })
       onStage("confirming")
       await this.publicClient.waitForTransactionReceipt({ hash: txHash })
+      await this.stampFunding(address, txHash)
       onStage("done")
       return { txHash, address, name }
     }
@@ -682,8 +684,21 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     onStage("confirming")
     await publicClient.waitForTransactionReceipt({ hash: txHash })
+    await this.stampFunding(address, txHash)
     onStage("done")
     return { txHash, address, name }
+  }
+
+  /**
+   * The transfer is already confirmed on L1 by the time this runs, so a failed local write costs a
+   * display row and nothing more. Reporting it as a failed deposit would be a lie.
+   */
+  private async stampFunding(address: Address, txHash: Hex): Promise<void> {
+    try {
+      await stampFundingTx(this.store, this.pendingFundingTx, address, txHash)
+    } catch (err) {
+      console.warn("[sipaGateway] could not record the funding transaction locally", err)
+    }
   }
 
   async sync(
@@ -708,7 +723,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       wallet as never,
     )
 
-    return syncSipaDeposits({
+    const result = await syncSipaDeposits({
       publicClient: this.publicClient,
       node: wallet.node as never,
       broadcaster: this.broadcaster as never,
@@ -725,6 +740,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       l1ChainId: this.config.l1ChainId,
       onFundingWalletDetected: upsertDepositL1WalletContact,
     })
+    // This pass is what creates the records the funding hashes were waiting on.
+    await drainFundingTxStash(this.store, this.pendingFundingTx)
+    return result
   }
 
   hydrate(): Promise<void> {
@@ -737,5 +755,59 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
+  }
+}
+
+type FundingTxStore = Pick<SIPADepositStore, "load" | "get" | "upsert">
+
+/**
+ * Stamp the transfer onto the deposit it funded, carrying the record's own phase and reorg epoch so
+ * the patch neither moves the record nor is fenced as a stale forward write. Keyed off the record's
+ * own address so its stored casing survives. False when note discovery has not created it yet.
+ */
+async function patchFundingTx(
+  store: FundingTxStore,
+  sipa: Address,
+  fundingTxHash: Hex,
+): Promise<boolean> {
+  await store.load()
+  const record = store.get(sipa)
+  if (!record) return false
+  await store.upsert(record.sipaAddress, {
+    phase: record.phase,
+    fundingTxHash,
+    reorgEpoch: record.reorgEpoch,
+  })
+  return true
+}
+
+/**
+ * Record the confirmed L1 transfer on the deposit it funded. Only the self-initiated path knows the
+ * hash — a third-party sender's is invisible — and only the sync loop's note discovery may CREATE a
+ * record, since the note fields recovery needs are not in hand here. The funding receipt usually
+ * beats that discovery by several seconds, so an unmatched hash waits in `pending` for the next
+ * sync to drain. The stash is in memory only: an app close before that tick costs a display row.
+ *
+ * Exported with `drainFundingTxStash` for the race test — the stamp and the record's creation are
+ * concurrent, and losing to it is the common case, not the edge one.
+ */
+export async function stampFundingTx(
+  store: FundingTxStore,
+  pending: Map<string, Hex>,
+  sipa: Address,
+  fundingTxHash: Hex,
+): Promise<void> {
+  if (!(await patchFundingTx(store, sipa, fundingTxHash))) {
+    pending.set(sipa.toLowerCase(), fundingTxHash)
+  }
+}
+
+/** Land every stashed hash whose record now exists, leaving the rest for a later pass. */
+export async function drainFundingTxStash(
+  store: FundingTxStore,
+  pending: Map<string, Hex>,
+): Promise<void> {
+  for (const [sipa, fundingTxHash] of [...pending]) {
+    if (await patchFundingTx(store, sipa as Address, fundingTxHash)) pending.delete(sipa)
   }
 }

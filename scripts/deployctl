@@ -23,12 +23,17 @@ Usage: scripts/deployctl <layer> <action> --target <target>
   backend deploy    --target staging|prod [--services <csv>] [--build-only|--roll-only]
   contracts deploy  --target staging|prod [--slot <version>] [--dry-run]
                     always the full contract graph; the on-chain inventory decides what deploys
+  web deploy        --target staging|prod
+                    publish packages/web-wallet/dist to the tier's CDN + roll the /svc proxy code
+                    (build the bundle first; not part of 'all deploy')
   all deploy        --target staging|prod [--skip-infra] [--skip-contracts] [--skip-backend]
-                    [--services <csv>] [--slot <version>] [--dry-run] [--promote]
+                    [--web] [--services <csv>] [--slot <version>] [--dry-run] [--promote]
                     gates (publish env, deploy params, secrets) -> infra apply -> contracts deploy
                     -> backend build + roll under one identity and one source commit; infra and
                     contracts compose their profile slices locally and ONE store write at the end
-                    publishes them — --promote points `current` at this deployment's entry there
+                    publishes them — --promote points `current` at this deployment's entry there.
+                    --web additionally publishes packages/web-wallet/dist (opt-in for now; build
+                    the bundle first)
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -41,7 +46,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 layer="$1" action="$2"; shift 2
 
 target="" pr="" dry_run=false services="" slot="" build_only=false roll_only=false
-skip_infra=false skip_contracts=false skip_backend=false promote=false
+skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) target="${2:?--target needs a value}"; shift 2 ;;
@@ -55,6 +60,7 @@ while [ $# -gt 0 ]; do
     --skip-contracts) skip_contracts=true; shift ;;
     --skip-backend) skip_backend=true; shift ;;
     --promote) promote=true; shift ;;
+    --web) web=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
@@ -85,7 +91,7 @@ require_clean_tracked_worktree() {
   fi
 }
 
-skips="${skip_infra}${skip_contracts}${skip_backend}${promote}"
+skips="${skip_infra}${skip_contracts}${skip_backend}${promote}${web}"
 
 phase() { printf '\n=== %s ===\n' "$*"; }
 
@@ -100,7 +106,7 @@ case "${layer} ${action}" in
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
     [ -z "${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
-      [ "${skips}" = falsefalsefalsefalse ] ||
+      [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'infra ${action}' takes only ${allowed_args}"
     need terraform
     check_aws_account
@@ -114,7 +120,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "${target}"
     ;;
   "backend deploy")
-    [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalse ] ||
+    [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'backend deploy' takes only --target, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] ||
       die "--build-only and --roll-only are mutually exclusive"
@@ -131,7 +137,7 @@ case "${layer} ${action}" in
     ;;
   "contracts deploy")
     [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
-      [ "${skips}" = falsefalsefalsefalse ] ||
+      [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'contracts deploy' takes only --target, --slot, and --dry-run"
     need pnpm
     check_aws_account
@@ -140,6 +146,14 @@ case "${layer} ${action}" in
     [ -z "${slot}" ] || args+=(--slot "${slot}")
     [ "${dry_run}" != true ] || args+=(--dry-run)
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
+    ;;
+  "web deploy")
+    [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
+      die "'web deploy' takes only --target"
+    check_aws_account
+    require_clean_tracked_worktree
+    exec .github/scripts/web-wallet-publish.sh "${target}"
     ;;
   "all deploy")
     [ -z "${pr}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
@@ -164,6 +178,8 @@ case "${layer} ${action}" in
     fi
     [ "${skip_contracts}" = true ] || [ -d node_modules ] ||
       die "workspace not installed — run 'pnpm install' first (the contract deployer runs from it)"
+    [ "${web}" != true ] || [ -f packages/web-wallet/dist/index.html ] ||
+      die "no web-wallet bundle — --web publishes packages/web-wallet/dist, build it first"
     check_aws_account
 
     if [ "${dry_run}" = true ]; then
@@ -173,6 +189,18 @@ case "${layer} ${action}" in
     fi
     commit="$(source_commit)"
     echo "deployctl: end-to-end deploy of ${target} at ${commit}"
+
+    # The contracts publish merges an envelope the deploy writes. Each run allocates a directory
+    # of its own, so an earlier or concurrent run's envelope cannot be picked up; the trap keeps
+    # the scratch from accumulating. The base directory does not exist in a clean checkout.
+    if [ "${skip_contracts}" != true ] && [ "${dry_run}" != true ]; then
+      target_network="$(jq -r .network "${target_file}")"
+      mkdir -p "${REPO_ROOT}/.deploy-state/${target_network}"
+      run_dir="$(mktemp -d "${REPO_ROOT}/.deploy-state/${target_network}/manifest.XXXXXX")"
+      trap 'rm -rf "${run_dir}"' EXIT
+      export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
+      export DEPLOY_SOURCE_COMMIT="${commit}"
+    fi
 
     self="${REPO_ROOT}/scripts/deployctl"
 
@@ -230,6 +258,17 @@ case "${layer} ${action}" in
       # ledger, which would trip the child's clean-worktree check exactly when it succeeded.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
       .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
+    fi
+
+    # Opt-in for now — the web wallet ships only when the operator asks (no merge- or
+    # PR-triggered publishes). Direct call for the same reason as the backend stage.
+    if [ "${web}" = true ]; then
+      if [ "${dry_run}" = true ]; then
+        phase "web wallet — skipped (dry run)"
+      else
+        phase "web wallet — publish (${target})"
+        .github/scripts/web-wallet-publish.sh "${target}"
+      fi
     fi
 
     # The single store write. A layer failure above means nothing reached the store — a re-run

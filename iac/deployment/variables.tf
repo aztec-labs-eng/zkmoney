@@ -58,9 +58,9 @@ variable "zkmoney_api_image_tag" {
 }
 
 variable "zkmoney_api_track_deployed_image" {
-  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). Bring up a brand-new family with false, then flip to true so CI roll jobs own the image. See iac/docs/staging-deploy-runbook.md."
+  description = "Reuse the live task-def image (true) or pin zkmoney_api_image_tag (false). true is the steady state — CI roll jobs own the image. Only set false temporarily when bringing up a brand-new task-def family from scratch, since the track data source fails on its first apply before any revision exists. See iac/docs/staging-deploy-runbook.md."
   type        = bool
-  default     = false
+  default     = true
 }
 
 # ─── account-service ─────────────────────────────────────────────────────────
@@ -74,7 +74,7 @@ variable "account_service_enabled_services" {
 variable "account_service_x_redirect_uri" {
   description = "Where X returns the user after consent: the wallet origin's /auth/x/callback. Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set — prod (ens_domain null) ignores it."
   type        = string
-  default     = "https://zkmoney-web-wallet.vercel.app/auth/x/callback"
+  default     = "https://wallet.staging.zk.money/auth/x/callback"
 }
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────
@@ -87,6 +87,12 @@ variable "paylink_get_lambda_zip_path" {
 
 variable "paylink_store_lambda_zip_path" {
   description = "Path to the pre-built paylink-store Lambda zip. Same stub semantics as paylink_get_lambda_zip_path."
+  type        = string
+  default     = "../scripts/lambda-stub.zip"
+}
+
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Same stub semantics — deployctl web deploy rolls the real code."
   type        = string
   default     = "../scripts/lambda-stub.zip"
 }

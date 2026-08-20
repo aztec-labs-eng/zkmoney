@@ -20,14 +20,14 @@ variable "byok" {
     key"). Terraform creates a key *shell* — kms:Sign fails until material
     is imported out-of-band via `iac/scripts/kms-import-material.sh`.
 
-    Use for production: gives you the runtime non-extractability of a normal
-    KMS key plus an offline backup of the key material that lets you migrate
-    providers, restore after key-material deletion, or recover from an AWS
-    account loss without changing the on-chain EOA address.
+    True trades custody purity for recoverability: the material exists
+    outside KMS at genesis (the import ceremony) and that offline copy can
+    restore the key or migrate providers without changing the on-chain EOA
+    address — at the cost of a plaintext key having ever existed to custody.
 
-    Leave false (default) for staging/dev: AWS-generated material, simpler
-    operationally, no backup discipline required, but the key is bound to
-    the AWS account for its entire lifetime.
+    False (default): AWS-generated material that never exists outside KMS —
+    no import ceremony, nothing to custody — but the key is bound to the AWS
+    account for its lifetime and unrecoverable if deleted.
 
     Toggling this on an existing key requires destroy+recreate — KMS does
     not support converting key origin in place. The Ethereum address

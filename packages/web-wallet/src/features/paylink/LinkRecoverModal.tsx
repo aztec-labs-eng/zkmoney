@@ -1,0 +1,181 @@
+/**
+ * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): reclaim an
+ * expired email link, or cancel a direct one that is still claimable. Nothing to choose — the row
+ * fixed the amount and the destination is the creator's own balance — so this is copy, three facts,
+ * and a button.
+ *
+ * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
+ * the one mapped to friendly copy, everything else stays reportable.
+ */
+import { useState } from "react"
+import { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "@obsidion/front-core"
+import {
+  ConfirmationSheetDetailRow,
+  DoubleCheckIcon,
+  PrimaryGradientButton,
+  Spinner,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
+import { whenLabel } from "../../ui/detailRows"
+import type { CreatorLinkAction } from "./creatorLinkActions"
+import {
+  cancelSponsoredLink,
+  refundSponsoredLink,
+  type SponsoredPaylinkDeps,
+} from "./sponsoredPaylink"
+import type { CreateStage } from "./types"
+
+const STAGE_LABEL: Record<CreateStage, string> = {
+  building: "Reconstructing the link",
+  proving: "Proving, this can take a minute",
+  submitting: "Submitting to the network",
+}
+
+const ALREADY_SPENT_TITLE = "Already claimed"
+
+const COPY: Record<
+  CreatorLinkAction,
+  { title: string; doneTitle: string; explainer: string; cta: string; windowLabel: string }
+> = {
+  reclaim: {
+    title: "Reclaim these funds",
+    doneTitle: "Funds reclaimed",
+    explainer:
+      "The claim window on this link has closed and nobody claimed it. Reclaim it and the funds come back to your balance. If a claim landed in the final moments, this fails harmlessly and those funds stay with whoever claimed them.",
+    cta: "Reclaim funds",
+    windowLabel: "Claim window closed",
+  },
+  cancel: {
+    title: "Cancel this link",
+    doneTitle: "Link cancelled",
+    explainer:
+      "Anyone holding this link can still claim it. Cancel it and the funds come back to your balance and the link stops working. If someone claims it first, this fails harmlessly and their claim stands.",
+    cta: "Cancel link",
+    windowLabel: "Claimable until",
+  },
+}
+
+const ACTION_TAG: Record<CreatorLinkAction, string> = {
+  reclaim: "paylink:reclaim",
+  cancel: "paylink:cancel",
+}
+
+export function LinkRecoverModal({
+  action,
+  deps,
+  fragment,
+  amount,
+  createdMs,
+  untilClaimableSec,
+  onClose,
+}: {
+  action: CreatorLinkAction
+  /** Undefined until the wallet finishes loading; submitting then refuses before anything moves. */
+  deps: SponsoredPaylinkDeps | undefined
+  fragment: string
+  /** Display amount with its symbol, e.g. "30 DAI". */
+  amount: string
+  createdMs: number
+  untilClaimableSec?: number
+  onClose: () => void
+}) {
+  const copy = COPY[action]
+  const [phase, setPhase] = useState<"form" | "working" | "done">("form")
+  const [stage, setStage] = useState<CreateStage>()
+
+  const submit = async () => {
+    if (!deps) {
+      showReportableError(
+        new Error("The wallet is still loading. Try again in a moment."),
+        ACTION_TAG[action],
+      )
+      return
+    }
+    setPhase("working")
+    setStage(undefined)
+    try {
+      const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
+      await run(deps, fragment, setStage)
+      setPhase("done")
+    } catch (e) {
+      setPhase("form")
+      fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
+      if (isPaylinkAlreadySpentRevert(e)) {
+        showErrorModal({
+          title: ALREADY_SPENT_TITLE,
+          message: PAYLINK_ALREADY_SPENT_MESSAGE,
+          context: ACTION_TAG[action],
+        })
+      } else {
+        showReportableError(e, ACTION_TAG[action])
+      }
+    }
+  }
+
+  return (
+    <div className="ww-modal-overlay" onClick={phase === "working" ? undefined : onClose}>
+      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 12,
+          }}
+        >
+          <span className="zkm-type-title-sm" style={{ color: "var(--text-primary)" }}>
+            {phase === "done" ? copy.doneTitle : copy.title}
+          </span>
+          {phase !== "working" && <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />}
+        </div>
+
+        {phase === "form" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <p style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, margin: 0 }}>
+              {copy.explainer}
+            </p>
+            <div>
+              <ConfirmationSheetDetailRow label="Amount" value={amount} />
+              <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
+              {untilClaimableSec != null && (
+                <ConfirmationSheetDetailRow
+                  label={copy.windowLabel}
+                  value={whenLabel(untilClaimableSec * 1000)}
+                />
+              )}
+            </div>
+            <PrimaryGradientButton title={copy.cta} onClick={() => void submit()} />
+          </div>
+        )}
+
+        {phase === "working" && (
+          <div style={{ padding: "24px 0", display: "flex", alignItems: "center", gap: 12 }}>
+            <Spinner size={20} />
+            <span style={{ fontSize: 15 }}>{stage ? STAGE_LABEL[stage] : "Preparing…"}</span>
+          </div>
+        )}
+
+        {phase === "done" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div style={{ textAlign: "center", padding: "16px 0 0" }}>
+              <DoubleCheckIcon size={40} />
+              <p
+                style={{
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  lineHeight: 1.45,
+                  margin: "12px 0 0",
+                }}
+              >
+                {`${amount} is back in your balance.`}
+              </p>
+            </div>
+            <PrimaryGradientButton title="Done" onClick={onClose} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

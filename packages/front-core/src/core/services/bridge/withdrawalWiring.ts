@@ -18,8 +18,14 @@ import type { Hex } from "viem"
 export interface WithdrawalWiring {
   /** L1 TEE portal (`$isWithdrawalSpent` + `WithdrawFromAztec` live here). */
   portal: Hex
-  /** Atlatl Pool (the relayer submits `processWithdrawals*` here). */
+  /** Atlatl Pool (every release — a relayer's or the user's own — is submitted here). */
   pool: Hex
+  /**
+   * The WITHDRAWAL subsidy manager `Pool.processWithdrawals` takes, needed only by self-finalize.
+   * Deliberately outside the null gate below: a manifest predating the field still tracks
+   * withdrawals fine, it just cannot offer the manual release.
+   */
+  withdrawalSubsidyManager?: Hex
   /** Portal context for `withdrawalId` derivation. */
   portalContext: WithdrawalPortalContext
 }
@@ -39,6 +45,7 @@ export function resolveWithdrawalWiring(
   return {
     portal: tuple.portal as Hex,
     pool: tuple.pool as Hex,
+    withdrawalSubsidyManager: tuple.withdrawalSubsidyManager as Hex | undefined,
     portalContext: {
       l1Portal: tuple.portal as Hex,
       // Load-bearing: the L2 asserted-token address, NOT the L1 portal.

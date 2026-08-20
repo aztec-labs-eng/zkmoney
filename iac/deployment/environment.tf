@@ -71,7 +71,10 @@ module "backend_tier" {
   enable_oidc_jwk_cron  = true
   enable_zkmoney_api    = true
   enable_paylink        = true
-  enable_config_service = false
+  enable_config_service = true
+  # Flip per tier when the wallet host stands up (staging rehearsal first) — see
+  # docs/deploy-runbook.md Part 3.
+  enable_web_wallet = true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
@@ -93,15 +96,17 @@ module "backend_tier" {
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
-  # Prod's domainOwner lives in KMS (BYOK) — no raw keys there; staging reuses the existing raw
-  # key already wired into the deployed Registry.
-  domain_owner_key_mode = var.environment == "prod" ? "kms" : "raw"
+  # Both tiers hold the domainOwner in KMS (AWS-managed). Cutting a tier over from raw is a
+  # ceremony, not just this apply — see the staging runbook's "domainOwner KMS cutover".
+  domain_owner_key_mode = "kms"
 
   zkmoney_api_image_tag            = var.zkmoney_api_image_tag
   zkmoney_api_track_deployed_image = var.zkmoney_api_track_deployed_image
 
   paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
   paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
+
+  web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
 }

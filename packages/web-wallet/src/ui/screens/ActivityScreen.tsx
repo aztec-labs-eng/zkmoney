@@ -1,167 +1,90 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
-import { Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { useState } from "react"
 import { ActivityListSkeleton } from "../Skeletons"
-import { groupByDay } from "./activityGroups"
-import { HomeScreen } from "./HomeScreen"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
-type Tab = "transactions" | "pending"
+const FILTERS = ["All", "Sent", "Received", "Pending"] as const
+type Filter = (typeof FILTERS)[number]
 
-/** Rows revealed per scroll step — the list grows as the sentinel enters view. */
-const PAGE_SIZE = 25
-
-function EmptyState({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="ww-activity-empty" data-testid="activity-empty">
-      <Icon name="history-clock" size={28} color="var(--text-secondary)" />
-      <span className="zkm-type-card-title" style={{ color: "var(--text-primary)" }}>
-        {title}
-      </span>
-      <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-        {body}
-      </span>
-    </div>
-  )
+function matches(entry: ActivityEntry, filter: Filter): boolean {
+  if (filter === "Sent") return entry.direction === "out"
+  if (filter === "Received") return entry.direction === "in"
+  if (filter === "Pending") return entry.pending
+  return true
 }
 
-function GroupedList({ entries }: { entries: ActivityEntry[] }): ReactNode {
-  return groupByDay(entries).map((group) => (
-    <div key={group.label} className="ww-activity-group">
-      <span className="ww-activity-group__label" data-testid="activity-date-header">
-        {group.label}
-      </span>
-      {group.entries.map((entry) => entry.node)}
-    </div>
-  ))
-}
-
-/**
- * Activity: modal over Home with the Transactions / Pending tab pair. Transactions lists
- * terminal and in-progress items of every type; Pending lists only actionable cards and its
- * tab label carries the live count. Both group by date, newest first; the switcher stays
- * fixed while the list scrolls.
- */
+/** Activity page: the unified feed with direction/pending filter chips. */
 export function ActivityScreen() {
-  const navigate = useNavigate()
-  const { entries, hydrated, loadFailed, retry, detailModals } = useActivityEntries()
-  const [tab, setTab] = useState<Tab>("transactions")
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
-  const sentinelRef = useRef<HTMLDivElement | null>(null)
-
-  const pending = entries.filter((e) => e.actionable)
-  const transactions = entries.filter((e) => !e.actionable)
-  const list = tab === "pending" ? pending : transactions
-  const shown = list.slice(0, visibleCount)
-  const hasMore = list.length > visibleCount
-
-  const close = () => navigate("/")
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") navigate("/")
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [navigate])
-
-  // Infinite scroll: reveal the next page when the sentinel scrolls into view.
-  useEffect(() => {
-    const sentinel = sentinelRef.current
-    if (!sentinel) return
-    const observer = new IntersectionObserver(
-      ([entry]) => entry.isIntersecting && setVisibleCount((count) => count + PAGE_SIZE),
-      { rootMargin: "200px" },
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [hasMore, tab])
-
-  const selectTab = (next: Tab) => {
-    setTab(next)
-    setVisibleCount(PAGE_SIZE)
-  }
+  const { entries, hydrated, detailModals } = useActivityEntries()
+  const [filter, setFilter] = useState<Filter>("All")
+  const visible = entries.filter((e) => matches(e, filter))
 
   return (
     <>
-      <HomeScreen />
-      <div className="ww-modal-overlay" onClick={close}>
-        <div
-          className="ww-modal ww-activity-modal"
-          role="dialog"
-          aria-label="Activity"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div className="ww-activity-modal__header">
-            <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-              Activity
-            </span>
-            <TopNavIconButton icon="x" ariaLabel="Close" onClick={close} />
-          </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          marginBottom: 24,
+        }}
+      >
+        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+          Activity
+        </span>
+      </div>
 
-          <div className="ww-activity-tabs" role="tablist" aria-label="Activity tabs">
+      <div className="ww-chip-row">
+        {FILTERS.map((f) => {
+          const active = filter === f
+          return (
             <button
+              key={f}
               type="button"
-              role="tab"
-              aria-selected={tab === "transactions"}
-              className={`zkm-btn-reset zkm-pressable ww-activity-tab${
-                tab === "transactions" ? " ww-activity-tab--active" : ""
-              }`}
-              data-testid="activity-tab-transactions"
-              onClick={() => selectTab("transactions")}
+              className="zkm-btn-reset zkm-pressable"
+              style={{
+                padding: "8px 16px",
+                borderRadius: "var(--radius-full)",
+                fontFamily: "var(--font-display)",
+                fontSize: 13,
+                fontWeight: 600,
+                background: active ? "var(--gradient-brand)" : "var(--surface-faint)",
+                color: active ? "#fff" : "var(--text-tab-inactive)",
+                boxShadow: "inset 0 0 0 1px rgba(255,255,255,.08)",
+              }}
+              onClick={() => setFilter(f)}
             >
-              Transactions
+              {f}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "pending"}
-              className={`zkm-btn-reset zkm-pressable ww-activity-tab${
-                tab === "pending" ? " ww-activity-tab--active" : ""
-              }`}
-              data-testid="activity-tab-pending"
-              onClick={() => selectTab("pending")}
-            >
-              {pending.length > 0 ? `Pending ${pending.length}` : "Pending"}
-            </button>
-          </div>
+          )
+        })}
+      </div>
 
-          <div className="ww-activity-list" data-testid="activity-list">
-            {loadFailed && (
-              <div className="ww-activity-error" role="alert">
-                <span className="zkm-type-body-sm">Couldn't load your activity.</span>
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable ww-activity-error__retry"
-                  onClick={retry}
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-            {!hydrated && <ActivityListSkeleton rows={5} />}
-            {hydrated && shown.length > 0 && <GroupedList entries={shown} />}
-            {hydrated &&
-              shown.length === 0 &&
-              !loadFailed &&
-              (tab === "pending" ? (
-                <EmptyState
-                  title="Nothing pending"
-                  body="Requests and unclaimed links that need your attention will show up here."
-                />
-              ) : (
-                <EmptyState
-                  title="Nothing here yet"
-                  body="Transactions will show up as soon as you make your first one."
-                />
-              ))}
-            {hasMore && (
-              <div ref={sentinelRef} className="ww-activity-more" aria-hidden>
-                <ActivityListSkeleton rows={1} />
-              </div>
-            )}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "var(--space-8)",
+          maxWidth: 640,
+        }}
+      >
+        {!hydrated && <ActivityListSkeleton rows={5} />}
+        {hydrated && visible.map((entry) => entry.node)}
+        {hydrated && visible.length === 0 && (
+          <div
+            style={{
+              padding: "24px 16px",
+              borderRadius: "var(--radius-12)",
+              background: "var(--surface-card)",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
+            {entries.length === 0
+              ? "Nothing here yet. Transactions will show up as soon as you make your first one."
+              : `No ${filter.toLowerCase()} transactions yet.`}
           </div>
-        </div>
+        )}
       </div>
       {detailModals}
     </>

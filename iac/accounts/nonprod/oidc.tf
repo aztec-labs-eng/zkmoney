@@ -103,9 +103,11 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
+  # Describe* covers DescribeKeyValueStore + DescribeFunction, the refresh reads for the
+  # web-wallet auth KVS and viewer-request function.
   statement {
     sid       = "CloudfrontAcmRead"
-    actions   = ["cloudfront:Get*", "cloudfront:List*", "acm:Describe*", "acm:List*", "acm:GetCertificate"]
+    actions   = ["cloudfront:Get*", "cloudfront:List*", "cloudfront:Describe*", "acm:Describe*", "acm:List*", "acm:GetCertificate"]
     resources = ["*"]
   }
 
@@ -131,6 +133,15 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:s3:::${var.address_registry_bucket_name}", "arn:aws:s3:::${var.address_registry_bucket_name}/*"]
   }
 
+  # The tier's own static-store buckets follow the obsidion-staging-* naming (config-service,
+  # web-wallet, buildcache, …), so one read grant covers every present and future one — a plan
+  # refresh 403s on any bucket the tier creates that this role cannot read.
+  statement {
+    sid       = "TierBucketsRead"
+    actions   = ["s3:Get*", "s3:List*"]
+    resources = ["arn:aws:s3:::obsidion-staging-*", "arn:aws:s3:::obsidion-staging-*/*"]
+  }
+
   # Records only — staging doesn't own the zone (iac/accounts/prod does). No resource-level ARN
   # support on these actions.
   statement {
@@ -142,14 +153,13 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
-  # Lambda and DynamoDB ARNs are deterministic from the name.
+  # Prefix-wide for the same reason as TierBucketsRead: every tier Lambda is ${name_prefix}-*
+  # and each new one otherwise 403s the PR plan. Get* returns env vars, but StateObject already
+  # grants the state file, a superset of anything in them.
   statement {
-    sid     = "LambdaRead"
-    actions = ["lambda:Get*", "lambda:List*"]
-    resources = [
-      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-get",
-      "arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-paylink-store",
-    ]
+    sid       = "LambdaRead"
+    actions   = ["lambda:Get*", "lambda:List*"]
+    resources = ["arn:aws:lambda:${var.aws_region}:${data.aws_caller_identity.current.account_id}:function:${local.name_prefix}-*"]
   }
 
   statement {

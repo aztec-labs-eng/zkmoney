@@ -1,0 +1,272 @@
+/**
+ * The self-sweep exit in the browser: the user submits the relayer's own deploy-and-sweep
+ * transaction for a deposit no relayer picked up, pushing the funds FORWARD into the portal and on
+ * into their private balance. Any EOA may submit it; the pool tip returns to whoever is named as
+ * `relayer`, which here is the user's own L1 address.
+ *
+ * The sdk owns the calldata (`buildSipaSweepCall`); this file supplies the browser collaborators —
+ * the manifest addresses the CREATE2 derivation binds to, the pre-submit funding read, and the
+ * submission channel it shares with the recovery exit.
+ *
+ * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
+ * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
+ */
+import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import {
+  buildSipaSweepCall,
+  predictSIPA,
+  readSipaFundingStatus,
+  SELF_BROADCAST_RESWEEPABLE,
+  TX_AMOUNT_CAP,
+  type SipaDeployArgs,
+  type SipaFundingStatus,
+} from "@obsidion/sdk"
+import { depositAmounts, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import {
+  desktopBridgeChannel,
+  injectedWalletChannel,
+  isStuckSweep,
+  type L1ExitChannel,
+  type L1ExitStage,
+} from "./sipaRecovery"
+
+/**
+ * Whether `record` can be self-swept.
+ *
+ * Only a stuck `sweeping` record qualifies, on the same staleness the recovery affordance uses: the
+ * two exits are reached through one surface, so offering them on different clocks would show a
+ * modal whose primary action is unavailable. `recoverable` is excluded outright — its balance sits
+ * outside the sweep window, so a sweep there cannot land at all and Recover is the only way out.
+ *
+ * No message secret is needed: a sweep carries no signature, only the deploy args and the sweep
+ * args. What it does need is the pair of derived fields the CREATE2 address is bound to, which a
+ * self-initiated record created before discovery may not have yet.
+ */
+export function canSelfSweep(
+  record: Pick<
+    SIPADepositRecord,
+    "phase" | "startTime" | "sweepTxHash" | "recipientHash" | "recoveryAddress"
+  >,
+  now: number = Date.now(),
+): boolean {
+  return isStuckSweep(record, now) && !!record.recipientHash && !!record.recoveryAddress
+}
+
+/** The manifest surface the derivation and the sweep bind to. */
+export interface SweepManifest {
+  registry: Address
+  pool: Address
+  depositFeeStore: Address
+  subsidyManager: Address
+  rollupVersion: bigint
+  token: Address
+}
+
+export interface SweepDeps {
+  channel: L1ExitChannel
+  manifest: SweepManifest
+  /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
+  readDeployed: (sipa: Address) => Promise<boolean>
+  readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
+  /** Registry CREATE2 prediction, checked before any deploy. */
+  predict: (args: SipaDeployArgs) => Promise<Address>
+  store: Pick<SIPADepositStore, "upsert" | "get">
+  /** Injectable for tests. */
+  build?: typeof buildSipaSweepCall
+}
+
+/**
+ * The deploy args for `record`. `resweepable` is the web wallet's own broadcast flag — every
+ * address this wallet hands out is derived under it — and `deployArgs` are checked against
+ * `predictSIPA` before they are used, so a record derived under anything else fails closed rather
+ * than deploying to a stranger's address.
+ */
+export function sweepDeployArgs(
+  record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
+  manifest: SweepManifest,
+): SipaDeployArgs {
+  return {
+    recipientCommitment: record.recipientHash as Hex,
+    recoveryAddress: record.recoveryAddress as Address,
+    rollupVersion: manifest.rollupVersion,
+    depositPool: manifest.pool,
+    depositFeeStore: manifest.depositFeeStore,
+    resweepable: SELF_BROADCAST_RESWEEPABLE,
+  }
+}
+
+/**
+ * Guard the sweep, then submit it. The funding read is the honest failure: a relayer that won the
+ * race leaves nothing to sweep and the transaction would revert in the user's wallet, and a balance
+ * that fell to the fee floor or was topped up past the per-transaction cap can never be swept at all.
+ */
+export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDeps): Promise<Hex> {
+  const { manifest } = deps
+  if (!record.recipientHash || !record.recoveryAddress) {
+    throw new Error(
+      "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
+    )
+  }
+  const token = record.tokenAddress ?? manifest.token
+  const funding = await deps.readFunding(record.sipaAddress, token)
+  if (funding.balance === 0n) {
+    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+  }
+  if (!funding.sweepable) {
+    // The pool keeps the fee and forwards the rest, and the cap measures what it forwards.
+    const reason =
+      funding.balance - funding.fee > TX_AMOUNT_CAP
+        ? "is over the network's per-transaction deposit cap"
+        : "is at or below the network's deposit fee"
+    throw new Error(
+      `This deposit ${reason}, so it can't be moved into your private balance. Recover it to an Ethereum address instead.`,
+    )
+  }
+
+  const deployed = await deps.readDeployed(record.sipaAddress)
+  const deployArgs = sweepDeployArgs(record, manifest)
+  if (!deployed) {
+    const predicted = await deps.predict(deployArgs)
+    if (predicted.toLowerCase() !== record.sipaAddress.toLowerCase()) {
+      throw new Error(
+        "These deposit details point to a different address, so the sweep was stopped before signing.",
+      )
+    }
+  }
+
+  const call = (deps.build ?? buildSipaSweepCall)({
+    deployed,
+    registry: manifest.registry,
+    sipa: record.sipaAddress,
+    deployArgs,
+    sweepArgs: { token, relayer: deps.channel.target, subsidyManager: manifest.subsidyManager },
+  })
+
+  const hash = await deps.channel.sendTransaction(call.to, call.data)
+  if (!(await deps.channel.waitForReceipt(hash))) {
+    throw new Error(
+      `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, in which case it is already on its way into your balance, or the network's deposit limit was reached. Try again later.`,
+    )
+  }
+  // Deliberately not terminal: the funds are in the portal, not the balance. The record stays on
+  // the fast scan lane, and the next sync reads this very transaction's `Sweep` event and drives
+  // the claim. `sweepTxHash` on a `sweeping` record is the "submitted" marker both exits check.
+  //
+  // Re-read rather than echo the snapshot: a sync pass can claim the deposit while the receipt is
+  // awaited, and writing `sweeping` back over `claimed` never heals — later scans short-circuit on
+  // `claimedInboxIndexes` and leave the row pending forever.
+  const phase = deps.store.get(record.sipaAddress)?.phase ?? "sweeping"
+  await deps.store.upsert(record.sipaAddress, { phase, sweepTxHash: hash })
+  return hash
+}
+
+/** The manifest fields a sweep cannot be built without. */
+export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
+  const rollupVersion = requireTupleField(tuple, "rollupVersion")
+  if (!/^\d+$/.test(rollupVersion)) {
+    throw new Error(`oxide manifest has a non-numeric rollupVersion ("${rollupVersion}")`)
+  }
+  return {
+    registry: requireTupleField(tuple, "registry") as Address,
+    pool: requireTupleField(tuple, "pool") as Address,
+    depositFeeStore: requireTupleField(tuple, "depositFeeStore") as Address,
+    subsidyManager: requireTupleField(tuple, "subsidyManager") as Address,
+    rollupVersion: BigInt(rollupVersion),
+    token: requireTupleField(tuple, "token") as Address,
+  }
+}
+
+export interface SelfSweepOptions {
+  /** Required in bridge mode: the address the pool tip is paid to. */
+  destination?: Address
+  /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
+  from?: Hex
+  onHelperOpened?: (submitUrl: string) => void
+  onStage?: (stage: L1ExitStage) => void
+}
+
+/**
+ * Where the sweep is signed. An injected wallet both pays the gas and takes the tip; the desktop
+ * launcher's Chrome profile has no wallet extension, so the prepared transaction goes to a helper
+ * page in the user's default browser and the tip goes to the address they typed.
+ */
+export async function sweepChannel(params: {
+  config: WebWalletConfig
+  record: Pick<SIPADepositRecord, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
+  /** App-owned client: the helper page's wallet is not ours to poll. */
+  publicClient: PublicClient
+  opts: SelfSweepOptions
+}): Promise<L1ExitChannel> {
+  const { config, record, opts } = params
+  if (!isDesktopL1SubmitActive()) {
+    return await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+  }
+  const destination = opts.destination
+  if (!destination || !isAddress(destination)) {
+    throw new Error("Enter the Ethereum address that should receive the network tip.")
+  }
+  return desktopBridgeChannel({
+    destination,
+    chainId: config.l1ChainId,
+    publicClient: params.publicClient,
+    display: {
+      title: "Finish your zk.money deposit",
+      lines: [
+        ["Amount", `${depositAmounts(record).grossDisplay} ${record.tokenSymbol}`],
+        ["Deposit address", record.sipaAddress],
+        ["Network tip to", destination],
+      ],
+    },
+    onHelperOpened: opts.onHelperOpened,
+    onStage: opts.onStage,
+  })
+}
+
+/** Self-sweep `record` over whichever channel this build has. Resolves to the L1 sweep tx hash. */
+export async function selfSweep(
+  record: SIPADepositRecord,
+  opts: SelfSweepOptions = {},
+): Promise<Hex> {
+  const config = getConfig()
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const manifest = sweepManifestFrom(await getOxideTuple(config))
+  const channel = await sweepChannel({ config, record, publicClient, opts })
+
+  return await selfSweepDeposit(record, {
+    channel,
+    manifest,
+    readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
+    readFunding: (sipa, token) =>
+      readSipaFundingStatus(publicClient, {
+        sipa,
+        token,
+        depositFeeStore: manifest.depositFeeStore,
+      }),
+    predict: (args) =>
+      predictSIPA(
+        publicClient as never,
+        manifest.registry,
+        args.recipientCommitment,
+        args.recoveryAddress,
+        args.rollupVersion,
+        args.depositPool,
+        args.depositFeeStore,
+        args.resweepable,
+      ),
+    store: SIPADepositStore.get(new WebStorageAdapter()),
+  })
+}
+
+/** Whether the SIPA clone already exists on L1. */
+export async function readSipaDeployed(
+  publicClient: PublicClient,
+  sipa: Address,
+): Promise<boolean> {
+  const code = await publicClient.getCode({ address: sipa })
+  return !!code && code !== "0x"
+}

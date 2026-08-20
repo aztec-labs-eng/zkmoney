@@ -2,11 +2,10 @@
 # registry slot, backend build + roll, each layer composing its config-service profile slice and
 # one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
 # environment gates it (prod additionally behind required reviewers), and a credential-free
-# guard job refuses prod off main's tip or with contracts enabled before any approval is asked.
+# guard job refuses prod off main's tip before any approval is asked.
 # The build steps mirror deploy-contracts-staging; deployctl then drives every layer with the
 # same scripts a workstation runs. Each tier assumes its admin deploy role — the same identity
-# every credentialed job of that tier uses. While enable_config_service is off, the profile
-# publish is a compose-and-warn no-op — deliberate.
+# every credentialed job of that tier uses.
 
 name: Deploy new version
 
@@ -25,6 +24,11 @@ on:
         default: false
       skip_contracts:
         description: "Skip the contracts deploy"
+        required: false
+        type: boolean
+        default: false
+      deploy_web:
+        description: "Also build + publish the web wallet to the tier CDN"
         required: false
         type: boolean
         default: false
@@ -50,13 +54,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # TODO(rq): find out why prod contract deploys are operator-local only (no
-      # /obsidion/prod/deploy/* material exists); if that's incidental, seed prod and drop this.
-      - name: Refuse prod contracts
-        if: inputs.target == 'prod' && !inputs.skip_contracts
-        run: |
-          echo "::error::prod contracts are operator-local — dispatch with skip_contracts: true"
-          exit 1
       # Same tip-of-main rule as deploy-infra's apply-prod-app: the production environment's
       # branch policy admits main AND v*-named refs, so the policy alone is not the invariant.
       - name: Refuse any prod ref but main's tip
@@ -114,6 +111,34 @@ jobs:
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
+      # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
+      # environment-scoped (staging / production hold different values). The Predicate API key is
+      # NOT baked — the CDN's /svc proxy injects it from SSM; /svc/analytics is the same-origin
+      # zkmoney-api path the CDN serves.
+      - name: Build front-core
+        if: inputs.deploy_web
+        run: pnpm --filter @obsidion/front-core build
+
+      - name: Build web wallet
+        if: inputs.deploy_web
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_ZKMONEY_API_URL: /svc/analytics
+          VITE_APP_VERSION: ${{ github.sha }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
+          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
+          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+        run: pnpm --filter @obsidion/web-wallet build
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
@@ -132,9 +157,9 @@ jobs:
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
-          OXIDE_EXPECTED_ENTRY_TIMESTAMP: ${{ vars.OXIDE_EXPECTED_ENTRY_TIMESTAMP }}
         run: |
           args=(all deploy --target "${{ inputs.target }}" --promote)
           [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
           [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
+          [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
           scripts/deployctl "${args[@]}"

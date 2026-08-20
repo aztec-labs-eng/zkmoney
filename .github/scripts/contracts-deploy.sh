@@ -11,6 +11,11 @@
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
 #        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
 #        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
+#
+# The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
+#   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
+#   DEPLOY_SOURCE_COMMIT  commit the profile entry is keyed by
+# They are a pair; without them the deploy is ledger-only.
 
 set -euo pipefail
 
@@ -44,20 +49,28 @@ export AWS_REGION
     address-registry/bucket address-registry/distribution-id
 )
 
+# KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
+# live signing key (GetPublicKey) instead of a seeded pin. NONE on raw-key tiers.
+DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
+[ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ] ||
+  export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${DOMAIN_OWNER_KMS_KEY_ARN}"
+
 # Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
 SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
-# file that is parsed (not sourced) and deleted. Values are never echoed. The CLAIM_FPC_* pair is
-# required: every run walks the full step graph, ClaimFPC included.
+# file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
+# required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
+# is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
 GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ ADMIN_SECRET_KEY
   ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+  ${SSM_PREFIX}/common/ L1_RPC_URL L1_RPC_URL_MAINNET
+  ${SSM_PREFIX}/common/ AZTEC_NODE_URL NODE_URL_MAINNET
   ${SSM_PREFIX}/common/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
@@ -66,6 +79,9 @@ while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
 done < "${env_file}"
 rm -f "${env_file}"
+
+# Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
+[ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
