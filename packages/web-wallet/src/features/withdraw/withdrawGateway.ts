@@ -14,6 +14,7 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { Address } from "viem"
 import { createPublicClient } from "viem"
+import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
   ContractService,
   L1WithdrawalFinalizationReader,
@@ -152,6 +153,7 @@ export async function submitSponsoredWithdrawal(
       result.txHash,
       result.blockNumber,
       result.amount.toString(),
+      WITHDRAW_PROCESSOR_TIP.toString(),
     )
     const tracker = await ensureWithdrawalTracker(deps.wallet)
     await tracker?.watch(mined)

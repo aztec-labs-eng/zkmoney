@@ -1,6 +1,6 @@
 # Promotes next to prod: fast-forwards main to the tip of next with a GitHub App token (the only
-# identity allowed to move main). FF-only — a diverged main fails the run and is healed by a manual
-# admin reset. Deploys nothing: the prod deploy is a separate deploy-new-version.yml dispatch.
+# identity allowed to move main). Checks out the dispatched ref, not main — the script operates on
+# origin refs, so the run never depends on main already containing it.
 
 name: Release Prod
 
@@ -22,10 +22,9 @@ jobs:
           app-id: ${{ secrets.DEPLOYER_APP_ID }}
           private-key: ${{ secrets.DEPLOYER_APP_PRIVATE_KEY }}
 
-      - name: Checkout main
+      - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: main
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 

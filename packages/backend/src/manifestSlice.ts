@@ -1,0 +1,180 @@
+/**
+ * The deployment manifest's contracts slice — the shape publish-manifest.sh embeds under
+ * versions[].contracts / versions[].vkeys — plus the envelope the deploy hands it.
+ *
+ * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
+ * actually deployed with rather than inferring it later from an address ledger. Oxide-owned
+ * addresses are reached through the manifest pointer at read time and are never copied here; the
+ * one L1 address that crosses over is `accountFactory`, which obsidion owns.
+ *
+ * Nothing here imports a workspace package at runtime, so the slice can be exercised in a checkout
+ * with no built packages and no compiled contract artifacts.
+ */
+
+import { mkdirSync, renameSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
+import { SchnorrInitializerlessAccountContractArtifact } from "@aztec/accounts/schnorr"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import type { ContractName } from "@obsidion/core/types"
+
+/** Manifest entry → the catalog contract whose artifact fixes its class id. */
+const CATALOG_ARTIFACTS = {
+  sponsorFPC: "sponsorFPC",
+  obsidionFPC: "obsidionFPC",
+  oidcKeyRegistry: "oidcKeyRegistry",
+  passwordFPC: "passwordFPC",
+  claimFpc: "claimFpc",
+  paylinkDirect: "paylinkDirect",
+  paylinkEmail: "paylinkEmail",
+  alphaAccount: "obsidionAccountAlpha",
+} as const satisfies Record<string, ContractName>
+
+/**
+ * The admin's class is an Aztec account contract, not a catalog entry. It lives here so the
+ * deploy and the published provenance can only ever name the same artifact.
+ */
+export const ADMIN_ACCOUNT_ARTIFACT = SchnorrInitializerlessAccountContractArtifact
+
+/** Entries pinned by class alone — no canonical instance is ever deployed for them. */
+const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
+
+/**
+ * Entries the deploy can publish an instance of. An address for anything else is refused rather
+ * than copied through: `assertedToken` is not a manifest entry at all, so it cannot be reached
+ * even by a caller that resolves a class id for it.
+ */
+const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([
+  "adminAccount",
+  ...Object.keys(CATALOG_ARTIFACTS).filter(
+    (name) => !(CLASS_ONLY as readonly string[]).includes(name),
+  ),
+])
+
+/** Every manifest entry's artifact, keyed by manifest name. */
+export function manifestArtifacts(
+  catalog: Partial<Record<ContractName, ContractArtifact>>,
+): Record<string, ContractArtifact> {
+  const artifacts: Record<string, ContractArtifact> = { adminAccount: ADMIN_ACCOUNT_ARTIFACT }
+  for (const [name, contract] of Object.entries(CATALOG_ARTIFACTS)) {
+    const artifact = catalog[contract]
+    if (!artifact) {
+      throw new Error(`no artifact supplied for manifest entry "${name}" (${contract})`)
+    }
+    artifacts[name] = artifact
+  }
+  return artifacts
+}
+
+export async function manifestClassIds(
+  artifacts: Record<string, ContractArtifact>,
+): Promise<Record<string, string>> {
+  const entries = await Promise.all(
+    Object.entries(artifacts).map(
+      async ([name, artifact]) =>
+        [name, (await getContractClassFromArtifact(artifact)).id.toString()] as const,
+    ),
+  )
+  return Object.fromEntries(entries)
+}
+
+export interface ClaimFpcMeta {
+  configHash?: string
+  policyManifest?: unknown
+}
+
+export interface ManifestSliceInput {
+  /** The L1 initCode target obsidion owns, from the oxide tuple this run read. */
+  accountFactory: string
+  classIds: Record<string, string>
+  /** Manifest entry → L2 address, holding only what this run deployed. */
+  addresses: Record<string, string>
+  claimFpcMeta?: ClaimFpcMeta
+  zkJwtVkeyHash: string
+}
+
+export interface ManifestSlice {
+  contracts: Record<string, unknown>
+  vkeys: { zkJwtVkeyHash: string }
+}
+
+/** Provenance of the oxide read this deployment bound itself to. */
+export interface ManifestOxideProvenance {
+  manifestUrl: string
+  stack: string
+  timestamp: string
+}
+
+export interface ManifestEnvelope extends ManifestSlice {
+  network: string
+  slot: string
+  gitSha: string
+  oxide: ManifestOxideProvenance
+}
+
+export interface ManifestHandoff {
+  slicePath: string
+  gitSha: string
+}
+
+/**
+ * The profile handoff is an optional pair — a deploy given neither is ledger-only. Half of it is
+ * an error the caller resolves before any chain work, not after a completed deployment.
+ */
+export function resolveManifestHandoff(options: {
+  manifestSlicePath?: string
+  sourceCommit?: string
+}): ManifestHandoff | undefined {
+  const { manifestSlicePath, sourceCommit } = options
+  if (!manifestSlicePath && !sourceCommit) return undefined
+  if (!manifestSlicePath || !sourceCommit) {
+    throw new Error(
+      "manifestSlicePath and sourceCommit come as a pair — pass both to emit the deployment " +
+        "manifest's contracts envelope, or neither for a ledger-only deploy",
+    )
+  }
+  return { slicePath: manifestSlicePath, gitSha: sourceCommit }
+}
+
+export function buildManifestSlice(input: ManifestSliceInput): ManifestSlice {
+  const contracts: Record<string, unknown> = { accountFactory: { address: input.accountFactory } }
+
+  for (const name of CLASS_ONLY) {
+    contracts[name] = { classId: classIdFor(input.classIds, name) }
+  }
+
+  for (const [name, address] of Object.entries(input.addresses)) {
+    if (!INSTANCE_ENTRIES.has(name)) {
+      throw new Error(`"${name}" is not a manifest entry the deploy publishes an instance of`)
+    }
+    const record: Record<string, unknown> = { address, classId: classIdFor(input.classIds, name) }
+    if (name === "claimFpc") {
+      const meta = claimFpcMeta(input.claimFpcMeta)
+      if (meta) record.meta = meta
+    }
+    contracts[name] = record
+  }
+
+  return { contracts, vkeys: { zkJwtVkeyHash: input.zkJwtVkeyHash } }
+}
+
+/** Atomic so the publisher can never read a torn envelope. */
+export function writeManifestEnvelope(path: string, envelope: ManifestEnvelope): void {
+  mkdirSync(dirname(path), { recursive: true })
+  const staging = `${path}.tmp`
+  writeFileSync(staging, JSON.stringify(envelope))
+  renameSync(staging, path)
+}
+
+function classIdFor(classIds: Record<string, string>, name: string): string {
+  const classId = classIds[name]
+  if (!classId) throw new Error(`no class id resolved for manifest entry "${name}"`)
+  return classId
+}
+
+function claimFpcMeta(meta: ClaimFpcMeta | undefined): Record<string, unknown> | undefined {
+  const record: Record<string, unknown> = {}
+  if (meta?.configHash) record.configHash = meta.configHash
+  if (meta?.policyManifest) record.policyManifest = meta.policyManifest
+  return Object.keys(record).length > 0 ? record : undefined
+}

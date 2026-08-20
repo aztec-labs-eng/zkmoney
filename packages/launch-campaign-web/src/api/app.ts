@@ -1,0 +1,376 @@
+// The backend's shared Hono app: every /api route plus the /invite/:code landing page, served by
+// the AWS Lambda entry (src/api/lambda.ts) in deployed environments, by @hono/vite-dev-server
+// inside plain `vite` locally (src/api/dev.ts), and mounted directly in tests. Add new API routes
+// here; domain logic stays in the sibling modules. Runtime-specific wiring (KMS, Secrets Manager,
+// self-invocation) lives under src/api/aws/, never here.
+
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { Hono } from "hono"
+import type { Context } from "hono"
+import { setCookie } from "hono/cookie"
+import { HTTPException } from "hono/http-exception"
+import { toHex, type Hex } from "viem"
+import {
+  ELIGIBLE_ADDRESS_CATEGORY_ID,
+  type EligibleAddressCategoryId,
+} from "../../lib/eligibility/constants"
+import { eligibilityPublicInputs } from "../../lib/eligibility/prover/public-inputs"
+import { verifyEligibilityProof } from "../../lib/eligibility/prover/verify"
+import {
+  INVITE_CODE_RE,
+  INVITE_COOKIE_MAX_AGE_SECONDS,
+  INVITE_COOKIE_NAME,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_WIDTH,
+} from "../../lib/invite/constants"
+import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
+import type { Auth, CampaignContext } from "./auth"
+import { dbTransaction, type Db } from "./db"
+import {
+  claimedCategories,
+  claimExists,
+  ELIGIBILITY_ROOT,
+  ELIGIBILITY_TREE,
+  insertClaim,
+  setUserCategoryFlag,
+} from "./eligibility"
+import { createInlineBackgroundTasks, ensureInviteLinks, findInviteByCode, recordInviteVisit } from "./invites"
+import { isPushReceiptEvent, isValidSubscription, recordPushReceipt, savePushSubscription } from "./push"
+import { awardReward, CATEGORY_REWARD_TYPE, queuePosition } from "./rewards"
+
+/** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
+function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
+  return new HTTPException(statusCode, {
+    res: Response.json({ statusCode, statusMessage }, { status: statusCode }),
+  })
+}
+
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  )
+
+// Exactly one path segment under og/, so the key can never traverse out of the store directory.
+const OG_KEY_RE = /^og\/[a-z0-9_.-]{1,64}\.png$/
+
+const ELIGIBILITY_CATEGORIES: number[] = Object.values(ELIGIBLE_ADDRESS_CATEGORY_ID)
+
+/** Best client address available in the current runtime: proxy headers first, then the dev
+ * server's Node socket or the API Gateway event, both duck-typed off c.env (no AWS imports). */
+function clientAddress(c: Context): string | null {
+  const real = c.req.header("x-real-ip")
+  if (real) return real
+  const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim()
+  if (forwarded) return forwarded
+  const env = c.env as
+    | {
+        incoming?: { socket?: { remoteAddress?: string } }
+        event?: { requestContext?: { http?: { sourceIp?: string } } }
+      }
+    | undefined
+  return env?.incoming?.socket?.remoteAddress ?? env?.event?.requestContext?.http?.sourceIp ?? null
+}
+
+const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
+  siteUrl: "http://localhost:3000",
+  inviteBaseUrl: "http://localhost:3000/invite",
+  inviteCookieDomain: undefined,
+  og: null,
+  ogImagesDir: null,
+  pushPublicKey: null,
+}
+
+export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
+  const ctx: CampaignContext = {
+    ...CAMPAIGN_DEFAULTS,
+    background: campaign?.background ?? createInlineBackgroundTasks(db, campaign?.og ?? null),
+    ...campaign,
+  }
+
+  const app = new Hono()
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse()
+    console.error("launch-campaign API error:", error)
+    return c.json({ statusCode: 500, statusMessage: "Internal Server Error" }, 500)
+  })
+  app.notFound((c) =>
+    c.json({ statusCode: 404, statusMessage: `Cannot find any path matching ${c.req.path}.` }, 404),
+  )
+
+  /** The signed-in user's id, or a 401. */
+  async function requireUserId(c: Context): Promise<string> {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) throw apiError(401, "Unauthorized")
+    return session.user.id
+  }
+
+  app.all("/api/auth/*", (c) => auth.handler(c.req.raw))
+
+  /** The full tree, downloaded by the client for local (address-never-leaves-the-browser)
+   * checks. Cacheable because the client keys its fetch URL by the current root (below), so a
+   * cached tree can never be paired with a rotated root. */
+  app.get("/api/eligibility/tree", (c) => {
+    c.header("Cache-Control", "public, max-age=300")
+    return c.json(ELIGIBILITY_TREE)
+  })
+
+  /** The current trust-anchor root, never cached: the client compares it on every page load and
+   * again right after the wallet signs, rebuilding its checker when a deploy rotated the tree. */
+  app.get("/api/eligibility/root", (c) => {
+    c.header("Cache-Control", "no-store")
+    return c.json({ root: ELIGIBILITY_ROOT })
+  })
+
+  /** Categories the signed-in user has already claimed (cross-device verified state). */
+  app.get("/api/eligibility/claims", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ categories: await claimedCategories(db, userId) })
+  })
+
+  /** Whether a (category, nullifier) pair is already burned. The client computes the nullifier
+   * right after the wallet signs and asks here BEFORE spending ~a minute proving; the claim
+   * endpoint re-checks regardless. Signed-in only, and nullifiers are unguessable (Poseidon of
+   * the signature), so this is not an existence oracle. */
+  app.get("/api/eligibility/claimed", async (c) => {
+    await requireUserId(c)
+    const category = Number(c.req.query("category"))
+    const nullifier = c.req.query("nullifier") ?? ""
+    if (!ELIGIBILITY_CATEGORIES.includes(category) || !/^0x[0-9a-fA-F]+$/.test(nullifier)) {
+      throw apiError(400, "Expected category (1 or 2) and nullifier (hex)")
+    }
+    const canonical = toHex(BigInt(nullifier), { size: 32 })
+    return c.json({ claimed: await claimExists(db, category, canonical) })
+  })
+
+  /**
+   * Records a client-side eligibility proof. The browser sends only the proof, the Merkle root,
+   * the nullifier, and the claimed category, never the ETH address. The proof is verified against
+   * the server's own root, then the (category, nullifier) pair is burned; a repeat claim of the
+   * same pair verifies but awards nothing.
+   */
+  app.post("/api/eligibility/claim", async (c) => {
+    const userId = await requireUserId(c)
+    const body = (await c.req.json().catch(() => null)) as {
+      proof?: unknown
+      merkleRoot?: unknown
+      nullifier?: unknown
+      category?: unknown
+    } | null
+
+    const proof = typeof body?.proof === "string" ? body.proof : ""
+    const merkleRoot = typeof body?.merkleRoot === "string" ? body.merkleRoot : ""
+    const nullifier = typeof body?.nullifier === "string" ? body.nullifier : ""
+    const category = body?.category
+    const isHex = (v: string) => /^0x[0-9a-fA-F]+$/.test(v)
+    if (
+      !isHex(proof) ||
+      !isHex(merkleRoot) ||
+      !isHex(nullifier) ||
+      typeof category !== "number" ||
+      !ELIGIBILITY_CATEGORIES.includes(category)
+    ) {
+      throw apiError(400, "Expected proof, merkleRoot, nullifier (hex) and category (1 or 2)")
+    }
+
+    // Trust anchor: never verify against a client-supplied root.
+    if (BigInt(merkleRoot) !== BigInt(ELIGIBILITY_ROOT)) {
+      throw apiError(400, "Merkle root does not match the current eligibility list")
+    }
+
+    // Canonical 32-byte form so the dedupe key is unique per field value.
+    const canonicalNullifier = toHex(BigInt(nullifier), { size: 32 })
+
+    // A burned pair only exists because an identical proof once verified; replaying it must not
+    // consume a full bb.js verification (a 1 GB Lambda invocation an attacker could loop on).
+    if (await claimExists(db, category, canonicalNullifier)) {
+      return c.json({ awarded: false })
+    }
+
+    const publicInputs = eligibilityPublicInputs({
+      merkleRoot: ELIGIBILITY_ROOT,
+      category,
+      nullifier: canonicalNullifier,
+    })
+    // bb.js throws on malformed proof bytes (vs returning false on a sound-but-wrong proof);
+    // both are the client's fault, never a server error.
+    const valid = await verifyEligibilityProof(proof as Hex, publicInputs).catch(() => false)
+    if (!valid) throw apiError(400, "Invalid proof")
+
+    // One transaction: a crash after the insert alone would burn the nullifier with no flag and
+    // no points, and every retry would hit the claimExists short-circuit above.
+    const awarded = await dbTransaction(db, async (tx) => {
+      const inserted = await insertClaim(tx, {
+        userId,
+        category,
+        nullifier: canonicalNullifier,
+        merkleRoot: ELIGIBILITY_ROOT,
+        proof,
+      })
+      if (inserted) {
+        await setUserCategoryFlag(tx, userId, category as EligibleAddressCategoryId)
+        await awardReward(tx, {
+          userId,
+          typeId: CATEGORY_REWARD_TYPE[category as EligibleAddressCategoryId],
+        })
+      }
+      return inserted
+    })
+    return c.json({ awarded })
+  })
+
+  /** The signed-in user's invite links (one per source type), created on demand for accounts
+   * that predate the feature; sign-up normally made them already. */
+  app.get("/api/invites/mine", async (c) => {
+    const session = await auth.api.getSession({ headers: c.req.raw.headers })
+    if (!session) throw apiError(401, "Unauthorized")
+    const links = await ensureInviteLinks(db, session.user.id)
+    if (links.some((link) => !link.ogImageKey)) {
+      // Card generation failed at sign-up (or predates configuration); retry off-request.
+      const handle = (session.user as { handle?: string | null }).handle ?? null
+      await ctx.background.ensureOgImage({ id: session.user.id, handle })
+    }
+    return c.json({
+      links: links.map((link) => ({
+        sourceType: link.sourceType,
+        url: `${ctx.inviteBaseUrl}/${link.code}`,
+        ogImageUrl: link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null,
+      })),
+    })
+  })
+
+  /** The signed-in user's queue position (scored sign-up rank; src/api/rewards.ts). */
+  app.get("/api/rewards", async (c) => {
+    const userId = await requireUserId(c)
+    return c.json({ queuePosition: await queuePosition(db, userId) })
+  })
+
+  /** Client-asserted reward actions (share on X); the rest are awarded server-side. */
+  app.post("/api/actions/:action", async (c) => {
+    const userId = await requireUserId(c)
+    const action = c.req.param("action") as RewardActionTypeId
+    if (!CLIENT_ASSERTED_ACTIONS.includes(action)) throw apiError(400, "Unknown action")
+    const awarded = await awardReward(db, { userId, typeId: action })
+    return c.json({ awarded })
+  })
+
+  /** The VAPID public key browsers subscribe with; 404 while push is unconfigured, which the
+   * client treats as "fall back to permission-only". */
+  app.get("/api/push/public-key", (c) => {
+    if (!ctx.pushPublicKey) throw apiError(404, "Push not configured")
+    return c.json({ publicKey: ctx.pushPublicKey })
+  })
+
+  /** Stores the browser's push subscription (upsert by endpoint) and awards the
+   * enable-push-notifications reward; the reward is server-verified here, not client-asserted. */
+  app.post("/api/push/subscriptions", async (c) => {
+    const userId = await requireUserId(c)
+    const body = (await c.req.json().catch(() => null)) as unknown
+    if (!isValidSubscription(body)) throw apiError(400, "Invalid subscription payload")
+    await savePushSubscription(db, userId, body, c.req.header("user-agent") ?? null)
+    await awardReward(db, { userId, typeId: "enable-push-notifications" })
+    return c.json({ ok: true })
+  })
+
+  /** Self-reported receipts from the service worker (public/push-sw.js): delivered on show,
+   * clicked, dismissed. No session: the receipt can outlive the sign-in (push keeps working
+   * after sign-out), so possession of the unguessable notification id is the authorization.
+   * The response never distinguishes recorded / repeat / unknown id, so the endpoint is not an
+   * existence oracle and the worker never retries. */
+  app.post("/api/push/receipts", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { id?: unknown; event?: unknown } | null
+    const id = typeof body?.id === "string" ? body.id : ""
+    const event = body?.event
+    if (!id || id.length > 64 || !isPushReceiptEvent(event)) {
+      throw apiError(400, "Expected id and event (delivered | clicked | dismissed)")
+    }
+    await recordPushReceipt(db, id, event)
+    return c.json({ ok: true })
+  })
+
+  /**
+   * The invite landing page: records the visit, drops the attribution cookie, and serves OG meta
+   * tags (crawlers read these; the per-link card is the og:image, the static site card the
+   * fallback) with an instant redirect to the main site for humans. Unknown codes redirect without tracking. Mounted twice: /invite/:code
+   * is the public path (the Vercel rewrite and the invite-domain middleware both target it), and
+   * /api/invite-visit/:code keeps the pre-AWS URL working.
+   */
+  const inviteVisit = async (c: Context) => {
+    const code = c.req.param("code") ?? ""
+    const link = INVITE_CODE_RE.test(code) ? await findInviteByCode(db, code) : null
+    if (!link) return c.redirect(ctx.siteUrl, 302)
+
+    const header = (name: string) => c.req.header(name) ?? null
+    await recordInviteVisit(db, link.id, {
+      ip: clientAddress(c),
+      userAgent: header("user-agent"),
+      referer: header("referer"),
+      acceptLanguage: header("accept-language"),
+      country: header("x-vercel-ip-country"),
+      city: header("x-vercel-ip-city"),
+    }).catch((error) => console.error("invite visit tracking failed:", error))
+
+    setCookie(c, INVITE_COOKIE_NAME, link.code, {
+      path: "/",
+      maxAge: INVITE_COOKIE_MAX_AGE_SECONDS,
+      sameSite: "Lax",
+      httpOnly: true,
+      secure: ctx.siteUrl.startsWith("https://"),
+      domain: ctx.inviteCookieDomain,
+    })
+
+    // The ?invite param is the cross-host fallback: when the cookie above cannot span the invite
+    // and app hosts, the app sets its own first-party cookie from it (src/invites.ts).
+    const target = `${ctx.siteUrl}/?invite=${link.code}`
+    // The per-link card when it exists, the static site card (public/og.png, same 1200x630)
+    // otherwise; crawlers get a full large-image preview either way.
+    const cardImageUrl = link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null
+    const ogImageUrl = cardImageUrl ?? `${ctx.siteUrl.replace(/\/$/, "")}/og.png`
+    return c.html(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>You&rsquo;re invited to zk.money</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta property="og:site_name" content="zk.money" />
+<meta property="og:title" content="You&rsquo;re invited to zk.money" />
+<meta property="og:description" content="Private payments with public tags. Join the waitlist for the new zk.money." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="${escapeHtml(`${ctx.inviteBaseUrl}/${link.code}`)}" />
+<meta property="og:image" content="${escapeHtml(ogImageUrl)}" />
+<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />
+<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:alt" content="You&rsquo;re invited to zk.money, private payments on Ethereum" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="${escapeHtml(ogImageUrl)}" />
+<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}" />
+</head>
+<body>
+<p>Taking you to <a href="${escapeHtml(target)}">zk.money</a>&hellip;</p>
+<script>location.replace(${JSON.stringify(target)})</script>
+</body>
+</html>
+`)
+  }
+  app.get("/invite/:code", inviteVisit)
+  app.get("/api/invite-visit/:code", inviteVisit)
+
+  /** Serves cards from the local disk store (the dev stand-in for S3; production serves from the
+   * bucket URL and this route stays 404). */
+  app.get("/api/og-images/*", async (c) => {
+    const dir = ctx.ogImagesDir
+    const key = c.req.path.slice("/api/og-images/".length)
+    if (!dir || !OG_KEY_RE.test(key)) throw apiError(404, "Not found")
+    const bytes = await readFile(join(dir, key)).catch(() => null)
+    if (!bytes) throw apiError(404, "Not found")
+    return c.body(new Uint8Array(bytes), 200, {
+      "content-type": "image/png",
+      "cache-control": "public, max-age=300",
+    })
+  })
+
+  return app
+}

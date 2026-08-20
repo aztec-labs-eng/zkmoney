@@ -320,6 +320,22 @@ export interface WithdrawalFinalizationReaderConfig {
 const DEFAULT_MAX_LOOKBACK_BLOCKS = 50_000n
 const DEFAULT_LOG_RANGE_BLOCKS = 10_000n
 
+/**
+ * `OxidePortal.$isWithdrawalSpent(withdrawalId)` — the authoritative "already finalized" read.
+ */
+export function isWithdrawalSpent(
+  client: PublicClient,
+  portal: Hex,
+  withdrawalId: Hex,
+): Promise<boolean> {
+  return client.readContract({
+    address: portal,
+    abi: OxidePortalAbi,
+    functionName: "$isWithdrawalSpent",
+    args: [withdrawalId],
+  }) as Promise<boolean>
+}
+
 export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationReader {
   private readonly portal: Hex
   private readonly pool: Hex
@@ -333,13 +349,8 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     this.logRangeBlocks = config.logRangeBlocks ?? DEFAULT_LOG_RANGE_BLOCKS
   }
 
-  async isSpent(withdrawalId: Hex): Promise<boolean> {
-    return (await this.client.readContract({
-      address: this.portal,
-      abi: OxidePortalAbi,
-      functionName: "$isWithdrawalSpent",
-      args: [withdrawalId],
-    })) as boolean
+  isSpent(withdrawalId: Hex): Promise<boolean> {
+    return isWithdrawalSpent(this.client, this.portal, withdrawalId)
   }
 
   async resolveL1TxHash(

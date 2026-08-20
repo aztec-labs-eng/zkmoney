@@ -11,6 +11,11 @@
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
 #        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
 #        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
+#
+# The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
+#   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
+#   DEPLOY_SOURCE_COMMIT  commit the profile entry is keyed by
+# They are a pair; without them the deploy is ledger-only.
 
 set -euo pipefail
 
@@ -44,11 +49,17 @@ export AWS_REGION
     address-registry/bucket address-registry/distribution-id
 )
 
+# KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
+# live signing key (GetPublicKey) instead of a seeded pin. NONE on raw-key tiers.
+DOMAIN_OWNER_KMS_KEY_ARN="$("${HERE}/read-ssm-facts.sh" -o "${TARGET}" services/account-service/domain-owner-key-arn)"
+[ "${DOMAIN_OWNER_KMS_KEY_ARN}" = "NONE" ] ||
+  export CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN="${DOMAIN_OWNER_KMS_KEY_ARN}"
+
 # Empty override = the checkout's CONTRACT_SERVICE_VERSION, which is what clients compile in.
 SLOT="$("${HERE}/resolve-contract-slot.sh" "${slot}")"
 
 # Deploy secrets: SSM → this process's environment, via fetch-deploy-params.sh writing a private temp
-# file that is parsed (not sourced) and deleted. Values are never echoed. The CLAIM_FPC_* pair is
+# file that is parsed (not sourced) and deleted. Values are never echoed. CLAIM_FPC_PASSWORD is
 # required: every run walks the full step graph, ClaimFPC included. The tier's one L1 RPC / node URL
 # is aliased onto both per-network env slots deploy.ts reads — the unused network's slot is inert.
 env_file="$(mktemp)"
@@ -60,7 +71,6 @@ GITHUB_ENV="${env_file}" SSM_REGION="${AWS_REGION}" PARAMS="
   ${SSM_PREFIX}/common/ FPC_PASSWORD
   ${SSM_PREFIX}/deploy/ L1_PRIVATE_KEY
   ${SSM_PREFIX}/deploy/ GOOGLE_CLIENT_ID
-  ${SSM_PREFIX}/deploy/ CLAIM_FPC_DOMAIN_OWNER_PUBKEY
   ${SSM_PREFIX}/deploy/ CLAIM_FPC_PASSWORD
 " OPTIONAL_PARAMS="
   ${SSM_PREFIX}/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every deploy call with 403
@@ -69,6 +79,20 @@ while IFS= read -r kv; do
   [ -n "${kv}" ] && export "${kv?}"
 done < "${env_file}"
 rm -f "${env_file}"
+
+# Mainnet's account factory is ours — oxide's manifest publishes zero there — so it comes from SSM
+# rather than the tuple. Read outside fetch-deploy-params.sh deliberately: that masks every value it
+# publishes, and this is a public contract address that ClaimFPC binds IMMUTABLY, so the operator has
+# to be able to read it back off the log. Required, and read before --preflight returns, so a missing
+# pin fails the gate instead of stranding a half-deployed tier.
+if [ "${NETWORK}" = mainnet ]; then
+  FACTORY_PARAM="${SSM_PREFIX}/account-service/OXIDE_ACCOUNT_FACTORY"
+  OXIDE_ACCOUNT_FACTORY="$(aws ssm get-parameter --region "${AWS_REGION}" --name "${FACTORY_PARAM}" \
+    --with-decryption --query Parameter.Value --output text)" ||
+    { echo "mainnet needs ${FACTORY_PARAM} — run 'Deploy account factory (mainnet)' first" >&2; exit 1; }
+  export OXIDE_ACCOUNT_FACTORY
+  echo "mainnet account factory (ClaimFPC binds this immutably): ${OXIDE_ACCOUNT_FACTORY}"
+fi
 
 # Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
 [ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"

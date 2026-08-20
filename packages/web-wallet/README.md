@@ -85,6 +85,44 @@ persisted, so the wallet never carries a live link to a social account. Allow po
 Testnet additionally needs ClaimFPC deployed and recorded under `claimFpc` in the registry —
 sponsored onboarding and the paylink rail both fail closed without it.
 
+## Demo mode
+
+`pnpm dev` then open `http://localhost:5173/?demo=recovery`. The wallet comes up populated — no
+sandbox, no chain, no passkey — so the UI can be walked through and screenshotted anywhere.
+Dev-only: `import.meta.env.DEV` is a build-time literal, so a production build drops every branch
+and the whole `src/dev/` chunk with them (`pnpm build && grep -r seedDemo dist/` finds nothing).
+
+The scenario is latched in `sessionStorage` on first load, so navigating away from the query string
+keeps it; `?demo=off` clears it. **Demo mode never touches an existing wallet**: if the origin
+already holds an identity (other than demo's own from a prior seed), seeding refuses with a console
+error and the real app boots untouched — use a browser profile without a wallet, or a different
+port. On an identity-free origin the seeder does reset the origin's wallet-storage keys before
+writing fixtures.
+
+| Scenario   | What it shows                                                                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable, stuck, too-young, both terminal phases, and one record with no note secret) |
+| `activity` | The full feed: transactions in every status, withdrawals in every phase, incoming/outgoing/link payment requests, and contacts with chat history      |
+| `fresh`    | An onboarded but empty wallet                                                                                                                         |
+
+Every scenario seeds a claimed identity, an unlocked session and a balance. `recovery` is the
+flagship: its deposits carry real message secrets and the recovery addresses actually derived from
+them, so clicking **Recover** runs the real `runSipaRecovery` — signature and all — against a fake
+injected wallet, and the record flips to `recovered` live.
+
+### How it fits together
+
+`src/dev/demoFlag.ts` is a leaf the production gates import; everything heavier lives behind a
+dynamic `import()` in `main.tsx`. Six production seams know demo mode exists, each a guarded
+one-liner: the seed call in `main.tsx`, `PxeBoot`'s ready-without-booting, `AccountGate`'s
+contract-service bypass, the skipped `XmtpMount`, `UnlockGate`'s open, and `primeOxideTuple` in
+`config/oxideTuple.ts`. Everything else the seeder writes is ordinary state through the real store
+classes.
+
+To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtures to
+`demoFixtures.ts` (typed as the real record types), and a branch to `seedDemo`. Cover it in
+`test/demoMode.test.ts` — the suite asserts each scenario through the same reads the screens make.
+
 ## Deploy
 
 `.github/workflows/deploy-web-wallet.yml` builds this package and publishes `dist/` to the tier's

@@ -190,6 +190,18 @@ case "${layer} ${action}" in
     commit="$(source_commit)"
     echo "deployctl: end-to-end deploy of ${target} at ${commit}"
 
+    # The contracts publish merges an envelope the deploy writes. Each run allocates a directory
+    # of its own, so an earlier or concurrent run's envelope cannot be picked up; the trap keeps
+    # the scratch from accumulating. The base directory does not exist in a clean checkout.
+    if [ "${skip_contracts}" != true ] && [ "${dry_run}" != true ]; then
+      target_network="$(jq -r .network "${target_file}")"
+      mkdir -p "${REPO_ROOT}/.deploy-state/${target_network}"
+      run_dir="$(mktemp -d "${REPO_ROOT}/.deploy-state/${target_network}/manifest.XXXXXX")"
+      trap 'rm -rf "${run_dir}"' EXIT
+      export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
+      export DEPLOY_SOURCE_COMMIT="${commit}"
+    fi
+
     self="${REPO_ROOT}/scripts/deployctl"
 
     # Every remaining gate before the first mutation: env the publishes will demand, the contract

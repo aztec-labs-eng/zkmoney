@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client"
 import { App } from "./App"
 import { resolveBootConfig, type WebBootConfig } from "./config/env"
 import { BootSplash } from "./ui/PxeBoot"
+import { demoScenario } from "./dev/demoFlag"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too).
@@ -39,6 +40,22 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 let bootAttempt: Promise<WebBootConfig> | undefined
 
 /**
+ * Profile first, fixtures second: `seedDemo` reads `getConfig()`, which exists only once
+ * `resolveBootConfig` has seeded it. Dev-only `?demo=<scenario>` then lands before the first
+ * render, so every hook's first read sees a populated wallet. `import.meta.env.DEV` is a
+ * build-time literal — production drops the branch and the chunk behind it.
+ */
+async function resolveAndSeed(): Promise<WebBootConfig> {
+  const resolved = await resolveBootConfig()
+  const scenario = import.meta.env.DEV ? demoScenario() : null
+  if (scenario) {
+    const { seedDemo } = await import("./dev/seedDemo")
+    await seedDemo(scenario)
+  }
+  return resolved
+}
+
+/**
  * Holds the app until the config resolves and `getConfig()` is seeded — the tree below reads it
  * synchronously. A failure here is a wallet that cannot know where to send funds, so it offers a
  * retry rather than mounting on defaults.
@@ -50,7 +67,7 @@ function BootGate() {
 
   React.useEffect(() => {
     let live = true
-    void (bootAttempt ??= resolveBootConfig()).then(
+    void (bootAttempt ??= resolveAndSeed()).then(
       (resolved) => live && setBoot(resolved),
       (e: Error) => live && setError(e),
     )

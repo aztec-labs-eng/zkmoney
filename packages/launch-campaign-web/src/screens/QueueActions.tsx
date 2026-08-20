@@ -3,9 +3,8 @@ import iconRowAztec from "../assets/icon-row-aztec.svg"
 import iconRowInvite from "../assets/icon-row-invite.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
-import { getReferralStats } from "../mocks"
 import { useApp } from "../state/app"
-import { useQueueStats } from "../state/useQueueStats"
+import { useQueuePosition } from "../state/useQueuePosition"
 
 type RowStatus =
   | { kind: "cta"; label: string; icon: ReactNode; highlight?: boolean; onClick: () => void }
@@ -62,9 +61,11 @@ const shareBoxIcon = (
 /** Screen 3: queue position + the four queue-jump action rows. */
 export function QueueActions() {
   const { user, verifiedRoles, tagShared, openFlow } = useApp()
-  const stats = useQueueStats()
+  const position = useQueuePosition()
   if (!user) return null
-  const referrals = getReferralStats(user)
+
+  const joinedBadge = (count: number) =>
+    count > 0 ? <span className="lcw-row__joined">✓ {count} joined</span> : undefined
 
   const zkVerified = verifiedRoles.includes("past-zk-user")
   const aztecVerified = verifiedRoles.includes("aztec-sale")
@@ -76,10 +77,14 @@ export function QueueActions() {
       <main className="lcw-queue__content">
         <div className="lcw-queue__position">
           <p className="lcw-queue__label">QUEUE POSITION</p>
-          <p className="lcw-queue__number">#{stats.position.toLocaleString("en-US")}</p>
-          <p className="lcw-queue__delta">▲ You moved up +{stats.deltaToday} spots today!</p>
+          {/* Real position only: a placeholder until /api/rewards answers, never the mock. */}
+          <p className="lcw-queue__number">
+            {position === null ? "…" : `#${position.toLocaleString("en-US")}`}
+          </p>
+          {/* "You moved up +X spots today!" is hidden until movement tracking is real. */}
+          {/* Fixed until a real wait estimate exists. */}
           <p className="lcw-queue__wait">
-            Estimated wait: <b>~{stats.estimatedWaitDays} days</b>
+            Estimated wait: <b>~1 day</b>
           </p>
         </div>
         <div className="lcw-queue__actions-wrapper">
@@ -123,14 +128,18 @@ export function QueueActions() {
               title="Share your @tag"
               subtext="Queue jump"
               status={
-                tagShared
-                  ? { kind: "done", label: "Completed" }
-                  : {
-                      kind: "cta",
-                      label: "Share",
-                      icon: <XGlyph size={14} />,
-                      onClick: () => openFlow("share-tag"),
-                    }
+                // Sign-ups through the share-tag link outrank the share/completed states: once
+                // friends joined, the count IS the row's result.
+                user.inviteCountShareOnX > 0
+                  ? { kind: "done", label: `${user.inviteCountShareOnX} joined` }
+                  : tagShared
+                    ? { kind: "done", label: "Completed" }
+                    : {
+                        kind: "cta",
+                        label: "Share",
+                        icon: <XGlyph size={14} />,
+                        onClick: () => openFlow("share-tag"),
+                      }
               }
             />
             <hr className="lcw-queue__divider" />
@@ -138,11 +147,7 @@ export function QueueActions() {
               icon={<img src={iconRowInvite} width="27" height="27" alt="" />}
               title="Invite friends"
               subtext="Queue jump"
-              extra={
-                referrals.joinedCount > 0 ? (
-                  <span className="lcw-row__joined">✓ {referrals.joinedCount} joined</span>
-                ) : undefined
-              }
+              extra={joinedBadge(user.inviteCountGeneral)}
               status={{
                 kind: "cta",
                 label: "Invite",

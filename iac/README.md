@@ -31,7 +31,7 @@ sandbox scripts and each backend package's own compose file cover it.
 
 `accounts/` is not a third tier — it's account setup: the per-account foundational layer (DNS
 zones, DNSSEC, the CI OIDC roles, future pieces like log storage) that every tier depends on but
-none of them owns. One root per AWS account (`accounts/nonprod`, `accounts/prod`), each with its own
+none of them owns. One root per AWS account (`accounts/staging`, `accounts/prod`), each with its own
 state, **applied from a workstation and never from CI**. See "Account infra" below.
 
 The account/app split also earns its keep on cadence: an account root (DNSSEC + OIDC roles, plus
@@ -48,17 +48,16 @@ iac/
       modules/                # tier-PRIVATE submodules — obsidion-specific compositions,
                               # referenced only by backend-tier:
         core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
-        paylink-api/          #   serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
         config-service/       #   S3 + CloudFront for profiles/<profileId>.json
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
-                              #   cloudfront-origin, dynamodb-kv-table, ecr-repo, service-secret,
+                              #   cloudfront-origin, ecr-repo, service-secret,
                               #   waf-managed, kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (Production /
                               # Non-Production), applied on its own cadence (see "Account infra")
-    nonprod/                  # DNSSEC signing (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
+    staging/                  # DNSSEC signing (dnssec.tf) + the staging tier's 2 CI OIDC roles (oidc.tf)
     prod/                     # dns.tf (zk.money hosted zone + DNSSEC + records) +
                               # deploy-role.tf (github-actions-admin-prod, the prod admin role)
   deployment/                 # THE tier root, both tiers: thin backend-tier instantiation,
@@ -66,6 +65,10 @@ iac/
                               # ternaries (environment.tf: testnet/raw-key/all-services-on vs
                               # mainnet/KMS/origin-lockdown/account-service-only). One state per
                               # tier, backend injected at init.
+  launch-campaign/            # launch-campaign OG-image S3 bucket + writer IAM user; one root,
+                              # `-var environment=dev|staging|prod`, one AWS account + state per
+                              # environment (see launch-campaign/README.md). Not a tier: it backs
+                              # the Vercel-hosted campaign site, not the backend stack.
 ```
 
 ### Module layering
@@ -86,7 +89,7 @@ today, because they're vocabulary future roots should reach without importing ti
 
 ## Account infra
 
-`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`) and `accounts/nonprod` (`dnssec.tf` +
+`accounts/prod` (one flat root, `dns.tf` + `deploy-role.tf`) and `accounts/staging` (`dnssec.tf` +
 `oidc.tf`) hold account-level infrastructure that isn't shaped like a deployment tier and doesn't
 ship on the release-tag cadence — a DNS record change has nothing to do with cutting an `rc*`/`v*`
 tag.
@@ -100,7 +103,7 @@ They are still validated at review time: `ci-infra.yml`'s `check` job runs `fmt`
 over every root, needs no credentials, and reaches the required `ci / gate` through `ci.yml`. The
 `iac` flag is scoped to all of `iac/` for that reason, so an accounts-only PR still runs it.
 
-Two consequences for `accounts/nonprod/oidc.tf`:
+Two consequences for `accounts/staging/oidc.tf`:
 
 - A change that widens a CI role must be applied before the PR that needs it merges, or the
   `iac/deployment` job fails with `AccessDenied`.
@@ -145,8 +148,8 @@ Split on whether a pull request can assume them.
 
 | Role | Account | Policy | Trust | Assumed by |
 | --- | --- | --- | --- | --- |
-| `github-actions-admin-staging` | nonprod | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
-| `github-actions-plan-staging` | nonprod | 19 enumerated read statements | `pull_request` | the PR plan job |
+| `github-actions-admin-staging` | staging | `AdministratorAccess` + no-op boundary | `environment:staging` | infra apply, backend deploy, contracts deploy, config-profile publish, `add_aud` |
+| `github-actions-plan-staging` | staging | 21 enumerated read statements | `pull_request` | the PR plan job |
 | `github-actions-admin-prod` | prod | `AdministratorAccess` + no-op boundary | `environment:production` | prod infra apply, prod backend deploy |
 
 The plan role is the only least-privilege one, and the only one a pull request can assume. The two
@@ -185,7 +188,7 @@ code lives once in `modules/`, the per-tier identity in the module call's inline
    Chicken-and-egg: the state bucket can't be in TF state. Locking uses S3 conditional writes
    (`use_lockfile = true`); no DynamoDB table required.
 2. **OIDC + IAM** — bootstrap `accounts/<env>` first: it holds every CI OIDC role whose ARN
-   GitHub Actions assumes (staging's two in `nonprod`, prod's admin role in `prod`; the deployment
+   GitHub Actions assumes (staging's two in `staging`, prod's admin role in `prod`; the deployment
    root defines no IAM of its own).
 3. **Secret shells** — `terraform apply -target=module.secrets`. Creates the named entries; values
    are pasted in via the AWS console (one-time) or rotated by an operator.

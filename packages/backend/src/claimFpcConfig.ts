@@ -10,6 +10,7 @@
  */
 import { readFileSync } from "fs"
 import { createHash } from "crypto"
+import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -315,9 +316,11 @@ export function resolveClaimFpcSipaPins(tuple: OxideEnvTuple): ClaimFpcConfigInp
 export { loadOxideTupleForDeploy } from "./oxideEnv.js"
 
 /**
- * The domain owner's PUBLIC key, in precedence order: an explicit pin, a locally-held private key
- * (sandbox, where the deploy script also owns the signer), then the running account-service. A
- * public key is not a secret — it is recoverable from any signature the owner has produced.
+ * The domain owner's PUBLIC key, in precedence order: an explicit pin, the domainOwner KMS key
+ * itself (the tier's key-arn fact — GetPublicKey means the pubkey can never diverge from the key
+ * the service signs with), a locally-held private key (sandbox, where the deploy script also owns
+ * the signer), then the running account-service. A public key is not a secret — it is recoverable
+ * from any signature the owner has produced.
  */
 export async function resolveDomainOwnerPubKey(opts: {
   accountServiceUrl?: string
@@ -326,6 +329,9 @@ export async function resolveDomainOwnerPubKey(opts: {
 }): Promise<Hex> {
   const pinned = process.env.CLAIM_FPC_DOMAIN_OWNER_PUBKEY
   if (pinned) return pinned as Hex
+
+  const kmsKeyArn = process.env.CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN
+  if (kmsKeyArn) return kmsPublicKey(kmsKeyArn)
 
   const privateKey =
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY ??
@@ -344,9 +350,25 @@ export async function resolveDomainOwnerPubKey(opts: {
   }
 
   throw new Error(
-    "cannot resolve the domain owner public key — set CLAIM_FPC_DOMAIN_OWNER_PUBKEY, or point " +
-      "ACCOUNT_SERVICE_URL at an account-service whose /domain/info exposes it",
+    "cannot resolve the domain owner public key — set CLAIM_FPC_DOMAIN_OWNER_PUBKEY or " +
+      "CLAIM_FPC_DOMAIN_OWNER_KMS_KEY_ARN, or point ACCOUNT_SERVICE_URL at an account-service " +
+      "whose /domain/info exposes it",
   )
+}
+
+/** GetPublicKey → uncompressed 0x04||x||y. An ECC_SECG_P256K1 SPKI carries the point in its last 65 bytes. */
+async function kmsPublicKey(keyArn: string): Promise<Hex> {
+  const region = process.env.AWS_REGION ?? /^arn:aws:kms:([a-z0-9-]+):/.exec(keyArn)?.[1]
+  const resp = await new KMSClient({ region }).send(new GetPublicKeyCommand({ KeyId: keyArn }))
+  if (!resp.PublicKey) throw new Error(`KMS GetPublicKey(${keyArn}) returned no PublicKey`)
+  if (resp.KeySpec !== "ECC_SECG_P256K1") {
+    throw new Error(`KMS key ${keyArn} has KeySpec ${resp.KeySpec ?? "unknown"}, expected ECC_SECG_P256K1`)
+  }
+  const spki = Buffer.from(resp.PublicKey)
+  if (spki.length < 65 || spki[spki.length - 65] !== 0x04) {
+    throw new Error(`KMS key ${keyArn}: SPKI is not an uncompressed secp256k1 point`)
+  }
+  return `0x04${spki.subarray(spki.length - 64).toString("hex")}` as Hex
 }
 
 function readEnvValue(file: string, key: string): string | undefined {

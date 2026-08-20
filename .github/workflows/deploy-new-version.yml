@@ -157,7 +157,6 @@ jobs:
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
-          OXIDE_EXPECTED_ENTRY_TIMESTAMP: ${{ vars.OXIDE_EXPECTED_ENTRY_TIMESTAMP }}
         run: |
           args=(all deploy --target "${{ inputs.target }}" --promote)
           [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)

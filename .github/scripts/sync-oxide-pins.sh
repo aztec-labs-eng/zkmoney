@@ -38,12 +38,19 @@ derive() {
     end'
 }
 
-created=0 moved=0 unchanged=0
+created=0 moved=0 unchanged=0 skipped=0
 
 while IFS=$'\x1f' read -r path source; do
   value="$(derive "${source#oxide:}")"
   [[ "${value}" =~ ^0x[0-9a-fA-F]{40}$ ]] ||
     { echo "derived ${path} is not an L1 address (stack ${OXIDE_STACK}): '${value}'" >&2; exit 1; }
+
+  # Zero is oxide's "not ours to publish" (prod.json's accountFactory is self-deployed — runbook
+  # Part 2). Never write it: the operator-seeded value stays.
+  if [[ "${value}" =~ ^0x0{40}$ ]]; then
+    echo "SKIP ${path}: oxide manifest publishes the zero address — leaving the seeded value"
+    skipped=$((skipped + 1)); continue
+  fi
 
   param="${SSM_PREFIX}/${path}"
   current="$(aws ssm get-parameter --name "${param}" --with-decryption \
@@ -63,4 +70,4 @@ done < <(jq -r --arg env "${TARGET}" '
   .entries[] | select(.class == "derived" and (.tiers | index($env))) |
   [.path, .source] | join("\u001f")' "${MANIFEST}")
 
-echo "oxide pins ${TARGET}: ${created} created, ${moved} moved, ${unchanged} unchanged"
+echo "oxide pins ${TARGET}: ${created} created, ${moved} moved, ${unchanged} unchanged, ${skipped} skipped"

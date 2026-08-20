@@ -5,9 +5,19 @@ name: Deploy Launch Campaign (Vercel)
 # repository: this workflow is the only deploy path.
 #
 #   - push to `main`        -> production slot
-#   - push to `next`        -> `staging` custom environment
+#   - push to `next`        -> `staging` custom environment, preceded by deploy-backend-staging
+#                              (code-only AWS deploy of the staging Lambdas + migrations) and
+#                              aliased to launch.staging.zk.money
 #   - PR preview            -> from a completed `CI — Vercel Pages` run (drafts and fork PRs
 #                              deploy nothing; the `vercel-deploy` label opts a draft in)
+#   - `launch-campaign-deploy-dev` label -> opts a draft in like vercel-deploy, and each preview
+#                              deploy of the PR is additionally aliased to launch.dev.zk.money
+#                              (the dev tier; last labeled PR deployed wins), preceded by
+#                              deploy-backend-dev: a code-only AWS deploy of the dev tier's two
+#                              Lambdas built from the PR head under the label's opt-in, so the
+#                              aliased front end never fronts a stale dev API. Terraform never
+#                              runs in CI; infra changes stay operator-applied
+#                              (iac/launch-campaign).
 #
 # ── Why the split ────────────────────────────────────────────────────────────
 # Previews are keyed on `workflow_run`, not `pull_request`, and that is load-bearing. A
@@ -19,7 +29,7 @@ name: Deploy Launch Campaign (Vercel)
 # So: `CI — Vercel Pages` builds the bundle from PR code holding no secrets, and this workflow
 # deploys that immutable artifact. On a preview run it checks out the PR's BASE commit — never
 # the head — and the only PR-authored bytes it touches are the static files in the artifact.
-# vercel.json's `buildCommand` is replaced with a no-op before `vercel build`, both because the
+# vercel.ts swaps its `buildCommand` for a no-op under LCW_PREBUILT_BUNDLE, both because the
 # bundle is already built and because a buildCommand is itself executable code.
 #
 # Branch deploys have no separate build run and build in-job; that code is already merged.
@@ -80,6 +90,12 @@ env:
   PROJECT_NAME: launch-campaign-web
   DISPLAY_NAME: Launch campaign # PR comment wording
   TEAM_SLUG: zkpassport
+  # Dev-tier aliasing: previews of PRs carrying DEV_ALIAS_LABEL are re-pointed
+  # to DEV_ALIAS_DOMAIN (must be attached to the Vercel project). "" disables.
+  DEV_ALIAS_LABEL: launch-campaign-deploy-dev
+  DEV_ALIAS_DOMAIN: launch.dev.zk.money
+  # Staging deploys (push to next) are aliased here; "" disables.
+  STAGING_ALIAS_DOMAIN: launch.staging.zk.money
   # Reporting toggles ("true"/"false").
   GITHUB_DEPLOYMENTS: "true" # record in the PR's deployed-environments section
   PR_DESCRIPTION_ALIAS: "true" # append the stable alias to the PR description once
@@ -103,6 +119,126 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Code-only AWS deploy of the dev tier's Lambdas, gated on the same launch-campaign-deploy-dev
+  # label as the domain alias (the gate's dev_alias output). Builds the PR head's bundles — the
+  # label is a maintainer's explicit opt-in to run that code here. Assumes
+  # launch-campaign-ci-deploy-dev (iac/launch-campaign/oidc.tf) via OIDC; the role can update and
+  # invoke the two functions and nothing else.
+  deploy-backend-dev:
+    runs-on: ubuntu-latest
+    needs: gate
+    permissions:
+      contents: read
+      id-token: write # OIDC assume of the CI deploy role
+    if: needs.gate.outputs.deploy == 'true' && needs.gate.outputs.dev_alias == 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The PR head the build run built; deploying its backend is what the label opts into.
+          ref: ${{ needs.gate.outputs.head_sha }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Lambda bundles
+        run: |
+          pnpm --filter "$PKG_NAME" build:api-lambda
+          pnpm --filter "$PKG_NAME" build:push-lambda
+
+      - name: Assume the dev deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Update Lambda code
+        run: |
+          aws lambda update-function-code --function-name launch-campaign-api-dev \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name launch-campaign-push-worker-dev \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name launch-campaign-api-dev
+          aws lambda wait function-updated --function-name launch-campaign-push-worker-dev
+
+      # The migrate invoke task applies the zip's bundled migration files with the DATABASE_URL
+      # from the campaign secret, so it must run after the code update above.
+      - name: Run database migrations
+        run: |
+          aws lambda invoke --function-name launch-campaign-api-dev \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
+          cat migrate-out.json; echo
+          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
+            echo "::error::lcw.db-migrate failed (see payload above)"; exit 1
+          fi
+
+  # The staging twin: code-only AWS deploy of the staging tier's Lambdas on every push to next
+  # that touches the campaign paths. Deliberately a separate job with its environment and secret
+  # literal rather than a ternary over the dev job's, mirroring deploy-infra's convention. The
+  # role's OIDC trust only matches refs/heads/next, so no other ref can assume it.
+  deploy-backend-staging:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC assume of the CI deploy role
+    if: github.event_name == 'push' && github.ref == 'refs/heads/next'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Lambda bundles
+        run: |
+          pnpm --filter "$PKG_NAME" build:api-lambda
+          pnpm --filter "$PKG_NAME" build:push-lambda
+
+      - name: Assume the staging deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_LAUNCH_CAMPAIGN_DEPLOY_ROLE_STAGING }}
+          aws-region: eu-west-2
+
+      - name: Update Lambda code
+        run: |
+          aws lambda update-function-code --function-name launch-campaign-api-staging \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/api-lambda.zip" >/dev/null
+          aws lambda update-function-code --function-name launch-campaign-push-worker-staging \
+            --zip-file "fileb://$PKG_DIR/dist-lambda/push-lambda.zip" >/dev/null
+          aws lambda wait function-updated --function-name launch-campaign-api-staging
+          aws lambda wait function-updated --function-name launch-campaign-push-worker-staging
+
+      # The migrate invoke task applies the zip's bundled migration files with the DATABASE_URL
+      # from the campaign secret, so it must run after the code update above.
+      - name: Run database migrations
+        run: |
+          aws lambda invoke --function-name launch-campaign-api-staging \
+            --cli-binary-format raw-in-base64-out \
+            --payload '{"lcwTask":"lcw.db-migrate"}' migrate-out.json > invoke-meta.json
+          cat migrate-out.json; echo
+          if jq -e '.FunctionError // empty' invoke-meta.json > /dev/null; then
+            echo "::error::lcw.db-migrate failed (see payload above)"; exit 1
+          fi
+
   gate:
     # Decide whether (and to which slot) to deploy, and resolve the trusted commit to check out.
     runs-on: ubuntu-latest
@@ -114,6 +250,7 @@ jobs:
       pr_number: ${{ steps.decide.outputs.pr_number }}
       run_id: ${{ steps.decide.outputs.run_id }}
       prebuilt: ${{ steps.decide.outputs.prebuilt }}
+      dev_alias: ${{ steps.decide.outputs.dev_alias }}
     steps:
       - name: Decide target + authorize
         id: decide
@@ -180,8 +317,11 @@ jobs:
               return skip(`PR #${pr.number} is from a fork`);
             }
             const labels = (full.labels || []).map((l) => l.name);
-            if (full.draft && !labels.includes('vercel-deploy')) {
-              return skip(`PR #${pr.number} is a draft without the vercel-deploy label`);
+            // The dev-tier label: deploy-backend-dev and the dev-domain alias key on this. The
+            // label literal repeats DEV_ALIAS_LABEL (workflow env is not in scope here).
+            out('dev_alias', labels.includes('launch-campaign-deploy-dev') ? 'true' : 'false');
+            if (full.draft && !labels.includes('vercel-deploy') && !labels.includes('launch-campaign-deploy-dev')) {
+              return skip(`PR #${pr.number} is a draft without the vercel-deploy or launch-campaign-deploy-dev label`);
             }
 
             // The artifact is pinned to the build run, so everything else must be too. A commit
@@ -214,9 +354,18 @@ jobs:
             out('deploy', 'true');
 
   deploy:
-    needs: gate
-    if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
+    # Ordered after whichever backend deploy runs (dev on labeled PRs, staging on pushes to
+    # next), so the aliased front end never outruns its API. The needs-result clause runs this
+    # after a successful backend deploy, alone when that was skipped (no label, push events),
+    # and not at all when it failed.
+    needs: [gate, deploy-backend-dev, deploy-backend-staging]
+    if: >-
+      !cancelled() && needs.gate.outputs.deploy == 'true' &&
+      (needs.deploy-backend-dev.result == 'success' ||
+      needs.deploy-backend-dev.result == 'skipped') &&
+      (needs.deploy-backend-staging.result == 'success' ||
+      needs.deploy-backend-staging.result == 'skipped')
     env:
       SLOT: ${{ needs.gate.outputs.slot }}
       # "true" on preview runs, where the bundle arrives as an artifact instead of being built.
@@ -251,26 +400,32 @@ jobs:
           run-id: ${{ needs.gate.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # `vercel build` still runs on preview deploys — it is what turns vercel.json's rewrites
+      # `vercel build` still runs on preview deploys — it is what turns vercel.ts's rewrites
       # and headers into the deployment's route config — but it must not BUILD anything: the
       # output is already here, and a buildCommand is executable code that would otherwise run
-      # with the deploy token in scope. Routes and headers still come from the trusted checkout.
+      # with the deploy token in scope. vercel.ts reads this flag at compile time (both `vercel
+      # build` and `vercel deploy` compile it in the step env) and swaps its buildCommand for a
+      # no-op. Routes and headers still come from the trusted checkout. The vercel.json branch
+      # covers a PR whose base commit predates the vercel.json -> vercel.ts switch.
       - name: Point the build at the downloaded bundle
         if: env.PREBUILT == 'true'
         run: |
-          VERCEL_JSON="$PKG_DIR/vercel.json" node -e '
-            const fs = require("node:fs")
-            const file = process.env.VERCEL_JSON
-            const config = JSON.parse(fs.readFileSync(file, "utf8"))
-            config.installCommand = ""
-            config.buildCommand = "echo bundle supplied by the CI — Vercel Pages run"
-            fs.writeFileSync(file, JSON.stringify(config, null, 2))
-          '
+          echo "LCW_PREBUILT_BUNDLE=true" >> "$GITHUB_ENV"
+          if [ -f "$PKG_DIR/vercel.json" ]; then
+            VERCEL_JSON="$PKG_DIR/vercel.json" node -e '
+              const fs = require("node:fs")
+              const file = process.env.VERCEL_JSON
+              const config = JSON.parse(fs.readFileSync(file, "utf8"))
+              config.installCommand = ""
+              config.buildCommand = "echo bundle supplied by the CI — Vercel Pages run"
+              fs.writeFileSync(file, JSON.stringify(config, null, 2))
+            '
+          fi
 
       # Root install without the oxide submodule, like ci-core/ci-backend. Branch deploys build
-      # from source; preview deploys already have their bundle.
+      # from source; preview deploys need it too — compiling vercel.ts requires @vercel/config
+      # (and its deps) in node_modules, and the checkout is the trusted base commit either way.
       - name: Install dependencies
-        if: env.PREBUILT != 'true'
         run: pnpm install --frozen-lockfile
 
       # `pnpm build` is vite + swc and never runs tsc. Previews were typechecked by the build run.
@@ -298,6 +453,10 @@ jobs:
           TARGET=""
           [ "$SLOT" != "preview" ] && TARGET="--target=$SLOT"
           vercel build $TARGET --token "$VC_TOKEN" --cwd "$PKG_DIR"
+          # `vercel deploy` recompiles vercel.ts against the bare step env (only
+          # `vercel build` composes the pulled project env); source the pulled
+          # file so the CAMPAIGN_API_ORIGIN guard in vercel.ts passes.
+          set -a; . "$PKG_DIR/.vercel/.env.${SLOT}.local"; set +a
           DEPLOY_URL=$(vercel deploy --prebuilt $TARGET --token "$VC_TOKEN" --yes --cwd "$PKG_DIR")
           echo "DEPLOY_URL=$DEPLOY_URL" >> "$GITHUB_ENV"
 
@@ -309,8 +468,22 @@ jobs:
             vercel alias set "$DEPLOY_URL" "$ALIAS" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
             echo "DEPLOY_ALIAS=https://$ALIAS" >> "$GITHUB_ENV"
           fi
+
+          # The launch-campaign-deploy-dev label re-points the dev-tier domain at this deploy.
+          if [ "$DEV_ALIAS" = "true" ] && [ -n "$DEV_ALIAS_DOMAIN" ]; then
+            vercel alias set "$DEPLOY_URL" "$DEV_ALIAS_DOMAIN" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
+            echo "dev tier: aliased to https://$DEV_ALIAS_DOMAIN"
+          fi
+
+          # Staging deploys carry the staging domain (custom environments of a Git-less project
+          # get no automatic domain assignment, so the alias is the only pointer).
+          if [ "$SLOT" = "staging" ] && [ -n "$STAGING_ALIAS_DOMAIN" ]; then
+            vercel alias set "$DEPLOY_URL" "$STAGING_ALIAS_DOMAIN" --scope "$TEAM_SLUG" --token "$VC_TOKEN"
+            echo "staging: aliased to https://$STAGING_ALIAS_DOMAIN"
+          fi
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          DEV_ALIAS: ${{ needs.gate.outputs.dev_alias }}
 
       # A GitHub Deployment record, like the ones Vercel's GitHub App creates for git-connected
       # projects; surfaces in the PR's "This branch was successfully deployed" section with a

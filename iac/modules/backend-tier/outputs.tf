@@ -86,13 +86,10 @@ output "address_registry_distribution_id" {
 
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
-  value = merge(
-    {
-      "addresses"       = module.address_registry.distribution_id
-      "account-service" = module.account_service_cloudfront.distribution_id
-    },
-    var.enable_paylink ? { "paylink" = module.paylink[0].distribution_id } : {},
-  )
+  value = {
+    "addresses"       = module.address_registry.distribution_id
+    "account-service" = module.account_service_cloudfront.distribution_id
+  }
 }
 
 output "account_service_cloudfront_domain" {
@@ -112,20 +109,6 @@ output "domain_owner_alias" {
 output "oidc_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
   value       = one(module.oidc_jwk_cron[*].log_group_name)
-}
-
-output "paylink_table_name" {
-  value = one(module.paylink[*].table_name)
-}
-
-output "paylink_api_endpoint" {
-  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
-  value       = one(module.paylink[*].api_endpoint)
-}
-
-output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS points here automatically."
-  value       = one(module.paylink[*].distribution_domain)
 }
 
 output "config_service_bucket" {

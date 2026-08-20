@@ -1,25 +1,282 @@
 # @obsidion/launch-campaign-web
 
 zk.money waitlist flow front end (ULT-560 and sub-issues ULT-562..566). React + Vite, desktop-first
-(designed at 1280x832). Front end only: every dynamic value is mocked, no backend calls.
+(designed at 1280x832). The front end still runs fully on mocks (ULT-453 wires it up); the package
+also ships the campaign backend under `/api` (Sign in with X via Better Auth, see "Backend"
+below).
 
 ```shell
-pnpm dev        # Vite dev server
-pnpm build      # Production build to dist/
-pnpm typecheck  # tsc --noEmit
+DEBUG=zkmoney pnpm dev   # vite: the whole stack on localhost:3000 (SPA with HMR + the /api backend in-process)
+pnpm build               # Production front-end build to dist/
+pnpm typecheck           # tsc --noEmit
+pnpm test                # Vitest integration tests (X OAuth mocked, in-memory SQLite)
+pnpm db:migrate          # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
+pnpm build:api-lambda    # Bundle the API Lambda (dist-lambda/api-lambda.zip, consumed by iac/launch-campaign)
 ```
+
+Run dev with `DEBUG=zkmoney` so the backend's diagnostics (src/api/log.ts; currently the OG card
+pipeline: scheduling, the xAI round trip with timing, store writes) show in the terminal. Plain
+`pnpm dev` works too, just silently.
+
+Local development is plain `vite`, nothing else: one process, one port (3000 preferred since the X
+OAuth app registers that localhost callback; a busy port falls back to the next free one, where
+everything but the Sign in with X round trip still works), no second server and no CORS. `@hono/vite-dev-server`
+mounts the backend (entry `src/api/dev.ts`, which loads `.env` itself) inside the Vite dev server:
+only `/api/*` and `/invite/:code` reach it (an inverted `exclude` regex in `vite.config.ts`), so
+Vite keeps serving the SPA, HMR and modules while API behavior matches production exactly, JSON
+404s for unknown `/api` paths included. No `vercel dev`, SAM, Docker or LocalStack anywhere. The
+only prerequisite is a filled-in `.env` (below).
+
+## Backend
+
+The backend is one shared [Hono](https://hono.dev) app: every route lives in `src/api/app.ts`
+(domain logic in the sibling `src/api/*.ts` modules); new API routes go there. Deployed, Vercel
+hosts **only the static Vite front end** (no Vercel Functions) and AWS hosts the entire backend:
+`src/api/lambda.ts` is a thin `hono/aws-lambda` adapter on a single Node 22 Lambda behind an API
+Gateway HTTP API (payload v2, `$default` route and stage), provisioned by
+`iac/launch-campaign/api.tf`. `vercel.ts` configures external rewrites from `/api/:path*` (and
+`/invite/:code`) on the site origin to the API's custom domain (`CAMPAIGN_API_ORIGIN`, a
+per-environment Vercel project env var read at `vercel build` time), so the browser stays on one
+origin and cookies, the OAuth callback and basic auth behave as before. AWS-specific wiring (KMS
+crypto, Secrets Manager, async self-invocation) lives under `src/api/aws/` and is injected;
+`app.ts` never imports it. On cold start the Lambda loads its static secrets from one Secrets
+Manager JSON document into `process.env` (`src/api/aws/secrets.ts`); the server context (auth, the
+Postgres pool, the S3 client, the parsed secrets) is built once per container and reused across
+warm invocations.
+
+**CryptoAdapter.** The X OAuth tokens are encrypted before they reach the `account` table, via
+Better Auth `account` create/update hooks and an injected `CryptoAdapter` (`src/api/crypto.ts`):
+AWS KMS against a rotated customer-managed key in deployed environments (`src/api/aws/kms.ts`;
+Terraform grants the Lambda only `kms:Encrypt`/`kms:Decrypt` on that key), and local AES-256-GCM
+keyed off `BETTER_AUTH_SECRET` in dev/tests. Ciphertexts are scheme-prefixed (`kms.v1.`,
+`local.v1.`) so a decrypt with the wrong adapter fails loudly. Nothing reads the tokens back yet;
+the share-verification job (ULT-453) must decrypt with the same adapter.
+
+**Off-request work.** Serverless has no `waitUntil`: a floated promise freezes when the response
+returns. `BackgroundTasks` (`src/api/invites.ts`) abstracts it: in-process locally, and on Lambda
+an async (Event-type) self-invocation (`src/api/aws/background.ts`; IAM lets the function invoke
+only itself). OG card generation runs through it when it can't complete inline: sign-up waits up
+to 15s so the post-redirect page has the card, then overflows here; the invites-poll retry always
+lands here.
+
+Routes:
+
+- `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/sign-in/social`
+  (body `{"provider": "twitter", "callbackURL": "/"}`), `GET /api/auth/callback/twitter` (X
+  redirects here), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. OAuth scopes:
+  `users.read tweet.read` (the floor for X's `/2/users/me`) plus `offline.access`, whose stored
+  refresh token lets the share-verification job read the user's posts after the 2h access token
+  expires ("Share your tag" queue jump, ULT-453). `users.email` is excluded: we only collect the handle. Better Auth's
+  required unique account identifier is therefore synthetic (`<x-id>@x.invalid`, in the
+  `sign_in_identifier` column); the `email` column holds the user-entered notification contact
+  email (`contactEmail` in the API, set by the "Add your email" modal via
+  `POST /api/auth/update-user`) and stays NULL until then.
+- `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
+- `GET /api/rewards` (the queue position), `POST /api/actions/:action` — reward actions (see
+  "Reward actions" below).
+
+Every JSON response carries only the fields the web app consumes; `get-session` in particular is
+shaped by a `customSession` plugin down to `{ user: { id, name, image, handle,
+inviteCountGeneral, inviteCountShareOnX } }` — the session record (token included), the synthetic
+email, and the X profile snapshot never leave the server.
+
+Sessions are Better Auth defaults: opaque tokens stored in the `session` table and sent in an
+HTTP-only `SameSite=Lax` cookie (`__Secure-` prefixed and `Secure` on https base URLs). No JWT or
+cookie cache, so sign-out revokes server-side immediately.
+
+**Database.** Deployed environments use PostgreSQL (`DATABASE_URL`, required whenever the code
+runs in Lambda; env validation in `src/api/env.ts` fails the function loudly if it's missing;
+`AWS_LAMBDA_FUNCTION_NAME`, set by the runtime itself, is the deployed marker). Neon URLs
+(`*.neon.tech`, pooled or direct) automatically get the `@neondatabase/serverless` driver
+(pg-compatible, WebSocket transport); any other Postgres uses node-postgres. Local dev and tests
+use SQLite via `node:sqlite` (dev: `.data/launch-campaign.sqlite`, auto-migrated on boot; tests:
+`:memory:`), which is why the package needs Node >= 22.13. Schema lives in versioned per-dialect
+SQL files under `migrations/{postgres,sqlite}/`, generated with Better Auth's own migration
+compiler (`getMigrations().compileMigrations()`) and applied in filename order by
+`src/api/migrate.ts`, which records applied files in `schema_migrations`. Beyond the Better Auth
+core tables, the user record carries a `handle` column (the X username; the front end derives the
+payment tag from it) and an X profile snapshot captured at account creation by the custom
+`getUserInfo` in `src/api/auth.ts`: verification (`x_verified`, `x_verified_type`,
+`x_identity_verified`, `x_parody`), account facts (`x_created_at`, `x_protected`,
+`x_subscription_type`, bio/location/url/banner), and `public_metrics` counts. Snapshot means
+snapshot: values drift on X afterwards; re-reading needs the stored tokens. The update hook
+rejects client writes to all of these. Column names are snake_case throughout while the API keys
+stay camelCase: `authSchemaOptions` in `src/api/auth.ts` holds the mapping (`fields` for better-auth
+core fields, `fieldName` for our additions) and must accompany every `getMigrations` call. Regenerate on Better Auth
+upgrades by adding a new numbered file; `tests/migrations.test.ts` fails if the checked-in schema
+no longer satisfies what Better Auth expects. Postgres is never migrated at runtime: run
+`DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
+adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when set, as in Neon's Vercel env
+file: the migration advisory lock needs a direct connection, not a transaction-mode pooler).
+`pnpm db:reset` fully resets the same database: it drops every table (cascade on Postgres) and
+re-runs all migrations from scratch. It is deliberately unautomatable, taking no flags and
+refusing to run without an interactive terminal; the only way through is typing `reset` at its
+prompt.
+
+**Env.** Copy `.env.example` to `.env` (the dev server entry and the CLIs load it) and fill it in.
+Deployed environments read the same variables from the Secrets Manager JSON document
+`iac/launch-campaign` provisions (see "Deploy" below), not from Vercel: the only backend-relevant
+Vercel project env var left is `CAMPAIGN_API_ORIGIN` (plus `BASIC_AUTH_*` and
+`INVITE_LINK_BASE_URL` for the middleware, which snapshot per deployment as before). All secrets
+are server-only: nothing here is `VITE_`-prefixed, and `src/api/` is never imported from client
+code. The X developer app must register `<BETTER_AUTH_URL>/api/auth/callback/twitter` as an OAuth
+2.0 redirect URI (for local dev that's `http://localhost:3000/api/auth/callback/twitter`, the vite
+dev origin).
+
+**Tests.** `pnpm test` runs the full sign-in/session/sign-out flow against the real handler stack
+with only X's token and userinfo endpoints stubbed (`tests/helpers.ts`), plus deployed-runtime
+routing tests (`tests/deployed-routing.test.ts`) that drive the actual Lambda entry with API
+Gateway payload v2 events, confirming `/api/auth/*` and `/api/invites/*` reach the backend through
+the hono/aws-lambda translation (path, query string, cookies) and unknown `/api` routes get the
+API's JSON 404 instead of the SPA. Two opt-ins: point `TEST_DATABASE_URL` at a disposable Postgres
+to cover the Postgres migrations (it drops the Better Auth tables around the run), and point
+`DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the gate is on) at a real deployment to
+run the routing expectations against it live, through the Vercel rewrite.
+
+## Eligibility
+
+Private proof that a user controls a past zk.money address (category 1) or an Aztec token sale
+address (category 2). One Poseidon2 Merkle tree (depth 16) commits every eligible pair as a leaf
+`H(category, address)`; the pieces:
+
+- `lib/eligibility/` — shared constants (`ELIGIBLE_ADDRESS_CATEGORY_ID`, `TREE_DEPTH`,
+  `ZERO_LEAF`, `SIGN_MESSAGE`), the Merkle tree implementation (`imt.ts`), the tree builder
+  (`tree.ts`, leaves sorted ascending by value), `local-check.ts` (`EligibilityChecker`: instant
+  membership + Merkle paths over a downloaded tree), and `prover/` (witness building from the
+  wallet signature, the Poseidon2 nullifier, and UltraHonk proving/verification with bb.js;
+  `worker.ts` runs proving in a Web Worker, single-threaded WASM so no cross-origin isolation is
+  needed). `circuit/eligibility.json` is the compiled artifact both proving and verification load;
+  regenerate it with `pnpm build:circuit` after any circuit change.
+- `scripts/generate-eligible-address-tree.ts` — builds the serialised tree JSON from
+  one-address-per-line lists (blank lines and `#` comments allowed):
+
+  ```shell
+  pnpm generate:eligibility-tree \
+    --zkmoney-addresses zkmoney_addresses.txt \
+    --aztec-token-sale-addresses aztec_token_sale_addresses.txt \
+    --output-merkle-tree lib/eligibility/data/eligible-addresses-tree.json
+  ```
+
+  Relative paths resolve against the directory pnpm was invoked from. The output path above is the
+  canonical committed location: the server imports that file as its trust anchor and serves it to
+  clients, so regenerating it and redeploying rotates the one valid root everywhere at once. Re-run
+  after removing an address (e.g. a leaked key). The committed tree is currently built from the
+  `data/*.sample.txt` fixtures (well-known dev keys, incl. private key 0x11..11 in both lists and
+  Hardhat #0/#1 in one each); swap in the real lists before launch.
+
+- `circuits/eligibility/` — the Noir circuit (own README), one (category, address) per proof. The
+  backend consumes only its public interface: `merkle_root`, `category`, `nullifier`.
+
+**Verify flow (the "Past zk.money user" / "$AZTEC sale participant" modals).** The client downloads
+the tree at app start (`prefetchEligibilityTree()` in `src/main.tsx`, idle-scheduled off the first
+paint) and hashes its Merkle layers in a dedicated worker (`lib/eligibility/tree-worker.ts`,
+seconds of Poseidon2 at production tree sizes that must not jank the UI thread); the finished
+checker is cached for the session, so by the time a verify modal opens, address checks answer
+instantly with zero network activity, visibly client-side. Every check is local: pasting an
+address, or connecting a wallet (Reown AppKit over WalletConnect; the connected address auto-fills
+the same field), answers instantly from the tree, and the address never reaches our servers. An
+address eligible only for the other flow gets a "This address is eligible as a X. Click here to
+switch" prompt (no valid/invalid verdict) that jumps to the other modal with the address carried
+over. Signing `SIGN_MESSAGE` (plain EIP-191, no gas) produces the witness; the UltraHonk proof is
+generated in-browser in a Web Worker and submitted to `POST /api/eligibility/claim` as just
+`{proof, merkleRoot, nullifier, category}`. Wallet privacy: AppKit runs with `analytics`/`history`
+off, `src/wallet/block-wc-telemetry.ts` drops every request to `pulse.walletconnect.org` /
+`rpc.walletconnect.org` (the hosts that would carry the address, including WC's mandatory events)
+at the fetch/sendBeacon layer, and wagmi state persists in localStorage, never cookies, so the
+address can't ride along on authenticated same-origin requests. The dev-panel knobs still force
+lookup/sign outcomes for UI testing; their default values run this real path.
+
+**Endpoints.** `GET /api/eligibility/tree` (public) serves the committed tree. `POST
+/api/eligibility/claim` (session required) rebuilds the public inputs from the server's own root +
+the claimed category + the submitted nullifier, verifies the proof with bb.js, and inserts into
+`eligibility_claim` (migration 0003) where `(category, nullifier)` is unique: a replay still
+verifies but `awarded` comes back false, which the UI shows as "already claimed". An awarded claim
+also sets the matching flag on the user row, `past_zkmoney_user` or `aztec_token_sale_participant`
+(migration 0004; declared in `authSchemaOptions` so the update hook freezes them against client
+writes). `GET
+/api/eligibility/claims` (session required) lists the user's claimed categories; the app merges
+them into the verified-roles state at session load so claims survive devices. Server-side
+verification imports only `lib/eligibility/prover/verify.ts` (bb.js, no @noir-lang packages, whose
+WASM cannot load from a bundle); `pnpm build:api-lambda` ships bb.js's wasm beside the bundle and
+the Lambda bootstrap points `BB_WASM_PATH` at it, with CRS downloads landing in `/tmp`. After the
+first deploy with this stack, confirm a real claim round-trips against the deployed function.
+
+## Reward actions
+
+Point-earning things a user has done, one `reward_action` row each; the queue position function factors the sum of a user's points into their spot. The catalogue lives in `reward_action_type` (seeded by migration 0005, managed by us) and is mirrored in `lib/rewards/constants.ts`; `tests/rewards.test.ts` fails if the two drift. Types: share your tag on X, follow us on X, past zk.money user, Aztec token sale participant, enable web push notifications, add email address, invite link sign up.
+
+Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invited-user)` makes a repeat award a no-op, so no caller checks first. Rows deliberately inline associated data (the email address for add-email, the invited user's id and handle for invite-signup) so the table reads without joins. How each type gets awarded:
+
+- **Verified proofs** — the eligibility claim endpoint awards past-zkmoney-user / aztec-token-sale-participant alongside the user flags.
+- **add-email** — the Better Auth `user.update` after-hook in `src/api/auth.ts` fires when `contactEmail` is saved.
+- **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
+- **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
+
+`GET /api/rewards` (session) returns the user's queue position; the action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
+
+## Invite links
+
+Opaque short links that attribute where a sign-up came from: `invite.zk.money/k7mv2xq` in deployed environments (dedicated domain via `INVITE_LINK_BASE_URL`; the edge middleware in `middleware.ts` rewrites `<invite-host>/<code>` to the AWS API's `/invite/<code>` landing page via `CAMPAIGN_API_ORIGIN`), `http://localhost:3000/invite/k7mv2xq` locally (path flavor, served by the in-process dev backend; deployed app origins proxy it through the `vercel.ts` rewrite). Codes are 7 chars from a 27-symbol alphabet (consonants minus l, digits 2-9: no vowels so codes can't spell words, no 0/1/l ambiguity, ~10.5 billion possibilities), generated with rejection sampling in `src/api/invites.ts`.
+
+Every user gets two links at sign-up (created lazily by `GET /api/invites/mine` for accounts that predate the feature), one per source type: `share-tag-on-x` (pre-filled into the share-on-X compose) and `general-invite` (the copyable link + share sheet). Both carry the same OG card. The `invite_link.user_id` column is nullable so we can mint bot-issued links that attribute to us rather than a user.
+
+**OG cards.** One 1200x630 image per handle, generated by the xAI Imagine edit endpoint from the base template `lib/invite/og-template.png` (currently a placeholder; replace with the designed card) with the handle spliced into `OG_IMAGE_PROMPT` (`lib/invite/constants.ts`), stored in S3 under `og/<handle>.png` and public-read (previews fetch og:image unauthenticated). Generation is ensure-style: S3 is checked first, so a handle is only ever generated once. Sign-up generates inline, blocking the OAuth callback up to 15s so the card exists the moment the redirect lands; past the cap (or on failure) the work moves off-request (`BackgroundTasks`, a Lambda self-invocation in deployed environments) and the invites poll re-ensures. The bucket per environment (separate AWS accounts for dev/staging/prod) is provisioned by `iac/launch-campaign`; the deployed API writes with its Lambda role (no static keys), while the writer IAM user remains for anything running outside AWS; the iac README maps the Terraform outputs onto the `OG_IMAGE_*` / `XAI_*` env vars. Unset env just disables cards, never the deploy. Local dev without a bucket falls back to a disk store: cards land in `.data/og-images` and `GET /api/og-images/<key>` serves them, so `XAI_API_KEY` alone is enough to see real cards locally (deployed environments never use the disk; serverless filesystems are ephemeral). The whole pipeline logs through the debug package under the `zkmoney` namespace: `DEBUG=zkmoney pnpm dev` shows scheduling, template load, the xAI round trip with timing, and the store writes.
+
+**Visits and attribution.** `GET /invite/:code` records an `invite_link_visit` row (ip, user agent, referer, accept-language, Vercel geo headers), sets the `lcw_invite` cookie (Domain from `INVITE_COOKIE_DOMAIN` so it spans invite.zk.money → zk.money; the redirect also carries `?invite=<code>`, which the app re-sets first-party as a fallback), and serves an HTML page whose OG tags carry the link's card, with an instant redirect to the site for humans. On first sign-up the Better Auth `user.create` after-hook reads that cookie and attributes: `referred_by_invite_code` on the new user row (denormalised for easy reading), an `invite_referral` row referencing both users, the invite-signup reward for the inviter, and a bump to the inviter's per-source-type tally on their own user row (`invite_count_general` / `invite_count_share_on_x`, migration 0007, both starting at 0), so sign-up counts read directly off the user record without joins. The invited-user unique key means a user is attributable exactly once, ever; later sign-ins re-attribute nothing. Migration 0006 holds the tables.
+
+## Web push
+
+How we reach a user once they're off the waitlist (alongside the opt-in contact email). Modeled on the web-push-api reference; migration 0008 holds the tables, 0009 adds the receipt columns.
+
+**Subscribing.** The notifications modal's Enable button runs the full chain in `src/push.ts`: permission prompt, register `public/push-sw.js` (display + click handling only, no offline caching), `PushManager.subscribe` with the VAPID public key from `GET /api/push/public-key`, and upload to `POST /api/push/subscriptions`. "Enabled" is only shown after the subscription reaches the backend, which stores it in `push_subscription` (upsert by endpoint, so re-subscribes and account switches update in place) and awards the enable-push-notifications reward server-side; the action is no longer client-assertable. With no VAPID keys configured (generate once: `npx web-push generate-vapid-keys`) the flow degrades to the bare permission prompt.
+
+**Broadcasting.** `pnpm push:broadcast -- --title "..." [--body "..."] [--url /] --ids 501,502 | --handles alice,bob` (handles accept `@name`, `name`, or `name.zk.money`). It records one `push_notification` row per target subscription, then dispatches: with `PUSH_SQS_QUEUE_URL` set (staging/production; `iac/launch-campaign` provisions queue + DLQ + IAM user) rows are enqueued to SQS; without it the CLI sends directly and blocks until every row settles, and dev can still opt into the SQS path by setting the env. Delivery is idempotent per row (already-sent rows are skipped), 404/410 marks the subscription gone (`gone_at`; the row is kept for history, excluded from future targeting, and revived if the browser re-subscribes the same endpoint), other 4xx settles the row as failed, and 5xx/429/network leaves it queued so SQS redelivery retries (the DLQ redrive caps attempts at 5). A later authenticated endpoint (api.zk.money/campaign/push, for the Launch Campaign Console and the daily off-waitlist automation) will reuse the same `src/api/push.ts` domain functions.
+
+**Receipts.** The closest practical thing to read receipts Web Push allows: the push payload carries the `push_notification` row id, and the service worker reports back to `POST /api/push/receipts` when it shows the notification (`delivered`), when it's clicked (`clicked`), and on `notificationclose` (`dismissed`). Each event sets its own first-seen timestamp on the row (`delivered_at` / `clicked_at` / `dismissed_at`), independently and only once, so late, repeated, or out-of-order reports (a click racing its own delivered report, an SQS duplicate) never corrupt the record. The endpoint needs no session (receipts outlive sign-out; possession of the unguessable row id is the authorization) and always answers `{ok: true}` for well-formed reports, so it leaks nothing about which ids exist. Interpretation matters more than collection: `clicked_at` is the strongest "read" signal; `dismissed_at` is unreliable (platforms disagree on when `notificationclose` fires, and some fire it for the programmatic close a click performs, so a row can carry both; the click wins); and a sent row with `delivered_at` null means **unknown**, not failed, since receipts are self-reported by a service worker that may never get to run.
+
+**Serverless delivery.** Queued messages are consumed by a Lambda behind an SQS event source mapping (`iac/launch-campaign/lambda.tf`): nothing polls, nothing runs long, scale-to-zero. The handler (`src/api/push-lambda.ts`, bundled by `pnpm build:push-lambda` into the gitignored `dist-lambda/push-lambda.zip` that Terraform consumes) processes each batch and answers with `ReportBatchItemFailures` partial responses, so only transient outcomes return to the queue while everything settled is deleted by Lambda itself. `pnpm push:worker` is the dev-side stand-in when dev opts into SQS: it drains the queue and exits.
 
 ## Deploy
 
-`.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel: `vercel build` runs in CI
-and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
-Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
-who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A push to `main` hits the project's production slot; a push to `next` deploys to the
-`staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
-and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
-and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
-settings are pinned in `vercel.json`.
+**Front end (Vercel).** `.github/workflows/deploy-launch-campaign.yml` deploys prebuilt to Vercel:
+`vercel build` runs in CI and `vercel deploy --prebuilt` uploads the result, so Vercel's build
+container never runs. The Vercel project has no connected Git repository, making this workflow the
+only deploy path: anyone who can push or PR to this repo (including bots) triggers deploys without
+being a Vercel team member. A push to `main` hits the project's production slot; a push to `next`
+deploys to the `staging` custom environment; PRs touching this package get a preview from
+ready-for-review (drafts and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR
+into previews, and removing and re-adding it re-triggers a deploy on any PR (the path filter still
+applies). The `launch-campaign-dev` label does the same and additionally aliases each of that PR's
+preview deploys to `launch.dev.zk.money`, the dev tier (last labeled PR deployed wins; the domain
+lives in `iac/dns`). For uncommitted work, `pnpm deploy:frontend <dev|staging|prod>` does the same
+from a laptop: pull that environment's env, build, deploy prebuilt, re-point its domain (dev is
+the preview environment + launch.dev.zk.money, staging the staging custom environment +
+launch.staging.zk.money, prod the production slot). Build/output settings and the external `/api` rewrites are pinned in `vercel.ts`, which
+fails the build loudly when `CAMPAIGN_API_ORIGIN` is missing from the pulled environment.
+
+**Backend (AWS).** Independent of the Vercel deploys:
+
+```shell
+pnpm build:api-lambda                              # dist-lambda/api-lambda.zip
+cd ../../iac/launch-campaign
+terraform apply -var environment=<env> \
+  [-var api_domain=... -var api_certificate_arn=...]
+```
+
+then fill the `launch-campaign-api-<env>` Secrets Manager secret (one JSON document; see the iac
+README for the key list, and `pnpm secrets:push <env>` to push it from a `.env.secrets.<env>`
+dotenv file and recycle the Lambda in one step), point the API domain's CNAME at the
+`api_custom_domain_target` output, and run `pnpm db:migrate` against the deployed Postgres.
+
+Redeploying **code only** (both Lambdas plus the bundled migrations, no terraform):
+
+```shell
+pnpm deploy:backend <dev|staging|prod>       # AWS_PROFILE defaults to zkmoney-<env>
+```
+
+the local equivalent of CI's `deploy-backend-<env>` job (staging deploys automatically on pushes
+to `next`). Re-applying terraform also picks up rebuilt zips via the source hash, but is only
+needed when the infra itself changed.
 
 Previews take two workflows, and the split is a security boundary rather than a convenience.
 `.github/workflows/ci-vercel-pages.yml` builds the bundle from PR code holding no secrets and
@@ -40,6 +297,9 @@ One-time setup:
   no connected Git repository (deploys come only from the workflow).
 - Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
   `next` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
+- Vercel dashboard: `CAMPAIGN_API_ORIGIN` set per environment (production / staging / preview) to
+  that environment's AWS API origin, e.g. `https://api.campaign.zk.money`. `vercel.ts` (build) and
+  `middleware.ts` (invite domain) both read it.
 - GitHub secrets: `VERCEL_LAUNCH_CAMPAIGN_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
   `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
   `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
@@ -49,7 +309,11 @@ One-time setup:
 ## Screens and flows
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
-  24h join counter. The CTA simulates the native X OAuth round-trip via `mocks.joinWithX()`.
+  24h join counter. The CTA runs the real Sign in with X flow (`src/auth.ts`): it fetches the
+  authorization URL from `POST /api/auth/sign-in/social` and redirects to X; the callback returns
+  to `/?joined=1`, which renders a signing-in state while the boot session check in
+  `src/state/app.tsx` fetches the new session, then lands on the verified screen. A cancelled or
+  failed OAuth attempt comes back to `/?join-error=1` and shows the retryable error under the CTA.
 - **Verified** (`src/screens/Verified.tsx`): one-time post-verification prompt. Confetti on entry,
   live queue position, dynamically generated share card. "Share on X" opens X compose AND hands off
   to Queue Actions with the Notifications modal open; "Skip" does the same minus the compose.
@@ -77,14 +341,17 @@ integration has to fulfil (real definitions land with ULT-453):
 
 - `WaitlistUser`, `QueueStats` (live feed via `subscribeQueueStats`), `RoleLookupResult`,
   `SignOutcome`, `ReferralStats`
-- `joinWithX()`, `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the
-  sign response, never from the client), `enablePushNotifications()`, `addNotificationEmail(email)`
+- `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the sign
+  response, never from the client), `enablePushNotifications()` (the email half of the
+  notifications modal is real: `saveContactEmail` in `src/auth.ts`)
+- Joining is no longer mocked: the CTA and the joined identity (handle, tag, avatar) come from the
+  real backend session (`src/auth.ts`). The `lcw.joined` localStorage flag remains as a
+  render-instantly cache; the boot session check overrides it in both directions (a live session
+  signs a fresh client in, a dead one sends a stale client back to landing) and is skipped only
+  when the backend is unreachable or a dev `?screen=` jump is active.
 - Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.
-- The joined state persists too, so a reload (or the return from the real X OAuth redirect at
-  integration) resumes at Queue Actions instead of repeating onboarding. The backend session
-  replaces this flag at integration.
 
 `src/share.ts` holds the X compose + per-platform share intents. The share card image is attached at
 integration time via the invite link's OG card; the intents only carry text.
@@ -104,7 +371,8 @@ and staging builds; the production slot never gets it.
 - `?reset=1` — clear all client-side persistence
 
 The panel can also flip each row's verified/completed state, set the referral count, re-arm the
-notifications auto-open, and reset everything.
+notifications auto-open, sign out of the backend session (`POST /api/auth/sign-out`, then reloads
+at `/` so the boot session check lands back on the landing page), and reset everything.
 
 ## Design source
 
@@ -117,15 +385,32 @@ defined in `src/app.css`.
 
 ## Do not expose publicly while mocked
 
-Every build of this package runs fully on mocks: joining, verification, and email capture create no
-server-side records, so a public deployment would tell users they joined the waitlist when nothing
-was recorded. Until the real services land (ULT-453), keep every deployment behind the basic auth
-gate below or Vercel access protection.
+Joining and email capture now go through the backend for real, but verification, queue positions,
+and referral counts are still mocks: a public deployment would show users queue movement and
+completed actions that nothing tracks. Until the real services land
+(ULT-453), keep every deployment behind the basic auth gate below or Vercel access protection.
 
 ## Basic auth
 
-Optional site-wide HTTP basic auth (`middleware.ts` on Vercel, the `devAuth` Vite plugin locally).
-Off by default; enable by setting the `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` envs (on Vercel, or in
-`.env.local` for dev). Unset or empty `BASIC_AUTH_USER` disables the gate. The Vercel middleware
-reads them from `process.env` at request time, but Vercel snapshots env vars into each deployment,
-so setting or rotating them takes effect on the next deploy (no code change needed, just redeploy).
+Optional site-wide HTTP basic auth, enforced in exactly one place: the Vercel middleware
+(`middleware.ts`, shared check in `lib/basicAuth.ts`) gates the front-end origin. Off by default;
+enable by setting `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` in the Vercel project env (snapshots
+per deployment, so rotating needs a redeploy). The AWS API deliberately runs ungated: its data
+endpoints carry Better Auth session auth of their own, so the gate is a pre-launch curtain over
+the site, not an access control, and hitting the API domain directly bypasses it by design.
+Local `pnpm dev` runs without the middleware, so nothing gates locally.
+
+Shared invite links stay reachable without credentials even while the gate is on
+(`isPublicInvitePath` in `lib/basicAuth.ts`): the invite landing page (`/invite/:code`, the legacy
+`/api/invite-visit/:code`, and the dedicated invite domain's `/<code>` flavor) plus the OG card
+images it references (`/og.png` and the dev-only `/api/og-images/*`). Link-preview crawlers
+(Slack, iMessage, X) fetch those anonymously, and a 401 would kill the card. Everything else,
+including the SPA the landing redirects to, still pays the gate.
+
+The root landing page (`/` exactly) additionally accepts the credentials as query params:
+`/?user=<BASIC_AUTH_USER>&pass=<BASIC_AUTH_PASS>` renders without the header, so the landing
+page's own OG card can be checked in preview tools and shared to Slack/iMessage while the gate is
+on. Only the document itself: assets and `/api` fetches still challenge, so a human opening the
+link gets the prompt once (the credentials are right there in the URL). The params ride along in
+logs and history, so this is a gated-staging convenience, not something to keep once the gate
+drops for launch.

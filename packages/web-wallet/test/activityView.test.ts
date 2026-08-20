@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { ContactRow, Transaction } from "@obsidion/front-core"
+import {
+  PAYLINK_STATUS_LABEL,
+  type ContactRow,
+  type SIPADepositRecord,
+  type Transaction,
+} from "@obsidion/front-core"
 import {
   buildActivityRows,
   depositAttribution,
+  depositRowAmount,
   linkFragmentOf,
   mergePaylinkLiveStatus,
 } from "../src/ui/screens/activityView"
@@ -134,6 +140,21 @@ describe("buildActivityRows — row projection", () => {
     expect(faucet?.amount).toBe("+$25.00")
   })
 
+  it("folds a refund into the create row instead of listing it twice", () => {
+    // The escrow left and came back: one movement of money, so one row — the create row, which
+    // reads "Refunded" and carries the refund's own hash.
+    const rows = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM_BACK,
+          emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+        } as never),
+      ],
+      directory([alice]),
+    )
+    expect(rows).toHaveLength(0)
+  })
+
   it("filters non-activity rows and sorts newest first", () => {
     const creation = { action: "create_account", timestamp: 3000, status: "success", txHash: "" }
     const rows = buildActivityRows(
@@ -196,6 +217,143 @@ describe("buildActivityRows — row projection", () => {
     expect(expired.paylinkStatus).toBe("expired")
     const [claimed] = buildActivityRows([pay({ isClaimed: true })], directory([]), nowSec)
     expect(claimed.paylinkStatus).toBe("claimed")
+  })
+})
+
+const NOW_SEC = 1_800_000_000
+
+const payRow = (over: object): Transaction =>
+  send(L2_ADDR, {
+    action: PaylinkActionEnum.PAY,
+    emailPaymentAction: PaylinkActionEnum.PAY,
+    paylink: "https://x/link#f",
+    ...over,
+  } as never)
+
+const builtPayRow = (over: object) => buildActivityRows([payRow(over)], directory([]), NOW_SEC)[0]
+
+/** A creator row with its refund material intact — what `paylinkRefundEligibility` reads. */
+const escrowRow = (flavor: "email" | "direct", untilClaimable: number): Transaction =>
+  payRow({ flavor, taggingSecret: `0x${"55".repeat(32)}`, fromClaimable: 0, untilClaimable })
+
+describe("buildActivityRows — the recovery a creator link row offers", () => {
+  it("offers the reclaim on an email link past its window", () => {
+    expect(
+      buildActivityRows([escrowRow("email", NOW_SEC - 1)], directory([]), NOW_SEC)[0].creatorAction,
+    ).toBe("reclaim")
+  })
+
+  it("offers the cancel on a direct link still inside its window", () => {
+    expect(
+      buildActivityRows([escrowRow("direct", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBe("cancel")
+  })
+
+  it("offers nothing where the escrow is gone or unreachable", () => {
+    // A direct link past its window: the refund is msg_sender-bound, so no sponsored path exists.
+    expect(
+      buildActivityRows([escrowRow("direct", NOW_SEC - 1)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBeUndefined()
+    // An email link inside its window is not refundable yet, and a spent one never again.
+    expect(
+      buildActivityRows([escrowRow("email", NOW_SEC + 60)], directory([]), NOW_SEC)[0]
+        .creatorAction,
+    ).toBeUndefined()
+    expect(builtPayRow({ isRefunded: true }).creatorAction).toBeUndefined()
+    expect(builtPayRow({ isClaimed: true }).creatorAction).toBeUndefined()
+  })
+
+  it("offers nothing on a row that is not the creator's own link", () => {
+    const [claim] = buildActivityRows(
+      [
+        send(L2_ADDR, {
+          action: PaylinkActionEnum.CLAIM,
+          emailPaymentAction: PaylinkActionEnum.CLAIM,
+        } as never),
+      ],
+      directory([]),
+      NOW_SEC,
+    )
+    expect(claim.creatorAction).toBeUndefined()
+  })
+})
+
+describe("buildActivityRows — the badge on a creator link row", () => {
+  // Same words the detail modal prints, so the row a tap opened never renames its own state.
+  it.each([
+    ["awaitingClaim", { untilClaimable: NOW_SEC + 60 }],
+    ["claimed", { isClaimed: true }],
+    ["refunded", { isRefunded: true }],
+    ["migrated", { isMigrated: true }],
+    ["expired", { untilClaimable: NOW_SEC - 1 }],
+  ] as const)("a settled row reads out its link status: %s", (status, over) => {
+    const row = builtPayRow(over)
+    expect(row.paylinkStatus).toBe(status)
+    expect(row.statusLabel).toBe(PAYLINK_STATUS_LABEL[status])
+  })
+
+  it("an in-flight or failed row speaks for the transaction instead", () => {
+    // Past its window and flagged claimed — and none of that is settled while the create tx isn't.
+    const unsettled = { untilClaimable: NOW_SEC - 1, isClaimed: true }
+    expect(builtPayRow({ ...unsettled, status: "pending" }).statusLabel).toBe("Pending")
+    expect(builtPayRow({ ...unsettled, status: "failed" }).statusLabel).toBe("Failed")
+  })
+
+  it("leaves every other settled row unbadged", () => {
+    expect(
+      buildActivityRows([send(L2_ADDR)], directory([]), NOW_SEC)[0].statusLabel,
+    ).toBeUndefined()
+  })
+
+  // The badge is the whole change: the sum a link sent is still the sum it sent, refund or not.
+  it("says nothing about the amount", () => {
+    expect(builtPayRow({ isRefunded: true }).amount).toBe("-$25.00")
+    expect(builtPayRow({ untilClaimable: NOW_SEC - 1 }).amount).toBe("-$25.00")
+  })
+})
+
+describe("depositRowAmount", () => {
+  const ONE = "1000000000000000000"
+  function deposit(over: Partial<SIPADepositRecord>): SIPADepositRecord {
+    return {
+      sipaAddress: ETH_ADDR,
+      recipientL2Address: L2_ADDR,
+      messageSecret: "0x01",
+      recipientHash: "0x02",
+      recoveryAddress: ETH_ADDR,
+      l1ChainId: 11155111,
+      amount: "0",
+      tokenSymbol: "DAI",
+      phase: "broadcast",
+      startTime: 1,
+      ...over,
+    }
+  }
+
+  // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
+  it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
+    // Over the fee: a net exists, and showing it would read as money arriving.
+    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("4200 DAI")
+    // Under the fee: gross is all there ever was.
+    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("0.4 DAI")
+    // No exit to offer (no note secret) still shows the sum sitting at the address.
+    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("0.2 DAI")
+  })
+
+  it("credits the net once a deposit is on its way into the balance", () => {
+    const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
+    expect(depositRowAmount(record, false)).toBe("+249 DAI")
+  })
+
+  it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
+    expect(depositRowAmount(deposit({ phase: "pendingClaim", amount: "0" }), false)).toBe(
+      "Detecting amount…",
+    )
+    expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
+      "0.4 DAI",
+    )
   })
 })
 

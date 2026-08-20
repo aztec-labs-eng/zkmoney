@@ -176,6 +176,10 @@ export function computeFlags(rawFiles) {
         "packages/front-core/src/oxide/",
       ),
 
+    // Self-contained (no @obsidion workspace deps); its tests carry their own fresh-start
+    // migration coverage for both SQL dialects (ci-launch-campaign.yml).
+    launch_campaign: all || any("packages/launch-campaign-web/"),
+
     // Any terraform change. Wider than the root CI applies, because `check` validates the
     // account roots too — credential-free, and the only coverage they get.
     iac: allIac || any("iac/"),

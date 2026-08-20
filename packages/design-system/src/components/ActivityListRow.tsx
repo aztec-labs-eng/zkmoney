@@ -20,7 +20,7 @@ export interface ActivityListRowProps {
   timestamp: string
   /** Signed amount string; a "+" prefix renders green. */
   amount: string
-  /** Status label under the amount (Pending / Unclaimed / You owe / Failed / Cancelled / Replaced / Refunded / Expired / Paid). */
+  /** Status label under the amount (Pending / Unclaimed / Claimed / Migrated / You owe / Failed / Needs recovery / Recovered / Cancelled / Replaced / Refunded / Expired / Paid). */
   statusLabel?: string
   /** Avatar node; defaults to a deterministic gradient-initial avatar from `counterparty`. */
   avatar?: ReactNode
@@ -37,12 +37,16 @@ export interface ActivityListRowProps {
 const STATUS_STYLE: Record<string, StatusBadgeStyle> = {
   "Failed": "failed",
   "Expired": "failed",
+  "Needs recovery": "failed",
   "Cancelled": "cancelled",
+  "Recovered": "cancelled",
   "Refunded": "cancelled",
   "Replaced": "replaced",
   "Owes you": "request",
   "You owe": "request",
   "Pending": "pending",
+  "Claimed": "pending",
+  "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Paid": "paid",
 }

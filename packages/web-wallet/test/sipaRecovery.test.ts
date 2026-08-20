@@ -1,0 +1,309 @@
+/**
+ * The web side of the recoverERC20 exit: who is offered it and on what grounds, the balance guard that keeps a
+ * recovery from settling a deposit it never moved, and the two submission channels. The signature
+ * and store write belong to front-core's `runSipaRecovery` and are covered there — here it is a
+ * fake, so what these tests assert is the wiring.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address, Hex } from "viem"
+import type { SIPADepositRecord } from "@obsidion/front-core"
+
+const SIPA = `0x${"11".repeat(20)}` as Address
+const TUPLE_TOKEN = `0x${"22".repeat(20)}` as Address
+const RECORD_TOKEN = `0x${"33".repeat(20)}` as Address
+const WALLET = `0x${"44".repeat(20)}` as Address
+const TYPED = `0x${"55".repeat(20)}` as Address
+const HASH = `0x${"ab".repeat(32)}` as Hex
+
+const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
+const bridge = vi.hoisted(() => ({ submitViaDesktopBridge: vi.fn() }))
+
+vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
+vi.mock("../src/platform/desktopBridge", () => ({
+  isDesktopL1SubmitActive: () => false,
+  ...bridge,
+}))
+
+const {
+  STUCK_SWEEP_MS,
+  desktopBridgeChannel,
+  injectedWalletChannel,
+  recoverSipaDeposit,
+  recoveryReasonFor,
+} = await import("../src/features/deposit/sipaRecovery")
+type L1ExitStage = import("../src/features/deposit/sipaRecovery").L1ExitStage
+const { unsweepableCopy } = await import("../src/features/deposit/unsweepableCopy")
+
+const NOW = 1_700_000_000_000
+
+const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
+  ({
+    sipaAddress: SIPA,
+    recipientL2Address: "0xaa",
+    messageSecret: "0x1",
+    recipientHash: "0x2",
+    recoveryAddress: "0x3",
+    l1ChainId: 11155111,
+    amount: "0.5",
+    tokenSymbol: "DAI",
+    phase: "recoverable",
+    startTime: NOW,
+    ...patch,
+  } as SIPADepositRecord)
+
+describe("recoveryReasonFor", () => {
+  it("always offers the exit to a deposit that can never be swept", () => {
+    expect(recoveryReasonFor(record(), NOW)).toBe("unsweepable")
+    // No staleness requirement: the sweep is impossible, not slow.
+    expect(recoveryReasonFor(record({ startTime: NOW }), NOW)).toBe("unsweepable")
+  })
+
+  it("offers a sweeping deposit the exit only once it is stuck", () => {
+    const stuck = record({ phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS })
+    expect(recoveryReasonFor(stuck, NOW)).toBe("stuck")
+    expect(recoveryReasonFor(record({ phase: "sweeping", startTime: NOW - 1 }), NOW)).toBeNull()
+    expect(
+      recoveryReasonFor(record({ phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS + 1 }), NOW),
+    ).toBeNull()
+  })
+
+  it("offers nothing once a self-sweep has been submitted", () => {
+    // The funds are in the portal; the next sync scan claims them. Recovery would find an empty
+    // SIPA and abort, so the affordance goes away rather than inviting a doomed attempt.
+    expect(
+      recoveryReasonFor(
+        record({
+          phase: "sweeping",
+          startTime: NOW - STUCK_SWEEP_MS,
+          sweepTxHash: HASH,
+        }),
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
+  it("offers nothing without the note's message secret", () => {
+    // Half the recovery key derives from it — there is nothing to sign with.
+    expect(recoveryReasonFor(record({ messageSecret: "" }), NOW)).toBeNull()
+    expect(
+      recoveryReasonFor(
+        record({ messageSecret: "", phase: "sweeping", startTime: NOW - STUCK_SWEEP_MS }),
+        NOW,
+      ),
+    ).toBeNull()
+  })
+
+  it("offers nothing on every other phase", () => {
+    for (const phase of [
+      "resolved",
+      "funding",
+      "funded",
+      "broadcast",
+      "pendingClaim",
+      "claimed",
+      "failed",
+      "recovered",
+    ] as const) {
+      expect(recoveryReasonFor(record({ phase, startTime: 0 }), NOW)).toBeNull()
+    }
+  })
+})
+
+describe("recoverSipaDeposit", () => {
+  const channel = {
+    target: WALLET,
+    sendTransaction: vi.fn(async () => HASH),
+    waitForReceipt: vi.fn(async () => true),
+  }
+  const run = vi.fn(async () => HASH)
+  const store = { upsert: vi.fn() }
+  const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
+
+  const deps = (readBalance: () => Promise<bigint>) => ({
+    channel,
+    chainId: 11155111,
+    token: TUPLE_TOKEN,
+    readBalance,
+    store,
+    stealthKey: async () => stealthKey as never,
+    run: run as never,
+  })
+
+  beforeEach(() => {
+    run.mockClear()
+  })
+
+  it("refuses a deposit whose note has not been discovered", async () => {
+    const readBalance = vi.fn(async () => 5n)
+    await expect(
+      recoverSipaDeposit(record({ messageSecret: "" }), deps(readBalance)),
+    ).rejects.toThrow(/still looking up this deposit's details/)
+    expect(readBalance).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it("aborts on an empty SIPA rather than settling a deposit it never moved", async () => {
+    // A sweep that won the race leaves a zero balance: recoverERC20 would still confirm, moving
+    // nothing while marking the record recovered.
+    await expect(
+      recoverSipaDeposit(
+        record(),
+        deps(async () => 0n),
+      ),
+    ).rejects.toThrow(/already been swept/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it("runs the recovery against the channel's target and the record's token", async () => {
+    const readBalance = vi.fn(async () => 5n)
+    const rec = record({ tokenAddress: RECORD_TOKEN })
+    await expect(recoverSipaDeposit(rec, deps(readBalance))).resolves.toBe(HASH)
+    expect(readBalance).toHaveBeenCalledWith(SIPA, RECORD_TOKEN)
+    expect(run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        record: rec,
+        target: WALLET,
+        token: RECORD_TOKEN,
+        chainId: 11155111,
+        stealthKey,
+        store,
+        sendTransaction: channel.sendTransaction,
+        waitForReceipt: channel.waitForReceipt,
+      }),
+    )
+  })
+
+  it("falls back to the manifest token for a record predating token tracking", async () => {
+    const readBalance = vi.fn(async () => 5n)
+    await expect(recoverSipaDeposit(record(), deps(readBalance))).resolves.toBe(HASH)
+    expect(readBalance).toHaveBeenCalledWith(SIPA, TUPLE_TOKEN)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ token: TUPLE_TOKEN }))
+  })
+})
+
+describe("injectedWalletChannel", () => {
+  const config = { l1ChainId: 11155111, l1RpcUrl: "http://l1" } as never
+
+  it("pays the connected account and reports a reverted tx", async () => {
+    const chain = { id: 11155111 }
+    const sendTransaction = vi.fn(async () => HASH)
+    const waitForTransactionReceipt = vi.fn(async () => ({ status: "reverted" }))
+    l1Clients.getL1Clients.mockResolvedValue({
+      walletClient: { sendTransaction },
+      publicClient: { waitForTransactionReceipt },
+      account: WALLET,
+      chain,
+    })
+    const stages: L1ExitStage[] = []
+    const channel = await injectedWalletChannel(config, { onStage: (s) => stages.push(s) })
+
+    expect(channel.target).toBe(WALLET)
+    await expect(channel.sendTransaction(SIPA, "0xdeadbeef")).resolves.toBe(HASH)
+    expect(sendTransaction).toHaveBeenCalledWith({
+      to: SIPA,
+      data: "0xdeadbeef",
+      account: WALLET,
+      chain,
+    })
+    // The receipt is the only signal the funds actually moved.
+    await expect(channel.waitForReceipt(HASH)).resolves.toBe(false)
+    expect(stages).toEqual(["signing", "confirming"])
+  })
+
+  it("confirms a successful receipt", async () => {
+    l1Clients.getL1Clients.mockResolvedValue({
+      walletClient: { sendTransaction: vi.fn(async () => HASH) },
+      publicClient: { waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })) },
+      account: WALLET,
+      chain: { id: 11155111 },
+    })
+    const channel = await injectedWalletChannel(config, { from: WALLET })
+    await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
+    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, "http://l1", WALLET)
+  })
+})
+
+describe("desktopBridgeChannel", () => {
+  it("hands the prepared tx to the helper page and waits on our own client", async () => {
+    bridge.submitViaDesktopBridge.mockResolvedValue(HASH)
+    const waitForTransactionReceipt = vi.fn(async () => ({ status: "success" }))
+    const onHelperOpened = vi.fn()
+    const stages: L1ExitStage[] = []
+    const channel = desktopBridgeChannel({
+      destination: TYPED,
+      chainId: 11155111,
+      publicClient: { waitForTransactionReceipt } as never,
+      display: {
+        title: "Recover your zk.money deposit",
+        lines: [
+          ["Amount", "0.5 DAI"],
+          ["Deposit address", SIPA],
+          ["Recovered to", TYPED],
+        ],
+      },
+      onHelperOpened,
+      onStage: (s) => stages.push(s),
+    })
+
+    // The typed address receives the funds; the helper's wallet only pays the gas.
+    expect(channel.target).toBe(TYPED)
+    await expect(channel.sendTransaction(SIPA, "0xdeadbeef")).resolves.toBe(HASH)
+    const params = bridge.submitViaDesktopBridge.mock.calls[0][0]
+    expect(params.tx).toEqual({ to: SIPA, data: "0xdeadbeef", chainId: 11155111 })
+    expect(params.onHelperOpened).toBe(onHelperOpened)
+    expect(params.display.title).toBe("Recover your zk.money deposit")
+    expect(Object.fromEntries(params.display.lines)).toMatchObject({
+      "Amount": "0.5 DAI",
+      "Deposit address": SIPA,
+      "Recovered to": TYPED,
+    })
+
+    await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
+    expect(waitForTransactionReceipt).toHaveBeenCalledWith({ hash: HASH })
+    expect(stages).toEqual(["awaiting-browser", "confirming"])
+  })
+})
+
+describe("unsweepableCopy", () => {
+  const ONE_DAI = "1000000000000000000"
+  const copy = (patch: Partial<SIPADepositRecord>) => unsweepableCopy(record(patch))
+
+  it("names the fee when the deposit is at or below the floor", () => {
+    for (const amount of ["0.4", "1"]) {
+      const text = copy({ amount, fee: ONE_DAI })
+      expect(text).toContain("at or below the network's deposit fee (1 DAI)")
+      expect(text).toContain("recover the funds")
+    }
+  })
+
+  it("names the cap only where the amount the pool would forward exceeds it", () => {
+    const over = copy({ amount: "4200", fee: ONE_DAI })
+    expect(over).toContain("over the network's per-transaction deposit cap (2583 DAI)")
+    expect(over).not.toContain("deposit fee (")
+    expect(over).toContain("recover the funds")
+    // The pool keeps the fee, so a gross of exactly cap + fee forwards exactly the cap.
+    expect(copy({ amount: "2584", fee: ONE_DAI })).not.toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2585", fee: ONE_DAI })).toContain("per-transaction deposit cap")
+    // With no fee on the record the gross is all there is to measure against.
+    expect(copy({ amount: "2583" })).not.toContain("per-transaction deposit cap")
+    expect(copy({ amount: "2584" })).toContain("per-transaction deposit cap")
+  })
+
+  it("claims no cause it cannot prove between the fee and the cap", () => {
+    const text = copy({ amount: "95", fee: ONE_DAI })
+    expect(text).toContain("can't be moved into your private balance")
+    expect(text).not.toContain("deposit fee (")
+    expect(text).not.toContain("per-transaction deposit cap")
+    expect(text).toContain("recover the funds")
+  })
+
+  it("never claims the floor for a record with no persisted fee", () => {
+    expect(copy({ amount: "0.4", fee: undefined })).not.toContain("deposit fee (")
+  })
+
+  it("promises no recovery to a deposit discovered without its note secret", () => {
+    const text = copy({ amount: "0.4", fee: ONE_DAI, messageSecret: "" })
+    expect(text).toContain("at or below the network's deposit fee")
+    expect(text).toContain("hasn't discovered yet")
+  })
+})

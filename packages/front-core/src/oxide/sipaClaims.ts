@@ -21,7 +21,7 @@
  * Known SIPAs keep being scanned: a re-used/topped-up SIPA is re-swept but
  * never re-broadcast, so later `Sweep` events are visible only here; claims
  * dedup by inbox index. A funded SIPA whose balance is at or below the protocol
- * fee floor can never be swept (`Pool.tippedDeposit` hard-reverts) — it flips
+ * fee floor can never be swept (`Pool.relayedDeposit` hard-reverts) — it flips
  * to `recoverable`, surfacing the `recoverERC20` exit.
  *
  * Addresses are single-use and permanent, so the watched set only grows. Scan
@@ -448,7 +448,8 @@ async function syncOneNote(
     }
     const scanned = { lastScannedBlock: run.head.toString(), lastScanAt: run.now }
     if (funding.balance > 0n && !funding.sweepable) {
-      // Can never be swept — Pool.tippedDeposit requires balance > fee.
+      // Outside the sweep window — the balance is at or below the fee, or what the pool would
+      // forward past it exceeds the per-transaction cap. No sweep can move it either way.
       await deps.store.upsert(
         sipaAddress,
         { phase: "recoverable", ...funded, ...scanned },
@@ -458,7 +459,20 @@ async function syncOneNote(
     } else if (funding.balance > 0n) {
       await deps.store.upsert(sipaAddress, { phase: "sweeping", ...funded, ...scanned }, fallback)
     } else {
-      await deps.store.upsert(sipaAddress, { phase, ...scanned }, fallback)
+      // Re-read: two awaits sit between the phase snapshot and this write, and a concurrent
+      // `runSipaRecovery` may have settled the record as `recovered` inside them. Echoing the
+      // snapshot would undo it, and a zero-balance SIPA is scanned forever, so it never heals.
+      const latest = deps.store.get(sipaAddress)
+      const current = latest?.phase ?? phase
+      // Only `recoverERC20` empties a SIPA without emitting a `Sweep`, so a `recoverable` one
+      // now at zero was recovered — including by a submission whose receipt wait timed out
+      // before it could write. The transaction is unknown here, so no hash is stamped.
+      const healed = current === "recoverable" && !latest?.claimedInboxIndexes?.length
+      await deps.store.upsert(
+        sipaAddress,
+        { phase: healed ? "recovered" : current, ...scanned },
+        fallback,
+      )
     }
     return
   }
