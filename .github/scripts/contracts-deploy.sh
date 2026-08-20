@@ -9,8 +9,12 @@
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
-#        contracts-deploy.sh <target> --preflight   resolve facts, slot, and deploy params, then
-#        stop — proves the deploy CAN start before anything upstream mutates (all deploy's gate)
+#        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params, and (on
+#        mainnet) the factory resolution, then stop — proves the deploy CAN start before anything
+#        upstream mutates (all deploy's gate)
+#        contracts-deploy.sh <target> --provision-factory   mainnet-only, armed fresh-factory
+#        provisioning: same credential prologue, then the resolver CLI in provision mode, then
+#        exit — no deploy follows in this run
 #
 # The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
@@ -24,12 +28,13 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-slot="" dry_run=false preflight=false
+slot="" dry_run=false preflight=false provision_factory=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --preflight) preflight=true; shift ;;
+    --provision-factory) provision_factory=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -41,7 +46,8 @@ NETWORK="$(jq -r .network "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
-[ -d packages/contracts/src/artifacts/target ] ||
+# Provision mode deploys one L1 contract and exits — it needs no Noir artifacts.
+[ "${provision_factory}" = true ] || [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
 { read -r REGISTRY_BUCKET; read -r DISTRIBUTION_ID; } < <(
@@ -80,18 +86,28 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
-# Mainnet's account factory is ours — oxide's manifest publishes zero there — so it comes from SSM
-# rather than the tuple. Read outside fetch-deploy-params.sh deliberately: that masks every value it
-# publishes, and this is a public contract address that ClaimFPC binds IMMUTABLY, so the operator has
-# to be able to read it back off the log. Required, and read before --preflight returns, so a missing
-# pin fails the gate instead of stranding a half-deployed tier.
+# Mainnet's account factory is ours — oxide's manifest publishes zero there — and ClaimFPC binds
+# it IMMUTABLY, so it is resolved here, where the L1 creds and store facts live: the resolver CLI
+# fetches the previous published profile over the deploy role, validates on-chain, and persists an
+# identity-bound resolution the deploy consumes without re-deciding. It runs before --preflight
+# returns, so a missing factory source fails the gate instead of stranding a half-deployed tier;
+# the resolver logs the address plainly so the operator can read it back off the log.
+[ "${provision_factory}" != true ] || [ "${NETWORK}" = mainnet ] ||
+  { echo "--provision-factory is mainnet-only" >&2; exit 1; }
 if [ "${NETWORK}" = mainnet ]; then
-  FACTORY_PARAM="${SSM_PREFIX}/account-service/OXIDE_ACCOUNT_FACTORY"
-  OXIDE_ACCOUNT_FACTORY="$(aws ssm get-parameter --region "${AWS_REGION}" --name "${FACTORY_PARAM}" \
-    --with-decryption --query Parameter.Value --output text)" ||
-    { echo "mainnet needs ${FACTORY_PARAM} — run 'Deploy account factory (mainnet)' first" >&2; exit 1; }
-  export OXIDE_ACCOUNT_FACTORY
-  echo "mainnet account factory (ClaimFPC binds this immutably): ${OXIDE_ACCOUNT_FACTORY}"
+  export CONFIG_PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — the factory resolver derives the profile id from it}"
+  { read -r CONFIG_STORE_BUCKET; } < <(
+    "${HERE}/read-ssm-facts.sh" "${TARGET}" config-service/bucket
+  )
+  export CONFIG_STORE_BUCKET
+  if [ "${provision_factory}" = true ]; then
+    (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts --mode provision)
+    exit 0
+  fi
+  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/address-registry/.deploy-state/${NETWORK}/factory-resolution.json}"
+  r_args=(--mode resolve)
+  [ "${dry_run}" != true ] || r_args+=(--dry-run)
+  (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
 fi
 
 # Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.

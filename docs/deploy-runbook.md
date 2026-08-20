@@ -147,48 +147,40 @@ those endpoints.
 
 ---
 
-## Part 2 — L1 `OxideAccountFactory` (`deploy-and-fund.local --factory-only`)
+## Part 2 — L1 `OxideAccountFactory` (`deployctl factory provision`)
 
-Run from `packages/backend/account-service`. Sponsorship and bundling are Pimlico-hosted, so the
-factory is the only L1 contract the operator deploys — no paymaster, no funding, no bundler EOA.
-(The script's other modes — the default paymaster deploy+fund, `--fund-only`, `--verify` — serve
-the self-mode dev stack on anvil/sandbox and are not part of the mainnet bring-up.)
+Sponsorship and bundling are Pimlico-hosted, so the factory is the only L1 contract provisioned —
+no paymaster, no funding, no bundler EOA. Provisioning is deliberately hard: ClaimFPC binds the
+factory and its clone implementation immutably, and a fresh factory derives a different account
+address for every bootstrap key, so the deploy is armed, provision-only, and rerun-guarded — it
+deploys, reports, and stops; nothing adopts the address in the same run.
+(`deploy-and-fund.local.ts`'s other modes serve the self-mode dev stack on anvil/sandbox and are
+not part of the mainnet bring-up; its `--factory-only` refuses mainnet.)
 
-### 2.1 Configure
+### 2.1 Check run (no transactions)
 
-In `account-service/.env` (the private key stays local, never shared):
+Dispatch **Deploy new version** with `target: prod`, `operation: provision-factory`, the arming
+phrase in `new_factory_arm`, and `factory_dry_run` left on. It reports the deployer, its balance,
+the pending nonce, the predicted factory + implementation addresses, and the gas estimate.
 
-```sh
-OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>
-OXIDE_ACCOUNT_CHAIN_ID=1
-OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # same EOA as Part 1 — or omit and export L1_PRIVATE_KEY
-```
+### 2.2 Deploy
 
-### 2.2 Preview (no transactions)
+Same dispatch with `factory_dry_run` off. The run logs the predictions before broadcasting and the
+transaction hash before waiting, reconciles the receipt against the prediction, verifies the
+deployed factory on-chain, prints it, and exits. A re-run of the same workflow run is refused —
+dispatch fresh.
 
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only
-```
+### 2.3 Adopt the factory into the contracts deploy
 
-Prints your deployer address and the predicted factory address.
-
-### 2.3 Deploy
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
-```
-
-Deploys the factory and prints it in the handoff block.
-
-### 2.4 Seed the account-service pin
-
-The oxide pin sync never writes this value on prod — `prod.json` publishes the zero address for
-`accountFactory` (self-deployed is ours) and `sync-oxide-pins.sh` skips zero derivations — so seed
-it once by hand with the address from 2.3:
-
-```sh
-aws ssm put-parameter --region eu-west-2 --type SecureString --name /obsidion/prod/account-service/OXIDE_ACCOUNT_FACTORY --value 0x...
-```
+The contracts deploy resolves the mainnet factory itself: its gate reads the previous published
+profile version's `accountFactory` (find — don't redeploy), validates it on-chain, and hands the
+result to the deploy. On the first publish — when no previous profile version carries a factory —
+pass the address printed in 2.2 as the adopt input: the `adopt_factory` field on the
+`Deploy new version` dispatch, or `ADOPT_FACTORY` in the environment for a workstation
+`run:deploy:mainnet` (which also needs `CONFIG_STORE_BUCKET` + `CONFIG_PROFILE_ID` for the store
+read). The resolver validates the adopted address on-chain — code at the factory and its
+implementation, and the account-address derivation every client computes — and the profile publish
+records it; every later deploy finds it there. No SSM seeding is involved.
 
 ---
 

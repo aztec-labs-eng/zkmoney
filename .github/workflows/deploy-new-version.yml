@@ -32,6 +32,29 @@ on:
         required: false
         type: boolean
         default: false
+      operation:
+        description: "deploy = the normal all-layers run; provision-factory = mainnet-only armed fresh OxideAccountFactory (deploys, reports, stops — adopt on a later deploy)"
+        required: false
+        type: choice
+        options: [deploy, provision-factory]
+        default: deploy
+      adopt_factory:
+        description: "deploy only: adopt an existing OxideAccountFactory by address (validated on-chain; used when the previous profile carries none)"
+        required: false
+        type: string
+      new_factory_arm:
+        description: "provision-factory only: the exact arming phrase (see deployctl factory provision)"
+        required: false
+        type: string
+      factory_dry_run:
+        description: "provision-factory only: report chain/funding/nonce/predictions without broadcasting"
+        required: false
+        type: boolean
+        default: true
+      previous_profile_id:
+        description: "deploy only, generation rolls only: the predecessor profile document the factory resolver consults (the store has no implicit one)"
+        required: false
+        type: string
 
 permissions:
   id-token: write
@@ -69,6 +92,34 @@ jobs:
                 `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
             }
 
+      # A rerun replays the arming confirmation — the one input combination that must never
+      # replay. Refused here, credential-free, and again inside deployctl.
+      - name: Refuse a provision-factory re-run or non-prod target
+        if: inputs.operation == 'provision-factory'
+        run: |
+          [ "${{ inputs.target }}" = prod ] || { echo "provision-factory is prod-only" >&2; exit 1; }
+          [ "${{ github.run_attempt }}" = 1 ] ||
+            { echo "refusing run_attempt ${{ github.run_attempt }} — dispatch a fresh run" >&2; exit 1; }
+
+      # Positive input state machine, credential-free: each operation accepts exactly its own
+      # inputs — a silently ignored input is how the wrong thing gets deployed confidently.
+      - name: Refuse mismatched operation inputs
+        run: |
+          op="${{ inputs.operation }}"
+          if [ "${op}" = provision-factory ]; then
+            [ -z "${{ inputs.adopt_factory }}" ] || { echo "provision-factory rejects adopt_factory — adopt on a later deploy" >&2; exit 1; }
+            [ -z "${{ inputs.previous_profile_id }}" ] || { echo "provision-factory rejects previous_profile_id" >&2; exit 1; }
+            [ "${{ inputs.skip_infra }}" != true ] && [ "${{ inputs.skip_contracts }}" != true ] && [ "${{ inputs.deploy_web }}" != true ] ||
+              { echo "provision-factory rejects skip_*/deploy_web — it runs nothing but the provisioning" >&2; exit 1; }
+          else
+            [ -z "${{ inputs.new_factory_arm }}" ] || { echo "new_factory_arm is not a deploy input — use operation: provision-factory" >&2; exit 1; }
+            [ "${{ inputs.factory_dry_run }}" = true ] || { echo "factory_dry_run applies only to provision-factory" >&2; exit 1; }
+            if [ -n "${{ inputs.adopt_factory }}${{ inputs.previous_profile_id }}" ]; then
+              [ "${{ inputs.target }}" = prod ] || { echo "factory inputs apply only to the prod (mainnet) target" >&2; exit 1; }
+              [ "${{ inputs.skip_contracts }}" != true ] || { echo "factory inputs need the contracts stage — they would be silently ignored with skip_contracts" >&2; exit 1; }
+            fi
+          fi
+
   deploy:
     name: All-layer deploy (${{ inputs.target }})
     needs: guard
@@ -88,8 +139,13 @@ jobs:
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ github.token }}
+          # build-oxide-tee.mjs always needs forge in a fresh checkout, and a provision run
+          # skips the contract builds whose cache-miss path would otherwise install it.
+          foundry: ${{ inputs.operation == 'provision-factory' && 'always' || 'on-cache-miss' }}
 
       - name: Cache compiled Noir contracts
+        if: inputs.operation != 'provision-factory'
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
@@ -99,6 +155,7 @@ jobs:
             'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Build contracts + codegen
+        if: inputs.operation != 'provision-factory'
         run: |
           [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
           pnpm codegen
@@ -106,9 +163,11 @@ jobs:
       # A poisoned artifact cache would otherwise surface 20 minutes later as deployctl's
       # clean-worktree refusal, after the environment approval.
       - name: Assert codegen matches the commit
+        if: inputs.operation != 'provision-factory'
         run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
       - name: Build workspace packages
+        if: inputs.operation != 'provision-factory'
         run: pnpm --filter @obsidion/sdk build
 
       # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
@@ -151,14 +210,30 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Deploy all layers (promote)
+        if: inputs.operation != 'provision-factory'
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          ADOPT_FACTORY: ${{ inputs.adopt_factory }}
+          PREVIOUS_PROFILE_ID: ${{ inputs.previous_profile_id }}
         run: |
           args=(all deploy --target "${{ inputs.target }}" --promote)
           [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
           [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
           [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
           scripts/deployctl "${args[@]}"
+
+      # Provision-only: build just what the resolver CLI needs (no Noir, no sdk chain), deploy,
+      # report, stop. Adoption happens on a later `deploy` dispatch via adopt_factory.
+      - name: Provision mainnet factory (armed, provision-only)
+        if: inputs.operation == 'provision-factory'
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          NEW_FACTORY_ARM: ${{ inputs.new_factory_arm }}
+          DRY_RUN: ${{ inputs.factory_dry_run && '1' || '0' }}
+        run: |
+          pnpm --filter @obsidion/core build
+          node scripts/build-oxide-tee.mjs
+          scripts/deployctl factory provision --target "${{ inputs.target }}"

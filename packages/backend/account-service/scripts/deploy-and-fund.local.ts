@@ -1,11 +1,11 @@
 /**
  * deploy-and-fund.local — single-operator bring-up + top-up + verify of the L1 ERC-4337 contracts.
  *
- * Production sponsorship is Pimlico-hosted, so the only piece a PRODUCTION deploy needs from here
- * is the OxideAccountFactory (the initCode target every onboarding op deploys through). The
- * OxidePaymaster deploy + deposit/stake/bundler-float funding serve the SELF-MODE dev stack
- * (anvil/sandbox — the local stand-in for Pimlico). Modes:
- *   --factory-only  deploy just the OxideAccountFactory (the production/mainnet path).
+ * Serves the SELF-MODE dev stack (anvil/sandbox — the local stand-in for Pimlico): the
+ * OxidePaymaster deploy + deposit/stake/bundler-float funding, and a dev factory when one is
+ * needed. A MAINNET factory never comes from here — that is `deployctl factory provision`
+ * (armed, provision-only, rerun-guarded), and --factory-only refuses chain id 1. Modes:
+ *   --factory-only  deploy just the OxideAccountFactory (dev/self-mode chains only).
  *   default         deploy OxideAccountFactory + OxidePaymaster, then fund deposit + stake + bundler float.
  *   --fund-only     skip the deploy; top up an already-deployed paymaster (additive) when a balance runs low.
  *   --verify        read-only L1 health: baked signer, bundler allowlist, and the three balances. No key.
@@ -258,9 +258,16 @@ async function main() {
 
   const publicClient = createL1PublicClient(rpc, chainId)
 
-  // ── factory-only mode: the production path — sponsorship is Pimlico-hosted, so the
-  //    factory (the initCode target) is the only contract the operator deploys. ─────
+  // ── factory-only mode: dev/self-mode stacks only. A MAINNET factory is armed, provision-only
+  //    territory — `deployctl factory provision` — with rerun guards and adoption as a second
+  //    deliberate run; this script must not be a side door around that. ─────
   if (factoryOnly) {
+    if (chainId === 1n) {
+      throw new Error(
+        "mainnet factory provisioning runs through 'deployctl factory provision' " +
+          "(Deploy new version → operation: provision-factory), never this script",
+      )
+    }
     const deployer = await OperatorSigner.fromKeyMaterial({
       label: "deployer",
       privateKey: reqDeployerKey(),

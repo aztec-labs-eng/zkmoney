@@ -2,8 +2,7 @@
 # Seed a tier's secrets/variables straight into SSM — the single store. The surface is
 # iac/secrets/manifest.json filtered by `tiers`: every entry is prompted or generated, never
 # copied from another tier. A parameter that already holds a real value is SKIPPED — overwriting
-# a live value is a rotation and needs an explicit `--rotate <path>`, one key per run. `derived`
-# entries (oxide manifest values) are not seeded — .github/scripts/sync-oxide-pins.sh owns them.
+# a live value is a rotation and needs an explicit `--rotate <path>`, one key per run.
 # Everything is written SecureString (uniform; the legacy shells were SecureString, so no type
 # ever flips). Generated values are backed up to a 0600 file — vault them, then delete the file.
 #
@@ -35,7 +34,7 @@ done
 
 if [ -n "${ROTATE_PATH}" ]; then
   jq -e --arg env "${ENV_NAME}" --arg p "${ROTATE_PATH}" \
-    '.entries[] | select(.path == $p and (.tiers | index($env)) and .class != "derived")' \
+    '.entries[] | select(.path == $p and (.tiers | index($env)))' \
     "${MANIFEST}" >/dev/null ||
     { echo "--rotate ${ROTATE_PATH}: no such seedable ${ENV_NAME} entry in the manifest" >&2; exit 1; }
 fi
@@ -105,7 +104,7 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
   fi
   seeded=$((seeded + 1))
 done 3< <(jq -r --arg env "${ENV_NAME}" '
-  .entries[] | select((.tiers | index($env)) and .class != "derived") |
+  .entries[] | select(.tiers | index($env)) |
   [.path, .class, .source, (.required | tostring),
    (if (.default | type) == "object" then .default[$env] // "" else .default // "" end),
    .desc] | join("\u001f")' "${MANIFEST}")

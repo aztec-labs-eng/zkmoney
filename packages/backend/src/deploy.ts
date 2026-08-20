@@ -20,7 +20,7 @@
  * salt 0.
  */
 
-import { readFileSync } from "fs"
+import { existsSync, readFileSync } from "fs"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -96,6 +96,7 @@ import {
   writeManifestEnvelope,
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
+import { readFactoryResolution } from "./mainnetFactory.js"
 import { DEFAULT_REGISTRY_PATH, saveDeploymentProgress } from "./registryRecord.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
@@ -364,21 +365,26 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
   const { registry: oxideRegistry, l2Token } = oxideTuple
   // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
-  // placeholder — so mainnet's factory is ours to deploy. `Deploy account factory (mainnet)` is
-  // what deploys it and seeds this parameter; every other network reads the oxide tuple.
-  const accountFactory =
-    network === Network.MAINNET ? process.env.OXIDE_ACCOUNT_FACTORY : oxideTuple.accountFactory
+  // placeholder — so mainnet's factory is ours. The gate-phase resolver
+  // (scripts/resolveMainnetFactory.ts) decides it and persists an identity-bound resolution;
+  // this run only consumes that file and never re-decides. ClaimFPC binds the value immutably.
+  let accountFactory: string | undefined
   if (network === Network.MAINNET) {
-    // Zero is rejected explicitly: it is well-formed, and it is exactly what oxide publishes.
-    const wellFormed = /^0x[0-9a-fA-F]{40}$/.test(accountFactory ?? "")
-    if (!wellFormed || BigInt(accountFactory as string) === 0n) {
+    const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
+    if (!resolutionPath || !existsSync(resolutionPath)) {
       throw new Error(
-        "OXIDE_ACCOUNT_FACTORY must hold the deployed OxideAccountFactory address on mainnet — " +
-          "ClaimFPC binds the factory and its clone implementation immutably at configure time, " +
-          "so a missing, zero, or malformed value would weld a dead address into a config that " +
-          "cannot be fixed in place",
+        "no mainnet factory resolution found — the deploy preflight runs " +
+          "scripts/resolveMainnetFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
+          "run the preflight first",
       )
     }
+    accountFactory = readFactoryResolution(readFileSync(resolutionPath, "utf8"), {
+      sourceCommit: options.sourceCommit,
+      runId: process.env.GITHUB_RUN_ID || undefined,
+      profileId: process.env.CONFIG_PROFILE_ID || undefined,
+    }).address
+  } else {
+    accountFactory = oxideTuple.accountFactory
   }
   if (!oxideRegistry || !accountFactory || !l2Token) {
     throw new Error(
