@@ -100,7 +100,10 @@ batches under the flat per-batch gas caps — so the split entrypoints needed no
 registration: no per-flavor policy entries or budgets, no redeploy. The web UI uses the sponsored methods
 (`createSponsoredSplitLink`, `fundSponsoredSplitLink`, `approveSponsoredSplit`,
 `distributeSponsoredSplit`, `claimSponsoredSplitPayout`, `refundSponsoredSplitLink`); the
-self-paid twins remain for integration tests and non-sponsored callers.
+token-moving legs (`fund`, `claim_payout`, `refund`) are TEE-attested like every asserted-token
+spend, while the note-only legs (`setup`, `approve`, `distribute`) ride a plain ClaimFPC batch —
+no token accounting exists for the TEE to sign. The self-paid twins remain for integration tests
+and non-sponsored callers.
 
 ## 7. Invites
 

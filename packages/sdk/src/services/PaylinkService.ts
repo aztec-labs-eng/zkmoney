@@ -16,6 +16,11 @@ import {
 import { buildOperationCall } from "./paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "./paylink/paylinkSpendMetadata.js"
 import { computeIntentsOnlySignatureHash } from "../feePaymentMethod/sponsoredCall.js"
+import {
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+} from "../feePaymentMethod/claimSponsoredCall.js"
+import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcCaps.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -1923,9 +1928,9 @@ export class PaylinkService extends ServiceBase {
   /**
    * The shared NO_FROM ClaimFPC batch for one split escrow call. Intent set: the member's
    * authwit over the call itself when the entrypoint is `#[authorize_once]` (caller = the FPC),
-   * plus the escrow-caller token-pull authwit for `fund`. Spend metadata routes by leg: the
-   * account's own resolvers for a funding pull, the paylink-flavored resolver for an
-   * escrow-outward spend, and nothing for the note-only legs.
+   * plus the escrow-caller token-pull authwit for `fund`. Token-moving legs are TEE-attested,
+   * with spend metadata routed by leg: the account's own resolvers for a funding pull, the
+   * paylink-flavored resolver for an escrow-outward spend. Note-only legs are a plain batch.
    */
   private async sendSponsoredSplitBatch(args: {
     sponsor: PaylinkSponsorContext
@@ -1979,6 +1984,42 @@ export class PaylinkService extends ServiceBase {
       intentHashes,
       args.sponsor.subscribe?.setupPubkey,
     )
+
+    // Note-only legs (setup, approve, distribute) move no tokens, so there is nothing for the TEE
+    // to attest — they ride the plain ClaimFPC batch. The TEE wrap below is for the legs whose
+    // token accounting the TEE must sign: the funding pull and the escrow-outward spends.
+    const teeAttested = args.pullAmount !== undefined || args.escrowSpendTxHash !== undefined
+    if (!teeAttested) {
+      const outerCall = (await args.interaction.request()).calls[0]!
+      const common = {
+        fpcAddress: args.sponsor.fpcAddress,
+        fpcArtifact,
+        policy: args.sponsor.policy,
+        user,
+        innerCalls: [accountCall.call, outerCall],
+        classWitnesses: [accountCall.classWitness, await contractClassWitness(args.instance)],
+        intentHashes,
+        combinedAuthWitness: combinedWitness,
+      }
+      const claim = args.sponsor.subscribe?.claim
+      const payload = claim
+        ? await buildClaimSubscribePayload({ ...common, claim })
+        : await buildClaimSponsorPayload(common)
+      const sent = await this.wallet.sendTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: user,
+        additionalScopes: [user, args.instance.address],
+        fee: claimFpcSponsoredFee(),
+        operationId: args.operationId,
+        kind: args.kind,
+      })
+      const txHash = (
+        sent as { receipt?: { txHash?: { toString(): string } } }
+      ).receipt?.txHash?.toString()
+      if (!txHash) throw new Error("sponsored split call returned no tx hash")
+      return txHash
+    }
+
     const op = await buildSponsoredTeeOperation(
       {
         wallet: this.wallet,

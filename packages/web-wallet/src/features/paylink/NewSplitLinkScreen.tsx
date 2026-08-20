@@ -18,6 +18,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "../contacts/myCode"
 import type { CreateStage, PaymentLink } from "./types"
+import { hasPendingDeposits } from "./sponsoredPaylink"
 import { createSplitLink } from "./splitLink"
 import {
   clearSplitDraft,
@@ -117,8 +118,12 @@ export function NewSplitLinkScreen() {
   const clampedThreshold = Math.min(threshold, memberCount)
   const seedParsed = Number.parseFloat(seedAmount)
   const validSeed = seedAmount.trim() === "" || (Number.isFinite(seedParsed) && seedParsed > 0)
+  // Parked deposits are claimed lazily by the seed spend itself, so the gate stands down for them.
   const overspent =
-    assetsLoaded && seedAmount.trim() !== "" && seedParsed > (walletAsset?.balance ?? 0)
+    assetsLoaded &&
+    seedAmount.trim() !== "" &&
+    seedParsed > (walletAsset?.balance ?? 0) &&
+    !hasPendingDeposits()
   const canContinue = !!members && validSeed && !overspent
   const ready = !!deps
 

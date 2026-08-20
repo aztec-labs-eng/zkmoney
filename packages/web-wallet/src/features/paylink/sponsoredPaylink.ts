@@ -122,7 +122,7 @@ export function hasPendingDeposits(): boolean {
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
-async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
+export async function redeemPendingDeposits(deps: SponsoredPaylinkDeps): Promise<void> {
   const pending = readPendingDeposits()
   if (pending.length === 0) return
   const token = await deps.tokenService.getTokenContract()

@@ -24,6 +24,7 @@ import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import {
   failPaylinkRow,
   finishPaylinkRow,
+  redeemPendingDeposits,
   startPaylinkRow,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
@@ -130,14 +131,19 @@ export async function fundSplitLinkWeb(
     typeof paramsOrFragment === "string" ? decodeSplitFragment(paramsOrFragment) : paramsOrFragment
   const svc = reuseService ?? service(deps)
   const { atomic, human } = parseEscrowAmount(amountDisplay, decimals())
+  // Parked L1 funding deposits are claimed lazily by the first spend — same rail as the
+  // direct-link create.
+  await redeemPendingDeposits(deps)
 
   const queueId = await startPaylinkRow(deps, svc, "paylink-create", PaylinkActionEnum.PAY, human, {
     flavor: "split",
   })
   try {
-    const txHash = await svc.fundSponsoredSplitLink(params, atomic, await claimSponsorContext(deps), {
+    const sponsor = await claimSponsorContext(deps)
+    const txHash = await svc.fundSponsoredSplitLink(params, atomic, sponsor, {
       operationId: nextOperationId("paylink-create"),
     })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     maybeRefuelFpc(deps)
     await finishPaylinkRow(queueId, txHash, { payToEmailSecret: params.secret.toString() })
     return { txHash, human }
@@ -162,7 +168,7 @@ export async function signSplitPayout(
 ): Promise<{ approveTxHash?: string; distributeTxHash?: string }> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  let sponsor = await claimSponsorContext(deps)
 
   let approveTxHash: string | undefined
   if (mode !== "execute") {
@@ -171,6 +177,12 @@ export async function signSplitPayout(
     approveTxHash = await svc.approveSponsoredSplit(params, amounts, sponsor, {
       operationId: nextOperationId("send"),
     })
+    // The first sponsored tx batches the ClaimFPC subscribe; a follow-up tx repeating it
+    // collides on the subscription nullifier — mark it and rebuild the context.
+    if (sponsor.subscribe) {
+      noteSubscribed(deps.account, sponsor.fpcAddress)
+      sponsor = await claimSponsorContext(deps)
+    }
   }
 
   if (mode === "sign") return { approveTxHash }
@@ -198,9 +210,11 @@ export async function claimSplitPayoutWeb(
     { flavor: "split" },
   )
   try {
-    const txHash = await svc.claimSponsoredSplitPayout(params, await claimSponsorContext(deps), {
+    const sponsor = await claimSponsorContext(deps)
+    const txHash = await svc.claimSponsoredSplitPayout(params, sponsor, {
       operationId: nextOperationId("paylink-claim"),
     })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     await finishPaylinkRow(queueId, txHash)
     return txHash
   } catch (e) {
@@ -226,9 +240,11 @@ export async function reclaimSplitWeb(
     { flavor: "split" },
   )
   try {
-    const txHash = await svc.refundSponsoredSplitLink(params, await claimSponsorContext(deps), {
+    const sponsor = await claimSponsorContext(deps)
+    const txHash = await svc.refundSponsoredSplitLink(params, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
+    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     await finishPaylinkRow(queueId, txHash)
     return txHash
   } catch (e) {
