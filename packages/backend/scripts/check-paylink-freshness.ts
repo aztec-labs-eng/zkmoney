@@ -35,11 +35,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 // Core constants is a leaf module (type-only @aztec imports), so importing
 // the TS source directly works under tsx without building any package —
 // required in CI, where no workspace dist/ exists after a bare install.
-import {
-  CONTRACT_SERVICE_VERSION,
-  ZKJWT_VKEY_HASH,
-  ZKJWT_VK_BASE64,
-} from "../../core/src/constants/index.js"
+import { ZKJWT_VKEY_HASH, ZKJWT_VK_BASE64 } from "../../core/src/constants/index.js"
 import { isEntryTimestampSentinel } from "../config-service/src/oxideEntryPin.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
@@ -63,9 +59,9 @@ const ENTRY_PIN_FIX =
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
- *  the L2_ADDRESS validation in OxideEnvRegistryClient / sync-from-oxide:
- *  every producer in this pipeline (registry sync, deploy patcher,
- *  Fr.toString class ids, manifest) emits full-width addresses, so anything
+ *  the L2_ADDRESS validation in OxideEnvRegistryClient:
+ *  every producer in this pipeline (the deploy tooling, Fr.toString class
+ *  ids, the oxide manifest) emits full-width addresses, so anything
  *  shorter is malformed input, not a candidate for comparison. */
 export function assertHexAddress(value: unknown, label: string): string {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {

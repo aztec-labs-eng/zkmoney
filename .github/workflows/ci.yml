@@ -67,8 +67,7 @@ jobs:
             await detect({ github, context, core });
 
   # ── Stage 2: Unit + isolation tests ───────────────────────────────────────
-  # Covers: address-registry, zkmoney-api, @obsidion/core isolation,
-  #         mobile wallet vitest.
+  # Covers: zkmoney-api, @obsidion/core isolation, mobile wallet vitest.
   unit-tests:
     name: Unit Tests
     needs: detect

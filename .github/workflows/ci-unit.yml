@@ -29,9 +29,6 @@ jobs:
         suite:
           # ── Backend services ─────────────────────────────────────────────
           # Node-only — no Aztec, Foundry or oxide submodule.
-          - name: address-registry
-            run: cd packages/backend/address-registry && pnpm test
-
           - name: config-service
             build_core: true
             run: cd packages/config-service && pnpm test && pnpm typecheck:test

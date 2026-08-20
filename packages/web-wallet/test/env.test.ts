@@ -20,7 +20,6 @@ const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
   VITE_L1_RPC_URL: "https://l1.example",
-  VITE_REGISTRY_URL: "https://addresses.example",
   VITE_PASSKEY_RP_ID: "wallet.zk.money",
   VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
   VITE_OXIDE_VERSION: "v5",

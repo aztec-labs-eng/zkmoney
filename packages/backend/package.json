@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk && pnpm build:config-service && pnpm typecheck",
-    "typecheck": "pnpm --prefix account-service typecheck && pnpm --prefix address-registry typecheck && pnpm --prefix oidc-jwk-cron typecheck && pnpm --prefix zkmoney-api typecheck && tsc --noEmit -p tsconfig.fpc.json",
+    "typecheck": "pnpm --prefix account-service typecheck && pnpm --prefix oidc-jwk-cron typecheck && pnpm --prefix zkmoney-api typecheck && tsc --noEmit -p tsconfig.fpc.json",
     "build:sdk": "pnpm --prefix ../sdk build",
     "build:config-service": "pnpm --filter @obsidion/config-service build",
     "clean": "rm -rf ./dist .tsbuildinfo",
