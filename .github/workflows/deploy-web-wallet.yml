@@ -1,7 +1,7 @@
 # Builds the web wallet and publishes dist/ to the tier's S3+CloudFront host
 # (iac/modules/backend-tier/modules/web-wallet) via the deployctl publish script. Dispatch-only —
 # no merge-triggered publishes and no PR previews; the wallet ships when an operator asks, either
-# here (wallet-only) or through `Deploy new version` with deploy_web (the unified flow). Prod is
+# here (wallet-only) or through `Deploy new version` with web_wallet (the unified flow). Prod is
 # gated by the production environment and pinned to main's HEAD.
 #
 # The build runs here, not on any hosting platform: it needs the PAT-authenticated vendor/oxide
