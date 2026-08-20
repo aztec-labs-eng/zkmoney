@@ -244,11 +244,13 @@ facts: `web-wallet/{bucket,distribution-id,proxy-function}`. The Route53 A-alias
   vars + `WEB_WALLET_{NODE_URL,NODE_API_KEY,L1_RPC_URL}` secrets; production additionally
   `WEB_WALLET_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}` (mainnet bakes no oxide profile and
   requires the sha). `WEB_WALLET_PASSKEY_RP_ID` must equal the CDN alias.
-- Backend deltas the wallet needs on prod (browser onboarding is off there today):
-  `account_service_enabled_services` gains `xauth`, `account_service_ens_domain = "zk.money"`,
-  `account_service_x_redirect_uri = "https://wallet.zk.money/auth/x/callback"`, and seed
-  `OXIDE_ACCOUNT_X_CLIENT_ID`/`_SECRET` (extend their manifest tiers to prod). Un-defer
-  `oidc-jwk-cron` (email paylinks + JWK rotation need it) — see the
+- Backend deltas the wallet needs on prod: browser onboarding (xauth) is wired for both tiers in
+  the iac — prod runs `ens_domain = "zk.money"` with redirect
+  `https://wallet.zk.money/auth/x/callback`. Two operator steps remain: seed
+  `OXIDE_ACCOUNT_X_CLIENT_ID`/`_SECRET` before the tier's first account-service roll (the
+  pre-roll validate gate blocks without them), and authorize the prod domainOwner (KMS) address
+  to sign `NameClaim` for `zk.money` on the mainnet Registry (the prod runbook's domainOwner
+  todo). Un-defer `oidc-jwk-cron` (email paylinks + JWK rotation need it) — see the
   [prod runbook](../iac/docs/prod-deploy-runbook.md#re-enabling-deferred-services-oidc-jwk-cron).
 - Google OAuth: add the wallet origin to the web client id's authorized JS origins + redirect
   URIs. X app: register the redirect URI byte-identically.

@@ -83,16 +83,21 @@ module "backend_tier" {
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
-  # xauth on staging only — already live there (its two X-OAuth secret shells are seeded).
+  # Full gasless stack + browser onboarding (xauth) on both tiers. Seed the tier's two X-OAuth
+  # secrets before its account-service roll — the pre-roll validate gate blocks without them.
   account_service_enabled_services = coalesce(
     var.account_service_enabled_services,
-    var.environment == "prod" ? "domain,paymaster,bundler" : "domain,paymaster,bundler,xauth"
+    "domain,paymaster,bundler,xauth"
   )
-  # The staging Registry serves *.oxidestaging.eth — fixed per network, like the chain id. null
-  # on prod = no browser onboarding: the xauth env trio and the x-obsidion-session edge headers
-  # are omitted.
-  account_service_ens_domain     = var.environment == "prod" ? null : "oxidestaging.eth"
-  account_service_x_redirect_uri = var.account_service_x_redirect_uri
+  # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
+  # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
+  account_service_ens_domain = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
+  account_service_x_redirect_uri = coalesce(
+    var.account_service_x_redirect_uri,
+    var.environment == "prod"
+    ? "https://wallet.zk.money/auth/x/callback"
+    : "https://wallet.staging.zk.money/auth/x/callback"
+  )
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
