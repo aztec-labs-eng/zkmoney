@@ -14,7 +14,7 @@ import {
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
-import { getConfig } from "../../config/env"
+import { getConfig, l1ChainFor } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useBack, useCopy } from "../../ui/hooks"
 import { shortAddr } from "../../ui/format"
@@ -23,6 +23,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
+import type { DepositTokenOption } from "./depositTokens"
 import { useL1Wallet } from "./l1Wallet"
 import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTokenBalance"
 import { useL1TokenBalance } from "./useL1TokenBalance"
@@ -84,10 +85,28 @@ export function ReceiveScreen() {
   // read, key unlock), so a second click can't buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  // What the pool accepts here: the manifest token everywhere, plus USDC/USDT on mainnet.
+  const [tokenOptions, setTokenOptions] = useState<DepositTokenOption[]>([])
+  const [tokenChoice, setTokenChoice] = useState<DepositTokenOption>()
+  useEffect(() => {
+    let live = true
+    gateway
+      .depositTokenOptions()
+      .then((options) => {
+        if (!live) return
+        setTokenOptions(options)
+        setTokenChoice((current) => current ?? options[0])
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [gateway])
   // Fetched on connect; ceiling for the amount field while typing (skipped when minting).
   const l1Balance = useL1TokenBalance({
     account: l1.account,
     wrongChain: l1.wrongChain,
+    token: tokenChoice?.address,
   })
   const { copied, copy } = useCopy()
 
@@ -226,6 +245,7 @@ export function ReceiveScreen() {
         amountDisplay: amount.trim(),
         from: l1.account ?? undefined,
         mint,
+        token: tokenChoice?.address,
         onStage: setStage,
         onBrowserSubmit: setSubmitUrl,
       })
@@ -389,6 +409,50 @@ export function ReceiveScreen() {
                 onClick={l1.switchNetwork}
               />
             )}
+            <GlassRowCard>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
+                >
+                  <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Token</span>
+                  {tokenOptions.length > 1 ? (
+                    // Mainnet: the pool also takes USDC/USDT (swapped into DAI on sweep).
+                    <select
+                      value={tokenChoice?.address ?? ""}
+                      onChange={(e) =>
+                        setTokenChoice(tokenOptions.find((t) => t.address === e.target.value))
+                      }
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 600,
+                        background: "transparent",
+                        color: "inherit",
+                        border: "none",
+                        outline: "none",
+                        textAlign: "right",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {tokenOptions.map((t) => (
+                        <option key={t.address} value={t.address} style={{ color: "#000" }}>
+                          {t.symbol}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span style={{ fontSize: 13, fontWeight: 600 }}>
+                      {tokenChoice?.symbol ?? "…"}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
+                >
+                  <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>Network</span>
+                  <span style={{ fontSize: 13 }}>{l1ChainFor(config.l1ChainId).name} (ERC20)</span>
+                </div>
+              </div>
+            </GlassRowCard>
             <TextField
               label="Amount"
               placeholder="0.00"

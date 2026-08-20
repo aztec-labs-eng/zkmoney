@@ -11,8 +11,10 @@ export type { L1TokenBalance }
 export function useL1TokenBalance(opts: {
   account: Address | null
   wrongChain: boolean
+  /** The picked deposit token; the manifest token when omitted. */
+  token?: Address
 }): L1TokenBalance | undefined {
-  const { account, wrongChain } = opts
+  const { account, wrongChain, token } = opts
   const [balance, setBalance] = useState<L1TokenBalance>()
 
   useEffect(() => {
@@ -22,7 +24,7 @@ export function useL1TokenBalance(opts: {
     }
     let live = true
     setBalance(undefined)
-    readL1DepositTokenBalance(account)
+    readL1DepositTokenBalance(account, token)
       .then((next) => {
         if (live) setBalance(next)
       })
@@ -32,7 +34,7 @@ export function useL1TokenBalance(opts: {
     return () => {
       live = false
     }
-  }, [account, wrongChain])
+  }, [account, wrongChain, token])
 
   return balance
 }

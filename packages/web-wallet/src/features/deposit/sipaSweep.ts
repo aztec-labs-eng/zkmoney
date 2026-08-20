@@ -72,7 +72,7 @@ export interface SweepDeps {
   manifest: SweepManifest
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
-  readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
+  readFunding: (sipa: Address, token: Address, balanceScale: bigint) => Promise<SipaFundingStatus>
   /** Registry CREATE2 prediction, checked before any deploy. */
   predict: (args: SipaDeployArgs) => Promise<Address>
   store: Pick<SIPADepositStore, "upsert" | "get">
@@ -113,14 +113,20 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     )
   }
   const token = record.tokenAddress ?? manifest.token
-  const funding = await deps.readFunding(record.sipaAddress, token)
+  // A non-manifest funding token exists only on mainnet, where the pool swaps it ~1:1 into
+  // 18-dec DAI — the fee's and cap's denomination — so its balance is scaled up for the check.
+  const balanceScale =
+    token.toLowerCase() === manifest.token.toLowerCase()
+      ? 1n
+      : 10n ** BigInt(Math.max(18 - (record.tokenDecimals ?? 18), 0))
+  const funding = await deps.readFunding(record.sipaAddress, token, balanceScale)
   if (funding.balance === 0n) {
     throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
   }
   if (!funding.sweepable) {
     // The pool keeps the fee and forwards the rest, and the cap measures what it forwards.
     const reason =
-      funding.balance - funding.fee > TX_AMOUNT_CAP
+      funding.balance * balanceScale - funding.fee > TX_AMOUNT_CAP
         ? "is over the network's per-transaction deposit cap"
         : "is at or below the network's deposit fee"
     throw new Error(
@@ -241,11 +247,12 @@ export async function selfSweep(
     channel,
     manifest,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
-    readFunding: (sipa, token) =>
+    readFunding: (sipa, token, balanceScale) =>
       readSipaFundingStatus(publicClient, {
         sipa,
         token,
         depositFeeStore: manifest.depositFeeStore,
+        balanceScale,
       }),
     predict: (args) =>
       predictSIPA(

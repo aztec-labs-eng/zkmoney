@@ -234,7 +234,8 @@ describe("selfSweepDeposit", () => {
   it("deploy-and-sweeps an undeployed SIPA through Multicall3, tipping the channel's target", async () => {
     const d = deps({ deployed: false })
     await expect(selfSweepDeposit(record({ tokenAddress: RECORD_TOKEN }), d)).resolves.toBe(HASH)
-    expect(d.readFunding).toHaveBeenCalledWith(SIPA, RECORD_TOKEN)
+    // A non-manifest 18-dec token needs no scaling for the window check.
+    expect(d.readFunding).toHaveBeenCalledWith(SIPA, RECORD_TOKEN, 1n)
 
     const [to, data] = channel.sendTransaction.mock.calls[0] as unknown as [Address, Hex]
     expect(to).toBe(MULTICALL3_ADDRESS)
@@ -243,6 +244,14 @@ describe("selfSweepDeposit", () => {
     expect(calls.map((c) => c.target.toLowerCase())).toEqual([REGISTRY, SIPA])
     // The tip returns to the submitter, not to a relayer.
     expect(calls[1]!.callData).toBe(sweepCalldata(RECORD_TOKEN, WALLET))
+  })
+
+  it("scales a 6-dec funding token's balance into the fee's 18-dec denomination", async () => {
+    const d = deps()
+    await expect(
+      selfSweepDeposit(record({ tokenAddress: RECORD_TOKEN, tokenDecimals: 6 }), d),
+    ).resolves.toBe(HASH)
+    expect(d.readFunding).toHaveBeenCalledWith(SIPA, RECORD_TOKEN, 10n ** 12n)
   })
 
   it("sweeps a deployed SIPA directly, and never predicts an address it will not deploy", async () => {

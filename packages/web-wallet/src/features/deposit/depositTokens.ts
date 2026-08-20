@@ -1,0 +1,44 @@
+/**
+ * The tokens a deposit can be sent in. The manifest `token` (the portal's underlying, DAI on
+ * mainnet) works everywhere; on mainnet the pool additionally accepts USDC and USDT and swaps them
+ * into DAI through the Curve 3pool (`Pool.sol`'s `chainid == 1` route — pinned addresses below
+ * mirror the contract's). Any other token, or these on any other chain, hard-reverts
+ * `Pool__NoPortalForToken`, so the picker only offers what the pool takes.
+ */
+import type { Address } from "viem"
+
+export interface DepositTokenOption {
+  address: Address
+  symbol: string
+  decimals: number
+}
+
+const ETHEREUM_MAINNET_CHAIN_ID = 1
+
+/** Pool.sol's mainnet swap route — pinned in the contract, so pinned here. */
+export const MAINNET_SWAP_TOKENS: DepositTokenOption[] = [
+  { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", symbol: "USDC", decimals: 6 },
+  { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", symbol: "USDT", decimals: 6 },
+]
+
+/** The manifest token first (the default), plus the swap route where the pool supports it. */
+export function depositTokenOptions(
+  l1ChainId: number,
+  manifestToken: DepositTokenOption,
+): DepositTokenOption[] {
+  return l1ChainId === ETHEREUM_MAINNET_CHAIN_ID
+    ? [manifestToken, ...MAINNET_SWAP_TOKENS]
+    : [manifestToken]
+}
+
+/**
+ * A sent amount normalized into the fee token's decimals for comparisons against the
+ * DAI-denominated deposit fee (mainnet stables swap ~1:1). Identity when decimals match.
+ */
+export function normalizeToFeeUnits(
+  amount: bigint,
+  sentDecimals: number,
+  feeDecimals: number,
+): bigint {
+  return amount * 10n ** BigInt(Math.max(feeDecimals - sentDecimals, 0))
+}

@@ -69,7 +69,13 @@ vi.mock("viem", async (importOriginal) => {
   }
 })
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, deposit }
+const gateway = {
+  depositAddress,
+  deposit,
+  depositTokenOptions: vi.fn(async () => [
+    { address: "0x1000000000000000000000000000000000000001", symbol: "DAI", decimals: 6 },
+  ]),
+}
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))

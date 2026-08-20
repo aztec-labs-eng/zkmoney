@@ -239,10 +239,20 @@ export interface SipaFundingStatus {
  *
  * `params.fee` supplies the floor when the caller already holds it — a per-token
  * parameter, so one read serves any number of SIPAs.
+ *
+ * `params.balanceScale` normalizes the balance into the fee's denomination when the sent token's
+ * decimals differ (mainnet: the pool swaps USDC/USDT ~1:1 into 18-dec DAI, which the fee and the
+ * cap are measured in — pass `10^(18 - sentDecimals)`). The returned `balance` stays raw.
  */
 export async function readSipaFundingStatus(
   publicClient: PublicClient,
-  params: { sipa: Address; token: Address; depositFeeStore: Address; fee?: bigint },
+  params: {
+    sipa: Address
+    token: Address
+    depositFeeStore: Address
+    fee?: bigint
+    balanceScale?: bigint
+  },
 ): Promise<SipaFundingStatus> {
   const [balance, fee] = await Promise.all([
     publicClient.readContract({
@@ -253,7 +263,8 @@ export async function readSipaFundingStatus(
     } as never) as Promise<bigint>,
     params.fee ?? readDepositFee(publicClient, params.depositFeeStore, params.token),
   ])
-  return { balance, fee, sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP }
+  const scaled = balance * (params.balanceScale ?? 1n)
+  return { balance, fee, sweepable: scaled > fee && scaled - fee <= TX_AMOUNT_CAP }
 }
 
 /**

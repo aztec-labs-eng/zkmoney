@@ -709,6 +709,45 @@ describe("syncSipaDeposits funding attribution", () => {
     )
   })
 
+  it("finds a deposit sent in a non-default funding token and stamps that token on the record", async () => {
+    const { deps, store } = makeDeps()
+    const dai = { ...deps.token, decimals: 18 }
+    const usdc = {
+      address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address,
+      symbol: "USDC",
+      decimals: 6,
+    }
+    const multi = { ...deps, token: dai, fundingTokens: [dai, usdc] }
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A)])
+    mocks.readSweepEvents.mockResolvedValue([])
+    // Only the USDC scan sees the transfer and only the USDC balance is funded.
+    mocks.readFundingTransfers.mockImplementation(async (_pc: unknown, token: string) =>
+      token === usdc.address ? [transfer] : [],
+    )
+    mocks.readSipaFundingStatus.mockImplementation(
+      async (_pc: unknown, params: { token: string }) =>
+        params.token === usdc.address
+          ? { balance: 10_000_000n, fee: 100n, sweepable: true }
+          : { balance: 0n, fee: 100n, sweepable: false },
+    )
+
+    await syncSipaDeposits(multi)
+
+    expect(store.records.get(SIPA_A)).toMatchObject({
+      phase: "sweeping",
+      fundingFromAddress: FUNDER,
+      tokenAddress: usdc.address,
+      tokenSymbol: "USDC",
+      tokenDecimals: 6,
+      amount: "10", // gross in the SENT token's units
+    })
+    // The 6-dec balance is normalized into the 18-dec fee denomination for the window check.
+    const usdcProbe = mocks.readSipaFundingStatus.mock.calls.find(
+      (call) => (call[1] as { token: string }).token === usdc.address,
+    )
+    expect(usdcProbe?.[1]).toMatchObject({ balanceScale: 10n ** 12n })
+  })
+
   it("never re-reads transfers once attributed", async () => {
     const store = makeStore()
     store.records.set(SIPA_A, {
