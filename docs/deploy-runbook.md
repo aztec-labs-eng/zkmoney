@@ -16,9 +16,10 @@ Three deploy jobs for the **mainnet** (chain 1) bring-up:
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
-Parts 1 and 2 write their addresses into **one** file —
-`packages/backend/address-registry/deployed-contracts.json` — so that handoff is the single file:
-run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
+Part 1 writes its addresses into
+`packages/backend/address-registry/deployed-contracts.json`; Part 2 prints its addresses as a
+paste-ready block. Hand both back — the file plus the printed block — and we seed the addresses
+into SSM and roll the services.
 Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
@@ -177,7 +178,7 @@ Prints your deployer address and the predicted factory address.
 pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
 ```
 
-Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contracts.json`.
+Deploys the factory and prints it in the handoff block.
 
 ### 2.4 Seed the account-service pin
 
@@ -327,9 +328,8 @@ on-chain float or deposit is funded here.
 
 ## Hand off
 
-Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM and roll
-the services.
+Send us **`deployed-contracts.json`** (the L2 addresses under the version key) plus Part 2's
+printed L1 handoff block. We seed the addresses into SSM and roll the services.
 
 ---
 
