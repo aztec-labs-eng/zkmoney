@@ -48,13 +48,12 @@ iac/
       modules/                # tier-PRIVATE submodules — obsidion-specific compositions,
                               # referenced only by backend-tier:
         core/                 #   shared foundation: VPC, ALB, RDS, ECS cluster, bastion-adjacent SGs
-        paylink-api/          #   serverless paylink storage (DynamoDB + Lambdas + APIGW + CloudFront)
         address-registry/     #   S3 + CloudFront for addresses/<version>.json
         config-service/       #   S3 + CloudFront for profiles/<profileId>.json
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
                               #   ecs-service, eventbridge-cron-task, lambda-function,
-                              #   cloudfront-origin, dynamodb-kv-table, ecr-repo, service-secret,
+                              #   cloudfront-origin, ecr-repo, service-secret,
                               #   waf-managed, kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (Production /
                               # Non-Production), applied on its own cadence (see "Account infra")

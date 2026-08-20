@@ -54,8 +54,8 @@ module "backend_tier" {
   # Staging trusts the CloudFront prefix list alone; prod additionally locks the ALB to its own
   # distributions.
   origin_verify_enabled = var.environment == "prod" ? true : false
-  # The live tiers carry different strings and WAFv2 updates on description change — verbatim.
-  waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: paylink, account-service, zkmoney-api"
+  # The live tiers carry different strings; WAFv2 updates in place on description change.
+  waf_description = var.environment == "prod" ? "CloudFront WAF - covers every public prod service" : "CloudFront WAF - covers every public service: account-service, zkmoney-api"
 
   # Secret values are NEVER managed by Terraform: GitHub Environments hold them
   # (iac/secrets/manifest.json is the surface) and sync-secrets.sh writes SSM, so no value
@@ -70,7 +70,6 @@ module "backend_tier" {
   # credentials, networking, and existing-resource adoption rather than removing services.
   enable_oidc_jwk_cron  = true
   enable_zkmoney_api    = true
-  enable_paylink        = true
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
@@ -109,9 +108,6 @@ module "backend_tier" {
   # prod: brand-new family — the track data source errors before the first backend roll registers
   # it, and the pinned bootstrap tag is never pushed, so the service sits failed until that roll.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, var.environment == "prod" ? false : true)
-
-  paylink_get_lambda_zip_path   = var.paylink_get_lambda_zip_path
-  paylink_store_lambda_zip_path = var.paylink_store_lambda_zip_path
 
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
