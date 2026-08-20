@@ -85,6 +85,12 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
+      # setup-pnpm's `corepack enable` symlinks into node's prefix; the gantry AMI's system node
+      # lives under root-owned /usr, so a tool-cache node must lead PATH (same as deploy-backend-staging).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-aztec
