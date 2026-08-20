@@ -70,7 +70,6 @@ import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
-const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.json"
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -872,47 +871,14 @@ function atomicWrite(path: string, content: string): void {
   }
 }
 
-function mergeRegistryFallback(params: {
-  registryPath: string
-  network: string
-  contractVersion: string
-  token: string
-  portal: string
-  l2Token: string
-}): void {
-  let registry: Record<string, any> = {}
-  if (existsSync(params.registryPath)) {
-    registry = JSON.parse(readFileSync(params.registryPath, "utf8"))
-  }
-  // Versioned so v4/v5 L1 addresses coexist: registry[contractVersion].l1Addresses[network].
-  const versionBlock = (registry[params.contractVersion] = registry[params.contractVersion] || {})
-  versionBlock.l1Addresses = versionBlock.l1Addresses || {}
-  versionBlock.l1Addresses[params.network] = {
-    ...(versionBlock.l1Addresses[params.network] || {}),
-    token: params.token,
-    portal: params.portal,
-  }
-  registry[params.contractVersion] = registry[params.contractVersion] || {}
-  registry[params.contractVersion].assertedToken = registry[params.contractVersion]
-    .assertedToken || {
-    address: { testnet: "", mainnet: "", sandbox: "" },
-  }
-  registry[params.contractVersion].assertedToken.address = {
-    ...(registry[params.contractVersion].assertedToken.address || {}),
-    [params.network]: params.l2Token,
-  }
-  atomicWrite(params.registryPath, `${JSON.stringify(registry, null, 2)}\n`)
-}
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       manifestPath: { type: "string", default: DEFAULT_MANIFEST_PATH },
-      registryPath: { type: "string", default: DEFAULT_REGISTRY_PATH },
       version: { type: "string", default: DEFAULT_VERSION },
       hostUrl: { type: "string" },
       writeEnv: { type: "boolean", default: true },
-      patchRegistry: { type: "boolean", default: true },
       help: { type: "boolean", short: "h", default: false },
     },
   })
@@ -939,7 +905,6 @@ deployment and only writes config from those supplied addresses.`)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
-  const registryPath = resolve(String(values.registryPath))
   // Partial adoption: point the v5 band at the v4 band's manifest to reuse its shared L1
   // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
   // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
@@ -1023,17 +988,6 @@ deployment and only writes config from those supplied addresses.`)
 
   extractOxideEnvTuple(manifest, version)
   atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-
-  if (values.patchRegistry) {
-    mergeRegistryFallback({
-      registryPath,
-      network: "sandbox",
-      contractVersion: CONTRACT_SERVICE_VERSION,
-      token: outputs.token,
-      portal: outputs.portal,
-      l2Token: outputs.l2Token,
-    })
-  }
 
   if (values.writeEnv) {
     atomicWrite(

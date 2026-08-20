@@ -3,7 +3,7 @@
  * versions[].contracts / versions[].vkeys — plus the envelope the deploy hands it.
  *
  * A class id is a pure function of an artifact, so the deploy computes it from the artifact it
- * actually deployed with rather than inferring it later from an address ledger. Oxide-owned
+ * actually deployed with rather than inferring it later from an address record. Oxide-owned
  * addresses are reached through the manifest pointer at read time and are never copied here; the
  * one L1 address that crosses over is `accountFactory`, which obsidion owns.
  *
@@ -118,8 +118,9 @@ export interface ManifestHandoff {
 }
 
 /**
- * The profile handoff is an optional pair — a deploy given neither is ledger-only. Half of it is
- * an error the caller resolves before any chain work, not after a completed deployment.
+ * The profile handoff is an optional pair — a deploy given neither is chain-only (the on-chain
+ * inventory is the record). Half of it is an error the caller resolves before any chain work, not
+ * after a completed deployment.
  */
 export function resolveManifestHandoff(options: {
   manifestSlicePath?: string
@@ -130,7 +131,7 @@ export function resolveManifestHandoff(options: {
   if (!manifestSlicePath || !sourceCommit) {
     throw new Error(
       "manifestSlicePath and sourceCommit come as a pair — pass both to emit the deployment " +
-        "manifest's contracts envelope, or neither for a ledger-only deploy",
+        "manifest's contracts envelope, or neither for a chain-only deploy",
     )
   }
   return { slicePath: manifestSlicePath, gitSha: sourceCommit }

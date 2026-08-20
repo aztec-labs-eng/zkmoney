@@ -275,7 +275,7 @@ case "${layer} ${action}" in
 
     # Contracts before the roll, so a freshly rolled service never reads an unwritten slot.
     if [ "${skip_contracts}" != true ]; then
-      phase "2/3 contracts — registry slot (${target})"
+      phase "2/3 contracts — deployment slot (${target})"
       c_args=(contracts deploy --target "${target}")
       [ -z "${slot}" ] || c_args+=(--slot "${slot}")
       [ "${dry_run}" != true ] || c_args+=(--dry-run)
@@ -290,8 +290,8 @@ case "${layer} ${action}" in
       phase "3/3 backend — skipped"
     else
       phase "3/3 backend — build + roll (${target})"
-      # Direct calls, not 'backend deploy': the contracts stage rewrites the tracked address
-      # ledger, which would trip the child's clean-worktree check exactly when it succeeded.
+      # Direct calls, not 'backend deploy': the whole run holds one validated invocation and one
+      # source commit; re-entering the subcommand would re-run its argument checks mid-pipeline.
       .github/scripts/backend-build.sh "${target}" "${commit}" "${services}"
       .github/scripts/backend-roll.sh "${target}" "${commit}" "${services}"
     fi

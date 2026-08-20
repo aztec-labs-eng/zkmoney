@@ -2,7 +2,7 @@
 # The registry address is baked into every paylink at deposit, so a redeployed registry would
 # strand existing unclaimed links while the JWK cron syncs keys only to the new address; add_aud
 # on the live instance is the only safe path. Gated by the `staging` GH environment, same as
-# deploy-contracts-staging.yml (the deploy admin is the registry operator).
+# the deploy workflows (the deploy admin is the registry operator).
 
 name: Add OIDC aud (staging)
 

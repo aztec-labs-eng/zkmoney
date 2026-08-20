@@ -8,7 +8,7 @@
  * Usage:
  *   pnpm publish:public-checks -n testnet --version 0.0.3
  *
- * Requires ADMIN_SECRET_KEY and a funded sponsorFPC in deployed-contracts.json.
+ * Requires ADMIN_SECRET_KEY and a funded sponsorFPC in the config profile document.
  */
 import { parseArgs } from "node:util"
 import { readFileSync, existsSync } from "node:fs"
@@ -49,7 +49,7 @@ const { values } = parseArgs({
     profile: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
-  strict: false,
+  strict: true,
   allowPositionals: false,
 })
 
@@ -60,7 +60,7 @@ Usage: pnpm publish:public-checks -n testnet --version 0.0.3
 
 Options:
   -n, --network     sandbox | testnet | mainnet (default: testnet)
-  --version         registry version for sponsorFPC lookup (default: 0.0.3)
+  --version         version slot for the local contract-service storage (default: 0.0.3)
   --nodeUrl         override node URL
   --profile         path to the config profile document (default per network)
 `)

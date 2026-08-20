@@ -2,9 +2,8 @@
  * Contract deployment on top of the declarative framework at `@aztec/aztec/deploy`.
  *
  * This module owns what the framework does not: network defaults and secrets, the step graph
- * (contracts, fee-juice funding, seeding actions), the address-registry ledger the rest of the
- * system reads, and — when the pipeline hands it a path — the deployment manifest's contracts
- * envelope. Idempotency, dependency ordering, funding, and crash resume live in the framework:
+ * (contracts, fee-juice funding, seeding actions), and — when the pipeline hands it a path — the
+ * deployment manifest's contracts envelope, the profile publisher's input. Idempotency, dependency ordering, funding, and crash resume live in the framework:
  * every address is deterministic in (class id, deployer, salt, initializer args), so an artifact or
  * config change moves the address and the inventory redeploys it on its own. There is no force flag
  * and no contract scoping — a run always walks the whole graph and no-ops whatever is already live.
@@ -20,14 +19,13 @@
  * salt 0.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync } from "fs"
+import { existsSync, readFileSync } from "fs"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { fileURLToPath } from "url"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
 import type { ContractBase } from "@aztec/aztec.js/contracts"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
@@ -97,8 +95,8 @@ import {
   writeManifestEnvelope,
 } from "./manifestSlice.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
+import { resolveDeployStateDir } from "./deployStateDir.js"
 import { readFactoryResolution } from "./mainnetFactory.js"
-import { DEFAULT_REGISTRY_PATH, saveDeploymentProgress } from "./registryRecord.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -111,33 +109,6 @@ const SANDBOX_OXIDE_MANIFEST_PATH = resolvePath(
   "config-service/generated/oxide/sandbox.json",
 )
 const ACCOUNT_SERVICE_SANDBOX_ENV = resolvePath(BACKEND_ROOT, "account-service/.env.sandbox")
-const DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, ".deploy-state")
-/** Pre-relocation home of the resume state — migrated, never read in place. */
-const LEGACY_DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, "address-registry/.deploy-state")
-
-/**
- * The per-network state dir, with a one-time file-level migration from the legacy location. A
- * bridge claim lives off-chain in state.json between "bridged on L1" and "claimed on L2" — a
- * machine holding legacy state must carry it over, and finding state in BOTH homes is ambiguous
- * (never guess which claim record is live).
- */
-function resolveDeployStateDir(network: string): string {
-  const stateDir = resolvePath(DEPLOY_STATE_ROOT, network)
-  const legacyFile = resolvePath(LEGACY_DEPLOY_STATE_ROOT, network, "state.json")
-  const stateFile = resolvePath(stateDir, "state.json")
-  if (existsSync(legacyFile)) {
-    if (existsSync(stateFile)) {
-      throw new Error(
-        `deploy resume state exists at both ${legacyFile} and ${stateFile} — inspect and delete ` +
-          "the stale one by hand before deploying",
-      )
-    }
-    mkdirSync(stateDir, { recursive: true })
-    renameSync(legacyFile, stateFile)
-    console.log(`migrated deploy resume state: ${legacyFile} → ${stateFile}`)
-  }
-  return stateDir
-}
 
 const NETWORK_DEFAULTS = {
   sandbox: {
@@ -244,7 +215,6 @@ interface ResolvedEnv {
   l1RpcUrl: string
   l1ChainId: number
   adminSecretKey: Fr
-  registryPath: string
   l1FunderKey?: Hex
   googleClientIds: string[]
   appleAud: string
@@ -313,20 +283,10 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
     l1RpcUrl,
     l1ChainId,
     adminSecretKey,
-    registryPath: options.registryPath ?? DEFAULT_REGISTRY_PATH,
     l1FunderKey,
     googleClientIds,
     appleAud: process.env.APPLE_AUD || "xyz.obsidion.mobile",
   }
-}
-
-/** One registry row the output hook writes after every run. */
-interface LedgerEntry {
-  /** Step alias in the spec — also the registry contract-name key. */
-  alias: ContractName
-  artifact: ContractArtifact
-  configHash?: string
-  metadata?: Record<string, unknown>
 }
 
 /**
@@ -676,21 +636,14 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       : {}),
   }
 
-  // ─── Ledger: what the output hook records in deployed-contracts.json after every run ───
+  // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───
 
-  const ledger: LedgerEntry[] = [
-    { alias: DEFAULT_CONTRACTS.sponsorFPC, artifact: sponsorFpcArtifact },
-    { alias: DEFAULT_CONTRACTS.obsidionFPC, artifact: obsidionFpcArtifact },
-    { alias: DEFAULT_CONTRACTS.oidcKeyRegistry, artifact: oidcKeyRegistryArtifact },
-    {
-      alias: DEFAULT_CONTRACTS.claimFpc,
-      artifact: claimFpcArtifact,
-      configHash: claimFpcConfigHash,
-      metadata: { policyManifest: claimFpcPolicyManifest },
-    },
-    ...(!isSandbox
-      ? [{ alias: DEFAULT_CONTRACTS.passwordFPC, artifact: passwordFpcArtifact }]
-      : []),
+  const catalog: { alias: string }[] = [
+    { alias: DEFAULT_CONTRACTS.sponsorFPC },
+    { alias: DEFAULT_CONTRACTS.obsidionFPC },
+    { alias: DEFAULT_CONTRACTS.oidcKeyRegistry },
+    { alias: DEFAULT_CONTRACTS.claimFpc },
+    ...(!isSandbox ? [{ alias: DEFAULT_CONTRACTS.passwordFPC }] : []),
   ]
 
   const fees: FeePolicy = isSandbox
@@ -725,33 +678,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
             `counterfactual ${claimFpcCounterfactual.address.toString()}`,
         )
       }
-      const writeOptions: DeployOptions = { network, version, registryPath: env.registryPath }
-      const adminArtifactHash = (await computeArtifactHash(ADMIN_ACCOUNT_ARTIFACT)).toString()
-      saveDeploymentProgress(
-        "adminAccount",
-        ctx.account("admin").toString(),
-        adminArtifactHash,
-        writeOptions,
-      )
-      for (const entry of ledger) {
-        // Deterministic addresses make the stamp sound on every run: a live instance at the
-        // derived address can only carry this artifact (the address commits to the class id).
-        const artifactHash = (await computeArtifactHash(entry.artifact)).toString()
-        saveDeploymentProgress(
-          entry.alias,
-          ctx.contract(entry.alias).toString(),
-          artifactHash,
-          writeOptions,
-          entry.configHash,
-          entry.metadata,
-        )
-      }
-
       if (!manifestHandoff) return
 
       // The profile records only what this run deployed, and pins the oxide entry it read.
       const addresses: Record<string, string> = { adminAccount: ctx.account("admin").toString() }
-      for (const entry of ledger) {
+      for (const entry of catalog) {
         addresses[entry.alias] = ctx.contract(entry.alias).toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))

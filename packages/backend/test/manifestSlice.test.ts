@@ -184,7 +184,7 @@ describe("manifest slice", () => {
 })
 
 describe("manifest handoff", () => {
-  it("leaves a deploy with neither option ledger-only", () => {
+  it("leaves a deploy with neither option chain-only", () => {
     expect(resolveManifestHandoff({})).toBeUndefined()
   })
 
