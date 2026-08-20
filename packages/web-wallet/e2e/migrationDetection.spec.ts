@@ -77,7 +77,7 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
 
   // Reboot into the rolled world: the probe finds the real balance on the historic l2Token.
   await page.reload()
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await page.getByRole("button", { name: "Unlock with passkey" }).click()
   const modal = page.getByTestId("migration-detected-modal")
   await expect(modal).toBeVisible({ timeout: 240_000 })
   await expect(modal.getByText("Migration detected")).toBeVisible()
@@ -91,7 +91,7 @@ test("migration detection: historic-deployment funds pop the modal", async ({ co
 
   // …so a fresh boot re-detects: funds on a retired deployment stay loud until migrated.
   await page.reload()
-  await page.getByRole("button", { name: "Sign in with passkey" }).click()
+  await page.getByRole("button", { name: "Unlock with passkey" }).click()
   await expect(page.getByTestId("migration-detected-modal")).toBeVisible({ timeout: 240_000 })
 })
 
