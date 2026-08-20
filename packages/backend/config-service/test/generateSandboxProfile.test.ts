@@ -11,7 +11,6 @@ import {
   parseConfigProfile,
 } from "@obsidion/config-service"
 import {
-  type ClassIdResolver,
   type SandboxEndpoints,
   SANDBOX_VERSION_ID,
   buildSandboxProfile,
@@ -26,8 +25,8 @@ function liveVersion(profile: ConfigProfile): ConfigVersion {
 }
 
 /**
- * Inputs are injected — registry, manifest and class ids — so the suite never needs a deployed
- * sandbox or a built artifact tree.
+ * Inputs are injected — the deploy envelope and the oxide manifest — so the suite never needs a
+ * deployed sandbox or a built artifact tree.
  */
 
 const L2 = (nibble: string) => `0x${nibble.repeat(64)}`
@@ -37,7 +36,10 @@ const OIDC_KEY_REGISTRY = L2("3")
 const CLAIM_FPC = L2("4")
 const PASSWORD_FPC = L2("5")
 const L2_TOKEN = L2("6")
+const ADMIN_ACCOUNT = L2("a")
 const ACCOUNT_FACTORY = "0x1111111111111111111111111111111111111111"
+const GIT_SHA = "e".repeat(40)
+const VKEY_HASH = L2("f")
 
 const POLICY_MANIFEST = {
   version: 1,
@@ -46,36 +48,38 @@ const POLICY_MANIFEST = {
   entries: [{ kind: 2, target: L2("8"), selector: L2("9").slice(0, 66), maxFee: "10000000000000" }],
 }
 
-function registryDoc(): any {
+const classIdOf = (name: string) => {
+  const seed = [...name].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 0xffff, 7)
+  return `0x${seed.toString(16).padStart(4, "0").repeat(16)}`
+}
+
+function envelopeDoc(): any {
   return {
-    [CONTRACT_SERVICE_VERSION]: {
-      adminAccount: { address: { testnet: "", mainnet: "", sandbox: L2("a") }, artifactHash: "" },
-      sponsorFPC: {
-        address: { testnet: "", mainnet: "", sandbox: SPONSOR_FPC },
-        artifactHash: L2("b"),
-      },
-      obsidionFPC: {
-        address: { testnet: "", mainnet: "", sandbox: OBSIDION_FPC },
-        artifactHash: L2("b"),
-      },
-      oidcKeyRegistry: {
-        address: { testnet: "", mainnet: "", sandbox: OIDC_KEY_REGISTRY },
-        artifactHash: L2("b"),
-      },
-      // deploySandboxOxide patches the live l2Token in here before the generator ever runs.
-      assertedToken: { address: { testnet: "", mainnet: "", sandbox: L2_TOKEN }, artifactHash: "" },
-      passwordFPC: {
-        address: { testnet: "", mainnet: "", sandbox: PASSWORD_FPC },
-        artifactHash: L2("b"),
-      },
-      claimFpc: {
-        address: { testnet: "", mainnet: "", sandbox: CLAIM_FPC },
-        artifactHash: L2("b"),
-        configHash: { sandbox: L2("c") },
-        policyManifest: { sandbox: POLICY_MANIFEST },
-      },
-      l1Addresses: { sandbox: { token: ACCOUNT_FACTORY, portal: ACCOUNT_FACTORY } },
+    network: "sandbox",
+    slot: CONTRACT_SERVICE_VERSION,
+    gitSha: GIT_SHA,
+    oxide: {
+      manifestUrl: "http://localhost:8083/oxide/sandbox.json",
+      stack: "v4",
+      timestamp: "2026-08-12T00:00:00.000Z",
     },
+    contracts: {
+      accountFactory: { address: ACCOUNT_FACTORY },
+      adminAccount: { address: ADMIN_ACCOUNT, classId: classIdOf("adminAccount") },
+      sponsorFPC: { address: SPONSOR_FPC, classId: classIdOf("sponsorFPC") },
+      obsidionFPC: { address: OBSIDION_FPC, classId: classIdOf("obsidionFPC") },
+      oidcKeyRegistry: { address: OIDC_KEY_REGISTRY, classId: classIdOf("oidcKeyRegistry") },
+      passwordFPC: { address: PASSWORD_FPC, classId: classIdOf("passwordFPC") },
+      claimFpc: {
+        address: CLAIM_FPC,
+        classId: classIdOf("claimFpc"),
+        meta: { configHash: L2("c"), policyManifest: POLICY_MANIFEST },
+      },
+      paylinkDirect: { classId: classIdOf("paylinkDirect") },
+      paylinkEmail: { classId: classIdOf("paylinkEmail") },
+      alphaAccount: { classId: classIdOf("alphaAccount") },
+    },
+    vkeys: { zkJwtVkeyHash: VKEY_HASH },
   }
 }
 
@@ -107,15 +111,6 @@ function manifestDoc(): any {
   }
 }
 
-/** Deterministic stand-in for the artifact→class computation, keyed by artifact path. */
-function classIds(missing: string[] = []): ClassIdResolver {
-  return async (artifactPath) => {
-    if (missing.some((fragment) => artifactPath.includes(fragment))) return undefined
-    const seed = [...artifactPath].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 0xffff, 7)
-    return `0x${seed.toString(16).padStart(4, "0").repeat(16)}`
-  }
-}
-
 const ENDPOINTS: SandboxEndpoints = {
   nodeUrl: "http://localhost:8080",
   l1RpcUrl: "http://localhost:8545",
@@ -127,9 +122,8 @@ const ENDPOINTS: SandboxEndpoints = {
 
 function build(overrides: Partial<Parameters<typeof buildSandboxProfile>[0]> = {}) {
   return buildSandboxProfile({
-    registry: registryDoc(),
+    envelope: envelopeDoc(),
     manifest: manifestDoc(),
-    classIdFor: classIds(),
     endpoints: ENDPOINTS,
     now: () => new Date("2026-08-12T09:00:00.000Z"),
     warn: () => {},
@@ -178,6 +172,14 @@ describe("sandbox profile document", () => {
     await expect(build({ manifest })).rejects.toThrow(/timestamp/)
   })
 
+  it("warns when the manifest was republished after the deploy read it", async () => {
+    const manifest = manifestDoc()
+    manifest.versions.v4.current.timestamp = "2026-08-12T05:00:00.000Z"
+    const warn = vi.fn()
+    await build({ manifest, warn })
+    expect(warn.mock.calls.flat().join("\n")).toContain("after the deploy read")
+  })
+
   it("stamps deployedAt from the injected clock, not wall time", async () => {
     // A regenerated sandbox was deployed moments before it was described, so the two coincide here
     // and nowhere else — asserting the injected value is what keeps that deliberate rather than luck.
@@ -185,7 +187,13 @@ describe("sandbox profile document", () => {
     expect(liveVersion(profile).deployedAt).toBe("2026-08-12T09:00:00.000Z")
   })
 
-  it("carries the registry's sandbox addresses", async () => {
+  it("records the envelope's commit as the version's provenance", async () => {
+    // On a warm relaunch the envelope is the prior run's — the provenance names the deploy that
+    // actually produced the addresses, never the checkout regenerating the document.
+    expect(liveVersion(await build()).gitSha).toBe(GIT_SHA)
+  })
+
+  it("carries the envelope's deployed addresses", async () => {
     const { contracts } = liveVersion(await build())
     expect(contracts.sponsorFPC.address).toBe(SPONSOR_FPC)
     expect(contracts.obsidionFPC.address).toBe(OBSIDION_FPC)
@@ -212,13 +220,13 @@ describe("sandbox profile document", () => {
     }
   })
 
-  it("takes the L1 factory from the manifest, not the registry's L1 block", async () => {
+  it("takes the L1 factory from the envelope", async () => {
     const factory = liveVersion(await build()).contracts.accountFactory
     expect(factory).toEqual({ address: ACCOUNT_FACTORY })
-    // The oxide deploy patches token/portal into the registry and never a factory, so a clean
-    // registry must still produce one.
-    const bare = liveVersion(await build({ registry: {} })).contracts.accountFactory
-    expect(bare).toEqual({ address: ACCOUNT_FACTORY })
+  })
+
+  it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
+    expect(liveVersion(await build()).vkeys).toEqual({ zkJwtVkeyHash: VKEY_HASH })
   })
 
   it("carries every endpoint in the version, so it stands alone", async () => {
@@ -239,31 +247,29 @@ describe("sandbox profile document", () => {
 })
 
 describe("contract entries", () => {
-  it("excludes assertedToken by name, even with a live sandbox address", async () => {
-    const registry = registryDoc()
-    expect(registry[CONTRACT_SERVICE_VERSION].assertedToken.address.sandbox).toBe(L2_TOKEN)
-    const { contracts } = liveVersion(await build({ registry }))
+  it("excludes adminAccount by name — the wallet has no ContractName for it", async () => {
+    const { contracts } = liveVersion(await build())
+    expect(contracts.adminAccount).toBeUndefined()
+    expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(ADMIN_ACCOUNT)
+  })
+
+  it("never carries assertedToken — the envelope cannot express it, the manifest supplies it", async () => {
+    const { contracts } = liveVersion(await build())
     expect(contracts.assertedToken).toBeUndefined()
     expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(L2_TOKEN)
   })
 
-  it("omits a contract the registry does not carry", async () => {
-    const registry = registryDoc()
-    delete registry[CONTRACT_SERVICE_VERSION].passwordFPC
-    const { contracts } = liveVersion(await build({ registry }))
+  it("omits a non-boot contract the envelope does not carry, with a warning", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.passwordFPC
+    const warn = vi.fn()
+    const { contracts } = liveVersion(await build({ envelope, warn }))
     expect(contracts.passwordFPC).toBeUndefined()
+    expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
   })
 
-  it("treats an empty-string per-network address as absent", async () => {
-    const registry = registryDoc()
-    registry[CONTRACT_SERVICE_VERSION].passwordFPC.address.sandbox = ""
-    const { contracts } = liveVersion(await build({ registry }))
-    expect(contracts.passwordFPC).toBeUndefined()
-  })
-
-  it("resolves ClaimFPC's network-scoped policy manifest into meta", async () => {
+  it("serves ClaimFPC's config meta verbatim from the envelope", async () => {
     const { contracts } = liveVersion(await build())
-    // Profile mode serves meta verbatim, so the sandbox entry must already be unwrapped.
     const claimFpc = contracts.claimFpc
     expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.policyManifest).toEqual(
       POLICY_MANIFEST,
@@ -271,45 +277,71 @@ describe("contract entries", () => {
     expect(claimFpc && isL2ContractEntry(claimFpc) && claimFpc.meta?.configHash).toBe(L2("c"))
   })
 
-  it("computes paylink class ids from the artifact resolver", async () => {
-    const resolver = classIds()
-    const { contracts } = liveVersion(await build({ classIdFor: resolver }))
+  it("pins paylinks by class alone, from the envelope", async () => {
+    const { contracts } = liveVersion(await build())
     const direct = contracts.paylinkDirect
     const email = contracts.paylinkEmail
-    expect(direct && isL2ContractEntry(direct) && direct.classId).toBe(
-      await resolver("paylink_direct/paylink_direct-PaylinkDirect.json"),
-    )
-    expect(email && isL2ContractEntry(email) && email.classId).toBe(
-      await resolver("paylink_email/paylink_email-PaylinkEmail.json"),
-    )
+    expect(direct && isL2ContractEntry(direct) && direct.classId).toBe(classIdOf("paylinkDirect"))
+    expect(email && isL2ContractEntry(email) && email.classId).toBe(classIdOf("paylinkEmail"))
     // Deployed per link, so class-only by design.
     expect(direct?.address).toBeUndefined()
     expect(email?.address).toBeUndefined()
   })
 
-  it("warns about a registry contract with no profile entry", async () => {
-    const registry = registryDoc()
-    registry[CONTRACT_SERVICE_VERSION].fpcUSDContract = {
-      address: { testnet: "", mainnet: "", sandbox: L2("d") },
-      artifactHash: "",
-    }
+  it("warns about an envelope contract with no profile entry", async () => {
+    const envelope = envelopeDoc()
+    envelope.contracts.fpcUSDContract = { address: L2("d"), classId: classIdOf("fpcUSDContract") }
     const warn = vi.fn()
-    await build({ registry, warn })
+    await build({ envelope, warn })
     expect(warn.mock.calls.flat().join("\n")).toContain("fpcUSDContract")
   })
 })
 
 describe("failure modes", () => {
-  it("fails when a boot-dereferenced artifact is missing", async () => {
-    const missing = build({ classIdFor: classIds(["paylink_email"]) })
-    await expect(missing).rejects.toThrow(/paylink_email/)
+  it("fails closed on an envelope that does not validate", async () => {
+    await expect(build({ envelope: {} })).rejects.toThrow(/envelope is invalid/)
+    const torn = envelopeDoc()
+    torn.contracts.sponsorFPC = { address: "0x1234" }
+    await expect(build({ envelope: torn })).rejects.toThrow(/envelope is invalid/)
   })
 
-  it("omits a non-boot contract whose artifact is missing, with a warning", async () => {
-    const warn = vi.fn()
-    const profile = await build({ classIdFor: classIds(["password_fpc"]), warn })
-    expect(liveVersion(profile).contracts.passwordFPC).toBeUndefined()
-    expect(warn.mock.calls.flat().join("\n")).toContain("passwordFPC")
+  it("fails on an envelope from another network", async () => {
+    const envelope = envelopeDoc()
+    envelope.network = "testnet"
+    await expect(build({ envelope })).rejects.toThrow(/sandbox-only/)
+  })
+
+  it("fails on an envelope slot this checkout's clients cannot read", async () => {
+    const envelope = envelopeDoc()
+    envelope.slot = "9.9.9"
+    await expect(build({ envelope })).rejects.toThrow(/CONTRACT_SERVICE_VERSION/)
+  })
+
+  it("fails when a boot-dereferenced contract is missing from the envelope", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.paylinkEmail
+    await expect(build({ envelope })).rejects.toThrow(/paylinkEmail/)
+  })
+
+  it("fails closed when the claimFpc entry carries no config meta", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.claimFpc.meta
+    await expect(build({ envelope })).rejects.toThrow(/claimFpc\.meta/)
+  })
+
+  it("fails closed when the claimFpc meta is half-populated", async () => {
+    const noPolicy = envelopeDoc()
+    delete noPolicy.contracts.claimFpc.meta.policyManifest
+    await expect(build({ envelope: noPolicy })).rejects.toThrow(/policyManifest/)
+    const noHash = envelopeDoc()
+    delete noHash.contracts.claimFpc.meta.configHash
+    await expect(build({ envelope: noHash })).rejects.toThrow(/claimFpc\.meta/)
+  })
+
+  it("fails when the envelope carries no L1 accountFactory", async () => {
+    const envelope = envelopeDoc()
+    delete envelope.contracts.accountFactory
+    await expect(build({ envelope })).rejects.toThrow(/accountFactory/)
   })
 
   it("fails on a malformed manifest", async () => {
@@ -317,12 +349,6 @@ describe("failure modes", () => {
     await expect(build({ manifest: { schemaVersion: "3", versions: {} } })).rejects.toThrow(
       /exactly one versions entry/,
     )
-  })
-
-  it("fails when the manifest has no account factory", async () => {
-    const manifest = manifestDoc()
-    delete manifest.shared.accountFactory
-    await expect(build({ manifest })).rejects.toThrow(/accountFactory/)
   })
 
   it("blames the manifest for a missing rollupVersion, not the generated document", async () => {

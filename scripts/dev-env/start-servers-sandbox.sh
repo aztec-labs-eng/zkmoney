@@ -217,6 +217,8 @@ if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
   (cd "$BACKEND_DIR" && \
     export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
+    export MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" && \
+    export DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" && \
     pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
   echo ""
 fi

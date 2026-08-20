@@ -184,8 +184,13 @@ DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsid
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
+# The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
+# A stable path (not per-run scratch): warm relaunches regenerate the profile from the prior
+# run's envelope without redeploying.
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
   GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
+  MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" \
+  DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" \
   pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
 node -e "
