@@ -77,7 +77,7 @@ config: {
       slot: new Fr(3n),
     },
 subscriptions: {
-      slot: new Fr(19n),
+      slot: new Fr(18n),
     }
       } as ContractStorageLayout<'password_hash' | 'config' | 'subscriptions'>;
     }
@@ -87,7 +87,7 @@ subscriptions: {
   public declare methods: {
     
     /** configure(password: string, config: struct) */
-    configure: ((password: string, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), max_batch_da_gas: (bigint | number), max_batch_l2_gas: (bigint | number), claim_secret: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    configure: ((password: string, config: { domain_owner_pub_key_x_hi: FieldLike, domain_owner_pub_key_x_lo: FieldLike, domain_owner_pub_key_y_hi: FieldLike, domain_owner_pub_key_y_lo: FieldLike, registry_domain_separator_hi: FieldLike, registry_domain_separator_lo: FieldLike, factory_address: FieldLike, implementation_address: FieldLike, max_daily_tx: (bigint | number), refill_period: (bigint | number), max_fee_per_da_gas: (bigint | number), max_fee_per_l2_gas: (bigint | number), policy_root: FieldLike, claim_secret: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(password_hash: field) */
     constructor: ((password_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -113,11 +113,11 @@ subscriptions: {
     /** refuel(amount: integer, message_leaf_index: field) */
     refuel: ((amount: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sponsor(calls: array, user: struct) */
-    sponsor: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sponsor(calls: array, class_witnesses: array, policy_witnesses: array, user: struct) */
+    sponsor: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], class_witnesses: { class_id: FieldLike, salted_initialization_hash: FieldLike, public_keys: PublicKeys }[], policy_witnesses: { entry: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }, leaf_index: (bigint | number), sibling_path: FieldLike[] }[], user: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** subscribe_with_name_claim(calls: array, user: struct, name_hash: array, nonce: array, deadline: array, claim_sig: array, bootstrap_pub_key_x: array, bootstrap_pub_key_y: array, binding_sig: array) */
-    subscribe_with_name_claim: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], user: AztecAddressLike, name_hash: (bigint | number)[], nonce: (bigint | number)[], deadline: (bigint | number)[], claim_sig: (bigint | number)[], bootstrap_pub_key_x: (bigint | number)[], bootstrap_pub_key_y: (bigint | number)[], binding_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** subscribe_with_name_claim(calls: array, class_witnesses: array, policy_witnesses: array, user: struct, name_hash: array, nonce: array, deadline: array, claim_sig: array, bootstrap_pub_key_x: array, bootstrap_pub_key_y: array, binding_sig: array) */
+    subscribe_with_name_claim: ((calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], class_witnesses: { class_id: FieldLike, salted_initialization_hash: FieldLike, public_keys: PublicKeys }[], policy_witnesses: { entry: { kind: (bigint | number), target: FieldLike, selector: FieldLike, max_fee: (bigint | number) }, leaf_index: (bigint | number), sibling_path: FieldLike[] }[], user: AztecAddressLike, name_hash: (bigint | number)[], nonce: (bigint | number)[], deadline: (bigint | number)[], claim_sig: (bigint | number)[], bootstrap_pub_key_x: (bigint | number)[], bootstrap_pub_key_y: (bigint | number)[], binding_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

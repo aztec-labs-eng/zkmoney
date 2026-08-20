@@ -7,17 +7,16 @@ use aztec::macros::aztec;
 
 /// Campaign fee-paying contract, gated by the oxide Registry's NameClaim.
 ///
-/// The FPC is the transaction entrypoint (`from: NO_FROM`) and sponsorship is OPEN: any private,
-/// non-self call an eligible user batches is dispatchable. Funds cannot be stolen through dispatch
-/// (fee juice is non-transferable and user assets stay authwit-gated), so the griefing defense is
-/// the spend brakes: flat per-batch gas caps and fee-per-gas ceilings in the config, plus the
-/// per-user daily allowance. Eligibility is the unchanged domain-owner NameClaim signature plus
-/// the user's bootstrap-key signature binding their L2 account: the bootstrap key CREATE2-derives
-/// the claimed OxideAccount, so the same witness set is reconstructible from the master secret +
-/// public L1 across rollup migrations.
+/// The FPC is the transaction entrypoint (`from: NO_FROM`) and controls the whole callstack --
+/// only whitelisted calls are dispatchable, which is the griefing defense. Eligibility is the
+/// unchanged domain-owner NameClaim signature plus the user's bootstrap-key signature binding
+/// their L2 account: the bootstrap key CREATE2-derives the claimed OxideAccount, so the same
+/// witness set is reconstructible from the master secret + public L1 across rollup migrations.
 ///
 /// There are two entrypoints -- `subscribe_with_name_claim` (first tx) and `sponsor` (every later
-/// one) -- and each batched call is its own circuit, so a batch pays only for what it carries.
+/// one) -- and everything they can pay for is a whitelisted call in their batch. Capability
+/// therefore composes through the whitelist rather than through new entrypoints, and each batched
+/// call is its own circuit, so a batch pays only for what it carries.
 ///
 /// ALL configuration is fixed at `configure` time (one PublicImmutable read per entrypoint). No
 /// admin, no setters: the FPC self-limits by its fee-juice funding, and constants change by
@@ -36,7 +35,7 @@ use aztec::macros::aztec;
 /// consume such a message, and the claimed juice pays for its own claim.
 #[aztec]
 pub contract ClaimFPC {
-    use crate::config::Config;
+    use crate::config::{assert_call_whitelisted, ClassWitness, Config, PolicyMerkleProof};
     use crate::eligibility::{
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
@@ -56,7 +55,7 @@ pub contract ClaimFPC {
             address::{AztecAddress, EthAddress},
             constants::FEE_JUICE_ADDRESS,
             hash::{poseidon2_hash, poseidon2_hash_with_separator},
-            traits::Serialize,
+            traits::{Serialize, ToField},
         },
         state_vars::{Owned, PrivateSet, PublicImmutable},
     };
@@ -71,12 +70,17 @@ pub contract ClaimFPC {
     /// What either entrypoint costs before any sponsored call -- protocol per-tx gas plus the fixed
     /// side effects both emit: the tx-request nullifier and the entrypoint's own (claim push here,
     /// note pop in `sponsor`), the SubscriptionNote's hash and delivery log, and the fee payer's
-    /// public data write. Informational: the batch caps bound spend, and this is the floor a deploy
-    /// must size them above. The `#[abi(fpc_gas)]` export carries the numbers into the compiled
-    /// artifact (packages/contracts/src/claimFpcGas.ts).
+    /// public data write. A property of this contract's code, so the circuit charges it from here and
+    /// a deploy supplies only the price: no FPC can be configured with a wrong idea of its own
+    /// overhead. The `#[abi(fpc_gas)]` export carries the numbers into the compiled artifact, where
+    /// the deploy config reads them to derive per-call marginals by subtraction
+    /// (packages/contracts/src/claimFpcGas.ts).
     ///
-    /// Literals because `#[abi]` exports a global's expression as written. Pinned against the
-    /// kernel's metering constants by the sdk's `claimFpcGasInventory.test.ts`.
+    /// Literals because `#[abi]` exports a global's expression as written. They are pinned by the
+    /// sdk's `test/fpc/claimFpc.test.ts`, which sponsors a batch of one side-effect-free call
+    /// (metered at zero, so the tx IS the overhead) and asserts the emitted side effects and the
+    /// simulated gas, plus the TS metering derivation and measured-table cross-checks in
+    /// `claimFpcConfig.ts`.
     #[abi(fpc_gas)]
     global CLAIM_FPC_OVERHEAD_GAS: OverheadGas = OverheadGas { da_gas: 800, l2_gas: 483700 };
 
@@ -123,13 +127,15 @@ pub contract ClaimFPC {
 
     /// Claim-gated onboarding: verifies NameClaim eligibility, mints the user's SubscriptionNote,
     /// pays the fee, and dispatches the first sponsored batch. The FPC knows nothing about
-    /// accounts: onboarding rides the batch as a call to the account class's no-payload setup
-    /// entrypoint (`entrypoint_setup_intents_only`), built client-side -- a fresh user needs no
-    /// funds and no prior tx.
+    /// accounts: onboarding rides the batch as a whitelisted call to the account class's
+    /// no-payload setup entrypoint (`entrypoint_setup_intents_only`), built client-side --
+    /// a fresh user needs no funds and no prior tx.
     #[external("private")]
     #[allow_phase_change]
     fn subscribe_with_name_claim(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
+        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
         user: AztecAddress,
         name_hash: [u8; 32],
         nonce: [u8; 32],
@@ -139,7 +145,8 @@ pub contract ClaimFPC {
         bootstrap_pub_key_y: [u8; 32],
         binding_sig: [u8; 64],
     ) {
-        let config = self.internal._entrypoint_preamble(calls);
+        let (config, batch_max_fee) =
+            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
 
         // 1. Bootstrap key -> OxideAccount (CREATE2). The account is the claimed L1 identity.
         let bootstrap_addr = eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y);
@@ -201,7 +208,7 @@ pub contract ClaimFPC {
         ));
 
         // This tx is the first use of the first daily window. Inserted before end_setup so the
-        // note is non-revertible together with the claim nullifier above: if a future sponsored
+        // note is non-revertible together with the claim nullifier above: if a future whitelisted
         // call enqueues public work that reverts, the nullifier must not outlive the note -- that
         // would burn the one-per-account claim with no subscription to show for it, permanently.
         self
@@ -216,6 +223,7 @@ pub contract ClaimFPC {
             )
             .deliver(MessageDelivery::onchain_unconstrained());
 
+        self.internal._assert_fee_within_max(batch_max_fee);
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
@@ -228,8 +236,14 @@ pub contract ClaimFPC {
     /// past the first one runs.
     #[external("private")]
     #[allow_phase_change]
-    fn sponsor(calls: [FunctionCall; MAX_SPONSORED_CALLS], user: AztecAddress) {
-        let config = self.internal._entrypoint_preamble(calls);
+    fn sponsor(
+        calls: [FunctionCall; MAX_SPONSORED_CALLS],
+        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
+        user: AztecAddress,
+    ) {
+        let (config, batch_max_fee) =
+            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
         self.internal._consume_subscription(
@@ -243,6 +257,7 @@ pub contract ClaimFPC {
         // already serializes a user's sponsored txs).
         self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
 
+        self.internal._assert_fee_within_max(batch_max_fee);
         self.context.set_as_fee_payer();
         self.context.end_setup();
 
@@ -312,22 +327,18 @@ pub contract ClaimFPC {
         );
     }
 
-    /// Shared entrypoint gate: top-of-stack, every non-empty call private and non-self, the tx's
-    /// declared gas and fee-per-gas within the config's flat caps. Returns the config (one
-    /// historical read).
-    ///
-    /// Non-self: a dispatched call runs with msg_sender == this FPC, which would satisfy
-    /// `#[only_self]` -- so calls back into this contract are rejected outright, and no batch can
-    /// reach `_configure` or re-enter an entrypoint. Private-only: a public call runs the function
-    /// in its args_hash, not function_selector, and public dispatch is not part of this model.
-    ///
-    /// The caps bound what the tx DECLARES (`gas_limits` + `teardown_gas_limits`, per dimension),
-    /// priced at fee-per-gas no higher than the config's ceilings; asserting in private means an
-    /// over-cap tx cannot even be proven, and a batch's worst case is caps x ceilings. Fee juice
-    /// is non-transferable and user assets stay authwit-gated, so metered waste inside that bound
-    /// is the whole exposure.
+    /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted (including legs back
+    /// into this contract). Returns the config (one historical read) and the batch fee cap: this
+    /// contract's own `CLAIM_FPC_OVERHEAD_GAS` priced at the config's sponsored fee-per-gas (once,
+    /// whatever the batch shape) plus the SUM of the matched entries' marginal max_fees -- each call
+    /// brings its own budget and batches compose. An OPEN_BATCH entry's max_fee is a per-batch
+    /// budget instead: counted AT MOST ONCE however many calls match through it (config.nr).
     #[internal("private")]
-    fn _entrypoint_preamble(calls: [FunctionCall; MAX_SPONSORED_CALLS]) -> Config {
+    fn _entrypoint_preamble(
+        calls: [FunctionCall; MAX_SPONSORED_CALLS],
+        class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
+        policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
+    ) -> (Config, u128) {
         assert(
             self.context.maybe_msg_sender() == Option::none(),
             "msg_sender must be none for sponsored calls",
@@ -335,42 +346,48 @@ pub contract ClaimFPC {
         let config = self.storage.config.read();
         assert(!calls[0].target_address.is_zero(), "primary call must be set");
 
+        let mut batch_max_fee: u128 = overhead_max_fee(
+            CLAIM_FPC_OVERHEAD_GAS,
+            config.max_fee_per_da_gas,
+            config.max_fee_per_l2_gas,
+        );
+        let mut open_budget_counted = false;
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                assert(!call.is_public, "sponsored calls must be private");
-                assert(
-                    call.target_address != self.context.this_address(),
-                    "sponsored calls must not target the FPC",
+                let (entry_max_fee, matched_open) = assert_call_whitelisted(
+                    call.target_address,
+                    call.function_selector.to_field(),
+                    call.is_public,
+                    class_witnesses[i],
+                    policy_witnesses[i],
+                    self.context.this_address(),
+                    config,
                 );
+                if matched_open {
+                    if !open_budget_counted {
+                        batch_max_fee += entry_max_fee;
+                        open_budget_counted = true;
+                    }
+                } else {
+                    batch_max_fee += entry_max_fee;
+                }
             }
         }
-
-        let gas_settings = self.context.gas_settings();
-        let total_gas = gas_settings.gas_limits + gas_settings.teardown_gas_limits;
-        assert(total_gas.da_gas <= config.max_batch_da_gas, "declared da gas exceeds the batch cap");
-        assert(total_gas.l2_gas <= config.max_batch_l2_gas, "declared l2 gas exceeds the batch cap");
-        assert(
-            gas_settings.max_fees_per_gas.fee_per_da_gas <= config.max_fee_per_da_gas,
-            "da fee-per-gas exceeds the sponsored ceiling",
-        );
-        assert(
-            gas_settings.max_fees_per_gas.fee_per_l2_gas <= config.max_fee_per_l2_gas,
-            "l2 fee-per-gas exceeds the sponsored ceiling",
-        );
-        config
+        (config, batch_max_fee)
     }
 
-    /// Dispatch the batch, in order. Nothing is special-cased: the account's
+    /// Dispatch the whitelisted batch, in order. Nothing is special-cased: the account's
     /// `authorize_intents` / `entrypoint_setup_intents_only`, token spends, and the
-    /// SIPABroadcaster's `broadcast_sipa` all ride it as ordinary calls, built client-side.
+    /// SIPABroadcaster's `broadcast_sipa` all ride it as whitelisted calls, built client-side.
     #[internal("private")]
     fn _dispatch_calls(calls: [FunctionCall; MAX_SPONSORED_CALLS]) {
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                // The preamble already rejects public; re-asserted so this circuit is safe on its
-                // own. hide_msg_sender is public-only, so it must be off.
+                // No public dispatch: a public call runs the function in its args_hash, which
+                // the whitelist can't bind (the preamble already rejects public). hide_msg_sender
+                // is public-only, so it must be off.
                 assert(!call.is_public, "sponsored calls must be private");
                 assert(!call.hide_msg_sender, "hide_msg_sender is only available for public calls");
                 let _result = self.context.call_private_function_with_args_hash(
@@ -383,8 +400,8 @@ pub contract ClaimFPC {
         }
     }
 
-    /// Private fee cap for `refuel`: asserting in private means an over-limit tx cannot even be
-    /// proven, so a refuel can never cost more than its overhead cap.
+    /// Private fee cap: asserting in private means an over-limit tx cannot even be proven, so the
+    /// FPC can never be forced to pay more than the whitelist allows.
     #[internal("private")]
     fn _assert_fee_within_max(max_fee: u128) {
         let gas_settings = self.context.gas_settings();
@@ -392,7 +409,7 @@ pub contract ClaimFPC {
         let max_possible_fee: u128 = (total_gas.da_gas as u128)
             * gas_settings.max_fees_per_gas.fee_per_da_gas
             + (total_gas.l2_gas as u128) * gas_settings.max_fees_per_gas.fee_per_l2_gas;
-        assert(max_possible_fee <= max_fee, "Gas settings exceed max_fee");
+        assert(max_possible_fee <= max_fee, "Gas settings exceed whitelist max_fee");
     }
 
     #[contract_library_method]

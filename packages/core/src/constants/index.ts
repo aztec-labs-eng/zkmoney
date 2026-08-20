@@ -198,10 +198,10 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 
 /**
- * ClaimFPC flat per-batch gas caps, per dimension. The deploy prices them into the immutable
- * config (`max_batch_da_gas` / `max_batch_l2_gas`), and a sponsored tx declares exactly these as
- * its gas limits — the circuit asserts declared gas (limits + teardown) against the caps, so the
- * two sides must share one number.
+ * ClaimFPC flat per-batch gas caps, per dimension. The deploy prices them (at its fee-per-gas
+ * knob) into the OPEN_BATCH policy entry's per-batch `max_fee`, and a sponsored tx declares
+ * exactly these as its gas limits — the circuit bounds declared gas x declared fee-per-gas
+ * against that budget, so the two sides must share one number.
  *
  * Sized to roughly 2x the most expensive real product flow with the fee-payer public-data write
  * and publish_da's DA logs included (worst measured sponsored batches before the caps landed:
@@ -225,12 +225,12 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x279653b4d5601b600ecfa423590fa4aab7296849386461ef67025e8194bf2986",
+    address: "0x29d7eb211366a662043c3a9a64045da7589001c9fc1c8992317b672704de0ba4",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x02409521f8553fca9e106eddbe41da10d631b6750aeb621db8daae18e0a5d655",
+    address: "0x2ba4723562af691f80edf9eff1c1b43bf11bebea13536a1ef263d328674b3413",
   },
   // Mainnet deliberately reuses the staging password: the address preimage carries no chain id
   // (same artifact + salt + hash → same address on every network), so oxide's skim pool targets
@@ -238,7 +238,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   // CLAIM_FPC_PASSWORD, or the pin guard refuses the divergent counterfactual.
   [Network.MAINNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x02409521f8553fca9e106eddbe41da10d631b6750aeb621db8daae18e0a5d655",
+    address: "0x2ba4723562af691f80edf9eff1c1b43bf11bebea13536a1ef263d328674b3413",
   },
 }
 
