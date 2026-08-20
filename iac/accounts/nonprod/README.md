@@ -14,7 +14,7 @@ Split on whether a pull request can assume them.
   `staging` environment's deployment branch policy (repo settings, not IaC) and CODEOWNERS on
   `/iac/`. `max_session_duration` is 2h, which the contracts deploy needs to restore, update and
   publish one registry slot under one credential set.
-- **`github-actions-plan-staging`** — 22 enumerated read statements scoped by AWS service family to
+- **`github-actions-plan-staging`** — 21 enumerated read statements scoped by AWS service family to
   what `iac/deployment` touches as staging, trust plain `pull_request`. An `environment:` would
   replace that subject and break the assume, so the plan job carries none.
 
