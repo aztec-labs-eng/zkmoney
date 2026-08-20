@@ -66,15 +66,15 @@ variable "zkmoney_api_track_deployed_image" {
 # ─── account-service ─────────────────────────────────────────────────────────
 
 variable "account_service_enabled_services" {
-  description = "account-service ENABLED_SERVICES. Null takes the per-tier default: prod \"domain,paymaster,bundler\" (the full gasless stack), staging that plus \"xauth\" (browser onboarding — live there, its two X-OAuth secret shells are seeded). Set \"domain\" for a phased bring-up that proves App-Attest with zero funds at risk; on prod, paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. Adding \"xauth\" also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and declares the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secret shells, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
+  description = "account-service ENABLED_SERVICES. Null takes the default \"domain,paymaster,bundler,xauth\" — the full gasless stack plus browser onboarding, both tiers. Set \"domain\" for a phased bring-up that proves App-Attest with zero funds at risk; paymaster/bundler fail closed until OXIDE_ACCOUNT_PIMLICO_API_KEY (+ the sponsorship policy id) is seeded. \"xauth\" also flips OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS to \"app-attest,x-session\" and requires the OXIDE_ACCOUNT_X_CLIENT_{ID,SECRET} secrets, which must be seeded in the same window or the pre-roll validate gate blocks every deploy."
   type        = string
   default     = null
 }
 
 variable "account_service_x_redirect_uri" {
-  description = "Where X returns the user after consent: the wallet origin's /auth/x/callback. Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret. Only read when account_service_ens_domain is set — prod (ens_domain null) ignores it."
+  description = "Where X returns the user after consent: the tier's wallet origin + /auth/x/callback (null takes that per-tier default). Registered byte-for-byte on the X app or the code exchange is refused — swapping it to http://localhost:5173/auth/x/callback for local testing takes the deployed wallet out of service. Public by nature (it rides in the authorize URL and GET /xauth/info serves it unauthenticated), so a tfvar rather than an SSM secret."
   type        = string
-  default     = "https://wallet.staging.zk.money/auth/x/callback"
+  default     = null
 }
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────

@@ -168,6 +168,14 @@ data "aws_iam_policy_document" "plan" {
     resources = ["arn:aws:dynamodb:${var.aws_region}:${data.aws_caller_identity.current.account_id}:table/${local.name_prefix}-paylinks"]
   }
 
+  # KMS key ARNs are opaque UUIDs, so per-key scoping would need a policy edit for every key the
+  # tier creates (the account-service domainOwner signing key today). Read-only, account-wide.
+  statement {
+    sid       = "KmsRead"
+    actions   = ["kms:Describe*", "kms:Get*", "kms:List*"]
+    resources = ["*"]
+  }
+
   statement {
     sid = "SsmRead"
     actions = [
