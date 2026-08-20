@@ -243,7 +243,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
     pins: [
       {
-        portal: "0x9475AD283d37b04CbEABE90f0948C709Eb99bdf2",
+        portal: "0x4427103745F6f62b3Cd03990F21B412a4246F148",
         address: "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
       },
     ],
