@@ -12,11 +12,11 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 > runs its OIDC session in `us-east-1` (see the gotcha in Step 6). KMS signing
 > keys, RDS, ECS, SSM all live in `eu-west-2`.
 
-> **Decommissioned services.** `ens-gateway`, `bridge-relayer`, and `fees` have
-> been removed from the staging tier (Terraform, images, DNS, KMS keys, and
-> their databases), and their bring-up steps have been pruned from this runbook
-> — Step 8 (ENS resolver) is now a decommission stub. The live tier is
-> `oidc-jwk-cron`, `paylink`, `address-registry`, and
+> **Decommissioned services.** `ens-gateway`, `bridge-relayer`, `fees`, and the
+> serverless `paylink` storage stack have been removed from the staging tier
+> (Terraform, images, DNS, KMS keys, and their databases), and their bring-up
+> steps have been pruned from this runbook: Step 7 (ENS resolver) is now a
+> decommission stub. The live tier is `oidc-jwk-cron`, `address-registry`, and
 > `account-service` (see "Adding account-service" below).
 
 ## Where you are (Steps 0–4, already done)
@@ -68,8 +68,7 @@ TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
   -var 'account_service_image_tag=<sha>'
 ```
 
-This brings up VPC, RDS, ECS cluster + services, ALB, SQS, the bastion, and the
-paylink Lambdas (still pointed at `lambda-stub.zip`).
+This brings up VPC, RDS, ECS cluster + services, ALB, SQS, and the bastion.
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
 > no `DATABASE_URL` yet (5b) and the address registry isn't published until
@@ -181,19 +180,7 @@ reconstruction is needed.
 
 ---
 
-## Step 7 — Lambda handlers
-
-There is no automated Lambda code-deploy step. The `paylink-get` /
-`paylink-store` Lambda modules are created by the Step 5a apply pointed at
-`iac/scripts/lambda-stub.zip` and stay on that stub — the stub returns the
-**wrong response shape** (`{ batchItemFailures: [] }`, an SQS-batch shape) for
-the HTTP-API v2 paylink endpoints, so `GET /paylink/{hash}` and
-`POST /paylink/store` return malformed responses until real handler code is
-rolled by hand (`aws lambda update-function-code`).
-
----
-
-## Step 8 — L1 ENS resolver (decommissioned)
+## Step 7 — L1 ENS resolver (decommissioned)
 
 The tag-resolution ENS resolver (`deploy-ens-staging` + the `ens-gateway`
 CCIP-Read service) has been **decommissioned** — the wallet no longer resolves
@@ -203,7 +190,7 @@ on-chain directly (see DESIGN.md).
 
 ---
 
-## Step 9 — Final smoke + seed state
+## Step 8 — Final smoke + seed state
 
 ### Smoke every public endpoint
 
@@ -214,9 +201,6 @@ for sub in account-service; do
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health — check the ECS service + CloudWatch)"
 done
-
-# Paylink API (HTTP-API v2 — must NOT return the stub shape after Step 7)
-curl -fsS "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment output -raw paylink_api_endpoint)/paylink/health" || true
 ```
 
 ### Seed initial state
@@ -232,7 +216,7 @@ curl -fsS "$(TF_DATA_DIR=.terraform-staging terraform -chdir=iac/deployment outp
 ## Adding account-service (a1 gasless onboarding)
 
 `account-service` is the ERC-4337 onboarding operator: a domain `NameClaim`
-signer + a Pimlico-hosted paymaster and bundler. Unlike Steps 5–9 this is an
+signer + a Pimlico-hosted paymaster and bundler. Unlike Steps 5–8 this is an
 **incremental add to an already-running tier**, so it has its own bring-up
 sequence. It is **security-sensitive**, so several steps are operator-supplied.
 
@@ -596,12 +580,6 @@ aws ecs update-service --region eu-west-2 \
   --cluster obsidion-staging-cluster --service obsidion-staging-<svc> \
   --task-definition obsidion-staging-<svc>:<previous-revision>
 ```
-
-### Bad Lambda code
-
-The `paylink-*` Lambdas run the stub zip (there is no code-deploy workflow);
-roll code by hand with `aws lambda update-function-code` against a known-good
-zip. Function *config* is Terraform-managed.
 
 ### Verify funded L1 EOAs (the SSM raw keys used by contract deploys)
 

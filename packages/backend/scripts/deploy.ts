@@ -110,6 +110,10 @@ async function main() {
           l1RpcUrl: values.l1RpcUrl,
           l1ChainId: values.l1ChainId,
           registryPath: values.registryPath,
+          // Mainnet's factory comes from SSM, and ClaimFPC binds it immutably — show it here,
+          // where it can still be checked, rather than at configure time when it is too late.
+          accountFactory:
+            network === Network.MAINNET ? process.env.OXIDE_ACCOUNT_FACTORY : undefined,
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         },

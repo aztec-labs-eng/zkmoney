@@ -182,25 +182,6 @@ variable "zkmoney_api_track_deployed_image" {
   default     = false
 }
 
-# ─── paylink ─────────────────────────────────────────────────────────────────
-
-variable "enable_paylink" {
-  description = "Stand up the serverless paylink storage stack (DynamoDB + Lambdas + API Gateway + CloudFront)."
-  type        = bool
-}
-
-variable "paylink_get_lambda_zip_path" {
-  description = "Path to the pre-built paylink-get Lambda zip (stub-zip-friendly — CI's update-function-code owns the real code post-bring-up)."
-  type        = string
-  default     = null
-}
-
-variable "paylink_store_lambda_zip_path" {
-  description = "Path to the pre-built paylink-store Lambda zip (same stub semantics)."
-  type        = string
-  default     = null
-}
-
 # ─── web wallet ──────────────────────────────────────────────────────────────
 
 variable "enable_web_wallet" {

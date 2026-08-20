@@ -79,20 +79,8 @@ variable "account_service_x_redirect_uri" {
 
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
-variable "paylink_get_lambda_zip_path" {
-  description = "Path to the pre-built paylink-get Lambda zip. Stub-zip-friendly for first bring-up — the module ignore_changes on filename/source_code_hash, so CI's update-function-code owns the real code post-bring-up and this value is never revisited."
-  type        = string
-  default     = "../scripts/lambda-stub.zip"
-}
-
-variable "paylink_store_lambda_zip_path" {
-  description = "Path to the pre-built paylink-store Lambda zip. Same stub semantics as paylink_get_lambda_zip_path."
-  type        = string
-  default     = "../scripts/lambda-stub.zip"
-}
-
 variable "web_wallet_proxy_lambda_zip_path" {
-  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Same stub semantics — deployctl web deploy rolls the real code."
+  description = "Path to the pre-built web-wallet svc-proxy Lambda zip. Stub-zip-friendly for first bring-up: the module ignore_changes on filename/source_code_hash, so deployctl web deploy's update-function-code owns the real code post-bring-up and this value is never revisited."
   type        = string
   default     = "../scripts/lambda-stub.zip"
 }
