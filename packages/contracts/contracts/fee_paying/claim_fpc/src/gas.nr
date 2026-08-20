@@ -5,8 +5,7 @@ pub struct OverheadGas {
     pub l2_gas: u32,
 }
 
-/// The overhead at the config's sponsored fee-per-gas: what every batch is charged once, on top of
-/// the marginal max_fees of the calls it carries.
+/// The overhead at the config's sponsored fee-per-gas: the `refuel` tx's fee cap.
 pub fn overhead_max_fee(
     overhead: OverheadGas,
     max_fee_per_da_gas: u128,
