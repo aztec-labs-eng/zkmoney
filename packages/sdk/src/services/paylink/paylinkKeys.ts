@@ -93,6 +93,8 @@ function paylinkFlavorId(flavor: ContractName): Fr {
       return new Fr(1)
     case DEFAULT_CONTRACTS.paylinkEmail:
       return new Fr(2)
+    case DEFAULT_CONTRACTS.paylinkSplit:
+      return new Fr(3)
     default:
       throw new Error(`unsupported paylink flavor: ${flavor}`)
   }

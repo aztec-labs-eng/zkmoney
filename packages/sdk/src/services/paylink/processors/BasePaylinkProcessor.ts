@@ -18,6 +18,10 @@ export interface PaylinkConstructorArgs {
   // Funding account (direct flavor): refund rights bind to it; the token authwit-gates the pull
   // when the creation is sponsored (msg_sender != sender). Injected by PaylinkService.
   sender?: AztecAddress
+  // Split flavor: the padded member roster and its shape. `expires_at` rides in
+  // `until_claimable`; `amount` is the creator's optional seed contribution.
+  members?: AztecAddress[]
+  threshold?: number
 }
 
 /**

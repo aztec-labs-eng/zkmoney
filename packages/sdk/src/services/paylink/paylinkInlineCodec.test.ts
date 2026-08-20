@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { encode as cborEncode } from "cbor-x"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { derivePaylinkKeys } from "./paylinkKeys.js"
@@ -46,11 +47,35 @@ function expectRoundTrip(params: PaylinkParams) {
 }
 
 describe("paylinkInlineCodec", () => {
-  it("round-trips each flavor", () => {
+  it("round-trips each flavor", async () => {
     expectRoundTrip(makeParams({ paylinkType: "paylinkDirect" }))
     const commitment = Fr.random()
     const decoded = expectRoundTrip(makeParams({ paylinkType: "paylinkEmail", commitment }))
     expect(decoded.commitment?.toString()).toBe(commitment.toString())
+    const members = await Promise.all([
+      AztecAddress.random(),
+      AztecAddress.random(),
+      AztecAddress.random(),
+    ])
+    const split = expectRoundTrip(makeParams({ paylinkType: "paylinkSplit", members }))
+    expect(split.members?.map((m) => m.toString())).toEqual(members.map((m) => m.toString()))
+  })
+
+  it("round-trips a full 10-member split roster and stays under the size cap", async () => {
+    const members = await Promise.all(Array.from({ length: 10 }, () => AztecAddress.random()))
+    const fragment = encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit", members }))
+    expect(fragment).not.toMatch(/[+/=]/)
+    // Decoded payload must clear the raised 1024-byte cap with the 320-byte roster aboard.
+    const decoded = decodePaylinkInline(fragment)
+    expect(decoded.members).toHaveLength(10)
+  })
+
+  it("refuses to encode a split link without a valid roster", async () => {
+    expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit" }))).toThrow()
+    const lone = await AztecAddress.random()
+    expect(() =>
+      encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit", members: [lone] })),
+    ).toThrow()
   })
 
   it("round-trips the escrow tag secret, and omits it when absent", () => {
@@ -206,10 +231,31 @@ describe("paylinkInlineCodec", () => {
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
     })
 
-    it("rejects the type ints of flavors the wallet no longer supports", () => {
-      for (const typeInt of [2, 3]) {
+    it("rejects the type int of a flavor the wallet no longer supports", () => {
+      const m = base()
+      m.set(2, 3)
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    // Type int 2 once belonged to a retired flavor; its reuse for split is safe because a
+    // retired-flavor fragment carries no members field and still fails closed here.
+    it("rejects a split-typed fragment with no members", () => {
+      const m = base()
+      m.set(2, 2)
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects a members field on a non-split link", () => {
+      const m = base()
+      m.set(10, Buffer.alloc(64))
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects a split members roster outside 2-10 or misaligned", () => {
+      for (const bytes of [32, 32 * 11, 48]) {
         const m = base()
-        m.set(2, typeInt)
+        m.set(2, 2)
+        m.set(10, Buffer.alloc(bytes, 1))
         expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
       }
     })

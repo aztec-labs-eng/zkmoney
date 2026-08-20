@@ -5,6 +5,7 @@
 
 import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
@@ -26,19 +27,27 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
+// Split-flavor member roster, concatenated 32-byte addresses. On-chain the config note commits
+// only their hash, so the link is the sole carrier of the addresses themselves.
+const KEY_MEMBERS = 11
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
 const TYPE_TO_INT: Record<string, number> = {
   paylinkDirect: 0,
   paylinkEmail: 1,
+  paylinkSplit: 2,
 }
-const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail"]
+const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit"]
 
-const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads stay below this.
+// DoS guard before decode. Sized for the largest legal payload: a 10-member split roster
+// (320 bytes) on top of the base fields.
+const MAX_FRAGMENT_BYTES = 1024
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
+const MIN_SPLIT_MEMBERS = 2
+const MAX_SPLIT_MEMBERS = 10
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -103,6 +112,13 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     if (Buffer.byteLength(params.email, "utf8") > EMAIL_LEN) throw new Error("email too long")
     m.set(KEY_EMAIL, params.email)
   }
+  if (params.paylinkType === "paylinkSplit") {
+    const members = params.members ?? []
+    if (members.length < MIN_SPLIT_MEMBERS || members.length > MAX_SPLIT_MEMBERS) {
+      throw new Error("split members out of range")
+    }
+    m.set(KEY_MEMBERS, Buffer.concat(members.map((a) => a.toBuffer())))
+  }
   m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
   // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
   if (params.escrowTagSecret) {
@@ -158,6 +174,26 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       email = emailVal
     }
 
+    let members: AztecAddress[] | undefined
+    const membersBytes = m.get(KEY_MEMBERS)
+    if (paylinkType === "paylinkSplit") {
+      if (!(membersBytes instanceof Uint8Array) || membersBytes.length % FIELD_BYTES !== 0) {
+        throw new Error("members")
+      }
+      const count = membersBytes.length / FIELD_BYTES
+      if (count < MIN_SPLIT_MEMBERS || count > MAX_SPLIT_MEMBERS) throw new Error("members")
+      members = []
+      for (let i = 0; i < count; i++) {
+        members.push(
+          AztecAddress.fromBuffer(
+            Buffer.from(membersBytes.subarray(i * FIELD_BYTES, (i + 1) * FIELD_BYTES)),
+          ),
+        )
+      }
+    } else if (membersBytes !== undefined) {
+      throw new Error("members")
+    }
+
     const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
     if (
       !(taggingPublicKeyBytes instanceof Uint8Array) ||
@@ -187,6 +223,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       amount: bytesToAmount(amountBytes),
       commitment,
       email,
+      members,
       taggingPublicKey,
       escrowTagSecret,
     }

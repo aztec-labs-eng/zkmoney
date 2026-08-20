@@ -18,10 +18,12 @@ import type {
  *
  * @param paylinkInstance - The reconstructed contract instance whose address must
  *                          match `nullified.owner` for the asserted note.
- * @param depositTxHash - The tx hash from `paylinkParams.txHash` — anchors the
- *                        note to its creation event. Overrides
- *                        `nullified.creationTxHash` (which may be `TxHash.zero()`
- *                        if the paylink contract hasn't synced the note yet).
+ * @param depositTxHash - The tx hash from `paylinkParams.txHash` — the fallback
+ *                        creation anchor when `nullified.creationTxHash` is
+ *                        `TxHash.zero()` (the paylink contract hasn't synced the
+ *                        note yet). A synced note keeps its own creation tx: a
+ *                        split escrow's balance notes come from `fund` txs, not
+ *                        the link's setup tx.
  * @param paylinkKeys - Reconstructed key material. Both the nullifier-hiding key and
  *                      the escape door's fallback key come from `secret`, so every
  *                      path can build complete metadata.
@@ -41,9 +43,13 @@ export function makePaylinkSpendMetadataResolver(
           `If a paylink flow now spends notes from another owner, compose this resolver with one for that owner.`,
       )
     }
+    const creationTxHash =
+      nullified.creationTxHash && !nullified.creationTxHash.equals(TxHash.zero())
+        ? nullified.creationTxHash
+        : depositTxHash
     return buildPaylinkSpendMetadata({
       paylinkInstance,
-      creationTxHash: depositTxHash,
+      creationTxHash,
       paylinkKeys,
     })
   }

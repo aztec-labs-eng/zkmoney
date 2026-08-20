@@ -5,10 +5,11 @@ import type { ContractName } from "@obsidion/core/types"
 // pnpm test src/services/paylink/PaylinkProcessorFactory.test.ts
 
 describe("PaylinkProcessorFactory", () => {
-  it("supports exactly the direct and email flavors", () => {
+  it("supports exactly the direct, email, and split flavors", () => {
     expect(PaylinkProcessorFactory.getSupportedTypes().sort()).toEqual([
       "paylinkDirect",
       "paylinkEmail",
+      "paylinkSplit",
     ])
   })
 

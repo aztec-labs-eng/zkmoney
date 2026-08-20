@@ -96,6 +96,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let fpcContract: ClaimFPCContract
   let paylinkArtifact: ContractArtifact
   let emailArtifact: ContractArtifact
+  let splitArtifact: ContractArtifact
   let accountArtifact: ContractArtifact
   let accountContract: Contract
   let accountWitness: ClassWitnessInput
@@ -159,12 +160,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
+    splitArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkSplit)
 
     // Production-shaped policy: ONE `ByAny` entry. Allowance budget: subscribe burns 1, then
-    // the sponsor test, the bare authorize_intents, the overhead batch, the public-call batch, and
-    // the sponsored paylink creations + claims each burn one more.
+    // the sponsor test, the bare authorize_intents, the overhead batch, the public-call batch,
+    // the sponsored paylink creations + claims, and the split lifecycle's eight sponsored txs
+    // each burn one more.
     openPolicyEntries = [byAnyEntry()]
-    const config = await makeTestClaimFpcConfig(openPolicyEntries, { maxDailyTx: 10 })
+    const config = await makeTestClaimFpcConfig(openPolicyEntries, { maxDailyTx: 20 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
@@ -1003,6 +1006,159 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         })
       ).result
       expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(PAYLINK_AMOUNT)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "sponsors the SPLIT link lifecycle under the OPEN entry (setup, fund, approve, distribute, claim_payout, refund)",
+    async () => {
+      const POT_AMOUNT = TRANSFER_AMOUNT
+      // Roster: the user plus a passive second member; threshold 1 so one signature pays out.
+      const members = [user.getAddress(), recipient]
+      const paddedMembers = [...members]
+      while (paddedMembers.length < 10) paddedMembers.push(AztecAddress.ZERO)
+      const amounts = [POT_AMOUNT, ...Array.from({ length: 9 }, () => 0n)]
+
+      const makeEscrow = async () => {
+        const keys = await derivePaylinkKeys({
+          secretKey: Fr.random(),
+          taggingSecret: Fr.random(),
+        })
+        const instance = await getContractInstanceFromInstantiationParams(splitArtifact, {
+          salt: new Fr(0n),
+          publicKeys: keys.publicKeys,
+        })
+        await registerPaylinkContractWithKeys({
+          wallet,
+          instance,
+          artifact: splitArtifact,
+          keyMaterial: keys,
+        })
+        await wallet.registerSender(instance.address)
+        return {
+          instance,
+          escrow: Contract.at(instance.address, splitArtifact, wallet),
+          witness: await classWitnessFor(instance),
+        }
+      }
+
+      // A split call authorized BY the member: msg_sender is the FPC, so the escrow consumes
+      // the member's authwit over the fresh-nonce'd call intent (caller = the FPC).
+      const sponsorSplitCall = async (
+        target: Awaited<ReturnType<typeof makeEscrow>>,
+        interaction: ReturnType<Contract["methods"][string]>,
+        opts?: { callAuthwit?: boolean; pullAmount?: bigint },
+      ) => {
+        const intentHashes: Fr[] = []
+        if (opts?.callAuthwit !== false) {
+          intentHashes.push(
+            await computeAuthWitMessageHash(
+              { caller: fpc.fpcAddress, action: interaction },
+              { chainId: user.getChainId(), version: user.getVersion() },
+            ),
+          )
+        }
+        if (opts?.pullAmount !== undefined) {
+          const pull = token.methods.transfer(
+            user.getAddress(),
+            target.instance.address,
+            opts.pullAmount,
+            emptyTransferMeta(),
+            0,
+          )
+          intentHashes.push(
+            await computeAuthWitMessageHash(
+              { caller: target.instance.address, action: pull },
+              { chainId: user.getChainId(), version: user.getVersion() },
+            ),
+          )
+        }
+        // setup takes no authwit; give authorize_intents a unique dummy intent so the
+        // intents-hash slot's init nullifier never collides across txs.
+        if (intentHashes.length === 0) intentHashes.push(Fr.random())
+        const combinedWitness = await userAuthProvider.createAuthWit(
+          await computeIntentsOnlySignatureHash(intentHashes),
+        )
+        const authCall = (
+          await accountContract.methods.authorize_intents(padIntentHashes(intentHashes)).request()
+        ).calls[0]!
+        const payload = await buildClaimSponsorPayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
+          user: user.getAddress(),
+          innerCalls: [authCall, (await interaction.request()).calls[0]!],
+          classWitnesses: [accountWitness, target.witness],
+          intentHashes,
+          combinedAuthWitness: combinedWitness,
+        })
+        await wallet.sendTx(payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [user.getAddress(), target.instance.address],
+          fee: claimFpcSponsoredFee(),
+        })
+      }
+
+      // ── Link A: the full pay-out path ──
+      const untilA = BigInt((await getChainTimestamp(wallet.node)) + 86400)
+      const linkA = await makeEscrow()
+      await sponsorSplitCall(
+        linkA,
+        linkA.escrow.methods.setup(paddedMembers, 2, 1, untilA, token.address),
+        { callAuthwit: false },
+      )
+      await sponsorSplitCall(
+        linkA,
+        linkA.escrow.methods.fund(paddedMembers, user.getAddress(), POT_AMOUNT, Fr.random()),
+        { pullAmount: POT_AMOUNT },
+      )
+      await sponsorSplitCall(
+        linkA,
+        linkA.escrow.methods.approve(paddedMembers, user.getAddress(), amounts, Fr.random()),
+      )
+      await sponsorSplitCall(
+        linkA,
+        linkA.escrow.methods.distribute(paddedMembers, user.getAddress(), amounts, Fr.random()),
+      )
+      const balanceBefore = (
+        await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
+      ).result
+      await sponsorSplitCall(
+        linkA,
+        linkA.escrow.methods.claim_payout(paddedMembers, user.getAddress(), Fr.random()),
+      )
+      const balanceAfter = (
+        await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
+      ).result
+      expect(BigInt(balanceAfter) - BigInt(balanceBefore)).toBe(POT_AMOUNT)
+
+      // ── Link B: the post-expiry reclaim path. The short expiry has elapsed by the time the
+      // refund proves (each sponsored tx above takes seconds of wall clock). ──
+      const untilB = BigInt((await getChainTimestamp(wallet.node)) + 2)
+      const linkB = await makeEscrow()
+      await sponsorSplitCall(
+        linkB,
+        linkB.escrow.methods.setup(paddedMembers, 2, 1, untilB, token.address),
+        { callAuthwit: false },
+      )
+      await sponsorSplitCall(
+        linkB,
+        linkB.escrow.methods.fund(paddedMembers, user.getAddress(), POT_AMOUNT, Fr.random()),
+        { pullAmount: POT_AMOUNT },
+      )
+      const refundBalanceBefore = (
+        await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
+      ).result
+      await sponsorSplitCall(
+        linkB,
+        linkB.escrow.methods.refund(paddedMembers, user.getAddress(), Fr.random()),
+      )
+      const refundBalanceAfter = (
+        await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
+      ).result
+      expect(BigInt(refundBalanceAfter) - BigInt(refundBalanceBefore)).toBe(POT_AMOUNT)
     },
     TIMEOUT,
   )
