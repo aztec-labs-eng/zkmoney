@@ -3,15 +3,16 @@
  *
  * Adopts shared L1 (token / registry / factories) from the live sandbox.json, deploys a fresh
  * per-generation stack (portal, pool, l2Token, broadcaster), pushes the retiring current into
- * history, and snapshots A as sandbox.historic.json for a second relayer that still finalizes
- * burns on portal A. Does NOT restart mock-oxide-tee (its keys stay registered on token A).
+ * history, snapshots A as sandbox.historic.json, registers the live mock enclave on B, redeploys
+ * ClaimFPC, then replaces the running relayer with two detached ones (historic: finalizes burns on
+ * A; current: sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on token A).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the live current tuple.
  *
- * Usage: pnpm oxide:sandbox:roll-portal
+ * Usage: pnpm oxide:sandbox:roll-portal [--no-relayers]
  */
-import { execFileSync } from "child_process"
-import { existsSync, readFileSync } from "fs"
+import { execFileSync, spawn } from "child_process"
+import { existsSync, mkdirSync, openSync, readFileSync } from "fs"
 import { resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
@@ -35,6 +36,27 @@ import { registerSandboxEnclaveFromManifest } from "./registerSandboxEnclave.js"
 
 const DEFAULT_HISTORIC_PATH = "address-registry/sandbox.historic.json"
 
+/** KEY=value lines of a dotenv file (the backend's .env holds ADMIN_SECRET_KEY for run:deploy). */
+function dotenvLines(path: string): Record<string, string> {
+  if (!existsSync(path)) return {}
+  return Object.fromEntries(
+    readFileSync(path, "utf8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#") && l.includes("="))
+      .map((l) => {
+        const i = l.indexOf("=")
+        return [
+          l.slice(0, i).trim(),
+          l
+            .slice(i + 1)
+            .trim()
+            .replace(/^["']|["']$/g, ""),
+        ]
+      }),
+  )
+}
+
 function env(name: string, fallback = ""): string {
   return process.env[name] || fallback
 }
@@ -46,6 +68,7 @@ async function main(): Promise<void> {
       historicPath: { type: "string", default: DEFAULT_HISTORIC_PATH },
       registryPath: { type: "string", default: DEFAULT_REGISTRY_PATH },
       version: { type: "string", default: env("OXIDE_SANDBOX_VERSION", DEFAULT_VERSION) },
+      relayers: { type: "boolean", default: true },
       help: { type: "boolean", short: "h", default: false },
     },
   })
@@ -172,38 +195,74 @@ Wait until Home shows the notes, then run this.`)
     )
   }
 
-  // The live ClaimFPC's immutable policy pins generation A's token/broadcaster; deploy a fresh
-  // FPC bound to B (config drift retires A's record and moves the address via the config-derived
-  // sandbox salt). Non-fatal: the wallet's sponsored rails on B stay down until this succeeds.
-  // Nothing refuels the retired FPC on sandbox — it runs migration burns on its original float.
+  // The live ClaimFPC's immutable policy pins generation A's token/broadcaster. Re-walking the
+  // declarative deploy rebinds assertedToken + ClaimFPC to the rolled current (config drift moves
+  // the address; everything else no-ops). Non-fatal: sponsored rails on B stay down until it
+  // succeeds. Nothing refuels the retired FPC on sandbox — it runs migration burns on its float.
   try {
-    execFileSync("pnpm", ["sandbox:deploy-claim-fpc"], {
+    const backendDir = resolve(fileURLToPath(import.meta.url), "../..")
+    execFileSync("pnpm", ["run:deploy", "-n", "sandbox", "--version", CONTRACT_SERVICE_VERSION], {
       stdio: "inherit",
-      cwd: resolve(fileURLToPath(import.meta.url), "../.."),
+      cwd: backendDir,
+      env: {
+        ...dotenvLines(resolve(backendDir, ".env")),
+        GOOGLE_CLIENT_ID_SANDBOX: "local-sandbox-google-client-id",
+        ...process.env,
+      },
     })
-    console.log("ClaimFPC redeployed for portal B (pin printed above; hand it to oxide for the funder).")
+    console.log(
+      "ClaimFPC redeployed for portal B (pin printed above; hand it to oxide for the funder).",
+    )
   } catch {
     console.warn(
       "ClaimFPC redeploy failed — sponsored calls on portal B will be rejected. Retry with: " +
-        "cd packages/backend && pnpm sandbox:deploy-claim-fpc",
+        `cd packages/backend && pnpm run:deploy -n sandbox --version ${CONTRACT_SERVICE_VERSION}`,
     )
   }
 
   const portOffset = Number(env("PORT_OFFSET", "0"))
   const registryUrl = `${env("OXIDE_SANDBOX_HOST_URL", "http://localhost")}:${8082 + portOffset}`
+  if (values.relayers) {
+    restartRelayers(registryUrl)
+  } else {
+    console.log(`
+Relayers not restarted (--no-relayers). Start them by hand:
+  OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.historic.json OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh
+  OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.json OXIDE_RELAYER_MODES=deposits,withdrawals ./oxide-relayer/run.sh`)
+  }
   console.log(`
-Next:
-  1. Start a historic relayer (finalizes burns on portal A):
-       OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.historic.json \\
-       OXIDE_RELAYER_MODES=deposits,withdrawals \\
-       ./oxide-relayer/run.sh
-  2. Restart the current relayer (sweeps SIPAs into portal B):
-       OXIDE_ENV_REGISTRY_URL=${registryUrl}/oxide/sandbox.json \\
-       OXIDE_RELAYER_MODES=deposits,withdrawals \\
-       ./oxide-relayer/run.sh
-  3. Reload the web wallet (fresh tab — a live tab caches the pre-roll FPC record). Detection is boot-only.
-
+Reload the web wallet in a fresh tab (a live tab caches the pre-roll FPC record; detection is boot-only).
 Do not restart mock-oxide-tee. Do not re-run oxide:sandbox:deploy.`)
+}
+
+/** Kill the pre-roll relayer and start two detached: historic (finalizes burns on A) + current (sweeps into B). */
+function restartRelayers(registryUrl: string): void {
+  const relayerDir = resolve(fileURLToPath(import.meta.url), "../../oxide-relayer")
+  const logDir = env("SANDBOX_LOG_DIR", "/tmp/webwallet-sandbox-logs")
+  mkdirSync(logDir, { recursive: true })
+  try {
+    execFileSync("pkill", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], { stdio: "ignore" })
+  } catch {
+    // nothing running
+  }
+  for (const [name, manifest] of [
+    ["historic", "sandbox.historic.json"],
+    ["current", "sandbox.json"],
+  ]) {
+    const log = openSync(resolve(logDir, `oxide-relayer.${name}.log`), "a")
+    const child = spawn("./run.sh", [], {
+      cwd: relayerDir,
+      detached: true,
+      stdio: ["ignore", log, log],
+      env: {
+        ...process.env,
+        OXIDE_ENV_REGISTRY_URL: `${registryUrl}/oxide/${manifest}`,
+        OXIDE_RELAYER_MODES: "deposits,withdrawals",
+      },
+    })
+    child.unref()
+    console.log(`Started ${name} relayer (pid ${child.pid}, log ${logDir}/oxide-relayer.${name}.log)`)
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

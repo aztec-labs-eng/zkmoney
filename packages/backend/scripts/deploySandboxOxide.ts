@@ -1135,6 +1135,8 @@ deployment and only writes config from those supplied addresses.`)
         OXIDE_RESOLVER_PRIVATE_KEY: env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY),
         OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS: sponsoredFpcAddress,
         OXIDE_RESOLVER_DEPOSIT_TOKENS: outputs.token,
+        // The gateway's rate limit is a shared store or nothing; `all` mode refuses to boot without one.
+        OXIDE_RESOLVER_REDIS_URL: env("OXIDE_RESOLVER_REDIS_URL", "redis://localhost:6379"),
       }),
     )
     atomicWrite(

@@ -1,21 +1,18 @@
 /**
  * Drive `IntraRollupMigrationService.migrate` from the web wallet: burn notes on a historic
  * l2Token to a self-resolved deployment-B SIPA, wait for the relayers, claim on the live token.
- * Never signs L1 — sandbox injects only the L1→L2 wait.
+ * Never signs L1.
  */
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Fr } from "@aztec/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveStealthKey } from "@obsidion/front-core"
 import {
   fetchSipaResolverRecords,
   IntraRollupMigrationService,
-  Network,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
   SipaSelfResolver,
   TokenService,
-  waitForSandboxL1ToL2Message,
   type ContractService,
   type IntraRollupMigrationResult,
   type ObsidionAccount,
@@ -98,12 +95,6 @@ export async function runIntraRollupMigration(params: {
       ),
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
-    waitForL1ToL2Message:
-      config.network === Network.SANDBOX
-        ? (messageHash: Fr, timeoutSeconds: number) =>
-            waitForSandboxL1ToL2Message(params.wallet, params.account, messageHash, {
-              timeoutSeconds,
-            })
-        : undefined,
+    // Default readiness wait: the chain advances on its own (the sandbox runs a block ticker).
   })
 }

@@ -114,6 +114,11 @@ fi
 
 # ── 3. Vendored oxide packages + generated noir-contracts.js ────────────────
 say "building vendored @oxide/* (idempotent)"
+# The deploy scripts read their version pins from @obsidion/core's BUILT output; a stale dist
+# silently deploys under the previous keys.
+mkdir -p "$LOG_DIR"
+(cd "$REPO_ROOT/packages/core" && pnpm build) > "$LOG_DIR/core-build.log" 2>&1 || {
+  echo "@obsidion/core build failed (see $LOG_DIR/core-build.log)"; exit 1; }
 (cd "$REPO_ROOT" && node scripts/build-oxide-tee.mjs) > "$LOG_DIR/oxide-vendor.log" 2>&1
 
 # Stamped by vendor SHA: deploySandboxOxide deploys OxideToken/SIPABroadcaster THROUGH this

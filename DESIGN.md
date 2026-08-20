@@ -3046,7 +3046,7 @@ returning the recipient's counterfactual SIPA deposit address (zero-address resu
 funding the zero address is unrecoverable; resolved addresses are single-use and resolved fresh per
 deposit, never cached). The Registry's CREATE2 predictor `predictSIPA` is exported alongside it for
 offline-derivation parity checks. The claim path that consumes discovered notes is the Track 2
-deposit replacement (§2.4).
+deposit replacement (§2.4). When `tuple` is a retired deployment, `resolverFallbackTuple` (the live one) supplies the resolver record if none matches — a same-rollup roll re-points the shared sandbox resolver at the new pool, and only the sender identity is needed to discover the retired Publisher's notes.
 
 The recipient-side offline stealth crypto lives in front-core (`core/services/deposits/sipa/`, pure
 compute — no contract call, no RPC): pure-JS mirrors of oxide's resolver-lib on `@noble/curves` (the
@@ -3238,7 +3238,7 @@ Six invariants inside these scripts are load-bearing enough to state. **One cont
 read not hardcoded.** `deployed-contracts.json` is keyed by version, address-registry serves
 `CONTRACT_SERVICE_VERSION` from `/addresses/latest.json`, and every `ContractService` stamps that
 same constant as its local version — so a sandbox deployed into any other slot is invisible to the
-wallet, which reports no addresses rather than failing loudly. `sandbox-up.sh`'s `DEPLOY_VERSION`,
+wallet, which reports no addresses rather than failing loudly. `sandbox-up.sh` builds `@obsidion/core` before any deploy — the deploy scripts read their version pins (`OXIDE_SANDBOX_VERSION_KEY`, `CONTRACT_SERVICE_VERSION`) from its `dist/`, and a stale build silently deploys under the previous keys; `oxide-relayer/run.sh` derives its `OXIDE_VERSION` default from the same pin, and `deploySandboxOxide.ts` writes `OXIDE_RESOLVER_REDIS_URL` (default `redis://localhost:6379`) because the vendored resolver refuses `all` mode without a shared rate-limit store. `sandbox-up.sh`'s `DEPLOY_VERSION`,
 the launcher's `CONTRACT_VERSION`/`OBSIDION_VERSION`, and `dev-up.sh`'s backend-readiness poll
 therefore all default to that constant (read out of `@obsidion/core/constants`), and the sponsorFPC
 funding step is passed the same value. **One aztec version, read not hardcoded.** The node it
@@ -3549,7 +3549,7 @@ never opens and every route sits on the boot splash; only `vite preview` (the e2
 serves straight from node_modules. `wasm-content-type` is the dev-server twin (vite doesn't set
 `application/wasm` for node_modules/@fs paths). In-browser WASM proving is real and
 Playwright-covered (`e2e/`): ~26s wall-clock for claim + sync + prove + mine on a 16-thread desktop
-(U3).
+(U3). `e2e/migrationDetection.spec.ts` drives a REAL same-rollup roll: fund on deployment A (balance, an unclaimed SIPA, a withdrawal still in flight), run `oxide:sandbox:roll-portal`, own a historic + a current relayer for the run, then Migrate from the modal and assert the home balance equals the migration SIPA's `Sweep` amount, the withdrawal lands on L1 and reads Complete, and the unclaimed SIPA keeps re-detecting. It consumes the sandbox (fresh `sandbox:up` per run) and sets `actionTimeout` so a missing control fails instead of hanging.
 
 ### 3.9 Desktop launcher (`packages/web-wallet-desktop`)
 

@@ -80,6 +80,7 @@ export async function probeAccountResiduals(
           publicClient,
           tuple,
           network: config.network,
+          resolverFallbackTuple: current,
         })
         const contract = SIPABroadcasterContract.at(
           broadcaster,
