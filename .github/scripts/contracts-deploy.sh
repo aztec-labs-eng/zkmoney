@@ -80,6 +80,20 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
+# Mainnet's account factory is ours — oxide's manifest publishes zero there — so it comes from SSM
+# rather than the tuple. Read outside fetch-deploy-params.sh deliberately: that masks every value it
+# publishes, and this is a public contract address that ClaimFPC binds IMMUTABLY, so the operator has
+# to be able to read it back off the log. Required, and read before --preflight returns, so a missing
+# pin fails the gate instead of stranding a half-deployed tier.
+if [ "${NETWORK}" = mainnet ]; then
+  FACTORY_PARAM="${SSM_PREFIX}/account-service/OXIDE_ACCOUNT_FACTORY"
+  OXIDE_ACCOUNT_FACTORY="$(aws ssm get-parameter --region "${AWS_REGION}" --name "${FACTORY_PARAM}" \
+    --with-decryption --query Parameter.Value --output text)" ||
+    { echo "mainnet needs ${FACTORY_PARAM} — run 'Deploy account factory (mainnet)' first" >&2; exit 1; }
+  export OXIDE_ACCOUNT_FACTORY
+  echo "mainnet account factory (ClaimFPC binds this immutably): ${OXIDE_ACCOUNT_FACTORY}"
+fi
+
 # Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
 [ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
 

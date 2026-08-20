@@ -30,6 +30,7 @@
     "src/adminAccount.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
+    "scripts/deployAccountFactory.ts",
     "scripts/recompile-paylinks.ts"
   ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]
