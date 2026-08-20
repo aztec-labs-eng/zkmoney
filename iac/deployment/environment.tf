@@ -70,8 +70,8 @@ module "backend_tier" {
   # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
   # off on prod until a mainnet profile is authored and a config-service store serves it — which is
   # also why config-service itself is staging-only for now.
-  enable_oidc_jwk_cron  = var.environment == "prod" ? false : true
-  enable_zkmoney_api    = true
+  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  enable_zkmoney_api   = true
   # The store stands up on every tier, including prod: creating the bucket and its distribution is
   # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
   enable_config_service = true
