@@ -5,7 +5,9 @@ title: Paylink Contracts
 
 The on-chain half of a paylink: a freshly-deployed **escrow contract on Aztec L2** that holds funds
 in a single private note until a recipient proves they satisfy the link's claim condition. This doc
-covers both flavour contracts and the shared library they are built on.
+covers the direct and email flavour contracts and the shared library they are built on. The split
+flavour (`PaylinkSplit`) generalizes the escrow to a shared pot and is documented separately in
+[split-links.md](split-links.md).
 
 For the end-to-end product view (link format, client-side storage, refund UX) see
 [paylinks.md](paylinks.md). For how the email flavour's zkJWT proof is generated, cached, and

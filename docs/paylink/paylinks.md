@@ -19,13 +19,16 @@ contract on L2.
 
 ## 1. Flavours
 
-There are **two**. Both share the same shape and lifecycle; they differ only in how the recipient
-proves they are allowed to claim.
+There are **three**. Direct and email share the same single-note escrow shape and lifecycle,
+differing only in how the recipient proves they are allowed to claim. Split generalizes the escrow
+to a shared pot with a fixed member roster and threshold-signed payouts — it has its own deep dive
+in [split-links.md](split-links.md).
 
-| Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
-| --------------- | --------------- | -------------- | ---------------------------------- | ----------------------- |
-| `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
-| `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
+| Flavour         | Contract        | Identity bound   | Claim proof                          | Registry                |
+| --------------- | --------------- | ---------------- | ------------------------------------ | ----------------------- |
+| `paylinkDirect` | `PaylinkDirect` | none (bearer)    | none — anyone with the link claims   | no                      |
+| `paylinkEmail`  | `PaylinkEmail`  | email address    | zkJWT (Google / Apple sign-in)       | yes — `OidcKeyRegistry` |
+| `paylinkSplit`  | `PaylinkSplit`  | member roster    | threshold of member signatures       | no                      |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,
@@ -95,7 +98,7 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The URL fragment contains the reconstruction payload; there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?}`,
+  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey, email?, members?}`,
   base64url-encoded (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a
   bearer secret, so an encryption layer added no protection. `taggingPublicKey` is written
   unconditionally and carries just the master tagging public key, since the other master public
@@ -104,7 +107,7 @@ The URL fragment contains the reconstruction payload; there is no backend.
   read that email. The on-chain commitment, not this display value, enforces who can claim.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
-- **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
+- **Fail-closed decode** — a hard ≤1024-byte cap (sized for a 10-member split roster) is enforced before CBOR decode; malformed,
   oversized, or out-of-range input throws a single opaque error.
 
 ```

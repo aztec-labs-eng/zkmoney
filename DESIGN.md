@@ -497,10 +497,9 @@ the note's secret.
 **Sensitivity:** the device cache holds the Grumpkin private key and the cert chain proof; both are
 loaded from secure storage per-session.
 
-### 2.3 Paylink — two flavors
+### 2.3 Paylink — three flavors
 
-A paylink lets a sender escrow tokens against an off-chain identity claim. Both flavors share a
-pipeline:
+A paylink lets a sender escrow tokens against an off-chain identity claim. There are three flavors: `paylinkDirect` (bearer), `paylinkEmail` (zkJWT-gated), and `paylinkSplit` (a shared pot with a fixed member roster — see the end of this section; deep dive in `docs/paylink/split-links.md`). The direct and email flavors share a pipeline:
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
 2. Registers a small counterfactual, initializerless per-paylink escrow via `PaylinkService`, then
@@ -514,7 +513,7 @@ pipeline:
    macro. `amount`, `token` and the funder are transitively bound by the funding pull's authwit.
 3. Generates a self-contained sharable URL: `https://paylink.zk.money/claim#<base64url-cbor>` (host
    overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload —
-   `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, taggingPublicKey}` — rides
+   `{secret, initHash, txHash, paylinkType, amount, commitment?, email?, members?, taggingPublicKey}` — rides
    inline in the URL fragment as plaintext CBOR
    (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The email flavor additionally
    carries the plaintext recipient email (`email?`, ≤ `EMAIL_LEN` bytes) as a claimer-side display
@@ -544,6 +543,8 @@ pipeline:
 5. Recipient calls `claim(...flavor_proof...)`. The contract verifies the flavor proof commits to
    the recipient's identity, nullifies the paylink note (marking it "claimed"), and transfers tokens
    to the recipient.
+
+**Split flavor (`paylinkSplit`):** the same counterfactual, initializerless, key-derived escrow, but the note lifecycle generalizes from one bearer note to a shared pot. `setup` binds an immutable config note — a Poseidon2 commitment over a fixed `[AztecAddress; 10]` member roster (the addresses themselves ride the link's `members` field and every call's calldata, since on-chain only the hash exists), a signature `threshold`, an `expires_at`, and the token — and initializes a `SinglePrivateMutable` pot note at total 0. Any member then `fund`s any amount any number of times: each contribution replaces the pot note (`total + amount`; the pot-note nullifier is the fund/refund/distribute serialization point — concurrent contributions race it and the loser retries), inserts a per-contribution `ContributionNote{member_index, amount}` for refund accounting, and pulls the tokens with the same deposit-shaped authwit as the other flavors. Payout is one-shot and threshold-gated: members `approve` a proposal (Poseidon2 over the 10-wide absolute payout amounts; the approval nullifier is per `(member, proposal)`, so re-signing after the pot moves is allowed but double-counting one proposal is not), and `distribute` pops `threshold` matching approval notes from distinct members, terminally consumes the pot note, asserts the amounts sum EXACTLY to the pot total (a contribution landing after signatures reverts the payout and forces a re-sign against the new total), and — because 10 token transfers cannot fit one private call (`MAX_PRIVATE_CALL_STACK_LENGTH_PER_CALL = 8`) — mints a `PayoutNote{member_index, amount}` per member instead of transferring, plus a deterministic settle nullifier for off-chain status. Each member pulls their share via `claim_payout` (a claim-shaped escrow spend, no expiry gate). Refunds are timestamp-disjoint from payout: only after `expires_at` (distribute only before), a member pops up to a batch of their own contribution notes, decrements the pot note, and takes back exactly what they put in — the popped pot note is what makes payout-then-refund and refund-then-payout mutually exclusive. All notes deliver `onchain_constrained().with_sender(self.address)` like the other flavors, so any link holder syncs the full pot/approval/payout state; utility views (`sync_config`, `pot_total`, `view_{contributions,approvals,payouts}`) feed the UI. All six split entrypoints are ClaimFPC-sponsored because sponsorship is open: the shipped policy's single OPEN entry matches any private, non-FPC call an eligible user batches under the flat batch caps, so shipping the flavor required no FPC change at all — no per-flavor policy entries or budgets, no redeploy. The web UI rides the sponsored legs (`createSponsoredSplitLink` and friends, NO_FROM batches where the member authorizes the `#[authorize_once]` escrow call via an FPC-caller authwit, plus the escrow-caller pull authwit for `fund`); the self-paid methods remain for integration tests and non-sponsored callers. Contracts: `packages/contracts/contracts/paylink/paylink_split/` + `libs/split_link_note/`; SDK: the `createSplitLink`/`fundSplitLink`/`approveSplit`/`distributeSplit`/`claimSplitPayout`/`refundSplitLink`/`getSplitLinkStatus` methods on `PaylinkService`; web UI behind `VITE_ENABLE_SPLIT_LINKS` (`splitLinksEnabled` in the web-wallet config).
 
 **Universal-link interception:** paylink hosts are `paylink.zk.money` (Ethereum + Aztec mainnet) and
 `paylink.test.zk.money` (Sepolia + Aztec testnet), split into two paths — `/claim#<payload>` for
