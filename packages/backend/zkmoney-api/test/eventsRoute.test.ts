@@ -11,7 +11,8 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-app.use(express.json({ limit: "16kb" }))
+// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
 let server: Server
@@ -56,6 +57,22 @@ describe("POST /events", () => {
     const res = await post({})
     expect(res.status).toBe(400)
     expect(query).not.toHaveBeenCalled()
+  })
+
+  it("accepts the text/plain body the landing ping arrives as", async () => {
+    const res = await fetch(`${baseUrl}/events`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({
+        event: "paylink_landing_view",
+        platform: "paylink-web",
+        props: { path: "/claim" },
+      }),
+    })
+    expect(res.status).toBe(204)
+    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[1]).toBeNull() // no session id, by design
   })
 
   it("maps an insert failure to a generic 500 without leaking detail", async () => {

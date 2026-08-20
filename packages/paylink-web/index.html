@@ -29,6 +29,37 @@
     <script>
       // TODO: point at the wallet's real domain once DNS lands.
       var WALLET = "https://wallet.zk.money"
+      // Per-host: only the prod domain reports to prod — test, previews, and localhost all land
+      // in staging, so prod data never takes their noise and they never pollute prod.
+      var ANALYTICS =
+        location.hostname === "paylink.zk.money"
+          ? "https://zkmoney.zk.money"
+          : "https://zkmoney.staging.zk.money"
+      // Identifier-free landing beacon: path + a static page version only. No fragment, no id,
+      // no cookie — credentials are explicitly omitted (sendBeacon can't promise that: its spec
+      // pins credentials mode to include). text/plain keeps the request CORS-simple, so no
+      // preflight races the redirect below, and keepalive survives it; the server parses
+      // text/plain bodies as JSON for exactly this.
+      if (location.pathname === "/claim" || location.pathname === "/request") {
+        try {
+          fetch(ANALYTICS + "/events", {
+            method: "POST",
+            keepalive: true,
+            credentials: "omit",
+            headers: { "content-type": "text/plain" },
+            body: JSON.stringify({
+              event: "paylink_landing_view",
+              platform: "paylink-web",
+              // Bare page revision: platform already names the page, and the API's forwarded
+              // app_version grammar accepts SHA/semver shapes only.
+              app_version: "1",
+              props: { path: location.pathname },
+            }),
+          }).catch(function () {})
+        } catch (e) {
+          // The beacon must never delay or break the redirect.
+        }
+      }
       if (location.hash) {
         if (location.pathname === "/request") location.replace(WALLET + "/request" + location.hash)
         else if (location.pathname === "/claim") location.replace(WALLET + "/link" + location.hash)

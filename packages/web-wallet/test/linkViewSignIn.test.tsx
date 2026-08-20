@@ -60,6 +60,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => null),
+  emitLinkOpened: vi.fn(),
   refundSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({

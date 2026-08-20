@@ -248,7 +248,8 @@ export async function paylinkPh(input: {
 }
 
 export interface PaylinkEvent {
-  stage: "created" | "claimed" | "refunded"
+  // `link_opened` is the funnel top: any /link mount by a link holder, claimed or not.
+  stage: "created" | "link_opened" | "claimed" | "refunded"
   flavor: PaylinkFlavor
   amount_bucket: string
   paylink_ph: string

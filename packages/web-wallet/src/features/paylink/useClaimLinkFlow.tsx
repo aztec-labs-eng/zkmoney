@@ -10,6 +10,7 @@ import { obtainEmailClaimProof } from "./emailClaim"
 import {
   claimSponsoredLink,
   decodeLink,
+  emitLinkOpened,
   viewLink,
   type SponsoredPaylinkDeps,
   type ViewLinkDeps,
@@ -80,9 +81,19 @@ async function runClaim(
 }
 
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, rollupAddress } = useAztecContext()
   const { contractService } = useContractServiceContext()
   const claimDeps = usePaylinkDeps()
+
+  // Claim-funnel top for the Home handoff surface — /link redirects signed-in visitors here
+  // without emitting. Once per fragment, as soon as the network identity (part of the join key)
+  // is known; waits on nothing else.
+  const openedFragment = useRef<string>(undefined)
+  useEffect(() => {
+    if (!fragment || !rollupAddress || openedFragment.current === fragment) return
+    openedFragment.current = fragment
+    emitLinkOpened(rollupAddress, fragment)
+  }, [fragment, rollupAddress])
 
   const [link, setLink] = useState<PaymentLink | null>(null)
   const [phase, setPhase] = useState<"view" | "claiming" | "done">("view")

@@ -584,6 +584,32 @@ export function decodeLink(fragment: string): PaymentLink {
 }
 
 /**
+ * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
+ * prompt for a handed-off signed-in visitor. Everything needed rides the fragment (tagging key,
+ * flavor, amount), so this needs no PXE and no account — only the active network's rollup
+ * address. Consent-gated inside firePaylinkEvent; never throws.
+ */
+export function emitLinkOpened(rollupAddress: string, fragment: string): void {
+  try {
+    const params = decodePaylinkInline(fragment)
+    const flavor: LinkFlavor =
+      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+    void paylinkPh({ rollupAddress, taggingPublicKey: params.taggingPublicKey })
+      .then((ph) =>
+        firePaylinkEvent({
+          stage: "link_opened",
+          flavor,
+          amount_bucket: amountBucket(params.amount, tokenDecimalsForNetwork(getConfig().network)),
+          paylink_ph: ph,
+        }),
+      )
+      .catch(() => {})
+  } catch {
+    // Malformed fragment: the screen shows its own error card; nothing to report.
+  }
+}
+
+/**
  * `PaylinkService` requires an Account/TokenService in its constructor, but
  * `isPaylinkClaimed` only uses wallet.node + contractService. Placeholder keeps
  * the status path runnable before passkey unlock.

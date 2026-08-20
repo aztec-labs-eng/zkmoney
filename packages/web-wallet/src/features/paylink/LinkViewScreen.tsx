@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   isPaylinkAlreadySpentRevert,
@@ -30,6 +30,7 @@ import {
   claimSponsoredLink,
   creatorRowFor,
   decodeLink,
+  emitLinkOpened,
   refundSponsoredLink,
   viewLink,
   type ViewLinkDeps,
@@ -56,7 +57,7 @@ const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
 export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, rollupAddress } = useAztecContext()
   const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
@@ -117,6 +118,16 @@ export function LinkViewScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff, fragment])
+
+  // Claim-funnel top: once per mounted link, as soon as the network identity (part of the join
+  // key) is known. Waits on nothing else — no PXE, no account. A handoff mount stays silent —
+  // useClaimLinkFlow emits for the Home claim surface instead.
+  const openedFragment = useRef<string>(undefined)
+  useEffect(() => {
+    if (handoff || !fragment || !rollupAddress || openedFragment.current === fragment) return
+    openedFragment.current = fragment
+    emitLinkOpened(rollupAddress, fragment)
+  }, [handoff, fragment, rollupAddress])
 
   // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
   // unrefunded, not migrated or from a failed create, refund material intact, outside the
