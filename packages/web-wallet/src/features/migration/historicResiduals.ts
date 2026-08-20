@@ -20,8 +20,14 @@ import {
   type RefundableSipaSource,
   type PaylinkTransaction,
   type Transaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
+
+/** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */
+export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): number {
+  return records.filter((r) => r.phase !== "done" && r.phase !== "failed").length
+}
 
 export interface HistoricResidualSummary {
   tuple: OxideEnvTuple

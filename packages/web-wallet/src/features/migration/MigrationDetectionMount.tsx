@@ -29,6 +29,7 @@ export function MigrationDetectionMount() {
   const { contractService } = useContractServiceContext()
   const [residuals, setResiduals] = useState<HistoricResidualSummary[]>([])
   const [current, setCurrent] = useState<OxideEnvTuple | null>(null)
+  const [pendingWithdrawals, setPendingWithdrawals] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [migrating, setMigrating] = useState(false)
   const [phase, setPhase] = useState("")
@@ -42,6 +43,7 @@ export function MigrationDetectionMount() {
     }
     setCurrent(found.current)
     setResiduals(found.residuals)
+    setPendingWithdrawals(found.pendingWithdrawals)
   }, [obsidionWallet, obsidionAccount])
 
   useEffect(() => {
@@ -52,6 +54,7 @@ export function MigrationDetectionMount() {
       if (cancelled || !found) return
       setCurrent(found.current)
       setResiduals(found.residuals)
+      setPendingWithdrawals(found.pendingWithdrawals)
     })().catch((error) => console.warn("[migration] boot probe failed:", error))
     return () => {
       cancelled = true
@@ -122,6 +125,11 @@ export function MigrationDetectionMount() {
             {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
           </p>
         ))}
+        {pendingWithdrawals > 0 ? (
+          <p className="ww-text-muted" data-testid="migration-pending-withdrawals">
+            {pendingWithdrawals} withdrawal(s) in progress — unaffected by migration.
+          </p>
+        ) : null}
         {phase ? <p className="ww-text-muted">{phase}</p> : null}
         <button type="button" onClick={() => setDismissed(true)} disabled={migrating}>
           Close

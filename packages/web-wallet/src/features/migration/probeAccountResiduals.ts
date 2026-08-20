@@ -11,6 +11,7 @@ import {
   deriveStealthKey,
   setupSipaDiscovery,
   TransactionStorage,
+  WithdrawalStorage,
 } from "@obsidion/front-core"
 import {
   fetchSipaNotes,
@@ -26,12 +27,21 @@ import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import { probeHistoricResiduals, type HistoricResidualSummary } from "./historicResiduals"
+import {
+  countPendingWithdrawals,
+  probeHistoricResiduals,
+  type HistoricResidualSummary,
+} from "./historicResiduals"
 
 export async function probeAccountResiduals(
   wallet: ObsidionWallet,
   account: ObsidionAccount,
-): Promise<{ current: OxideEnvTuple; residuals: HistoricResidualSummary[] } | null> {
+): Promise<{
+  current: OxideEnvTuple
+  residuals: HistoricResidualSummary[]
+  /** Non-terminal withdrawals, surfaced so the user knows they are untouched. */
+  pendingWithdrawals: number
+} | null> {
   const config = getConfig()
   const { current, historic } = await IntraRollupMigrationService.detectHistoricDeployments(
     config.oxideProfile,
@@ -122,5 +132,11 @@ export async function probeAccountResiduals(
         }),
     },
   })
-  return { current, residuals: found.filter((r) => r.hasResiduals) }
+  const withdrawals = WithdrawalStorage.get(webStorage)
+  await withdrawals.load()
+  return {
+    current,
+    residuals: found.filter((r) => r.hasResiduals),
+    pendingWithdrawals: countPendingWithdrawals(withdrawals.list()),
+  }
 }

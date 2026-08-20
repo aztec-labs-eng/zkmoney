@@ -14,7 +14,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   TokenService: { create: createMock },
 }))
 
-import { probeHistoricResiduals } from "../src/features/migration/historicResiduals"
+import {
+  countPendingWithdrawals,
+  probeHistoricResiduals,
+} from "../src/features/migration/historicResiduals"
 
 const HISTORIC_L2_TOKEN = "0x" + "01".repeat(32)
 const CURRENT_TS = "2026-08-14T10:00:00.000Z"
@@ -123,9 +126,36 @@ describe("probeHistoricResiduals", () => {
     )
   })
 
+  it("probes every retired deployment when two rolls separate the funds from current (A → B → C)", async () => {
+    const tokenA = HISTORIC_L2_TOKEN
+    const tokenB = "0x" + "03".repeat(32)
+    createMock.mockImplementation(async (_w: unknown, _a: unknown, addr: { toString(): string }) => ({
+      getBalance: async () => (addr.toString() === tokenA ? 7n : 0n),
+    }))
+    const summaries = await probeHistoricResiduals(
+      deps({
+        current: tuple({ timestamp: CURRENT_TS, l2Token: "0x" + "04".repeat(32) }),
+        historic: [tuple({ l2Token: tokenB, portal: "0x" + "bb".repeat(20) }), tuple()],
+      }),
+    )
+    expect(summaries.map((s) => [s.tuple.l2Token, s.balance, s.hasResiduals])).toEqual([
+      [tokenB, 0n, false],
+      [tokenA, 7n, true],
+    ])
+  })
+
   it("reports nothing when every probe is clean", async () => {
     createMock.mockResolvedValue({ getBalance: async () => 0n })
     const [summary] = await probeHistoricResiduals(deps())
     expect(summary!.hasResiduals).toBe(false)
+  })
+})
+
+describe("countPendingWithdrawals", () => {
+  it("counts only non-terminal withdrawals", () => {
+    const rec = (phase: string) => ({ phase }) as never
+    const phases = ["submitting", "l2_mined", "awaiting_proven", "finalizing_l1", "done", "failed"]
+    expect(countPendingWithdrawals(phases.map(rec))).toBe(4)
+    expect(countPendingWithdrawals([])).toBe(0)
   })
 })
