@@ -58,33 +58,161 @@ export interface PasskeyCeremony {
 }
 
 /**
- * Chrome tracks WebAuthn requests per tab and rejects a new `create()`/`get()` with
- * "A request is already pending." while an earlier one is still held — and a request can wedge
- * without ever settling (the Linux Google-Password-Manager PIN dialog is a known case), which
- * poisons every later ceremony until the page reloads. Module-scoped because the browser's
- * limit is per tab, not per ceremony instance.
+ * A browser tab holds exactly one WebAuthn request. Chromium (Chrome, Brave, Edge) rejects a second
+ * `create()`/`get()` with "A request is already pending." while an earlier one is still held, and a
+ * held request can outlive the promise that started it — the Linux Google-Password-Manager PIN
+ * dialog and the macOS system passkey sheet both do it — which poisons every later ceremony until
+ * the page reloads.
+ *
+ * `withTabSlot` is the tab's one-request discipline, in three parts:
+ *
+ *   - **Serialize.** Ceremonies queue instead of overlapping, so the app never asks the browser for
+ *     a second request. Cutting in front of a live ceremony would throw away a sheet the user is
+ *     part-way through.
+ *   - **Evict.** A holder that outstays `handoffWaitMs` is wedged rather than slow: abort it, give
+ *     its teardown a grace window, and take the tab.
+ *   - **Retry.** Teardown is asynchronous and can outlast the grace window, so a "still pending"
+ *     rejection is re-issued on a backoff before it reaches the caller.
+ *
+ * The slot lives on `globalThis` because the limit belongs to the tab, not to this module — a second
+ * bundled copy of this file has to queue behind the same holder.
  */
-let inflight: AbortController | undefined
+type TabSlot = {
+  /** Resolves when the ceremony holding the tab releases it. */
+  turn: Promise<void>
+  /** The holder, so a waiter can evict it. */
+  active?: { controller: AbortController }
+}
+
+const TAB_SLOT_KEY = "__zkMoneyWebAuthnTabSlot"
+const globalScope = globalThis as typeof globalThis & { [TAB_SLOT_KEY]?: TabSlot }
+
+function tabSlot(): TabSlot {
+  return (globalScope[TAB_SLOT_KEY] ??= { turn: Promise.resolve() })
+}
+
 const PENDING_REQUEST_RE = /request is already pending/i
 
-/** Abort whatever request preceded this one, run with an abort signal, and retry once if the
- * browser still reports a pending request (teardown of an aborted request is asynchronous). */
-async function withTabSlot<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  inflight?.abort(new DOMException("superseded by a newer passkey request", "AbortError"))
-  const controller = new AbortController()
-  inflight = controller
+/** Shown when the browser will not let go of an earlier request; only a reload clears that. */
+const WEDGED_TAB_MESSAGE =
+  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
+  "reload this page, and try again."
+
+export type CeremonyTiming = {
+  /** How long the tab's holder may run before a waiter treats it as wedged and aborts it. */
+  handoffWaitMs: number
+  /** Grace for an aborted request's asynchronous teardown before the waiter proceeds regardless. */
+  teardownWaitMs: number
+  /** How long to wait for a hidden or unfocused document before issuing anyway. */
+  focusWaitMs: number
+  /** Backoff for re-issuing while the browser still reports a pending request. */
+  pendingRetryDelaysMs: readonly number[]
+}
+
+export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
+  // A real ceremony is a human at a Touch ID sensor or a security key — minutes are plausible, so
+  // eviction is deliberately slow. It only ever fires on a request that is already broken.
+  handoffWaitMs: 90_000,
+  teardownWaitMs: 1_500,
+  focusWaitMs: 10_000,
+  pendingRetryDelaysMs: [200, 500, 1_000, 2_000],
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** Awaits `settled`; past `ms` runs `onDeadline` and hands back after `graceMs` rather than hanging. */
+async function awaitWithDeadline(
+  settled: Promise<void>,
+  ms: number,
+  onDeadline: () => void,
+  graceMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const reached = new Promise<"deadline">((resolve) => {
+    timer = setTimeout(() => resolve("deadline"), ms)
+  })
   try {
+    const winner = await Promise.race([settled.then(() => "settled" as const), reached])
+    if (winner === "settled") return
+    onDeadline()
+    await Promise.race([settled, sleep(graceMs)])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * A request issued against a hidden or unfocused document is one Chromium holds until the tab comes
+ * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
+ * background publish, a poll) waits for the page instead of parking a request nobody can answer.
+ */
+async function awaitDocumentReady(waitMs: number): Promise<void> {
+  if (typeof document === "undefined" || typeof window === "undefined") return
+  const ready = () => document.visibilityState !== "hidden" && document.hasFocus()
+  if (ready()) return
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      if (!ready()) return
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", done)
+      window.removeEventListener("focus", done)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      document.removeEventListener("visibilitychange", done)
+      window.removeEventListener("focus", done)
+      resolve()
+    }, waitMs)
+    document.addEventListener("visibilitychange", done)
+    window.addEventListener("focus", done)
+  })
+}
+
+async function issueWithRetries<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  signal: AbortSignal,
+  delaysMs: readonly number[],
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
     try {
-      return await request(controller.signal)
+      return await request(signal)
     } catch (err) {
       // DOMException is not `instanceof Error` in every realm — match on the message.
       if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
         throw err
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      return await request(controller.signal)
+      if (attempt >= delaysMs.length) throw new Error(WEDGED_TAB_MESSAGE, { cause: err })
+      await sleep(delaysMs[attempt]!)
+      signal.throwIfAborted()
     }
+  }
+}
+
+async function withTabSlot<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  timing: CeremonyTiming,
+): Promise<T> {
+  const slot = tabSlot()
+  const turn = slot.turn
+  let release!: () => void
+  slot.turn = new Promise<void>((resolve) => (release = resolve))
+
+  const controller = new AbortController()
+  try {
+    await awaitWithDeadline(
+      turn,
+      timing.handoffWaitMs,
+      () =>
+        slot.active?.controller.abort(
+          new DOMException("evicted a wedged passkey request", "AbortError"),
+        ),
+      timing.teardownWaitMs,
+    )
+    await awaitDocumentReady(timing.focusWaitMs)
+    slot.active = { controller }
+    return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
   } finally {
-    if (inflight === controller) inflight = undefined
+    if (slot.active?.controller === controller) slot.active = undefined
+    release()
   }
 }
 
@@ -105,34 +233,38 @@ function spkiToRawP256(spki: Uint8Array): Uint8Array {
 }
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
+  constructor(private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING) {}
+
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
-    const credential = (await withTabSlot((signal) =>
-      navigator.credentials.create({
-        signal,
-        publicKey: {
-          rp: { id: request.rpId, name: request.rpName },
-          // Random stable identifier; carries NO secret (the PRF only exists after create).
-          user: {
-            id: crypto.getRandomValues(new Uint8Array(32)),
-            name: request.userName,
-            displayName: request.userName,
+    const credential = (await withTabSlot(
+      (signal) =>
+        navigator.credentials.create({
+          signal,
+          publicKey: {
+            rp: { id: request.rpId, name: request.rpName },
+            // Random stable identifier; carries NO secret (the PRF only exists after create).
+            user: {
+              id: crypto.getRandomValues(new Uint8Array(32)),
+              name: request.userName,
+              displayName: request.userName,
+            },
+            challenge: crypto.getRandomValues(new Uint8Array(32)),
+            pubKeyCredParams: [
+              { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
+              { type: "public-key", alg: -257 },
+            ],
+            authenticatorSelection: {
+              residentKey: "required",
+              requireResidentKey: true,
+              userVerification: "required", // load-bearing: hmac-secret/PRF keys on UV
+            },
+            attestation: "none",
+            extensions: {
+              prf: { eval: { first: request.prfFirstSalt as BufferSource } },
+            } as AuthenticationExtensionsClientInputs,
           },
-          challenge: crypto.getRandomValues(new Uint8Array(32)),
-          pubKeyCredParams: [
-            { type: "public-key", alg: -7 }, // ES256 — the only alg the account contract verifies
-            { type: "public-key", alg: -257 },
-          ],
-          authenticatorSelection: {
-            residentKey: "required",
-            requireResidentKey: true,
-            userVerification: "required", // load-bearing: hmac-secret/PRF keys on UV
-          },
-          attestation: "none",
-          extensions: {
-            prf: { eval: { first: request.prfFirstSalt as BufferSource } },
-          } as AuthenticationExtensionsClientInputs,
-        },
-      }),
+        }),
+      this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey creation returned no credential")
 
@@ -160,22 +292,24 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     if (request.prfFirstSalt) {
       extensionInputs.prf = { eval: { first: request.prfFirstSalt as BufferSource } }
     }
-    const credential = (await withTabSlot((signal) =>
-      navigator.credentials.get({
-        signal,
-        publicKey: {
-          rpId: request.rpId,
-          challenge: request.challenge as BufferSource,
-          userVerification: "required",
-          allowCredentials: request.credentialIds?.map((id) => ({
-            id: base64UrlToBytes(id) as BufferSource,
-            type: "public-key" as const,
-          })),
-          extensions: Object.keys(extensionInputs).length
-            ? (extensionInputs as AuthenticationExtensionsClientInputs)
-            : undefined,
-        },
-      }),
+    const credential = (await withTabSlot(
+      (signal) =>
+        navigator.credentials.get({
+          signal,
+          publicKey: {
+            rpId: request.rpId,
+            challenge: request.challenge as BufferSource,
+            userVerification: "required",
+            allowCredentials: request.credentialIds?.map((id) => ({
+              id: base64UrlToBytes(id) as BufferSource,
+              type: "public-key" as const,
+            })),
+            extensions: Object.keys(extensionInputs).length
+              ? (extensionInputs as AuthenticationExtensionsClientInputs)
+              : undefined,
+          },
+        }),
+      this.timing,
     )) as PublicKeyCredential | null
     if (!credential) throw new Error("Passkey assertion returned no credential")
 

@@ -1,3 +1,5 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { Network } from "@obsidion/sdk"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
@@ -19,6 +21,7 @@ import {
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
 import { getConfig } from "./config/env"
+import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -87,12 +90,11 @@ function createAppServices() {
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
     // TEE co-signer for asserted-token operations. Portal comes from the oxide
-    // tuple; the enclave defaults to the same-origin vite `/svc/enclave` proxy,
-    // and `VITE_ENCLAVE_URL=""` dials the manifest's URL directly.
+    // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and
       // every loadAssets short-circuits to an empty asset list — no balance.
-      initialTokensToLoad: ["BOLD"],
+      initialTokensToLoad: [WALLET_TOKEN_SYMBOL],
       teeSignerSource: createOxideTeeSignerSource({
         l1RpcUrl: config.l1RpcUrl,
         l1Chain: config.l1Chain,
@@ -142,7 +144,8 @@ function AccountGate() {
         <PrimaryGradientButton title="Retry" onClick={retryBoot} />
       </div>
     )
-  if (bootStatus === "booting" || !contractService)
+  // Demo mode never boots a PXE, so no contract service is ever created.
+  if (bootStatus === "booting" || (!contractService && !isDemoMode()))
     return (
       <div style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
         <BootSplash />
@@ -194,8 +197,9 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. */}
-      <XmtpMount />
+      {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
+          network identity to register, so it renders the seeded stores as-is. */}
+      {!isDemoMode() && <XmtpMount />}
       {/* Funds-gated: pops "Migration detected" when a retired deployment still holds value. */}
       <MigrationDetectionMount />
       <Outlet />
@@ -227,6 +231,9 @@ export function App() {
           nodeUrl: services.config.nodeUrl,
           nodeApiKey: services.config.nodeApiKey,
           l1RpcUrl: services.config.l1RpcUrl,
+          // NetworkStorage only builds the mainnet row when this is set; without it a
+          // mainnet build has no current network and getNetwork() throws at boot.
+          enableMainnet: services.config.network === Network.MAINNET,
         }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}

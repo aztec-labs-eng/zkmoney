@@ -29,6 +29,7 @@ import {
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
+import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
@@ -269,7 +270,7 @@ export async function readDepositMessageKey(
   return null
 }
 
-/** How a SIPA's current funding relates to the protocol deposit-fee floor. */
+/** Where a SIPA's current funding sits between the deposit-fee floor and the per-transaction cap. */
 export interface SipaFundingStatus {
   /** The SIPA's current `token` balance. */
   balance: bigint
@@ -279,9 +280,11 @@ export interface SipaFundingStatus {
 }
 
 /**
- * Classify a funded-but-unswept SIPA: `balance ≤ fee` can never be swept
- * (`Pool.tippedDeposit` hard-reverts below the floor) and `recoverERC20` is
- * the only exit; `balance = 0` after a sweep is normal.
+ * Classify a funded-but-unswept SIPA against the two-sided sweep window:
+ * `fee < balance ≤ TX_AMOUNT_CAP + fee`. A sweep moves the WHOLE balance into
+ * `Pool.relayedDeposit`, which hard-reverts at or below the fee and forwards `balance − fee` to the
+ * portal — and it is that FORWARDED amount the per-transaction cap measures. `recoverERC20` is the
+ * only exit outside the window. `balance = 0` after a sweep is normal.
  *
  * `params.fee` supplies the floor when the caller already holds it — a per-token
  * parameter, so one read serves any number of SIPAs.
@@ -299,12 +302,12 @@ export async function readSipaFundingStatus(
     } as never) as Promise<bigint>,
     params.fee ?? readDepositFee(publicClient, params.depositFeeStore, params.token),
   ])
-  return { balance, fee, sweepable: balance > fee }
+  return { balance, fee, sweepable: balance > fee && balance - fee <= TX_AMOUNT_CAP }
 }
 
 /**
  * The protocol deposit-fee floor for `token`. The receive UX pre-checks
- * `amount > fee` before any send — `Pool.tippedDeposit` hard-reverts at or
+ * `amount > fee` before any send — `Pool.relayedDeposit` hard-reverts at or
  * below it, and a third-party sender has no client guard, which is why the
  * recovery affordance exists.
  */
@@ -386,3 +389,15 @@ export function buildSipaSweepCall(params: {
     data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
   }
 }
+
+/**
+ * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
+ * re-exported so callers outside this workspace (the web wallet) name the
+ * vendored types directly instead of re-deriving them from the builder's
+ * signature.
+ */
+export { encodeSweep } from "@oxide/l1-contracts"
+export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+
+/** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
+export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

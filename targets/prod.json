@@ -3,5 +3,10 @@
   "awsAccountId": "478111025638",
   "awsRegion": "eu-west-2",
   "network": "mainnet",
-  "ssmPrefix": "/obsidion/prod"
+  "ssmPrefix": "/obsidion/prod",
+  "shared": {
+    "l1ChainId": 1,
+    "xmtpEnv": "production",
+    "rollupVersion": "4248422647"
+  }
 }

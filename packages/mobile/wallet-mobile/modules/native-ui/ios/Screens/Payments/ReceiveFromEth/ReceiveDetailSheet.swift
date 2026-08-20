@@ -146,7 +146,7 @@ struct ReceiveDetailSheet: View {
         VStack(spacing: 20) {
             row(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("bold-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("dai-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
@@ -195,7 +195,7 @@ struct ReceiveDetailSheet: View {
                 fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
                 estimatedTime: "3 mins",
-                currency: "BOLD",
+                currency: "DAI",
                 networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)
@@ -219,7 +219,7 @@ struct ReceiveDetailSheet: View {
                 fromAddress: "0x4a88F2...0E3d6A9f",
                 dateText: "Today, 14:32",
                 estimatedTime: "3 mins",
-                currency: "BOLD",
+                currency: "DAI",
                 networkName: "Ethereum"
             )
             .background(AppTheme.sheetSurface)

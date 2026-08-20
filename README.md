@@ -139,10 +139,10 @@ For local testnet wiring of all services together, see
 
 ```shell
 cd packages/backend
-pnpm run:deploy:testnet --sponsoredFpcAddress <addr>
+pnpm run:deploy:testnet
 ```
 
-Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, oidcKeyRegistry,
-paylink* contracts, obsidionAccountAlpha. Addresses are committed to
+The run always covers the whole contract graph: sponsorFPC, obsidionFPC, passwordFPC,
+oidcKeyRegistry, claimFpc, and the canonical PublicChecks publication. Addresses are committed to
 `packages/backend/address-registry/deployed-contracts.json` and served by the local
 address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).

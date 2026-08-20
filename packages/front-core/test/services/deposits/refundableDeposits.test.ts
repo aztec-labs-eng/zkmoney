@@ -18,7 +18,7 @@ function makeRecord(patch: Partial<SIPADepositRecord>): SIPADepositRecord {
     recoveryAddress: "0x3333333333333333333333333333333333333333",
     l1ChainId: 31337,
     amount: "100",
-    tokenSymbol: "BOLD",
+    tokenSymbol: "DAI",
     phase: "pendingClaim",
     startTime: 0,
     ...patch,

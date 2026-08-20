@@ -67,8 +67,10 @@ function mergeWithdrawalRecords(
     l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
     blockNumber: incoming.blockNumber ?? existing.blockNumber,
     rawAmount: incoming.rawAmount ?? existing.rawAmount,
+    processorTip: incoming.processorTip ?? existing.processorTip,
     withdrawalId: incoming.withdrawalId ?? existing.withdrawalId,
     l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
+    finalizeTxHash: incoming.finalizeTxHash ?? existing.finalizeTxHash,
     error: incoming.error ?? existing.error,
     endTime:
       existing.endTime != null && incoming.endTime != null
@@ -174,12 +176,17 @@ export class WithdrawalStorage {
 
   /**
    * Persist the mined L2 burn data while keeping the record keyed by localId.
+   *
+   * `processorTip` is the tip the burn offered, in raw token units — the portal pays it out of
+   * `rawAmount`, so recording it alongside is what lets the UI name what the recipient receives. A
+   * caller that does not know it leaves it out and the record carries no breakdown.
    */
   async markMined(
     localId: string,
     l2TxHash: string,
     blockNumber: number,
     rawAmount: string,
+    processorTip?: string,
   ): Promise<WithdrawalRecord> {
     // Fail fast on a malformed hash — silently storing a non-0x / non-hex
     // string would trip the tx-effect / receipt lookups later under the guise
@@ -199,6 +206,7 @@ export class WithdrawalStorage {
       l2TxHash,
       blockNumber,
       rawAmount,
+      processorTip: processorTip ?? existing.processorTip,
       phase: "l2_mined",
     }
     const stored = await this.store.setRecord(keyForRecord(next), next)
@@ -250,6 +258,10 @@ export class WithdrawalStorage {
    * is the reorg exception to never-fails-post-mine: the burn dropped, the
    * record lands `failed` terminally. Refuses `done` (L1-derived terminal),
    * `failed`, and pre-mine `submitting` — returns the record unchanged.
+   *
+   * `finalizeTxHash` is dropped: it names a release of the very burn the reorg invalidated, so
+   * showing it would link the row to a transaction that no longer settles it. Offering the manual
+   * finalize again once the burn re-proves is safe — a duplicate submission reverts harmlessly.
    */
   async demote(keyOrHash: string, opts: { droppedBurn?: boolean } = {}): Promise<WithdrawalRecord> {
     await this.load()
@@ -273,6 +285,7 @@ export class WithdrawalStorage {
           endTime: Date.now(),
           droppedBurn: true,
           error: "Withdrawal transaction dropped in a reorg",
+          finalizeTxHash: undefined,
         }
       : {
           ...existing,
@@ -280,6 +293,7 @@ export class WithdrawalStorage {
           reorgEpoch,
           endTime: undefined,
           phaseEnteredAt: Date.now(),
+          finalizeTxHash: undefined,
         }
     const stored = await this.store.setRecord(keyForRecord(next), next)
     this.indexReplace(existing.l2TxHash, stored)

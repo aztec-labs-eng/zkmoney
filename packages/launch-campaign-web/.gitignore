@@ -1,0 +1,7 @@
+# Local dev data (SQLite database, OG card images)
+.data
+
+# Lambda bundles (pnpm build:push-lambda / build:api-lambda; consumed by iac/launch-campaign)
+dist-lambda
+
+res

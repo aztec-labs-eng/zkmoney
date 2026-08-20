@@ -12,24 +12,13 @@ on:
       version:
         description:
           "Registry slot override (empty = the checkout's CONTRACT_SERVICE_VERSION). A slot, not a
-          release number — clients only read the slot compiled into them."
-        required: false
-        type: string
-      includes:
-        description: "Comma-separated contract names to deploy (empty = all)"
+          release number — clients only read the slot compiled into them. The run always covers the
+          full contract graph; addresses are deterministic in (artifact, config, slot), so changing
+          any of those redeploys exactly the contracts it touches."
         required: false
         type: string
       dry_run:
         description: "Dry-run only (no L1/L2 txs, no S3 write)"
-        required: false
-        type: boolean
-        default: false
-      force:
-        description:
-          "Bypass per-contract idempotency and redeploy. Artifact drift and ClaimFPC config drift
-          redeploy on their own; force covers changes neither can see — deploy inputs outside the
-          artifact (e.g. a rotated FPC_PASSWORD). Unscoped it replaces every address in the slot;
-          narrow it with `includes`."
         required: false
         type: boolean
         default: false
@@ -38,8 +27,9 @@ permissions:
   id-token: write
   contents: read
 
+# Tier-wide mutex shared with deploy-backend-staging and deploy-new-version.
 concurrency:
-  group: deploy-contracts-staging
+  group: deploy-staging
   cancel-in-progress: false
 
 jobs:
@@ -122,13 +112,9 @@ jobs:
       - name: Deploy contracts
         env:
           SLOT: ${{ inputs.version }}
-          INCLUDES: ${{ inputs.includes }}
           DRY_RUN: ${{ inputs.dry_run }}
-          FORCE: ${{ inputs.force }}
         run: |
           args=(contracts deploy --target staging)
           [ -z "${SLOT}" ] || args+=(--slot "${SLOT}")
-          [ -z "${INCLUDES}" ] || args+=(--contracts "${INCLUDES}")
           [ "${DRY_RUN}" != true ] || args+=(--dry-run)
-          [ "${FORCE}" != true ] || args+=(--force)
           scripts/deployctl "${args[@]}"

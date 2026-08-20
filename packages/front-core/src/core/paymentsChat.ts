@@ -1,7 +1,7 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { Transaction } from "src/types"
 import { depositAmounts } from "./services/deposits/depositAmounts"
-import type { SIPADepositRecord } from "./services/deposits/SIPADepositStore"
+import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
 
@@ -121,11 +121,16 @@ export function buildChatMessages(
       // hidden like the legacy awaiting_funds until funding/broadcast lands.
       if (deposit.phase === "resolved") continue
       const status = sipaDepositStatus(deposit)
+      const amounts = depositAmounts(deposit)
       messages.push({
         id: deposit.sipaAddress,
         dateLabel: formatDateLabel(deposit.startTime),
         timeLabel: sipaTimeLabel(deposit, status),
-        amount: `+$${formatAmount(depositAmounts(deposit).netDisplay)}`,
+        // The "+" marks a credit. A deposit that credits nothing shows the whole sum that sits
+        // at (or left) the deposit address, unsigned.
+        amount: neverCreditsL2(deposit.phase)
+          ? `$${formatAmount(amounts.grossDisplay)}`
+          : `+$${formatAmount(amounts.netDisplay)}`,
         role: transferRole("received", status),
         _ts: deposit.startTime,
       })
@@ -255,10 +260,20 @@ function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
   return record.phase === "done" ? "confirmed" : "pending"
 }
 
+/**
+ * Phases whose funds never reach the L2 balance: no sweep can move a `recoverable` deposit, and a
+ * `recovered` one already went back out on L1.
+ */
+function neverCreditsL2(phase: SIPADepositPhase): boolean {
+  return phase === "recoverable" || phase === "recovered"
+}
+
 function sipaDepositStatus(record: SIPADepositRecord): ChatTransferStatus {
   if (record.phase === "failed") return "failed"
-  // recovered = the funds left the SIPA back to an L1 wallet — settled, not pending.
-  if (record.phase === "claimed" || record.phase === "recovered") return "confirmed"
+  if (record.phase === "claimed") return "confirmed"
+  // recovered = the funds went back out to an L1 wallet and the L2 balance was never credited.
+  if (record.phase === "recovered") return "cancelled"
+  // recoverable stays pending: the funds still sit at the deposit address awaiting the user's recovery.
   return "pending"
 }
 

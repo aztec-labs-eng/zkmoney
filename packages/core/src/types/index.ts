@@ -146,6 +146,7 @@ export interface OxideEnvTuple {
   resolverGatewayUrl?: string
   pool?: string
   subsidyManager?: string
+  withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string

@@ -4,6 +4,7 @@ import { Spinner } from "@obsidion/web-ds"
 import type { ReactNode } from "react"
 import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { getConfig } from "../config/env"
+import { isDemoMode } from "../dev/demoFlag"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../lib/analytics"
 import { createPxeStore } from "../platform/storage/createPxeStore"
@@ -83,6 +84,11 @@ export function PxeBootProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    // Demo mode has no node to boot against — its fixtures are already in storage.
+    if (isDemoMode()) {
+      setState({ bootStatus: "ready" })
+      return
+    }
     // initializePXE silently no-ops until AztecProvider has loaded the network
     // from storage — wait for it or the boot "succeeds" with no wallet.
     if (!currentNetwork) return

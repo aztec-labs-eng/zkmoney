@@ -11,6 +11,7 @@
  * before revealing the link, and surfaces every failure as an Alert.
  */
 
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Alert, Share } from "react-native"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -126,7 +127,7 @@ export function useReceiveMoneyLink({
           requesterAddress,
           tokenAddress,
           tokenDecimals: TOKEN_DECIMALS,
-          tokenSymbol: "BOLD",
+          tokenSymbol: WALLET_TOKEN_SYMBOL,
           networkId: rollupAddress,
           baseUrl,
           amountInput: amount,

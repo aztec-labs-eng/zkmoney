@@ -9,6 +9,7 @@ const PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 const L2_TOKEN = "0x3333333333333333333333333333333333333333333333333333333333333333"
 const POOL = "0x4444444444444444444444444444444444444444"
+const WITHDRAWAL_SUBSIDY_MANAGER = "0x6666666666666666666666666666666666666666"
 const L1_CHAIN_ID = 11155111n
 
 function makeTuple(overrides: Partial<OxideEnvTuple> = {}): OxideEnvTuple {
@@ -24,6 +25,7 @@ function makeTuple(overrides: Partial<OxideEnvTuple> = {}): OxideEnvTuple {
     rollupVersion: "3",
     pool: POOL,
     subsidyManager: "0x5555555555555555555555555555555555555555",
+    withdrawalSubsidyManager: WITHDRAWAL_SUBSIDY_MANAGER,
     ...overrides,
   }
 }
@@ -34,6 +36,8 @@ describe("resolveWithdrawalWiring", () => {
     expect(wiring).not.toBeNull()
     expect(wiring!.portal).toBe(PORTAL)
     expect(wiring!.pool).toBe(POOL)
+    // The withdrawal-flow manager, distinct from the deposit-flow `subsidyManager`.
+    expect(wiring!.withdrawalSubsidyManager).toBe(WITHDRAWAL_SUBSIDY_MANAGER)
     expect(wiring!.portalContext).toEqual({
       l1Portal: PORTAL,
       l2Portal: L2_TOKEN,
@@ -62,6 +66,16 @@ describe("resolveWithdrawalWiring", () => {
 
   it("returns null when the pool is absent", () => {
     expect(resolveWithdrawalWiring(makeTuple({ pool: undefined }), L1_CHAIN_ID)).toBeNull()
+  })
+
+  it("still wires tracking when the withdrawal subsidy manager is absent, only dropping that field", () => {
+    // Only self-finalize needs it; a manifest predating the field must still track withdrawals.
+    const wiring = resolveWithdrawalWiring(
+      makeTuple({ withdrawalSubsidyManager: undefined }),
+      L1_CHAIN_ID,
+    )
+    expect(wiring).not.toBeNull()
+    expect(wiring!.withdrawalSubsidyManager).toBeUndefined()
   })
 
   it("returns null when the l2Token is absent", () => {

@@ -283,9 +283,15 @@ export type AssertedTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + stored unclaimed deposit. Default `"1000"`. */
   initialFundHuman?: string
-  /** On-chain `name()` value passed to `deployToken`. Default `"BOLD"`. */
+  /**
+   * On-chain `name()` value passed to `deployToken`. Default `"BOLD"`.
+   *
+   * Deliberately NOT the wallet's display symbol: TokenService reports its own identity and
+   * never reads this view, and `token.test.ts` asserts the two differ. Renaming it would turn
+   * that check back into a coincidence.
+   */
   tokenName?: string
-  /** On-chain `symbol()` value passed to `deployToken`. Default `"BOLD"`. */
+  /** On-chain `symbol()` value passed to `deployToken`. Default `"BOLD"` — see `tokenName`. */
   tokenSymbolOnChain?: string
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
@@ -366,7 +372,9 @@ export async function setupAssertedTokenSandbox(
   // Deposit-privacy counterpart of the spend resolver: lazy deposit claims carry the
   // recipient's address preimage + master nullifier hiding key (ObsidionAccounts derive
   // this themselves; Schnorr fixtures bind it from the test account data).
-  const accountsByAddress = new Map(accounts.map((account) => [account.getAddress().toString(), account]))
+  const accountsByAddress = new Map(
+    accounts.map((account) => [account.getAddress().toString(), account]),
+  )
   const resolveDepositSpendMetadata: DepositSpendMetadataResolver = async (recipient) => {
     const account = accountsByAddress.get(recipient.toString())
     const accountData = spendKeysByAddress.get(recipient.toString())

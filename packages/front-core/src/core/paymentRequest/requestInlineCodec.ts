@@ -41,7 +41,7 @@ export interface RequestInlinePacket {
   requesterTag: string
   /** Raw amount in the token's base units. `0n` = "any amount". */
   amountAtomic: bigint
-  /** Optional token symbol/ticker (e.g. `"BOLD"`). */
+  /** Optional token symbol/ticker. */
   tokenSymbol?: string
   /** Optional short note from the requester. */
   note?: string

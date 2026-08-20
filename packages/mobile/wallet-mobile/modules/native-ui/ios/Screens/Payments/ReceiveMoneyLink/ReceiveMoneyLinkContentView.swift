@@ -5,7 +5,7 @@ import UIKit
 /// 7406:7050 form / 7406:7051 result). One screen with an internal `step` switch:
 ///
 ///   form   — collect an OPTIONAL amount / note / expiry for a link that lets
-///            anyone pay the user's @tag (Token BOLD, Network Ethereum ERC20).
+///            anyone pay the user's @tag (Token DAI, Network Ethereum ERC20).
 ///   result — show the generated link as a QR with Share / Copy.
 ///
 /// Requester-side UI only: the link string is generated client-side by the React
@@ -149,11 +149,11 @@ struct ReceiveMoneyLinkContentView: View {
             }
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("bold-logo", bundle: NativeUIBundle.bundle)
+                    Image("dai-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
-                    Text("BOLD")
+                    Text("DAI")
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                 }

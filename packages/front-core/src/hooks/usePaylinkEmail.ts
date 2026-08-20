@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { useState, useEffect, useCallback } from "react"
 import {
   QueueStatus,
@@ -33,6 +34,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { parseEscrowAmount } from "../utils/escrowAmount"
+import { selectWalletAsset } from "../utils/tokenIdentity"
 import { logger } from "src/utils/logger"
 
 export interface EmailPaymentResult {
@@ -70,7 +72,7 @@ export interface EmailRefundResult {
 export const usePaylinkEmail = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { obsidionAccount, getSecretKey } = useAccountContext()
-  const { tokenService, teeSigner, assets } = useAssetContext()
+  const { tokenService, teeSigner, assets, activeTokenAddress } = useAssetContext()
   const { oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -498,16 +500,17 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
-          address: boldAsset?.address ?? "",
-          logo: boldAsset?.logo ?? "",
+          symbol: walletAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
+          address: walletAsset?.address ?? "",
+          logo: walletAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: boldAsset?.price ?? 0,
+          price: walletAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -517,7 +520,7 @@ export const usePaylinkEmail = () => {
           flavor: "email",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: boldAsset?.address,
+          tokenAddress: walletAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
@@ -656,16 +659,17 @@ export const usePaylinkEmail = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
-          address: boldAsset?.address ?? "",
-          logo: boldAsset?.logo ?? "",
+          symbol: walletAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
+          address: walletAsset?.address ?? "",
+          logo: walletAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: boldAsset?.price ?? 0,
+          price: walletAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -675,7 +679,7 @@ export const usePaylinkEmail = () => {
           flavor: "zk",
           token: usedToken,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          tokenAddress: boldAsset?.address,
+          tokenAddress: walletAsset?.address,
         })
 
         if (opts.isCancelled?.()) {
@@ -834,16 +838,17 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "Tagging secret not found" }
         }
 
-        const boldAsset = assets?.find((a) => a.symbol === "BOLD")
-        const decimals = boldAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
+        const walletAsset = selectWalletAsset(assets, activeTokenAddress)
+        const decimals =
+          walletAsset?.decimals ?? tokenDecimalsForNetwork(currentNetwork?.type ?? Network.SANDBOX)
         const usedToken = {
-          symbol: boldAsset?.symbol ?? "BOLD",
-          name: boldAsset?.name ?? "BOLD",
-          address: boldAsset?.address ?? "",
-          logo: boldAsset?.logo ?? "",
+          symbol: walletAsset?.symbol ?? WALLET_TOKEN_SYMBOL,
+          name: walletAsset?.name ?? WALLET_TOKEN_SYMBOL,
+          address: walletAsset?.address ?? "",
+          logo: walletAsset?.logo ?? "",
           amount: Number(paylinkParams.amount) / 10 ** decimals,
           decimals,
-          price: boldAsset?.price ?? 0,
+          price: walletAsset?.price ?? 0,
           hasUnknownAmount: false,
         }
 
@@ -853,7 +858,7 @@ export const usePaylinkEmail = () => {
           flavor: "email",
           token: usedToken,
           obsidionAccountAddress: accountStr,
-          tokenAddress: boldAsset?.address,
+          tokenAddress: walletAsset?.address,
         })
 
         if (opts.isCancelled?.()) {

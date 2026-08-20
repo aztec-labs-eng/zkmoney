@@ -1,3 +1,4 @@
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -22,7 +23,7 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
-  const { boldAsset } = useBalance()
+  const { walletAsset } = useBalance()
   const { loadAssets } = useAssetContext()
   const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
@@ -89,15 +90,15 @@ export default function SettingsScreen() {
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
         address: tokenAddress?.toString() ?? "not found",
-        symbol: boldAsset?.symbol ?? "—",
-        decimals: boldAsset?.decimals ?? 0,
-        balance: boldAsset?.balance?.toString() ?? "—",
+        symbol: walletAsset?.symbol ?? "—",
+        decimals: walletAsset?.decimals ?? 0,
+        balance: walletAsset?.balance?.toString() ?? "—",
         fpcAddress: fpcAddr?.toString() ?? "not found",
       })
     } catch (e) {
       logger.warn("[Settings] Token debug fetch failed:", e)
     }
-  }, [boldAsset])
+  }, [walletAsset])
 
   const handleRefreshBalance = useCallback(async () => {
     if (refreshingBalance) return
@@ -106,19 +107,19 @@ export default function SettingsScreen() {
       const contractService = ContractService.getInstance()
       const tokenAddress = await contractService.getContractAddress("assertedToken")
       if (!tokenAddress) {
-        logger.warn("[Settings] BOLD address not found")
+        logger.warn("[Settings] token address not found")
         return
       }
-      logger.log("[Settings] Refreshing balance for BOLD at:", tokenAddress.toString())
+      logger.log("[Settings] Refreshing balance at:", tokenAddress.toString())
       await loadAssets({
         bypassLoadingCheck: true,
         skipLocal: true,
         tokensToUpdateBalance: [
           {
             address: tokenAddress.toString(),
-            symbol: "BOLD",
+            symbol: WALLET_TOKEN_SYMBOL,
             decimals: TOKEN_DECIMALS,
-            name: "BOLD",
+            name: WALLET_TOKEN_SYMBOL,
           },
         ],
       })
@@ -214,8 +215,8 @@ export default function SettingsScreen() {
                 {balanceLoading
                   ? "Loading..."
                   : fpcBalance === "error"
-                    ? "Error"
-                    : (fpcBalance ?? "—")}
+                  ? "Error"
+                  : fpcBalance ?? "—"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -225,7 +226,7 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <StatusRow
-            label="BOLD Address"
+            label={`${WALLET_TOKEN_SYMBOL} Address`}
             value={
               tokenDebug
                 ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`

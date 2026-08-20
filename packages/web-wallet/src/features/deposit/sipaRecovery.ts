@@ -1,0 +1,260 @@
+/**
+ * The `recoverERC20` exit in the browser: pulls a SIPA deposit the sweep path can never move back
+ * out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
+ * the signature and the store write; this file supplies the browser collaborators — an L1
+ * submission channel and the pre-submit balance read that stops a recovery from settling a record
+ * it never moved.
+ *
+ * Two channels, because the desktop launcher's Chrome profile carries no wallet extension:
+ * an injected wallet both pays the gas and receives the funds, while the launcher hands the
+ * prepared transaction to a helper page in the user's default browser and the funds go to an
+ * address the user types (any EOA can submit — only `target` is paid).
+ */
+import {
+  createPublicClient,
+  erc20Abi,
+  isAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
+import {
+  depositAmounts,
+  deriveStealthKey,
+  runSipaRecovery,
+  SIPADepositStore,
+  type SIPADepositRecord,
+  type SipaRecoveryDeps,
+} from "@obsidion/front-core"
+import { getConfig, l1ChainFor, l1Transport, type WebWalletConfig } from "../../config/env"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../../platform/desktopBridge"
+import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
+import { getL1Clients } from "./l1Wallet"
+
+/** How long a `sweeping` record has to sit before it offers recovery. Anchored on `startTime`. */
+export const STUCK_SWEEP_MS = 30 * 60_000
+
+/** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
+export type RecoveryReason = "unsweepable" | "stuck"
+
+/** Progress of one L1 submission — shared by both exits. */
+export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
+
+/**
+ * A `sweeping` record nothing has moved for `STUCK_SWEEP_MS` — the state both exits are offered
+ * from. `sweepTxHash` here is a confirmed self-sweep: the funds are already in the portal and the
+ * next sync scan advances the record, so it is waiting, not stuck.
+ */
+export function isStuckSweep(
+  record: Pick<SIPADepositRecord, "phase" | "startTime" | "sweepTxHash">,
+  now: number = Date.now(),
+): boolean {
+  return (
+    record.phase === "sweeping" && !record.sweepTxHash && now - record.startTime >= STUCK_SWEEP_MS
+  )
+}
+
+/**
+ * Whether `record` offers the recovery exit, and on which grounds. The note's message secret is
+ * half the recovery key, so a record discovered without one cannot sign at all.
+ */
+export function recoveryReasonFor(
+  record: Pick<SIPADepositRecord, "phase" | "messageSecret" | "startTime" | "sweepTxHash">,
+  now: number = Date.now(),
+): RecoveryReason | null {
+  if (!record.messageSecret) return null
+  if (record.phase === "recoverable") return "unsweepable"
+  return isStuckSweep(record, now) ? "stuck" : null
+}
+
+/** Who the transaction pays and how it reaches L1. Shared by the recovery and self-sweep exits. */
+export interface L1ExitChannel {
+  /** Receives the recovered funds, or the pool tip on a self-sweep. */
+  target: Address
+  sendTransaction: (to: Address, data: Hex) => Promise<Hex>
+  /** False on a reverted transaction. */
+  waitForReceipt: (hash: Hex) => Promise<boolean>
+}
+
+export interface RecoveryDeps {
+  channel: L1ExitChannel
+  chainId: number
+  /** Fallback token for records predating `tokenAddress` tracking. */
+  token: Address
+  /** The SIPA's live token balance. */
+  readBalance: (sipa: Address, token: Address) => Promise<bigint>
+  store: Pick<SIPADepositStore, "upsert">
+  stealthKey: () => Promise<SipaRecoveryDeps["stealthKey"]>
+  /** Injectable for tests. */
+  run?: typeof runSipaRecovery
+}
+
+/**
+ * Guard the recovery, then run it. The balance read is load-bearing: a `recoverERC20` over an
+ * already-swept SIPA transfers nothing yet still confirms, which would settle the record as
+ * `recovered` and hide a deposit that is on its way into the balance.
+ */
+export async function recoverSipaDeposit(
+  record: SIPADepositRecord,
+  deps: RecoveryDeps,
+): Promise<Hex> {
+  if (!record.messageSecret) {
+    throw new Error(
+      "This wallet is still looking up this deposit's details. Recovery becomes available once it has them.",
+    )
+  }
+  const token = record.tokenAddress ?? deps.token
+  const balance = await deps.readBalance(record.sipaAddress, token)
+  if (balance === 0n) {
+    throw new Error("This deposit has already been swept. It will appear in your balance shortly.")
+  }
+  return await (deps.run ?? runSipaRecovery)({
+    record,
+    stealthKey: await deps.stealthKey(),
+    target: deps.channel.target,
+    token,
+    chainId: deps.chainId,
+    sendTransaction: deps.channel.sendTransaction,
+    waitForReceipt: deps.channel.waitForReceipt,
+    store: deps.store,
+  })
+}
+
+/** The injected wallet pays the gas and is itself the destination. */
+export async function injectedWalletChannel(
+  config: WebWalletConfig,
+  opts: { from?: Hex; onStage?: (stage: L1ExitStage) => void } = {},
+): Promise<L1ExitChannel> {
+  const { walletClient, publicClient, account, chain } = await getL1Clients(
+    config.l1ChainId,
+    config.l1RpcUrl,
+    opts.from,
+  )
+  return {
+    target: account,
+    sendTransaction: (to, data) => {
+      opts.onStage?.("signing")
+      return walletClient.sendTransaction({ to, data, account, chain })
+    },
+    waitForReceipt: async (hash) => {
+      opts.onStage?.("confirming")
+      const receipt = await publicClient.waitForTransactionReceipt({ hash })
+      return receipt.status === "success"
+    },
+  }
+}
+
+export interface DesktopBridgeChannelParams {
+  /**
+   * Who the transaction pays. Typed by the user on the deposit exits; on a withdrawal finalize the
+   * burn already names the recipient, so it is passed through rather than asked for.
+   */
+  destination: Address
+  chainId: number
+  /** App-owned client: the helper page's wallet is not ours to poll. */
+  publicClient: PublicClient
+  /** Helper-page summary; the network row is appended. */
+  display: { title: string; lines: [string, string][] }
+  onHelperOpened?: (submitUrl: string) => void
+  onStage?: (stage: L1ExitStage) => void
+}
+
+/** Submission through the desktop launcher's helper page in the user's default browser. */
+export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1ExitChannel {
+  return {
+    target: params.destination,
+    sendTransaction: (to, data) => {
+      params.onStage?.("awaiting-browser")
+      return submitViaDesktopBridge({
+        onHelperOpened: params.onHelperOpened,
+        tx: { to, data, chainId: params.chainId },
+        display: {
+          title: params.display.title,
+          lines: [...params.display.lines, ["Network", l1ChainFor(params.chainId).name]],
+        },
+      })
+    },
+    waitForReceipt: async (hash) => {
+      params.onStage?.("confirming")
+      const receipt = await params.publicClient.waitForTransactionReceipt({ hash })
+      return receipt.status === "success"
+    },
+  }
+}
+
+/** The user's stealth keypair; unavailable while the session is locked. */
+async function webStealthKey(): Promise<SipaRecoveryDeps["stealthKey"]> {
+  const msk = await getAuthService().getSecretKey()
+  if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
+  return deriveStealthKey(msk)
+}
+
+export interface RecoverDepositOptions {
+  /** Required in bridge mode: where the recovered funds go. */
+  destination?: Address
+  /** Injected-wallet mode: pins the submitting (and receiving) account to the app's selection. */
+  from?: Hex
+  onHelperOpened?: (submitUrl: string) => void
+  onStage?: (stage: L1ExitStage) => void
+}
+
+/** Recover `record` over whichever channel this build has. Resolves to the L1 recovery tx hash. */
+export async function recoverDeposit(
+  record: SIPADepositRecord,
+  opts: RecoverDepositOptions = {},
+): Promise<Hex> {
+  const config = getConfig()
+  const publicClient = createPublicClient({ transport: l1Transport(config) })
+  const tuple = await getOxideTuple(config)
+  const token = requireTupleField(tuple, "token") as Address
+
+  let channel: L1ExitChannel
+  if (isDesktopL1SubmitActive()) {
+    const destination = opts.destination
+    if (!destination || !isAddress(destination)) {
+      throw new Error("Enter the Ethereum address that should receive the recovered funds.")
+    }
+    channel = desktopBridgeChannel({
+      destination,
+      chainId: config.l1ChainId,
+      publicClient,
+      display: {
+        title: "Recover your zk.money deposit",
+        lines: [
+          ["Amount", `${depositAmounts(record).grossDisplay} ${record.tokenSymbol}`],
+          ["Deposit address", record.sipaAddress],
+          ["Recovered to", destination],
+        ],
+      },
+      onHelperOpened: opts.onHelperOpened,
+      onStage: opts.onStage,
+    })
+  } else {
+    channel = await injectedWalletChannel(config, { from: opts.from, onStage: opts.onStage })
+  }
+
+  return await recoverSipaDeposit(record, {
+    channel,
+    chainId: config.l1ChainId,
+    token,
+    readBalance: (sipa, tok) => readSipaTokenBalance(publicClient, sipa, tok),
+    store: SIPADepositStore.get(new WebStorageAdapter()),
+    stealthKey: webStealthKey,
+  })
+}
+
+/** The SIPA's current token balance. */
+export function readSipaTokenBalance(
+  publicClient: PublicClient,
+  sipa: Address,
+  token: Address,
+): Promise<bigint> {
+  return publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [sipa],
+  })
+}

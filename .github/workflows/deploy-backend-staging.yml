@@ -31,8 +31,9 @@ permissions:
   id-token: write
   contents: read
 
+# Tier-wide mutex shared with deploy-contracts-staging and deploy-new-version.
 concurrency:
-  group: deploy-backend-staging
+  group: deploy-staging
   cancel-in-progress: false
 
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
@@ -201,7 +202,7 @@ jobs:
       # without this, deploys against an unseeded tier crash later at task boot with confusing
       # Fr.fromString errors.
       - name: Validate staging secrets
-        run: iac/scripts/validate-staging-secrets.sh
+        run: TIER=staging iac/scripts/validate-secrets.sh
 
       - uses: docker/setup-buildx-action@v3
 

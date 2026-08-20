@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { useAccount, useSignMessage } from "wagmi"
+import type { Hex } from "viem"
 import verifyCoinsZk from "../assets/verify-coins-zk.png"
 import verifyCoinsAztec from "../assets/verify-coins-aztec.png"
 import iconAztec from "../assets/icon-aztec.svg"
@@ -7,28 +9,30 @@ import confettiPng from "../assets/confetti.png"
 import { AddressInput, type LookupState } from "../components/AddressInput"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { ConfettiBurst } from "../components/ConfettiBurst"
-import { BackButton, Modal, PrivacyBanner, Spinner } from "../components/Modal"
-import walletRainbow from "../assets/wallet-rainbow.png"
-import walletMetamask from "../assets/wallet-metamask.png"
-import walletCoinbase from "../assets/wallet-coinbase.png"
-import walletWalletconnect from "../assets/wallet-walletconnect.png"
-import { lookupRoles, ROLE_ORDER, signToVerify, type RoleId, type WalletId } from "../mocks"
+import { Modal, PrivacyBanner, Spinner } from "../components/Modal"
+import { SIGN_MESSAGE } from "../../lib/eligibility/constants"
+import { generateProof } from "../../lib/eligibility/prover"
+import { recoverSignerAddress } from "../../lib/eligibility/prover/inputs"
+import { eligibilityNullifier } from "../../lib/eligibility/prover/nullifier"
+import {
+  ROLE_CATEGORY,
+  clearHandoffAddress,
+  devLatency,
+  devSignOutcome,
+  ensureFreshChecker,
+  isNullifierClaimed,
+  lookupEligibleRoles,
+  peekHandoffAddress,
+  setHandoffAddress,
+  submitClaim,
+} from "../eligibility"
+import { ROLE_ORDER, type RoleId } from "../mocks"
 import { useApp } from "../state/app"
+import { useAppKit } from "../wallet/appkit"
 
-// The two signature helper strings are intentionally different (ULT-563); do not unify.
-const HELPER_WALLET_PICKER =
-  "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
-  "The signature is checked in ZK, so your address is never linked to your handle because we never see it."
 const HELPER_SIGN_ACTIVE =
   "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. " +
   "The signature is checked in ZK, so your address is never linked to your handle and we never see it."
-
-const WALLETS: Array<{ id: WalletId; name: string; icon: string }> = [
-  { id: "rainbow", name: "Rainbow", icon: walletRainbow },
-  { id: "metamask", name: "MetaMask", icon: walletMetamask },
-  { id: "coinbase", name: "Coinbase", icon: walletCoinbase },
-  { id: "walletconnect", name: "Wallet Connect", icon: walletWalletconnect },
-]
 
 export type VerifyFlavor = "zk" | "aztec"
 
@@ -59,11 +63,18 @@ const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
 
 type Step =
   | { id: "entry" }
-  | { id: "wallets" }
-  | { id: "signing"; from: "address" | "wallet" }
-  | { id: "success"; roles: RoleId[] }
-  | { id: "error"; from: "address" | "wallet" }
-  | { id: "claimed"; from: "address" | "wallet" }
+  | { id: "signing" }
+  | { id: "proving" }
+  | { id: "submitting" }
+  | { id: "success" }
+  | { id: "error"; message?: string }
+  | { id: "claimed" }
+
+const BUSY_LABEL: Record<"signing" | "proving" | "submitting", string> = {
+  signing: "Confirm the signature in your wallet...",
+  proving: "Generating zero-knowledge proof...",
+  submitting: "Submitting your proof...",
+}
 
 function sortRoles(roles: RoleId[]): RoleId[] {
   return [...roles].sort((a, b) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b))
@@ -91,21 +102,35 @@ function VerifyChip({ flavor }: { flavor: VerifyFlavor }) {
 }
 
 /**
- * Both verify sub-flows (ULT-563 past zk.money user, ULT-564 Aztec sale participant). One
- * signature verifies every role the address holds; a dual-role result always lands on the
- * zk-flavored success screen regardless of entry point.
+ * Both verify sub-flows (ULT-563 past zk.money user, ULT-564 Aztec sale participant), on the real
+ * eligibility stack: the address (pasted, or auto-filled from the WalletConnect session) is
+ * checked instantly against the downloaded Merkle tree, entirely client-side; signing produces the
+ * witness for a single-category UltraHonk proof generated in a Web Worker and submitted to
+ * /api/eligibility/claim. One proof covers one category; an address holding the other role too
+ * claims it by repeating the flow there, and an address holding ONLY the other role gets the
+ * switch prompt instead of a valid/invalid verdict.
  */
 export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
-  const { closeFlow, markRolesVerified } = useApp()
+  const { closeFlow, openFlow, markRolesVerified } = useApp()
   const f = FLAVOR[flavor]
 
   const [step, setStep] = useState<Step>({ id: "entry" })
-  const [address, setAddress] = useState("")
+  // A switch from the other flavor's modal hands the entered address over so the lookup re-runs
+  // here immediately.
+  const [address, setAddress] = useState(() => peekHandoffAddress() ?? "")
+  useEffect(() => clearHandoffAddress(), [])
   const [lookup, setLookup] = useState<LookupState>({ kind: "idle" })
   const lookupSeq = useRef(0)
+  // What to do once the wallet finishes connecting: fill the address field, or continue to sign.
+  const pendingRef = useRef<"fill" | "claim" | null>(null)
 
-  // Paste or typing triggers the role lookup automatically, no submit step. Bumping the sequence
-  // invalidates any in-flight lookup, which the timer cleanup alone cannot cancel.
+  const { address: connectedAddress, isConnected } = useAccount()
+  const { signMessageAsync } = useSignMessage()
+  const { open } = useAppKit()
+
+  // Paste or typing triggers the eligibility check automatically, no submit step. The check is
+  // local (downloaded tree), so the 350ms debounce only smooths typing; bumping the sequence
+  // invalidates any in-flight check.
   useEffect(() => {
     if (step.id !== "entry") return
     if (lookup.kind === "claimed") {
@@ -121,13 +146,16 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     setLookup({ kind: "loading" })
     const timer = setTimeout(async () => {
       try {
-        const result = await lookupRoles(address, f.role)
+        const roles = await lookupEligibleRoles(address, f.role)
         if (seq !== lookupSeq.current) return
-        setLookup(
-          result.kind === "found"
-            ? { kind: "found", roles: sortRoles(result.roles) }
-            : { kind: "not-found" },
-        )
+        if (roles.length === 0) {
+          setLookup({ kind: "not-found" })
+        } else if (roles.includes(f.role)) {
+          setLookup({ kind: "found", roles: sortRoles(roles) })
+        } else {
+          // Eligible, but only for the other flow: offer the switch instead of a verdict.
+          setLookup({ kind: "other-category", role: roles[0] })
+        }
       } catch {
         if (seq === lookupSeq.current) setLookup({ kind: "error" })
       }
@@ -141,44 +169,116 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
     setLookup({ kind: "idle" })
   }
 
-  // Granted roles come from the sign response, not from the lookup panel or the entry flavor.
-  // Real wallet requests can reject (user declines, transport drops); the signing modal has no
-  // close, so a rejection must land on the error step rather than strand the spinner.
-  const sign = async (from: "address" | "wallet") => {
-    setStep({ id: "signing", from })
-    try {
-      const result = await signToVerify(f.role)
-      if (result.outcome === "success") {
-        markRolesVerified(result.roles)
-        setStep({ id: "success", roles: result.roles })
-      } else if (result.outcome === "already-claimed") {
-        setStep({ id: "claimed", from })
-      } else {
-        setStep({ id: "error", from })
-      }
-    } catch {
-      setStep({ id: "error", from })
+  const switchFlavor = (role: RoleId) => {
+    setHandoffAddress(address)
+    openFlow(role === "past-zk-user" ? "verify-zk" : "verify-aztec")
+  }
+
+  // Connect row: the AppKit (WalletConnect) modal handles wallet selection; once connected, the
+  // address lands in the same field the paste path uses, so the local check runs identically.
+  const connectWallet = () => {
+    if (isConnected && connectedAddress) {
+      setAddress(connectedAddress)
+      setLookup({ kind: "idle" })
+    } else {
+      pendingRef.current = "fill"
+      open()
     }
   }
 
-  // Connect-wallet path skips address search; roles resolve at signature time.
-  const signWithWallet = () => void sign("wallet")
+  useEffect(() => {
+    if (!isConnected || !connectedAddress || !pendingRef.current) return
+    const pending = pendingRef.current
+    pendingRef.current = null
+    if (pending === "fill") {
+      setAddress(connectedAddress)
+      setLookup({ kind: "idle" })
+    } else {
+      void claim()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, connectedAddress])
+
+  // Sign -> prove -> submit. Granted roles come from the verified proof, never client-side state.
+  const claim = async () => {
+    const mocked = devSignOutcome()
+    if (mocked) {
+      setStep({ id: "signing" })
+      await devLatency()
+      setStep(mocked === "already-claimed" ? { id: "claimed" } : { id: "error" })
+      return
+    }
+
+    setStep({ id: "signing" })
+    let signature: Hex
+    try {
+      signature = (await signMessageAsync({ message: SIGN_MESSAGE })) as Hex
+    } catch {
+      setStep({ id: "error", message: "Signature rejected. Please try again." })
+      return
+    }
+
+    try {
+      // Revalidated against the live root: a tree deployed mid-session would fail the proof.
+      const checker = await ensureFreshChecker()
+      const signer = await recoverSignerAddress(signature)
+      if (ADDRESS_RE.test(address) && signer.toLowerCase() !== address.toLowerCase()) {
+        setStep({
+          id: "error",
+          message:
+            "The connected wallet doesn't match the address you entered. Connect the wallet that owns it and try again.",
+        })
+        return
+      }
+      const category = ROLE_CATEGORY[f.role]
+      if (!checker.categoriesFor(signer).includes(category)) {
+        setStep({
+          id: "error",
+          message: `The wallet that signed isn't eligible as a ${f.title}.`,
+        })
+        return
+      }
+
+      // The nullifier is signature-derived, so a burned pair is knowable right here: skip the
+      // expensive proving for a wallet that already claimed this category.
+      if (await isNullifierClaimed(category, eligibilityNullifier(signature))) {
+        setStep({ id: "claimed" })
+        return
+      }
+
+      setStep({ id: "proving" })
+      const result = await generateProof({ signature, category, checker })
+
+      setStep({ id: "submitting" })
+      const { awarded } = await submitClaim(result)
+      if (awarded) {
+        markRolesVerified([f.role])
+        setStep({ id: "success" })
+      } else {
+        setStep({ id: "claimed" })
+      }
+    } catch {
+      setStep({ id: "error" })
+    }
+  }
+
+  const startClaim = () => {
+    if (isConnected || devSignOutcome()) {
+      void claim()
+    } else {
+      pendingRef.current = "claim"
+      open()
+    }
+  }
 
   const dismissClaimed = () => {
-    if (step.id !== "claimed") return
-    if (step.from === "address") {
-      // Address stays populated with the inline amber warning; the (X) affordance clears it.
-      setLookup({ kind: "claimed" })
-      setStep({ id: "entry" })
-    } else {
-      // Post-dismissal state on the connect-wallet path is an open design gap; fall back to the
-      // default entry state.
-      setStep({ id: "entry" })
-    }
+    // Address stays populated with the inline amber warning; the (X) affordance clears it.
+    setLookup({ kind: "claimed" })
+    setStep({ id: "entry" })
   }
 
   const connectRow = (
-    <button className="lcw-connect" onClick={() => setStep({ id: "wallets" })}>
+    <button className="lcw-connect" onClick={connectWallet}>
       <span className="lcw-connect__icon">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff" aria-hidden>
           <path d="M7 4v16h10V4H7ZM5 3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3Zm7 14a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm1-9v3h2l-3 3.5L9 11h2V8h2Z" />
@@ -203,20 +303,20 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
 
   const banner = <PrivacyBanner />
 
-  if (step.id === "signing") {
+  if (step.id === "signing" || step.id === "proving" || step.id === "submitting") {
     return (
       <Modal>
         {banner}
         <div className="lcw-signing">
           <Spinner />
-          <p>Confirm the signature in your wallet...</p>
+          <p>{BUSY_LABEL[step.id]}</p>
         </div>
       </Modal>
     )
   }
 
   if (step.id === "success") {
-    const zkSuccess = step.roles.includes("past-zk-user")
+    const zkSuccess = f.role === "past-zk-user"
     return (
       <Modal className="lcw-sheet--result" onClose={closeFlow}>
         <img className="lcw-sheet__confetti" src={confettiPng} alt="" />
@@ -241,7 +341,6 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   }
 
   if (step.id === "error") {
-    const back: Step = step.from === "wallet" ? { id: "wallets" } : { id: "entry" }
     return (
       <Modal className="lcw-sheet--result">
         <div className="lcw-result">
@@ -249,8 +348,8 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
             <path d="M12 10.59 6.7 5.3 5.3 6.7l5.3 5.3-5.3 5.3 1.4 1.4 5.3-5.3 5.3 5.3 1.4-1.4-5.3-5.3 5.3-5.3-1.4-1.4-5.3 5.29Z" />
           </svg>
           <h2>Something went wrong</h2>
-          <p>We failed to verify the signature. Try again shortly.</p>
-          <GlassPill onClick={() => setStep(back)}>Close</GlassPill>
+          <p>{step.message ?? "We failed to verify the signature. Try again shortly."}</p>
+          <GlassPill onClick={() => setStep({ id: "entry" })}>Close</GlassPill>
         </div>
       </Modal>
     )
@@ -266,28 +365,6 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           <h2>This address has already been claimed</h2>
           <p>Please try verifying using a different address.</p>
           <GlassPill onClick={dismissClaimed}>Try another address</GlassPill>
-        </div>
-      </Modal>
-    )
-  }
-
-  if (step.id === "wallets") {
-    return (
-      <Modal onClose={closeFlow}>
-        {banner}
-        <div className="lcw-wallets">
-          <BackButton onClick={() => setStep({ id: "entry" })} />
-          <p className="lcw-wallets__label">Connect your mobile wallet</p>
-          {WALLETS.map((wallet) => (
-            <button key={wallet.id} className="lcw-wallets__item" onClick={signWithWallet}>
-              <img src={wallet.icon} alt="" />
-              <b>{wallet.name}</b>
-            </button>
-          ))}
-          <p className="lcw-helper">
-            <InfoGlyph />
-            {HELPER_WALLET_PICKER}
-          </p>
         </div>
       </Modal>
     )
@@ -316,10 +393,11 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           state={lookup}
           onAddress={setAddress}
           onClear={clearAddress}
+          onSwitch={switchFlavor}
         />
         {roles && (
           <div className="lcw-verify__sign">
-            <GradientButton onClick={() => void sign("address")}>Sign to verify</GradientButton>
+            <GradientButton onClick={startClaim}>Sign to verify</GradientButton>
             <p className="lcw-helper">
               <InfoGlyph />
               {HELPER_SIGN_ACTIVE}

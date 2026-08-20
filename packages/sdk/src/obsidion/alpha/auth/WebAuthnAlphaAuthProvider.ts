@@ -13,7 +13,7 @@ const CLIENT_DATA_JSON_INDEX = 166
 export interface WebAuthnSignResult {
   signature: Uint8Array // 64 bytes
   authenticatorData: Uint8Array // 37 bytes
-  clientDataJSON: Uint8Array // variable, max 256 bytes
+  clientDataJSON: Uint8Array // variable, max 319 bytes
 }
 
 /**
@@ -25,7 +25,7 @@ export interface WebAuthnSignResult {
  *   [64..127]: signature (64 bytes)
  *   [128..164]: authenticator_data (37 bytes)
  *   [165]:     client_data_json_len
- *   [166..421]: client_data_json (256 bytes max)
+ *   [166..484]: client_data_json (319 bytes max)
  */
 export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
   constructor(
