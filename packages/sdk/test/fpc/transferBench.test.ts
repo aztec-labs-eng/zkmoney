@@ -31,6 +31,7 @@ import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { TestTokenContract } from "@obsidion/contracts"
 import { claimFpcOverheadGas } from "@obsidion/contracts"
 import {
+  type ClassWitnessInput,
   buildClaimSponsorPayload,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
@@ -48,8 +49,10 @@ import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { inspectTransaction } from "../utils/txInspector.js"
@@ -69,6 +72,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   let userAuthProvider: EcdsaK256AlphaAuthProvider
   let userSpendResolver: SpendMetadataResolver
   let accountContract: Contract
+  let accountWitness: ClassWitnessInput
   let testToken: TestTokenContract
   let recipient: AztecAddress
 
@@ -98,6 +102,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
 
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
+    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     const admin = sandbox.accounts[0]!
     testToken = (
@@ -110,7 +115,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       )
     ).contract as TestTokenContract
 
-    const config = makeTestClaimFpcConfig({ maxDailyTx: 10 })
+    const config = await makeTestClaimFpcConfig([openBatchEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sandbox.sponsoredFeePaymentMethod, config)
   }, TIMEOUT)
 
@@ -187,6 +192,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         tokenContract: sandbox.tokenContract as unknown as Contract,
         signer: sandbox.teeSigner,
@@ -194,7 +200,8 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         buildOperationCall: buildTokenOpCall,
         resolveSpendMetadata: userSpendResolver,
         resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-        accountCall,
+        operationClassWitnesses: [undefined],
+        accountCall: { call: accountCall, classWitness: accountWitness },
         intentHashes: [intentHash],
         combinedAuthWitness,
         claim,
@@ -221,7 +228,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       ...opts,
       profileMode: "gates",
       skipProofGeneration: true,
-      fee: teeOp.sendOpts.fee,
     })
     const profileSteps = profile.executionSteps.map((step) => ({
       method: step.functionName,
@@ -301,8 +307,10 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [authCall, call],
+        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness,
       })
@@ -315,7 +323,6 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         ...opts,
         profileMode: "gates",
         skipProofGeneration: true,
-        fee: claimFpcSponsoredFee(),
       })
       const profileSteps = profile.executionSteps.map((step) => ({
         method: step.functionName,

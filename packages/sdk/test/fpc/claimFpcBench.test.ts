@@ -1,8 +1,8 @@
 /**
- * ClaimFPC entrypoint benchmark (live sandbox): per-circuit gate counts (profileTx), metered
- * DA/L2 gas, and the mined transactionFee for the canonical batch shapes. `noop` emits no side
- * effects, so the 1/2/4-call spread shows the fixed entrypoint cost alongside the kernel overhead
- * added by each dispatched call.
+ * ClaimFPC Merkle-policy benchmark (live sandbox): per-circuit gate counts (profileTx), metered
+ * DA/L2 gas, and the mined transactionFee for the same canonical shapes as the pre-Merkle baseline.
+ * `noop` emits no side effects, so the 1/2/4-call spread shows fixed-width ClaimFPC policy cost
+ * alongside the kernel overhead added by each dispatched call.
  *
  * Results: benchmark/claim-fpc-merkle/{claim-fpc-merkle.json,claim-fpc-merkle.md,run-meta.json}
  * (named to dodge the `*benchmark*.json` gitignore so results are committable).
@@ -34,6 +34,7 @@ import {
   type ClaimFPCFixture,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { inspectTransaction } from "../utils/txInspector.js"
@@ -42,7 +43,7 @@ import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkRep
 const REPORT_NAME = "claim-fpc-merkle"
 const NAME_HASH = toBytes(keccak256(toBytes("bench")))
 
-describe("ClaimFPC: entrypoint benchmark", () => {
+describe("ClaimFPC: Merkle-policy benchmark", () => {
   const entries: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let admin: BaseAccount
@@ -74,7 +75,13 @@ describe("ClaimFPC: entrypoint benchmark", () => {
     token = deployed.contract as TestTokenContract
     noopCall = (await token.methods.noop().request()).calls[0]!
 
-    fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, makeTestClaimFpcConfig())
+    fpc = await setupClaimFPC(
+      wallet,
+      admin,
+      sponsoredFeePaymentMethod,
+      // Production-shaped OPEN policy: the noop batches all dispatch through the one entry.
+      await makeTestClaimFpcConfig([openBatchEntry()]),
+    )
   }, TIMEOUT)
 
   afterAll(async () => {
@@ -110,7 +117,7 @@ describe("ClaimFPC: entrypoint benchmark", () => {
   })
 
   // Padded limits: capture reports actual simulated gas, so headroom never distorts the
-  // measurement; the declaration just has to fit the batch caps.
+  // measurement, and the OPEN entry's per-batch budget dwarfs the declared fee.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {
@@ -126,8 +133,6 @@ describe("ClaimFPC: entrypoint benchmark", () => {
       ...sendOptsBase(),
       profileMode: "gates",
       skipProofGeneration: true,
-      // Declared within the batch caps; profiling simulates the cap assert too.
-      fee: paddedFee(),
     })
     const profileSteps = profile.executionSteps.map((step) => ({
       method: step.functionName,
@@ -166,6 +171,7 @@ describe("ClaimFPC: entrypoint benchmark", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [noopCall],
         claim: witness,
@@ -182,6 +188,7 @@ describe("ClaimFPC: entrypoint benchmark", () => {
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: user.getAddress(),
           innerCalls: Array(callCount).fill(noopCall),
         })

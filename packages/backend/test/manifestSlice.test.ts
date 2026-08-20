@@ -60,6 +60,7 @@ const CLASS_IDS: Record<string, string> = {
   alphaAccount: CLASS(9),
 }
 
+const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
   accountFactory: FACTORY,
@@ -72,7 +73,7 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
     claimFpc: L2(5),
     passwordFPC: L2(6),
   },
-  claimFpcMeta: { configHash: "0xc0ffee" },
+  claimFpcMeta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
   zkJwtVkeyHash: hex(0x2e, 32),
   ...overrides,
 })
@@ -126,7 +127,7 @@ describe("manifest slice", () => {
         claimFpc: {
           address: L2(5),
           classId: CLASS(6),
-          meta: { configHash: "0xc0ffee" },
+          meta: { configHash: "0xc0ffee", policyManifest: POLICY_MANIFEST },
         },
         passwordFPC: { address: L2(6), classId: CLASS(5) },
         paylinkDirect: { classId: CLASS(7) },

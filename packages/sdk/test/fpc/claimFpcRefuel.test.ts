@@ -41,6 +41,7 @@ import {
   TEST_CLAIM_FPC_PASSWORD,
   type ClaimFPCFixture,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 
@@ -59,7 +60,9 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     admin = setup.accounts[0]!
     sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 
-    const deploymentConfig = makeTestClaimFpcConfig()
+    // refuel never touches the policy, so the production-shaped OPEN entry just satisfies
+    // config validation.
+    const deploymentConfig = await makeTestClaimFpcConfig([openBatchEntry()])
     config = deploymentConfig.config
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, deploymentConfig)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)

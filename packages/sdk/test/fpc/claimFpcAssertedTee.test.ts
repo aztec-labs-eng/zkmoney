@@ -22,6 +22,7 @@ import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
+  type ClassWitnessInput,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
@@ -58,8 +59,10 @@ import { OidcKeyRegistryServer } from "../../../backend/oidc-jwk-cron/src/servic
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -76,6 +79,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
   let emailArtifact: ContractArtifact
+  let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
   const PAYLINK_AMOUNT = 10n ** 18n
@@ -97,13 +101,14 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
 
     accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
+    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
-    // Allowance: subscribe + direct create/claim + email create/claim +
-    // short-window create/refund + transfer + withdraw = 9 sponsored batches.
-    const config = makeTestClaimFpcConfig({ maxDailyTx: 10 })
+    // Production-shaped OPEN policy. Allowance: subscribe + direct create/claim + email
+    // create/claim + short-window create/refund + transfer + withdraw = 9 sponsored batches.
+    const config = await makeTestClaimFpcConfig([openBatchEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -133,8 +138,10 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const subscribePayload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: userAddr,
         innerCalls: [setupCall],
+        classWitnesses: [accountWitness],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([]),
         ),
@@ -171,6 +178,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       // itself never sees them.
       await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, paylinkArtifact, wallet)
+      const paylinkWitness = await classWitnessFor(instance)
 
       const pull = tokenContract.methods.transfer!(
         userAddr,
@@ -195,6 +203,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -208,7 +217,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           buildOperationCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-          accountCall: createAuthCall,
+          operationClassWitnesses: [paylinkWitness],
+          accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: createWitness,
         },
@@ -242,6 +252,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -258,7 +269,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             depositTxHash,
             paylinkKeys,
           ),
-          accountCall: claimAuthCall,
+          operationClassWitnesses: [paylinkWitness],
+          accountCall: { call: claimAuthCall, classWitness: accountWitness },
           intentHashes: [claimIntent],
           combinedAuthWitness: claimWitness,
         },
@@ -337,6 +349,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       })
       await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, emailArtifact, wallet)
+      const emailWitness = await classWitnessFor(instance)
 
       const pull = tokenContract.methods.transfer!(
         userAddr,
@@ -357,6 +370,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -370,7 +384,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           buildOperationCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-          accountCall: createAuthCall,
+          operationClassWitnesses: [emailWitness],
+          accountCall: { call: createAuthCall, classWitness: accountWitness },
           intentHashes: [pullIntent],
           combinedAuthWitness: await userAuthProvider.createAuthWit(
             await computeIntentsOnlySignatureHash([pullIntent]),
@@ -418,6 +433,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         {
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: userAddr,
           tokenContract: tokenContract as unknown as Contract,
           signer: teeSigner,
@@ -434,7 +450,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             depositTxHash,
             paylinkKeys,
           ),
-          accountCall: claimAuthCall,
+          operationClassWitnesses: [emailWitness],
+          accountCall: { call: claimAuthCall, classWitness: accountWitness },
           intentHashes: [claimIntent],
           combinedAuthWitness: await userAuthProvider.createAuthWit(
             await computeIntentsOnlySignatureHash([claimIntent]),
@@ -491,7 +508,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           },
           masterSecret: Fr.random(),
         },
-        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact },
+        { fpcAddress: fpc.fpcAddress, fpcArtifact: fpc.fpcArtifact, policy: fpc.policy },
       )
       await waitForPaylinkDepositMined(node, shortParams)
       expect(await creatorBalance()).toBe(balBeforeShort - PAYLINK_AMOUNT)
@@ -506,6 +523,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       const refundTx = await paylinkService.refundSponsoredPaylink(shortParams, false, {
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
       })
       expect(refundTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBeforeShort)
@@ -564,6 +582,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
           {
             fpcAddress: fpc.fpcAddress,
             fpcArtifact: fpc.fpcArtifact,
+            policy: fpc.policy,
             user: userAddr,
             tokenContract: tokenContract as unknown as Contract,
             signer: teeSigner,
@@ -571,7 +590,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
             buildOperationCall: buildTokenOpCall,
             resolveSpendMetadata: userSpendResolver,
             resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
-            accountCall: authCall,
+            operationClassWitnesses: [undefined],
+            accountCall: { call: authCall, classWitness: accountWitness },
             intentHashes: [intentHash],
             combinedAuthWitness: await userAuthProvider.createAuthWit(
               await computeIntentsOnlySignatureHash([intentHash]),

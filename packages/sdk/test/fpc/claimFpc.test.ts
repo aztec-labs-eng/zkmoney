@@ -1,15 +1,18 @@
 /**
- * ClaimFPC e2e: NameClaim-gated, top-of-stack OPEN sponsorship against a live sandbox.
+ * ClaimFPC e2e: NameClaim-gated, top-of-stack sponsorship against a live sandbox.
  *
  *  1. `subscribe_with_name_claim` — one tx takes a fresh, never-funded account from nothing to
  *     initialized + first transfer: the batch carries the account class's no-payload setup
- *     constructor plus the transfer, gated by the (synthetic) domain-owner NameClaim and the
- *     bootstrap-key L2 binding signature.
+ *     constructor plus the transfer (both matched by the OPEN entry), gated by the (synthetic) domain-owner
+ *     NameClaim and the bootstrap-key L2 binding signature.
  *  2. `sponsor` — follow-up batches; the SubscriptionNote decrements and refills after the
- *     configured window once exhausted. Sponsorship is open: paylink deposits/claims and token
- *     transfers ride with no per-call authorization beyond the user's own authwits.
- *  3. Negative paths: declared gas above the batch caps, a call targeting the FPC itself, bad
- *     claim signature, exhausted allowance before the refill window.
+ *     configured window once exhausted.
+ *  3. Negative paths: a forged policy witness, a call targeting the FPC itself, a declared fee
+ *     above the OPEN entry's per-batch budget, bad claim signature, exhausted allowance before
+ *     the refill window.
+ *
+ * The policy is production-shaped: one OPEN_BATCH entry, so every batch below — account setup,
+ * transfers, paylink deposits and claims — dispatches without per-flavor entries.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
@@ -17,16 +20,19 @@ import { NO_FROM, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Gas } from "@aztec/stdlib/gas"
 import { Contract } from "@aztec/aztec.js/contracts"
-import type { ContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import type { TxHash } from "@aztec/stdlib/tx"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import {
   TestTokenContract,
   ClaimFPCContract,
   DEFAULT_CONTRACTS,
+  claimFpcOverheadGas,
   getHardcodedArtifact,
   type ContractService,
 } from "@obsidion/contracts"
@@ -47,6 +53,7 @@ import {
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -59,8 +66,10 @@ import {
 import {
   TEST_CLAIM_FPC_PASSWORD,
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -83,6 +92,8 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   let emailArtifact: ContractArtifact
   let accountArtifact: ContractArtifact
   let accountContract: Contract
+  let accountWitness: ClassWitnessInput
+  let whitelistEntries: Parameters<typeof makeTestClaimFpcConfig>[0]
   let contractService: ContractService
 
   function transferInteraction(from: AztecAddress, nonce: number, amount = TRANSFER_AMOUNT) {
@@ -138,17 +149,17 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
 
     accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
+    accountWitness = await classWitnessFor(await user.getContractInstance())
+
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
 
-    // Allowance budget: subscribe burns 1, then the sponsor test, the bare authorize_intents,
-    // the overhead batch, and the sponsored paylink creations + claims each burn one more.
-    fpc = await setupClaimFPC(
-      wallet,
-      admin,
-      sponsoredFeePaymentMethod,
-      makeTestClaimFpcConfig({ maxDailyTx: 10 }),
-    )
+    // Production-shaped policy: ONE OPEN_BATCH entry. Allowance budget: subscribe burns 1, then
+    // the sponsor test, the bare authorize_intents, the overhead batch, and the sponsored paylink
+    // creations + claims each burn one more.
+    whitelistEntries = [openBatchEntry()]
+    const config = await makeTestClaimFpcConfig(whitelistEntries, { maxDailyTx: 10 })
+    fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = ClaimFPCContract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
   }, TIMEOUT)
 
@@ -163,7 +174,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         1,
       )
       // Onboarding is just another batched call: the account class's no-payload setup
-      // entrypoint, built client-side.
+      // entrypoint, built client-side and proven ByClass.
       const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
       const setupCall = (
         await accountContract.methods
@@ -178,8 +189,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [setupCall, call],
+        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
         claim: witness,
@@ -212,8 +225,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+        classWitnesses: [accountWitness, undefined],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
@@ -238,13 +253,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
     async () => {
       // Tiny second FPC: allowance 2 (subscribe consumes 1), short refill window.
       // The SAME user re-subscribes here -- the subscription nullifier is siloed
-      // per FPC instance.
+      // per FPC instance -- with the same OPEN policy so the transfer stays sponsorable.
       const REFILL_SECONDS = 300
       const fpc2 = await setupClaimFPC(
         wallet,
         admin,
         sponsoredFeePaymentMethod,
-        makeTestClaimFpcConfig({
+        await makeTestClaimFpcConfig(whitelistEntries, {
           maxDailyTx: 2,
           refillPeriodSeconds: BigInt(REFILL_SECONDS),
         }),
@@ -268,8 +283,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         return buildClaimSponsorPayload({
           fpcAddress: fpc2.fpcAddress,
           fpcArtifact: fpc2.fpcArtifact,
+          policy: fpc2.policy,
           user: user.getAddress(),
           innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
           intentHashes: [intentHash],
           combinedAuthWitness: combinedWitness,
         })
@@ -288,8 +305,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         const payload = await buildClaimSubscribePayload({
           fpcAddress: fpc2.fpcAddress,
           fpcArtifact: fpc2.fpcArtifact,
+          policy: fpc2.policy,
           user: user.getAddress(),
           innerCalls: [await buildAuthorizeIntentsCall(intentHash), call],
+          classWitnesses: [accountWitness, undefined],
           intentHashes: [intentHash],
           combinedAuthWitness: combinedWitness,
           claim: witness,
@@ -327,10 +346,11 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "sponsors a bare authorize_intents batch",
+    "sponsors a bare authorize_intents batch (the account call's standalone measurement)",
     async () => {
       // A minimal one-call batch: authorizes an intent nothing consumes. Real shape for
-      // pre-authorizing a later tx.
+      // pre-authorizing a later tx, and the gas recorder's standalone datum for
+      // authorize_intents (whole tx minus the computed base = the call's marginal).
       const intentHash = Fr.random()
       const combinedWitness = await userAuthProvider.createAuthWit(
         await computeIntentsOnlySignatureHash([intentHash]),
@@ -338,8 +358,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash)],
+        classWitnesses: [accountWitness],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
@@ -369,23 +391,34 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "a batch that adds no side effects emits exactly the entrypoint's own",
+    "charges exactly CLAIM_FPC_OVERHEAD_GAS for a batch that adds no side effects",
     async () => {
       // A private tx is metered on its side effects, and `noop` emits none — so this tx IS the
-      // entrypoint's own overhead: the shape `CLAIM_FPC_OVERHEAD_GAS` describes and the floor the
-      // deploy sizes the batch caps above.
+      // entrypoint's own overhead: the number the circuit charges once per batch and the deploy
+      // config subtracts from measured txs to get per-call marginals. Two things are asserted
+      // against the live sandbox: the gas the wallet would cap this tx at, and the side effects
+      // that number is computed from.
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [(await token.methods.noop().request()).calls[0]!],
       })
+      let simulated: { daGas: number; l2Gas: number } | undefined
+      const capture: PayloadFinalizer = async (simResult) => {
+        const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas)
+        simulated = { daGas: total.daGas, l2Gas: total.l2Gas }
+        return { payload }
+      }
       const sent = await wallet.sendTx(payload, {
         from: NO_FROM,
         sendMessagesAs: user.getAddress(),
         additionalScopes: [user.getAddress()],
         fee: claimFpcSponsoredFee(),
+        finalize: capture,
       })
+      expect(simulated).toEqual(claimFpcOverheadGas())
 
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
       const effect = await wallet.node.getTxEffect(txHash)
@@ -413,44 +446,80 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "rejects a batch that declares gas above the caps",
+    "refuses a batched call targeting the FPC itself",
     async () => {
-      const payload = await buildClaimSponsorPayload({
-        fpcAddress: fpc.fpcAddress,
-        fpcArtifact: fpc.fpcArtifact,
-        user: user.getAddress(),
-        innerCalls: [(await token.methods.noop().request()).calls[0]!],
-      })
+      // The OPEN entry never matches a call into the FPC (a dispatched call runs with
+      // msg_sender == the FPC, which would satisfy #[only_self]); the payload builder finds no
+      // matching leaf, mirroring the circuit's own non-self refusal (config.nr tests).
+      const selfCall = (
+        await fpcContract.methods.configure(TEST_CLAIM_FPC_PASSWORD, fpc.config).request()
+      ).calls[0]!
       await expect(
-        wallet.sendTx(payload, {
-          from: NO_FROM,
-          sendMessagesAs: user.getAddress(),
-          additionalScopes: [user.getAddress()],
-          fee: {
-            gasSettings: {
-              gasLimits: new Gas(fpc.config.max_batch_da_gas, fpc.config.max_batch_l2_gas + 1),
-              teardownGasLimits: Gas.empty(),
-            },
-          },
+        buildClaimSponsorPayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
+          user: user.getAddress(),
+          innerCalls: [selfCall],
         }),
-      ).rejects.toThrow(/exceeds the batch cap/i)
+      ).rejects.toThrow(/policy has no entry/i)
     },
     TIMEOUT,
   )
 
   it(
-    "rejects a batched call targeting the FPC itself",
+    "rejects a forged policy witness on-chain",
     async () => {
-      // Dispatched calls run with msg_sender == the FPC, which would satisfy `#[only_self]` on the
-      // FPC's own functions — so any call back into the FPC is rejected in the preamble.
-      const selfCall = (
-        await fpcContract.methods.configure(TEST_CLAIM_FPC_PASSWORD, fpc.config).request()
-      ).calls[0]!
+      // Inflate the committed OPEN entry's per-batch budget: the client-side matcher accepts it
+      // (kind and shape are right), but its leaf does not reproduce the on-chain root.
+      const openWitness = fpc.policy.witnesses[0]!
+      const forgedEntry = { ...openWitness.entry, max_fee: openWitness.entry.max_fee * 2n }
+      const forgedPolicy = {
+        ...fpc.policy,
+        witnesses: [{ ...openWitness, entry: forgedEntry }],
+      }
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: forgedPolicy,
         user: user.getAddress(),
-        innerCalls: [selfCall],
+        innerCalls: [(await token.methods.noop().request()).calls[0]!],
+      })
+
+      await expect(
+        wallet.sendTx(payload, {
+          from: NO_FROM,
+          sendMessagesAs: user.getAddress(),
+          additionalScopes: [user.getAddress()],
+          fee: claimFpcSponsoredFee(),
+        }),
+      ).rejects.toThrow(/invalid policy merkle proof/i)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "rejects a declared fee above the OPEN entry's per-batch budget",
+    async () => {
+      // A near-zero OPEN budget: the flat declaration (the caps at the wallet's priced
+      // fee-per-gas) cannot fit inside it, so the private fee assert refuses before proving.
+      const tinyFpc = await setupClaimFPC(
+        wallet,
+        admin,
+        sponsoredFeePaymentMethod,
+        await makeTestClaimFpcConfig(
+          [{ ...openBatchEntry(), max_fee: 1n }],
+          { maxDailyTx: 2, maxFeePerGas: 1n },
+        ),
+      )
+      const { witness } = await makeNameClaimWitness(user.getAddress(), NAME_HASH, BOOTSTRAP_PK)
+      const payload = await buildClaimSubscribePayload({
+        fpcAddress: tinyFpc.fpcAddress,
+        fpcArtifact: tinyFpc.fpcArtifact,
+        policy: tinyFpc.policy,
+        user: user.getAddress(),
+        innerCalls: [(await token.methods.noop().request()).calls[0]!],
+        claim: witness,
       })
       await expect(
         wallet.sendTx(payload, {
@@ -459,7 +528,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           additionalScopes: [user.getAddress()],
           fee: claimFpcSponsoredFee(),
         }),
-      ).rejects.toThrow(/must not target the FPC/i)
+      ).rejects.toThrow(/Gas settings exceed whitelist max_fee/i)
     },
     TIMEOUT,
   )
@@ -488,6 +557,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const payload = await buildClaimSubscribePayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user2.getAddress(),
         innerCalls: [call],
         intentHashes: [intentHash],
@@ -499,8 +569,6 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user2.getAddress(),
           additionalScopes: [user2.getAddress()],
-          // Declared within the caps, so the failure exercised is the signature check.
-          fee: claimFpcSponsoredFee(),
         }),
       ).rejects.toThrow(/invalid NameClaim signature/i)
     },
@@ -508,12 +576,12 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "sponsors a DIRECT paylink creation, then the link is claimable",
+    "sponsors a DIRECT paylink creation under the OPEN entry, then the link is claimable",
     async () => {
       const PAYLINK_AMOUNT = TRANSFER_AMOUNT
       const untilClaimable = BigInt((await getChainTimestamp(wallet.node)) + 86400)
 
-      // Counterfactual escrow: per-link instances are unknowable in advance — open sponsorship
+      // Counterfactual escrow: per-link instances are unknowable in advance; the OPEN entry
       // dispatches them like anything else. Deployed with keys from a known secret so the escrow's
       // self-owned note (and its token notes) are discoverable in this shared test PXE.
       const paylinkKeys = await derivePaylinkKeys({
@@ -557,11 +625,14 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         await computeIntentsOnlySignatureHash([intentHash]),
       )
 
+      const paylinkWitness = await classWitnessFor(instance)
       const payload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [await buildAuthorizeIntentsCall(intentHash), depositCall],
+        classWitnesses: [accountWitness, paylinkWitness],
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
       })
@@ -574,8 +645,8 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       })
 
       // The sponsored creation produced a REAL paylink. Claim it SPONSORED too: the batch
-      // dispatches claim(recipient), and the explicit recipient routes the payout to the
-      // claimant instead of msg_sender (the FPC).
+      // dispatches claim(recipient) ByClass, and the explicit recipient routes the payout to
+      // the claimant instead of msg_sender (the FPC) — what makes claiming sponsorable.
       // The claim is authorized BY the recipient (msg_sender = FPC ≠ recipient consumes the
       // recipient's authwit), so the batch carries authorize_intents over the claim intent —
       // a unique non-empty set (an EMPTY set would collide with any prior empty-intents
@@ -602,8 +673,10 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const claimPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [claimAuthCall, claimCall],
+        classWitnesses: [accountWitness, paylinkWitness],
         intentHashes: [claimIntentHash],
         combinedAuthWitness: claimWitness,
       })
@@ -625,7 +698,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "sponsors an EMAIL paylink creation and its zkJWT claim",
+    "sponsors an EMAIL paylink creation and its zkJWT claim under the OPEN entry",
     async () => {
       const PAYLINK_AMOUNT = TRANSFER_AMOUNT
       const untilClaimable = BigInt((await getChainTimestamp(wallet.node)) + 86400)
@@ -685,6 +758,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       })
       await wallet.registerSender(instance.address)
       const escrow = Contract.at(instance.address, emailArtifact, wallet)
+      const emailWitness = await classWitnessFor(instance)
 
       const pullInteraction = token.methods.transfer(
         user.getAddress(),
@@ -700,11 +774,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const depositPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [
           await buildAuthorizeIntentsCall(pullIntent),
           (await escrow.methods.deposit(...depositArgs).request()).calls[0]!,
         ],
+        classWitnesses: [accountWitness, emailWitness],
         intentHashes: [pullIntent],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([pullIntent]),
@@ -746,11 +822,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const claimPayload = await buildClaimSponsorPayload({
         fpcAddress: fpc.fpcAddress,
         fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
         user: user.getAddress(),
         innerCalls: [
           await buildAuthorizeIntentsCall(claimIntentHash),
           (await claimInteraction.request()).calls[0]!,
         ],
+        classWitnesses: [accountWitness, emailWitness],
         intentHashes: [claimIntentHash],
         combinedAuthWitness: await userAuthProvider.createAuthWit(
           await computeIntentsOnlySignatureHash([claimIntentHash]),

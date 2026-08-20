@@ -13,10 +13,33 @@
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import {
+  KIND_BY_ADDRESS,
+  KIND_BY_CLASS,
+  KIND_BY_SELF,
+  buildClaimFpcPolicy,
+  type ClaimFpcWhitelistEntry,
+} from "@obsidion/sdk"
 
 import { hashClaimFpcConfig } from "../src/claimFpcConfig.js"
 
-function baseConfig(overrides: Record<string, unknown> = {}) {
+const MAX_FEE = 10n ** 21n
+const TOKEN = new Fr(0x7012n)
+const PAYLINK_CLASS = new Fr(0x9001n)
+
+function entries(tokenTarget: Fr = TOKEN) {
+  return [
+    { kind: KIND_BY_ADDRESS, target: tokenTarget, selector: new Fr(0xaan), max_fee: MAX_FEE },
+    { kind: KIND_BY_CLASS, target: PAYLINK_CLASS, selector: new Fr(0xbbn), max_fee: MAX_FEE },
+    { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0xccn), max_fee: MAX_FEE },
+  ]
+}
+
+async function baseConfig(
+  overrides: Record<string, unknown> = {},
+  policyEntries: ClaimFpcWhitelistEntry[] = entries(),
+) {
+  const policy = await buildClaimFpcPolicy(policyEntries)
   return {
     domain_owner_pub_key_x_hi: new Fr(1n),
     domain_owner_pub_key_x_lo: new Fr(2n),
@@ -28,22 +51,19 @@ function baseConfig(overrides: Record<string, unknown> = {}) {
     implementation_address: new Fr(0x11e0n),
     max_daily_tx: 20,
     refill_period: 86_400n,
-    max_fee_per_da_gas: 10n ** 13n,
-    max_fee_per_l2_gas: 10n ** 13n,
-    max_batch_da_gas: 16_000,
-    max_batch_l2_gas: 2_000_000,
+    policy_root: policy.root,
     claim_secret: new Fr(0x5ecn),
     ...overrides,
   } as never
 }
 
 describe("hashClaimFpcConfig", () => {
-  it("is stable across calls on an unchanged config", () => {
-    expect(hashClaimFpcConfig(baseConfig())).toBe(hashClaimFpcConfig(baseConfig()))
+  it("is stable across calls on an unchanged config", async () => {
+    expect(hashClaimFpcConfig(await baseConfig())).toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("ignores key insertion order (a fingerprint, not a serialization)", () => {
-    const forward = baseConfig() as unknown as Record<string, unknown>
+  it("ignores key insertion order (a fingerprint, not a serialization)", async () => {
+    const forward = (await baseConfig()) as unknown as Record<string, unknown>
     const shuffled = Object.fromEntries(
       Object.keys(forward)
         .reverse()
@@ -52,32 +72,44 @@ describe("hashClaimFpcConfig", () => {
     expect(hashClaimFpcConfig(shuffled as never)).toBe(hashClaimFpcConfig(forward as never))
   })
 
-  it("moves when the registry EIP-712 domain separator moves (registry redeploy)", () => {
-    const rolled = baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
-    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(baseConfig()))
+  it("moves when the sponsored token address moves (oxide token redeploy)", async () => {
+    const rolled = await baseConfig({}, entries(new Fr(0x7013n)))
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when the account factory or its clone implementation moves", () => {
-    expect(hashClaimFpcConfig(baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
-    )
-    expect(hashClaimFpcConfig(baseConfig({ implementation_address: new Fr(0x11e1n) }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
-    )
+  it("moves when the registry EIP-712 domain separator moves (registry redeploy)", async () => {
+    const rolled = await baseConfig({ registry_domain_separator_lo: new Fr(0x60n) })
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("moves when a batch cap or fee ceiling moves (a spend brake retuned)", () => {
-    expect(hashClaimFpcConfig(baseConfig({ max_batch_l2_gas: 3_000_000 }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
+  it("moves when the account factory or its clone implementation moves", async () => {
+    expect(hashClaimFpcConfig(await baseConfig({ factory_address: new Fr(0xfac1n) }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig()),
     )
-    expect(hashClaimFpcConfig(baseConfig({ max_fee_per_l2_gas: 10n ** 14n }))).not.toBe(
-      hashClaimFpcConfig(baseConfig()),
-    )
+    expect(
+      hashClaimFpcConfig(await baseConfig({ implementation_address: new Fr(0x11e1n) })),
+    ).not.toBe(hashClaimFpcConfig(await baseConfig()))
   })
 
-  it("distinguishes a bigint from its decimal string (no lossy coercion)", () => {
-    expect(hashClaimFpcConfig(baseConfig({ refill_period: 86_400n }))).not.toBe(
-      hashClaimFpcConfig(baseConfig({ refill_period: "86400" as never })),
+  it("moves when a policy selector changes (renamed contract entrypoint)", async () => {
+    const rolled = await baseConfig(
+      {},
+      entries().map((e, i) => (i === 0 ? { ...e, selector: new Fr(0xacn) } : e)),
+    )
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
+  })
+
+  it("moves when a policy entry is dropped (a capability unpinned)", async () => {
+    const rolled = await baseConfig(
+      {},
+      entries().filter((e) => e.kind !== KIND_BY_SELF),
+    )
+    expect(hashClaimFpcConfig(rolled)).not.toBe(hashClaimFpcConfig(await baseConfig()))
+  })
+
+  it("distinguishes a bigint from its decimal string (no lossy coercion)", async () => {
+    expect(hashClaimFpcConfig(await baseConfig({ refill_period: 86_400n }))).not.toBe(
+      hashClaimFpcConfig(await baseConfig({ refill_period: "86400" as never })),
     )
   })
 })

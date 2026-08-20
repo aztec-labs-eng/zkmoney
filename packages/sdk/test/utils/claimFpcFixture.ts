@@ -14,6 +14,7 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { computeSaltedInitializationHash, type ContractInstance } from "@aztec/stdlib/contract"
 import { createLogger } from "@aztec/foundation/log"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
@@ -38,9 +39,14 @@ import {
   L1_RPC_URL as CORE_L1_RPC_URL,
 } from "@obsidion/core/constants"
 import {
+  KIND_OPEN_BATCH,
   type ClaimFpcConfig,
+  type ClaimFpcPolicy,
+  type ClaimFpcWhitelistEntry,
+  type ClassWitnessInput,
   type NameClaimWitness,
   bytes32ToFieldPair,
+  buildClaimFpcPolicy,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
@@ -56,6 +62,33 @@ const IMPLEMENTATION_ADDRESS = "0x00000000000000000000000000000000000eeee3" as H
 const L1_CHAIN = 31337
 
 const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
+
+/** Default test fee-per-gas (both dimensions) — see `makeTestClaimFpcConfig`. */
+export const TEST_MAX_FEE_PER_GAS = 10n ** 15n
+
+/**
+ * The production-shaped policy entry: one OPEN_BATCH leaf whose per-batch budget is the shared
+ * cap constants at `maxFeePerGas` — any private, non-FPC call dispatches under it.
+ */
+export function openBatchEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFpcWhitelistEntry {
+  return {
+    kind: KIND_OPEN_BATCH,
+    target: Fr.ZERO,
+    selector: Fr.ZERO,
+    max_fee:
+      BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * maxFeePerGas +
+      BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * maxFeePerGas,
+  }
+}
+
+/** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
+export async function classWitnessFor(instance: ContractInstance): Promise<ClassWitnessInput> {
+  return {
+    classId: instance.originalContractClassId,
+    saltedInitializationHash: await computeSaltedInitializationHash(instance),
+    publicKeys: instance.publicKeys.toNoirStruct(),
+  }
+}
 
 export interface SyntheticOxideIdentity {
   bootstrapPk: Hex
@@ -182,25 +215,28 @@ export async function makeNameClaimWitness(
 
 export interface TestClaimFpcConfig {
   config: ClaimFpcConfig
+  policy: ClaimFpcPolicy
 }
 
-/** The deploy-time config for tests: synthetic L1 constants + the spend-brake knobs. */
-export function makeTestClaimFpcConfig(opts?: {
-  maxDailyTx?: number
-  refillPeriodSeconds?: bigint
-  /** Sponsored fee-per-gas ceiling (both dimensions). */
-  maxFeePerGas?: bigint
-  /** Flat per-batch caps on declared gas; default the production constants. */
-  maxBatchDaGas?: number
-  maxBatchL2Gas?: number
-  /** Public skim-pool claim secret `refuel` consumes messages with. */
-  claimSecret?: Fr
-}): TestClaimFpcConfig {
+/** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
+
+export async function makeTestClaimFpcConfig(
+  entries: ClaimFpcWhitelistEntry[],
+  opts?: {
+    maxDailyTx?: number
+    refillPeriodSeconds?: bigint
+    /** Sponsored fee-per-gas (both dimensions); the circuit prices the entrypoint overhead at it. */
+    maxFeePerGas?: bigint
+    /** Public skim-pool claim secret `refuel` consumes messages with. */
+    claimSecret?: Fr
+  },
+): Promise<TestClaimFpcConfig> {
   const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
   const [ownerX, ownerY] = pubkeyXY(domainOwner)
   const [xHi, xLo] = bytes32ToFieldPair(ownerX)
   const [yHi, yLo] = bytes32ToFieldPair(ownerY)
   const [hi, lo] = bytes32ToFieldPair(registryDomainSeparator())
+  const policy = await buildClaimFpcPolicy(entries)
   const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -214,14 +250,16 @@ export function makeTestClaimFpcConfig(opts?: {
     refill_period: opts?.refillPeriodSeconds ?? 86400n,
     max_fee_per_da_gas: opts?.maxFeePerGas ?? 10n ** 15n,
     max_fee_per_l2_gas: opts?.maxFeePerGas ?? 10n ** 15n,
-    max_batch_da_gas: opts?.maxBatchDaGas ?? CLAIM_FPC_MAX_BATCH_DA_GAS,
-    max_batch_l2_gas: opts?.maxBatchL2Gas ?? CLAIM_FPC_MAX_BATCH_L2_GAS,
+    policy_root: policy.root,
     claim_secret: opts?.claimSecret ?? new Fr(0x746573745f736b696dn), // "test_skim"
   }
-  return { config }
+  return { config, policy }
 }
 
-/** The ClaimFPC artifact, from the freshly built compile target. */
+/**
+ * The ClaimFPC artifact. Exported because a BY_SELF policy entry needs the FPC's own selector,
+ * and the policy root rides the `configure` config — so tests need it before `setupClaimFPC` runs.
+ */
 export async function getClaimFPCArtifact(): Promise<ContractArtifact> {
   const artifactJson = await import(
     "../../../contracts/src/artifacts/target/claim_fpc/claim_fpc-ClaimFPC.json",
@@ -234,6 +272,7 @@ export interface ClaimFPCFixture {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
   config: ClaimFpcConfig
+  policy: ClaimFpcPolicy
 }
 
 /** Deploy a ClaimFPC with `config` and bridge it fee juice. */
@@ -243,7 +282,7 @@ export async function setupClaimFPC(
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod,
   deploymentConfig: TestClaimFpcConfig,
 ): Promise<ClaimFPCFixture> {
-  const { config } = deploymentConfig
+  const { config, policy } = deploymentConfig
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
@@ -303,5 +342,5 @@ export async function setupClaimFPC(
     )
     .send({ from: deployerAccount.getAddress() })
 
-  return { fpcAddress, fpcArtifact, config }
+  return { fpcAddress, fpcArtifact, config, policy }
 }

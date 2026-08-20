@@ -192,15 +192,53 @@ describe("ContractService", () => {
     expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.passwordFPC)).toBeUndefined()
   })
 
-  it("returns a contract's registry record as opaque metadata", async () => {
-    const configHash = { sandbox: "0xc0ffee" }
+  it("selects contract-specific public metadata for the active network", async () => {
+    const testnetPolicy = { version: 1, depth: 6, root: "0x01", entries: [] }
+    const sandboxPolicy = { version: 1, depth: 6, root: "0x02", entries: [] }
     const registry = {
       ...registryJson,
       [CONTRACT_SERVICE_VERSION]: {
         ...registryJson[CONTRACT_SERVICE_VERSION],
         [DEFAULT_CONTRACTS.claimFpc]: {
           ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.claimFpc] ?? {}),
-          configHash,
+          policyManifest: {
+            [Network.TESTNET]: testnetPolicy,
+            [Network.SANDBOX]: sandboxPolicy,
+          },
+        },
+      },
+    }
+    const fetchFunction: FetchFunction = async () =>
+      new Response(JSON.stringify(registry), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    const testnetService = buildService({ fetchFunction, network: Network.TESTNET })
+
+    const testnetMetadata = await testnetService.getRegistryContractMetadata(
+      DEFAULT_CONTRACTS.claimFpc,
+    )
+
+    expect(testnetMetadata?.policyManifest).toEqual(testnetPolicy)
+
+    ContractService.resetInstance()
+    const sandboxService = buildService({ fetchFunction, network: Network.SANDBOX })
+    const sandboxMetadata = await sandboxService.getRegistryContractMetadata(
+      DEFAULT_CONTRACTS.claimFpc,
+    )
+
+    expect(sandboxMetadata?.policyManifest).toEqual(sandboxPolicy)
+  })
+
+  it("accepts a legacy flat policy manifest during registry migration", async () => {
+    const policyManifest = { version: 1, depth: 6, root: "0x01", entries: [] }
+    const registry = {
+      ...registryJson,
+      [CONTRACT_SERVICE_VERSION]: {
+        ...registryJson[CONTRACT_SERVICE_VERSION],
+        [DEFAULT_CONTRACTS.claimFpc]: {
+          ...(registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.claimFpc] ?? {}),
+          policyManifest,
         },
       },
     }
@@ -213,7 +251,7 @@ describe("ContractService", () => {
 
     const metadata = await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
 
-    expect(metadata?.configHash).toEqual(configHash)
+    expect(metadata?.policyManifest).toEqual(policyManifest)
   })
 
   it("returns L1 addresses from the l1Addresses section", async () => {

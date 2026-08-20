@@ -10,6 +10,7 @@ import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   KIND_BY_SELF,
+  KIND_OPEN_BATCH,
   buildClaimFpcPolicy,
   claimFpcPolicyMerkleProofsForCalls,
   claimFpcPolicyMerkleRoot,
@@ -202,5 +203,40 @@ describe("ClaimFPC Merkle policy", () => {
     ).rejects.toThrow("at most 64")
 
     await expect(buildClaimFpcPolicy([entries[0]!, entries[0]!])).rejects.toThrow("duplicate")
+
+    await expect(
+      buildClaimFpcPolicy([
+        { kind: KIND_OPEN_BATCH, target: Fr.ONE, selector: Fr.ZERO, max_fee: 1n },
+      ]),
+    ).rejects.toThrow("zero target and selector")
+  })
+
+  it("falls back to an OPEN_BATCH leaf for any non-FPC call, never for the FPC itself", async () => {
+    const open = { kind: KIND_OPEN_BATCH, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }
+    const policy = await buildClaimFpcPolicy([entries[0]!, open])
+    const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
+
+    const witnesses = claimFpcPolicyMerkleProofsForCalls(
+      policy,
+      [
+        // A specific entry outranks OPEN (its max_fee is per call, not per batch)...
+        call(entries[0]!.target, entries[0]!.selector),
+        // ...and anything else rides the OPEN leaf, no class witness needed.
+        call(new Fr(0x999n), new Fr(0x888n)),
+      ],
+      [],
+      fpcAddress,
+    )
+    expect(witnesses[0]!.entry.kind).toBe(KIND_BY_ADDRESS)
+    expect(witnesses[1]!.entry.kind).toBe(KIND_OPEN_BATCH)
+
+    expect(() =>
+      claimFpcPolicyMerkleProofsForCalls(
+        policy,
+        [call(fpcAddress.toField(), new Fr(0x888n))],
+        [],
+        fpcAddress,
+      ),
+    ).toThrow("no entry")
   })
 })

@@ -2,10 +2,9 @@
  * ClaimFPC subscription-gated SIPA self-broadcast e2e, against a live sandbox + Anvil:
  *
  *  1. The user self-resolves a SIPA (SipaSelfResolver: own stealth key × resolver pubkey ECDH).
- *  2. `SIPABroadcaster.broadcast_sipa` is an ordinary batched call (open sponsorship), so a
- *     FIRST-EVER broadcast rides `subscribe_with_name_claim`: ONE tx mints the subscription,
- *     initializes the account, and publishes the deposit address. Later ones ride `sponsor`,
- *     spending one use.
+ *  2. `SIPABroadcaster.broadcast_sipa` is a whitelisted (BY_ADDRESS) batched call, so a FIRST-EVER
+ *     broadcast rides `subscribe_with_name_claim`: ONE tx mints the subscription, initializes the
+ *     account, and publishes the deposit address. Later ones ride `sponsor`, spending one use.
  *  3. Either way there is no user signature over the broadcast itself — eligibility is the
  *     dispatching entrypoint's SubscriptionNote — and the minted SIPANote is self-tagged
  *     (sendMessagesAs = user), so it is discoverable.
@@ -55,6 +54,7 @@ import {
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
+  type ClassWitnessInput,
 } from "../../src/feePaymentMethod/index.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -69,8 +69,10 @@ import {
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 import {
   type ClaimFPCFixture,
+  classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  openBatchEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 
@@ -99,15 +101,16 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let subsidyManager: Address
   let fpcContract: Contract
   // What the FIRST tx bundles alongside the broadcast: the NameClaim eligibility witness and the
-  // account's own setup call (plus the one passkey assertion it needs).
+  // account's own setup call (plus its ByClass witness and the one passkey assertion it needs).
   let claimWitness: Awaited<ReturnType<typeof makeNameClaimWitness>>["witness"]
   let setupCall: FunctionCall
+  let accountWitness: ClassWitnessInput
   let setupAuthWit: AuthWitness
   /** A second resolution, so a `sponsor`-carried broadcast has a fresh (single-use) one. */
   let secondResolution: Awaited<ReturnType<SipaSelfResolver["resolve"]>>
 
   /** The broadcast as a batched call, for whichever entrypoint carries it — a plain typed call
-   * to the broadcaster contract. */
+   * to the broadcaster contract, whitelisted BY_ADDRESS. */
   async function broadcastCall(res: Awaited<ReturnType<SipaSelfResolver["resolve"]>>) {
     const interaction = broadcaster.methods.broadcast_sipa!(
       user.getAddress(),
@@ -125,6 +128,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     return buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
+      policy: fpc.policy,
       user: user.getAddress(),
       innerCalls: [await broadcastCall(res)],
     })
@@ -156,6 +160,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
 
     const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
     const accountContract = Contract.at(user.getAddress(), accountArtifact, wallet)
+    accountWitness = await classWitnessFor(await user.getContractInstance())
 
     // L2: fresh SIPABroadcaster.
     const broadcasterArtifact = await getSipaBroadcasterArtifact()
@@ -204,7 +209,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     resolution = await resolver.resolve(user.getAddress(), day, NONCE)
     secondResolution = await resolver.resolve(user.getAddress(), day, NONCE + 1)
 
-    const config = makeTestClaimFpcConfig({ maxDailyTx: 10 })
+    // Production-shaped OPEN policy: the setup call and the broadcast both dispatch under it.
+    const config = await makeTestClaimFpcConfig([openBatchEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
 
@@ -230,8 +236,11 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         await buildClaimSubscribePayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
+          policy: fpc.policy,
           user: user.getAddress(),
           innerCalls: [setupCall, await broadcastCall(resolution)],
+          // Only the account call carries one; the broadcast matches the OPEN entry, no witness.
+          classWitnesses: [accountWitness],
           combinedAuthWitness: setupAuthWit,
           claim: claimWitness,
         }),
@@ -289,8 +298,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         additionalScopes: [user.getAddress()],
         profileMode: "gates",
         skipProofGeneration: true,
-        // Declared within the batch caps; profiling simulates the cap assert too.
-        fee: claimFpcSponsoredFee(),
       })
 
       const steps = profile.executionSteps.map((s) => ({
