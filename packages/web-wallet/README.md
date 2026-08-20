@@ -256,8 +256,8 @@ and deposits, receipt polling while a deposit tx confirms, and — the heaviest 
 Two things outside the wallet gate onboarding on this tier. The account-service's
 `OXIDE_ACCOUNT_X_REDIRECT_URI` must be the deployed origin's `/auth/x/callback` and byte-identical
 on the X app, or the code exchange is refused — `GET /xauth/info` reports the value the service will
-send. And `claimFpc` must appear in the address registry; the deployed document is `0.0.3`, which
-predates that slot.
+send. And `claimFpc` must appear in the profile document's live version; the deployed document is
+`0.0.3`, which predates that slot.
 
 ### Running locally against staging
 

@@ -2,13 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { z } from "zod"
-import {
-  CONTRACT_SERVICE_VERSION,
-  DEFAULT_CONTRACTS,
-  Network,
-  SERVICE_PORTS,
-  isNetworkScoped,
-} from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, Network, SERVICE_PORTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   type ConfigContractEntry,
@@ -17,11 +11,14 @@ import {
   formatProfileIssues,
   parseConfigProfile,
 } from "@obsidion/config-service"
+import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
 /**
  * The sandbox profile: a schema-valid document built from what the local stack just deployed —
- * the address registry's sandbox slot plus the generated oxide manifest — so profile-mode boot is
- * exercisable against a local chain.
+ * the deploy's manifest-slice envelope plus the generated oxide manifest — so profile-mode boot is
+ * exercisable against a local chain. The envelope persists across warm relaunches (the launcher
+ * regenerates the profile on every run but deploys only when its gate fires), so the generator
+ * reads the prior run's envelope when the chain is already live.
  *
  * The document is ephemeral and expires 24h after generation, and `fetchConfigProfile` hard-fails
  * an expired document. A sandbox left up past that stops booting wallets with an EXPIRED error
@@ -30,92 +27,42 @@ import {
 
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
-const REPO_ROOT = resolve(BACKEND_DIR, "../..")
 
-export const DEFAULT_REGISTRY_PATH = join(BACKEND_DIR, "address-registry/deployed-contracts.json")
-export const DEFAULT_MANIFEST_PATH = join(BACKEND_DIR, "address-registry/sandbox.json")
+export const DEFAULT_ENVELOPE_PATH = join(BACKEND_DIR, ".deploy-state/sandbox/manifest-slice.json")
+export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
 export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
 export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
-export const DEFAULT_ARTIFACT_DIR = join(REPO_ROOT, "packages/contracts/src/artifacts/target")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */
 export const SANDBOX_VERSION_ID = "0.0.1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
-interface ContractSpec {
-  /**
-   * Registry record supplying the deployed address. Absent for class-only contracts: paylinks are
-   * deployed per link and alphaAccount per user, so neither has a single deployed instance.
-   */
-  registryKey?: string
-  /** Compiled artifact, relative to the contracts target dir. */
-  artifact: string
-  /** Dereferenced while a wallet boots — a missing artifact here is fatal, not a warning. */
-  boot: boolean
-}
-
 /**
- * Every contract the sandbox profile carries, and the artifact its class id comes from. Enumerated
- * rather than derived: the artifact file names do not follow from the registry keys, and a wrong
- * guess would serve a class id no app can match.
+ * Every contract the sandbox profile carries. `instance` entries need a deployed address in the
+ * envelope; the rest are pinned by class alone (paylinks are deployed per link and alphaAccount
+ * per user). `boot` entries are dereferenced while a wallet boots — missing is fatal, not a
+ * warning.
  */
-const CONTRACTS: Record<string, ContractSpec> = {
-  sponsorFPC: {
-    registryKey: DEFAULT_CONTRACTS.sponsorFPC,
-    artifact: "sponsor_fpc/sponsor_fpc-SponsorFPC.json",
-    boot: true,
-  },
-  obsidionFPC: {
-    registryKey: DEFAULT_CONTRACTS.obsidionFPC,
-    artifact: "obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
-    boot: true,
-  },
-  oidcKeyRegistry: {
-    registryKey: DEFAULT_CONTRACTS.oidcKeyRegistry,
-    artifact: "oidc_key_registry/oidc_key_registry-OidcKeyRegistry.json",
-    boot: true,
-  },
-  claimFpc: {
-    registryKey: DEFAULT_CONTRACTS.claimFpc,
-    artifact: "claim_fpc/claim_fpc-ClaimFPC.json",
-    boot: true,
-  },
-  passwordFPC: {
-    registryKey: DEFAULT_CONTRACTS.passwordFPC,
-    artifact: "password_fpc/password_fpc-PasswordFPC.json",
-    boot: false,
-  },
-  paylinkDirect: { artifact: "paylink_direct/paylink_direct-PaylinkDirect.json", boot: true },
-  paylinkEmail: { artifact: "paylink_email/paylink_email-PaylinkEmail.json", boot: true },
-  alphaAccount: {
-    artifact: "alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json",
-    boot: true,
-  },
+const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
+  sponsorFPC: { instance: true, boot: true },
+  obsidionFPC: { instance: true, boot: true },
+  oidcKeyRegistry: { instance: true, boot: true },
+  claimFpc: { instance: true, boot: true },
+  passwordFPC: { instance: true, boot: false },
+  paylinkDirect: { instance: false, boot: true },
+  paylinkEmail: { instance: false, boot: true },
+  alphaAccount: { instance: false, boot: true },
 }
 
-/** Registry keys the profile deliberately never carries. */
-const SKIPPED_REGISTRY_KEYS: ReadonlySet<string> = new Set([
-  // Not a contract: the per-network L1 block the oxide deploy patches in.
-  "l1Addresses",
+/** Envelope entries the profile deliberately never carries. */
+const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set([
   // Deploy-time operator account. The wallet has no ContractName for it, so an entry would be
   // dropped the moment the snapshot is built.
   "adminAccount",
-  // Oxide-owned: the manifest supplies its address at read time. deploySandboxOxide patches the
-  // live l2Token into this record's sandbox slot, so copying the address through would put a
-  // registry token in the snapshot and serve it whenever the manifest is down.
-  DEFAULT_CONTRACTS.assertedToken,
+  // Handled separately below — the one L1 entry, schema-shaped differently.
+  "accountFactory",
 ])
-
-/** The profile states the address itself; the artifact hashes are the deploy script's bookkeeping. */
-const NON_META_RECORD_KEYS: ReadonlySet<string> = new Set([
-  "address",
-  "artifactHash",
-  "artifactHashByNetwork",
-])
-
-/** Compiled artifact → contract class id. Injected so tests need no built artifacts. */
-export type ClassIdResolver = (artifactPath: string) => Promise<string | undefined>
 
 export interface SandboxEndpoints {
   nodeUrl: string
@@ -127,11 +74,10 @@ export interface SandboxEndpoints {
 }
 
 export interface SandboxProfileInputs {
-  /** Parsed `address-registry/deployed-contracts.json`. */
-  registry: unknown
+  /** Parsed deployment manifest envelope (the deploy's MANIFEST_SLICE_PATH output). */
+  envelope: unknown
   /** Parsed sandbox oxide manifest. */
   manifest: unknown
-  classIdFor: ClassIdResolver
   endpoints: SandboxEndpoints
   now?: () => Date
   warn?: (message: string) => void
@@ -179,29 +125,36 @@ function manifestStack(manifest: unknown): string {
   return versions[0]
 }
 
-/** Omit, never empty-string: the registry seeds every network slot with `""`. */
-function sandboxAddress(record: Record<string, unknown>): string | undefined {
-  const address = isRecord(record.address) ? record.address[Network.SANDBOX] : undefined
-  return typeof address === "string" && address.length > 0 ? address : undefined
-}
-
-/**
- * The record's per-contract config. Profile mode serves `meta` verbatim — nothing downstream
- * unwraps the network scoping the registry record carries (ClaimFPC's policyManifest is the one
- * that matters: sponsorship dies without it), so resolve it to this network here.
- */
-function entryMeta(record: Record<string, unknown>): Record<string, unknown> | undefined {
-  const meta: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(record)) {
-    if (NON_META_RECORD_KEYS.has(key)) continue
-    const resolved = isRecord(value) && isNetworkScoped(value) ? value[Network.SANDBOX] : value
-    if (resolved !== undefined) meta[key] = resolved
+/** claimFpc's config is load-bearing (sponsorship dies without it) — never half-populated. */
+function requireClaimFpcMeta(meta: unknown): Record<string, unknown> {
+  if (
+    !isRecord(meta) ||
+    typeof meta.configHash !== "string" ||
+    meta.policyManifest === undefined
+  ) {
+    throw new Error(
+      "envelope claimFpc entry carries no configHash/policyManifest meta — the deploy that " +
+        "wrote this envelope did not bind a ClaimFPC config; re-run the deploy",
+    )
   }
-  return Object.keys(meta).length > 0 ? meta : undefined
+  return meta
 }
 
 export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<ConfigProfile> {
   const warn = input.warn ?? ((message: string) => console.warn(message))
+  const envelope = parseManifestEnvelope(input.envelope)
+  if (envelope.network !== Network.SANDBOX) {
+    throw new Error(`envelope is for network "${envelope.network}" — the generator is sandbox-only`)
+  }
+  // The slot mirrors what every ContractService stamps locally; a foreign slot means the envelope
+  // came from a deploy this checkout's clients cannot read.
+  if (envelope.slot !== CONTRACT_SERVICE_VERSION) {
+    throw new Error(
+      `envelope slot "${envelope.slot}" is not this checkout's CONTRACT_SERVICE_VERSION ` +
+        `("${CONTRACT_SERVICE_VERSION}") — re-run the deploy from this tree`,
+    )
+  }
+
   const stack = manifestStack(input.manifest)
   const { tuple } = extractOxideEnvTuple(input.manifest, stack)
   // The generator holds the manifest and the document in one run, so it records the entry's real
@@ -219,9 +172,12 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         `(got ${JSON.stringify(expectedEntryTimestamp)})`,
     )
   }
-  // The registry's own L1 block carries token/portal only; the factory is oxide's to publish.
-  if (!tuple.accountFactory) {
-    throw new Error(`sandbox oxide manifest has no shared.accountFactory (stack "${stack}")`)
+  if (expectedEntryTimestamp !== envelope.oxide.timestamp) {
+    warn(
+      `sandbox profile: the oxide manifest was published ${expectedEntryTimestamp}, after the ` +
+        `deploy read ${envelope.oxide.timestamp} — the served pair may describe two stacks; ` +
+        `re-run the deploy if the oxide stack moved`,
+    )
   }
   // Informational in the tuple (absent becomes ""), load-bearing here: it names the rollup the
   // document is scoped to. Blame the manifest rather than letting the schema reject the document it
@@ -233,46 +189,50 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     )
   }
 
-  const registry = isRecord(input.registry) ? input.registry : {}
-  const versionSlot = registry[CONTRACT_SERVICE_VERSION]
-  const slot = isRecord(versionSlot) ? versionSlot : {}
-
   const contracts: Record<string, ConfigContractEntry> = {}
   for (const [name, spec] of Object.entries(CONTRACTS)) {
-    const classId = await input.classIdFor(spec.artifact)
-    if (!classId) {
+    const entry = envelope.contracts[name]
+    if (!entry) {
       if (spec.boot) {
         throw new Error(
-          `no compiled artifact at ${spec.artifact} for "${name}", which the wallet dereferences ` +
-            `at boot — run \`pnpm build-contracts\``,
+          `envelope carries no "${name}", which the wallet dereferences at boot — re-run the deploy`,
         )
       }
-      warn(`sandbox profile: omitting "${name}" — no compiled artifact at ${spec.artifact}`)
+      warn(`sandbox profile: omitting "${name}" — not in the deploy envelope`)
       continue
     }
-    if (!spec.registryKey) {
-      contracts[name] = { classId }
+    if (!("classId" in entry)) {
+      throw new Error(`envelope entry "${name}" carries no classId`)
+    }
+    if (!spec.instance) {
+      contracts[name] = { classId: entry.classId }
       continue
     }
-    const stored = slot[spec.registryKey]
-    const record = isRecord(stored) ? stored : undefined
-    const address = record && sandboxAddress(record)
-    if (!record || !address) {
-      warn(`sandbox profile: omitting "${name}" — no sandbox address in the registry`)
-      continue
+    if (!("address" in entry)) {
+      throw new Error(`envelope entry "${name}" carries no deployed address`)
     }
-    const meta = entryMeta(record)
-    contracts[name] = { address, classId, ...(meta === undefined ? {} : { meta }) }
+    const meta =
+      name === "claimFpc"
+        ? requireClaimFpcMeta((entry as { meta?: unknown }).meta)
+        : (entry as { meta?: unknown }).meta
+    contracts[name] = {
+      address: entry.address,
+      classId: entry.classId,
+      ...(isRecord(meta) ? { meta } : {}),
+    }
   }
 
-  for (const key of Object.keys(slot)) {
-    if (SKIPPED_REGISTRY_KEYS.has(key)) continue
-    if (Object.values(CONTRACTS).some((spec) => spec.registryKey === key)) continue
-    warn(`sandbox profile: registry contract "${key}" has no profile entry`)
+  for (const key of Object.keys(envelope.contracts)) {
+    if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
+    warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
 
   // The factory is a version contract like any other; the schema requires it L1-shaped, non-zero.
-  contracts.accountFactory = { address: tuple.accountFactory }
+  const factory = envelope.contracts.accountFactory
+  if (!factory || "classId" in factory) {
+    throw new Error("envelope carries no L1 accountFactory entry")
+  }
+  contracts.accountFactory = { address: factory.address }
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   const document = {
@@ -291,6 +251,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     versions: {
       [SANDBOX_VERSION_ID]: {
         schemaVersion: "1",
+        // The commit of the deploy that produced these addresses — on a warm relaunch that is the
+        // prior run's envelope, and the provenance says so rather than borrowing HEAD.
+        gitSha: envelope.gitSha,
         // Generation time is the deploy time here: the stack the document describes was brought up
         // moments ago, which is the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
@@ -301,6 +264,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         paylinkDomain: input.endpoints.paylinkDomain,
         oxide: { manifestUrl: input.endpoints.oxideManifestUrl, stack, expectedEntryTimestamp },
         contracts,
+        vkeys: envelope.vkeys,
       },
     },
   }
@@ -312,22 +276,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
       throw new Error(`generated sandbox profile is invalid:\n${formatProfileIssues(e)}`)
     }
     throw e
-  }
-}
-
-/**
- * Class ids from the artifacts the apps bundle — the same compilation, so the paylink asserts
- * match by construction. An artifact that was never built resolves to undefined.
- */
-export function artifactClassIdResolver(targetDir: string = DEFAULT_ARTIFACT_DIR): ClassIdResolver {
-  return async (artifactPath) => {
-    const file = join(targetDir, artifactPath)
-    if (!existsSync(file)) return undefined
-    const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-    const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-    type ArtifactJson = Parameters<typeof loadContractArtifact>[0]
-    const json = JSON.parse(readFileSync(file, "utf8")) as ArtifactJson
-    return (await getContractClassFromArtifact(loadContractArtifact(json))).id.toString()
   }
 }
 
@@ -356,33 +304,29 @@ function readJson(path: string, label: string): unknown {
 }
 
 function parseArgs(argv: string[]): {
-  registryPath: string
+  envelopePath: string
   manifestPath: string
   outDir: string
-  artifactDir: string
 } {
-  let registryPath = DEFAULT_REGISTRY_PATH
+  let envelopePath = DEFAULT_ENVELOPE_PATH
   let manifestPath = DEFAULT_MANIFEST_PATH
   let outDir = DEFAULT_OUTPUT_DIR
-  let artifactDir = DEFAULT_ARTIFACT_DIR
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === "--") continue // pnpm forwards the script-arg separator verbatim
-    if (arg === "--registry") registryPath = argv[++i]
+    if (arg === "--envelope") envelopePath = argv[++i]
     else if (arg === "--manifest") manifestPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
-    else if (arg === "--artifacts") artifactDir = argv[++i]
     else throw new Error(`unknown argument: ${arg}`)
   }
-  return { registryPath, manifestPath, outDir, artifactDir }
+  return { envelopePath, manifestPath, outDir }
 }
 
 async function main() {
-  const { registryPath, manifestPath, outDir, artifactDir } = parseArgs(process.argv.slice(2))
+  const { envelopePath, manifestPath, outDir } = parseArgs(process.argv.slice(2))
   const profile = await buildSandboxProfile({
-    registry: readJson(registryPath, "address registry"),
+    envelope: readJson(envelopePath, "deployment manifest envelope"),
     manifest: readJson(manifestPath, "sandbox oxide manifest"),
-    classIdFor: artifactClassIdResolver(artifactDir),
     endpoints: sandboxEndpoints(),
   })
   // The file layer requires `<profileId>.json`, so the name is never an operator's choice.

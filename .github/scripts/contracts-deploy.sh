@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Deploy a target's contracts into a registry slot and publish the address ledger: resolve the
-# slot, load the deploy secrets from SSM straight into the process environment (never printed),
-# restore the slot's existing S3 objects (ledger + bridge-claim resume state), run the backend
-# deploy CLI (declarative, idempotent — the on-chain inventory decides what deploys), then persist
-# the ledger + state, flip latest.json, and invalidate the edge.
+# Deploy a target's contracts into a deployment slot: resolve the slot, load the deploy secrets
+# from SSM straight into the process environment (never printed), restore the bridge-claim resume
+# state from S3, run the backend deploy CLI (declarative, idempotent — the on-chain inventory
+# decides what deploys), then persist the resume state. The profile publish is a separate
+# publish-manifest.sh step composing the envelope this deploy emits.
 #
 # One credential set must outlive the whole sequence — the staging deploy role's session is 2h for
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
@@ -19,7 +19,7 @@
 # The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
 #   DEPLOY_SOURCE_COMMIT  commit the profile entry is keyed by
-# They are a pair; without them the deploy is ledger-only.
+# They are a pair; without them the deploy is chain-only (no envelope is written).
 
 set -euo pipefail
 
@@ -50,9 +50,10 @@ export AWS_REGION
 [ "${provision_factory}" = true ] || [ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
-{ read -r REGISTRY_BUCKET; read -r DISTRIBUTION_ID; } < <(
-  "${HERE}/read-ssm-facts.sh" "${TARGET}" \
-    address-registry/bucket address-registry/distribution-id
+# The bucket persists ONLY the bridge-claim resume state now; its frozen addresses/* objects
+# serve released pre-profile builds and are never written from here.
+{ read -r STATE_BUCKET; } < <(
+  "${HERE}/read-ssm-facts.sh" "${TARGET}" address-registry/bucket
 )
 
 # KMS-key tiers: the domainOwner key ARN fact lets deploy.ts fetch the ClaimFPC pubkey from the
@@ -104,7 +105,7 @@ if [ "${NETWORK}" = mainnet ]; then
     (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts --mode provision)
     exit 0
   fi
-  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/address-registry/.deploy-state/${NETWORK}/factory-resolution.json}"
+  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/.deploy-state/${NETWORK}/factory-resolution.json}"
   r_args=(--mode resolve)
   [ "${dry_run}" != true ] || r_args+=(--dry-run)
   (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
@@ -116,19 +117,13 @@ fi
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
 
-REGISTRY_FILE=packages/backend/address-registry/deployed-contracts.json
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
 # between runs strands the bridged funds. Everything else re-derives from the chain.
-STATE_FILE="packages/backend/address-registry/.deploy-state/${NETWORK}/state.json"
+STATE_FILE="packages/backend/.deploy-state/${NETWORK}/state.json"
 STATE_KEY="deploy-state/${NETWORK}.json"
 if [ "${dry_run}" != true ]; then
-  if aws s3 cp "s3://${REGISTRY_BUCKET}/addresses/${SLOT}.json" "${REGISTRY_FILE}" 2>/dev/null; then
-    echo "Restored prior ledger for ${SLOT}"
-  else
-    echo "No prior object for ${SLOT} — starting from the committed registry"
-  fi
   mkdir -p "$(dirname "${STATE_FILE}")"
-  if aws s3 cp "s3://${REGISTRY_BUCKET}/${STATE_KEY}" "${STATE_FILE}" 2>/dev/null; then
+  if aws s3 cp "s3://${STATE_BUCKET}/${STATE_KEY}" "${STATE_FILE}" 2>/dev/null; then
     echo "Restored bridge-claim resume state for ${NETWORK}"
   fi
 fi
@@ -137,27 +132,16 @@ args=(--network "${NETWORK}" --version "${SLOT}")
 [ "${dry_run}" != true ] || args+=(--dryRun)
 
 status=0
-(cd packages/backend &&
-  REGISTRY_S3_BUCKET="${REGISTRY_BUCKET}" \
-  pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
+(cd packages/backend && pnpm exec tsx scripts/deploy.ts "${args[@]}") || status=$?
 
 if [ "${dry_run}" = true ]; then
   exit "${status}"
 fi
 
-# Persist the slot + resume state even on failure so a re-run resumes; latest.json flips only on
-# success below. no-store stops CloudFront caching a partial.
-if [ -f "${REGISTRY_FILE}" ]; then
-  aws s3 cp "${REGISTRY_FILE}" "s3://${REGISTRY_BUCKET}/addresses/${SLOT}.json" \
-    --content-type application/json --cache-control "no-store"
-fi
+# Persist the resume state even on failure so a re-run resumes. no-store stops CloudFront caching
+# a partial.
 if [ -f "${STATE_FILE}" ]; then
-  aws s3 cp "${STATE_FILE}" "s3://${REGISTRY_BUCKET}/${STATE_KEY}" \
+  aws s3 cp "${STATE_FILE}" "s3://${STATE_BUCKET}/${STATE_KEY}" \
     --content-type application/json --cache-control "no-store"
 fi
-[ "${status}" -eq 0 ] || exit "${status}"
-
-S3_BUCKET="${REGISTRY_BUCKET}" SLOT_VERSION="${SLOT}" "${HERE}/publish-contract-addresses.sh"
-aws cloudfront create-invalidation --distribution-id "${DISTRIBUTION_ID}" --paths "/addresses/*"
-
-echo "published contract registry slot ${SLOT} for ${TARGET}"
+exit "${status}"

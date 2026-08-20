@@ -32,6 +32,7 @@
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
     "scripts/resolveMainnetFactory.ts",
+    "scripts/publishPublicChecks.ts",
     "scripts/recompile-paylinks.ts"
   ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]

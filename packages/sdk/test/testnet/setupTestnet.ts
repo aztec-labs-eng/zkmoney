@@ -3,19 +3,19 @@
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
  * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's
- * own `sponsorFPC` — seeded from the repo's deployed-contracts.json ledger
- * (the deploy tooling's source of truth) — so the test account does NOT
- * need pre-funded fee juice. We deliberately do NOT use the upstream Aztec
- * `SponsoredFPC` — that's a separate FPC with its own balance/allowlist
- * semantics.
+ * own `sponsorFPC` — seeded from the committed staging profile document's
+ * live version — so the test account does NOT need pre-funded fee juice.
+ * We deliberately do NOT use the upstream Aztec `SponsoredFPC` — that's a
+ * separate FPC with its own balance/allowlist semantics.
  *
  * Default behavior:
  *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
- *   - Seeds Obsidion's `sponsorFPC` (and the token/passwordFPC records the
- *     TEE path needs) from the ledger and registers them in PXE so the
- *     fee call decodes against the right contract class.
+ *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
+ *     document and registers them in PXE so the fee call decodes against
+ *     the right contract class; the asserted token comes from the oxide
+ *     overlay, never a seed.
  *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
  *     on its first tx.
  *
@@ -25,7 +25,7 @@
  *
  * Optional env:
  *   TESTNET_NODE_URL_OVERRIDE        — point at a fork / staging.
- *   TESTNET_REGISTRY_PATH            — override the ledger file path.
+ *   TESTNET_PROFILE_PATH             — override the profile document path.
  *   OXIDE_EXPECTED_GIT_SHA           — same-sha drift pin for the manifest.
  *   TESTNET_L1_RPC_URL               — L1 JSON-RPC for the TEE binding.
  *   TESTNET_SKIP=1                   — skip every testnet suite.
@@ -100,7 +100,7 @@ export interface TestnetSetupResult {
   authProvider?: EcdsaK256AlphaAuthProvider
   /** Obsidion sponsorFPC payment method, ready to thread through fee opts. */
   sponsoredFeePaymentMethod: ObsidionFeeJuicePaymentMethod
-  /** Obsidion sponsorFPC contract address, resolved from the address registry. */
+  /** Obsidion sponsorFPC contract address, resolved from the profile document. */
   sponsorFpcAddress: AztecAddress
   /** Obsidion passwordFPC contract address (testnet sponsored-fee path). */
   passwordFpcAddress?: AztecAddress
@@ -138,9 +138,9 @@ const TESTNET_FEE_MULTIPLIER = 2n
 
 export async function setupTestnet(options?: SetupTestnetOptions): Promise<TestnetSetupResult> {
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
-  const ledgerPath =
-    process.env.TESTNET_REGISTRY_PATH ??
-    resolvePath(__dirname, "../../../backend/address-registry/deployed-contracts.json")
+  const profilePath =
+    process.env.TESTNET_PROFILE_PATH ??
+    resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v5.json")
   const oxideManifestUrl = process.env.OXIDE_MANIFEST_URL
   const oxideVersion = process.env.OXIDE_VERSION
   if (!oxideManifestUrl || !oxideVersion) {
@@ -150,7 +150,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
     )
   }
   console.log(`[setupTestnet] node: ${nodeUrl}`)
-  console.log(`[setupTestnet] ledger: ${ledgerPath}`)
+  console.log(`[setupTestnet] profile: ${profilePath}`)
   console.log(`[setupTestnet] oxide manifest: ${oxideManifestUrl} (${oxideVersion})`)
 
   const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
@@ -175,24 +175,21 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // We do this by attaching the override AFTER the sponsorFPC address
   // is resolved (further down in this function).
 
-  // ContractService must be initialized BEFORE createObsidionAccount. The
-  // harness owns its address ledger: the deployed contracts are seeded from
-  // deployed-contracts.json's testnet slots below, so we resolve the Obsidion
-  // sponsorFPC deployment (rather than the upstream Aztec SponsoredFPC, which
-  // is a different contract).
+  // ContractService must be initialized BEFORE createObsidionAccount. The harness owns its
+  // address store: the deployed contracts are seeded from the staging profile document's live
+  // version below, so we resolve the Obsidion sponsorFPC deployment (rather than the upstream
+  // Aztec SponsoredFPC, which is a different contract). assertedToken is deliberately NOT
+  // seeded — the profile never carries it, and the ContractService oxide overlay supplies it
+  // from the manifest pointer above.
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
-  const ledger = JSON.parse(readFileSync(ledgerPath, "utf-8")) as Record<
-    string,
-    Record<string, { address?: Record<string, string> }>
-  >
-  const slot = ledger[CONTRACT_SERVICE_VERSION] ?? {}
-  for (const name of [
-    DEFAULT_CONTRACTS.sponsorFPC,
-    DEFAULT_CONTRACTS.assertedToken,
-    DEFAULT_CONTRACTS.passwordFPC,
-  ]) {
-    const address = slot[name]?.address?.testnet
+  const profile = JSON.parse(readFileSync(profilePath, "utf-8")) as {
+    current?: string
+    versions?: Record<string, { contracts?: Record<string, { address?: string }> }>
+  }
+  const contracts = profile.versions?.[profile.current ?? ""]?.contracts ?? {}
+  for (const name of [DEFAULT_CONTRACTS.sponsorFPC, DEFAULT_CONTRACTS.passwordFPC]) {
+    const address = contracts[name]?.address
     if (typeof address === "string" && address.length > 0) {
       await storage.setContractAddress(name, AztecAddress.fromStringUnsafe(address))
     }
@@ -221,7 +218,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   const sponsorFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!sponsorFpcAddress) {
-    throw new Error(`[setupTestnet] sponsorFPC has no testnet address in the ledger ${ledgerPath}`)
+    throw new Error(`[setupTestnet] sponsorFPC has no address in the profile ${profilePath}`)
   }
   console.log(`[setupTestnet] sponsorFPC: ${sponsorFpcAddress.toString()}`)
 

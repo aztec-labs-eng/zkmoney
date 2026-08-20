@@ -61,8 +61,11 @@ if [ "$WIPE" = "1" ]; then
   (cd "$BACKEND_DIR" && docker compose down -v 2>/dev/null) || true
   (cd "$BACKEND_DIR/zkmoney-api" && docker compose down -v 2>/dev/null) || true
   say "removing per-sandbox state"
-  rm -f "$BACKEND_DIR/address-registry/sandbox.json"
+  # generated/ carries the profile + oxide manifest; .deploy-state/sandbox carries the deploy's
+  # envelope and resume state. Normal teardown preserves both (warm relaunches read them);
+  # --wipe removes everything a fresh chain invalidates.
   rm -rf "$BACKEND_DIR/config-service/generated"
+  rm -rf "$BACKEND_DIR/.deploy-state/sandbox"
   rm -f "$BACKEND_DIR"/{account-service,oxide-relayer,resolver-service,mock-oxide-tee}/.env.sandbox
   rm -f "$BACKEND_DIR/oxide-relayer/runtime/"oxide-relayer.*.sqlite3* 2>/dev/null
   rm -rf "$BACKEND_DIR/resolver-service/data"/sandbox-resolver* 2>/dev/null

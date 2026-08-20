@@ -130,6 +130,13 @@ if [ "${ACTION}" = finalize ]; then
   doc="$(echo "${doc}" | jq --arg now "${NOW}" '.publishedAt = $now')"
   echo "${doc}" | jq . > "${OUT_FILE}"
 
+  # The store accepts only what the profile validator accepts — the same rulebook CI runs over
+  # committed profiles (schema plus current-resolution), so finalize can never publish a document
+  # no client could load.
+  abs_out="$(cd "$(dirname "${OUT_FILE}")" && pwd)/$(basename "${OUT_FILE}")"
+  pnpm --dir packages/backend/config-service --silent validate "${abs_out}" ||
+    { echo "finalize: composed profile fails validation — refusing to publish" >&2; exit 1; }
+
   if [ "${CS_BUCKET}" = NONE ]; then
     echo "::warning::config-service infra disabled for ${TARGET} — profile composed at ${OUT_FILE} but NOT persisted"
     exit 0
@@ -221,7 +228,13 @@ case "${ACTION}" in
         and (.oxide.stack | type == "string" and length > 0)
         and (.oxide.timestamp | type == "string" and length > 0)
         and (.contracts | type == "object" and length > 0)
-        and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}$")))
+        and (.contracts.claimFpc.address | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
+        and (.contracts.claimFpc.classId | type == "string" and test("^0x[0-9a-fA-F]{64}\\z"))
+        and (.contracts.claimFpc.meta.configHash | type == "string" and length > 0)
+        and (.contracts.claimFpc.meta | has("policyManifest"))
+        and (.contracts.accountFactory | type == "object" and keys == ["address"])
+        and (.contracts.accountFactory.address | type == "string" and test("^0x[0-9a-fA-F]{40}\\z"))
+        and (.vkeys.zkJwtVkeyHash | type == "string" and test("^0x[0-9a-fA-F]{64}\\z")))
     ' "${SLICE_FILE}" >/dev/null 2>&1 ||
       { echo "malformed contracts envelope at ${SLICE_FILE}" >&2; exit 1; }
 

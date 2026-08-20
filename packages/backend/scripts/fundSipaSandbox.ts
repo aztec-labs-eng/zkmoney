@@ -21,7 +21,7 @@ import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
 // The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once

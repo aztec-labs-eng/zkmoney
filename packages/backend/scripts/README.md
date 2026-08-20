@@ -40,9 +40,9 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 ## Deployment Pipeline
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by
-`pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox`
-files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record
-that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are
+`pnpm oxide:sandbox:deploy`, which writes `config-service/generated/oxide/sandbox.json`, generated `.env.sandbox`
+files, and the local Oxide `Registry` resolver record that mobile uses before account-service
+registration. If all `OXIDE_SANDBOX_*` output env vars are
 already supplied, the command skips deployment and only writes config from those addresses. The
 normal `run:deploy` command is only for Obsidion-owned contracts and never deploys local L1/token
 infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the
@@ -88,13 +88,12 @@ on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
 | Option             | Description                                                        | Default                                    |
 | ------------------ | ------------------------------------------------------------------ | ------------------------------------------ |
 | `-n, --network`    | Target network: sandbox, testnet, mainnet                          | sandbox                                    |
-| `--version`        | Registry slot                                                      | `CONTRACT_SERVICE_VERSION` (the slot clients read) |
+| `--version`        | Version slot                                                       | `CONTRACT_SERVICE_VERSION` (the slot clients read) |
 | `--nodeUrl`        | Aztec node URL                                                     | per network                                |
 | `--l1RpcUrl`       | L1 RPC URL for fee bridging                                        | per network                                |
 | `--l1ChainId`      | L1 chain ID                                                        | per network                                |
 | `--adminSecretKey` | Admin account secret key (hex)                                     | from env                                   |
-| `--registryPath`   | Path to deployed-contracts.json                                    | ./address-registry/deployed-contracts.json |
-| `--dryRun`         | Print the resolved deploy params and exit before any network calls | false                                      |
+| `--dryRun`         | Print the resolved deploy params and exit (deploys/persists nothing) | false                                    |
 | `-h, --help`       | Show help message                                                  | -                                          |
 
 ## Available Contracts
@@ -171,37 +170,18 @@ Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Te
 deploys pay real fee juice from the admin account, which self-funds by bridging from L1
 (`L1_PRIVATE_KEY`) whenever its balance drops below the threshold. The `fund:*` steps bridge a float
 into each FPC the same way; mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2
-bridge claim resumes from `address-registry/.deploy-state/<network>/state.json` (gitignored); CI
-round-trips that file through the registry S3 bucket.
+bridge claim resumes from `.deploy-state/<network>/state.json` (gitignored); CI
+round-trips that file through S3.
 
-### Registry File
+### Deployment Record
 
-Deployed addresses are saved to `address-registry/deployed-contracts.json`:
+When the pipeline supplies `MANIFEST_SLICE_PATH` + `DEPLOY_SOURCE_COMMIT`, the run emits its
+manifest-slice envelope — per-contract address + class id, the ClaimFPC config meta, the L1
+factory, and the zkJWT vkey hash — which the profile publish composes into the config document
+clients boot from. Without the pair the run is chain-only: deterministic addresses plus the
+on-chain inventory are the record.
 
-```json
-{
-  "0.0.2": {
-    "adminAccount": {
-      "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", Network.MAINNET: "" },
-      "artifactHash": "0x..."
-    },
-    "oidcKeyRegistry": {
-      "address": { Network.SANDBOX: "0x...", Network.TESTNET: "0x...", "mainnet": "" },
-      "artifactHash": "0x..."
-    }
-  },
-  "l1Addresses": {
-    Network.SANDBOX: {
-      "token": "0x...",
-      "portal": "0x...",
-      "factory": "0x..."
-    }
-  }
-}
-```
-
-Re-running is safe at any time: the on-chain inventory — not this file — decides whether a step
-deploys, and the ledger is rewritten after every run.
+Re-running is safe at any time: the on-chain inventory decides whether a step deploys.
 
 ### Stale Contract Detection
 

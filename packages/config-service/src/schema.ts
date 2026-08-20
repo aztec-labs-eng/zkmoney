@@ -152,7 +152,7 @@ const versionSchema = z.strictObject({
   /**
    * When this deployment happened, as a reference point rather than a measurement: good enough to
    * order deployments and anchor an incident timeline, not an audit record. A version backfilled
-   * from an address-registry slot is approximate by construction — the slot was written per
+   * from per-contract deploy records is approximate by construction — the record was written per
    * contract, idempotently, so its contracts share no single instant. Pairs with `gitSha`: the
    * commit and the when.
    */

@@ -25,7 +25,7 @@ const DEFAULT_V4_PATH = resolve(
   REPO_ROOT,
   "../obsidion-wallet-migration-v4/packages/backend/address-registry/sandbox.json",
 )
-const DEFAULT_V5_PATH = resolve(HERE, "../address-registry/sandbox.json")
+const DEFAULT_V5_PATH = resolve(HERE, "../config-service/generated/oxide/sandbox.json")
 
 type BandPins = { portal: string; token: string; rollupVersion: string }
 

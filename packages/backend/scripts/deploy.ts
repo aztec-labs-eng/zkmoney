@@ -7,12 +7,11 @@
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
- *   --version             Registry slot (default: CONTRACT_SERVICE_VERSION, the slot clients read)
+ *   --version             Version slot (default: CONTRACT_SERVICE_VERSION, the slot clients read)
  *   --nodeUrl             Aztec node URL (default per network)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default per network)
  *   --adminSecretKey      Admin account secret key (hex; default: ADMIN_SECRET_KEY env)
- *   --registryPath        Path to deployed-contracts.json
  *   --dryRun              Print the resolved deploy params and exit — deploys and persists
  *                         nothing (a mainnet dry run still resolves the factory over S3 + L1 RPC)
  *   -h, --help            Show help
@@ -34,7 +33,7 @@
  *                           (scripts/resolveMainnetFactory.ts writes it; the deploy consumes it)
  *
  * MANIFEST_SLICE_PATH and DEPLOY_SOURCE_COMMIT are a pair, set by the deployment pipeline. Without
- * them the run is ledger-only, which is what the direct `run:deploy:*` commands do.
+ * them the run is chain-only, which is what the direct `run:deploy:*` commands are.
  *
  * Paylink recompilation moved to its own command: `pnpm recompile:paylinks`.
  */
@@ -57,7 +56,6 @@ const { values } = parseArgs({
     l1RpcUrl: { type: "string" },
     l1ChainId: { type: "string" },
     adminSecretKey: { type: "string" },
-    registryPath: { type: "string" },
     dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -74,15 +72,15 @@ Usage:
 
 Options:
   -n, --network <network>     Target network: sandbox, testnet, mainnet (default: sandbox)
-  --version <version>         Registry slot (default: CONTRACT_SERVICE_VERSION)
+  --version <version>         Version slot (default: CONTRACT_SERVICE_VERSION)
   --nodeUrl <url>             Aztec node URL (default per network)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default per network)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --registryPath <path>       Path to deployed-contracts.json
-  --dryRun                    Print the resolved deploy params and exit before any
-                              network calls or contract deployments. Use to verify
-                              workflow inputs before a real apply.
+  --dryRun                    Print the resolved deploy params and exit — deploys and
+                              persists nothing. A mainnet dry run still resolves the
+                              factory over S3 + L1 RPC. Use to verify workflow inputs
+                              before a real apply.
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
@@ -91,7 +89,7 @@ Paylink recompilation: pnpm recompile:paylinks
   process.exit(0)
 }
 
-// Omitting --version means "the slot clients read": address-registry serves CONTRACT_SERVICE_VERSION
+// Omitting --version means "the slot clients read": every ContractService stamps CONTRACT_SERVICE_VERSION
 // as latest and every ContractService stamps it locally, so any other value is a deliberate pin.
 if (!values.version) {
   values.version = CONTRACT_SERVICE_VERSION
@@ -112,7 +110,7 @@ async function main() {
     // re-resolves; store access (CONFIG_STORE_BUCKET/CONFIG_PROFILE_ID) is required.
     process.env.FACTORY_RESOLUTION_PATH ??= resolvePath(
       dirname(fileURLToPath(import.meta.url)),
-      "../address-registry/.deploy-state/mainnet/factory-resolution.json",
+      "../.deploy-state/mainnet/factory-resolution.json",
     )
     mainnetFactory = (await runResolve(values.dryRun ?? false, { l1RpcUrl: values.l1RpcUrl }))
       .address
@@ -130,7 +128,6 @@ async function main() {
           nodeUrl: values.nodeUrl,
           l1RpcUrl: values.l1RpcUrl,
           l1ChainId: values.l1ChainId,
-          registryPath: values.registryPath,
           // Freshly resolved and validated above — ClaimFPC binds it immutably, so it is shown
           // here, where it can still be checked, rather than at configure time when it is too late.
           accountFactory: mainnetFactory,
@@ -152,7 +149,6 @@ async function main() {
       l1RpcUrl: values.l1RpcUrl,
       l1ChainId: values.l1ChainId ? parseInt(values.l1ChainId, 10) : undefined,
       adminSecretKey: values.adminSecretKey ? Fr.fromString(values.adminSecretKey) : undefined,
-      registryPath: values.registryPath,
       manifestSlicePath: process.env.MANIFEST_SLICE_PATH || undefined,
       sourceCommit: process.env.DEPLOY_SOURCE_COMMIT || undefined,
     })

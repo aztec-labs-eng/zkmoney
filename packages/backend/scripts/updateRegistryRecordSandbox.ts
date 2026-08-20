@@ -33,7 +33,7 @@ import { foundry } from "viem/chains"
 
 const DEFAULT_VERSION = "v5"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 const ZERO_BYTES32 = `0x${"0".repeat(64)}` as Hex
 

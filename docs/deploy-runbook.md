@@ -16,10 +16,9 @@ Three deploy jobs for the **mainnet** (chain 1) bring-up:
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
-Part 1 writes its addresses into
-`packages/backend/address-registry/deployed-contracts.json`; Part 2 prints its addresses as a
-paste-ready block. Hand both back — the file plus the printed block — and we seed the addresses
-into SSM and roll the services.
+Part 1's addresses are deterministic and printed per step in the run log; Part 2's provision run
+reports its factory in the workflow log. Hand both address sets back — we publish them through
+the profile pipeline and roll the services.
 Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
@@ -69,7 +68,7 @@ Run from `packages/backend`. The deployer is idempotent against the chain: every
 deterministic in (artifact, config, slot salt), so a re-run of a live slot no-ops, a crash is safe
 to re-run, and an artifact or config change redeploys exactly the contracts it touches.
 Bridge-claim resume state lands in
-`packages/backend/address-registry/.deploy-state/<network>/state.json` (gitignored), so an
+`packages/backend/.deploy-state/<network>/state.json` (gitignored), so an
 interrupted fee-juice bridge resumes on the next run.
 
 ### 1.1 Configure
@@ -103,14 +102,15 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 
 ### 1.2 Preview (no transactions)
 
-`--dryRun` prints the resolved network / version / URLs and exits before any node call or deploy:
+`--dryRun` prints the resolved network / version / URLs and exits — it deploys and persists
+nothing, though a mainnet dry run still resolves the account factory over S3 + L1 RPC:
 
 ```sh
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
 ```
 
-`0.0.3` is the current registry slot (`CONTRACT_SERVICE_VERSION`); its mainnet rows are empty
-today, so the deploy fills them fresh — no rotation semantics apply.
+`0.0.3` is the current version slot (`CONTRACT_SERVICE_VERSION`); no mainnet profile document
+carries it yet, so the deploy starts fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
@@ -124,9 +124,10 @@ and no force flag — the on-chain inventory decides what actually deploys:
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
-key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
-doesn't touch them; consumers read them from oxide's env-registry manifest at runtime.
+The admin account self-bootstraps by bridging fee juice from L1; each step's deployed address is
+printed in the run log (deterministic in artifact, config, and slot, so re-derivable). The L1
+token + portal are **oxide-deployed** — the deployer doesn't touch them; consumers read them from
+oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
   on device the runtime fee payer is `obsidionFPC`, not `sponsorFPC`, so mainnet bridges no float
@@ -320,8 +321,8 @@ on-chain float or deposit is funded here.
 
 ## Hand off
 
-Send us **`deployed-contracts.json`** (the L2 addresses under the version key) plus Part 2's
-printed L1 handoff block. We seed the addresses into SSM and roll the services.
+Send us the deployed addresses from the Part 1 run log plus Part 2's reported factory. We publish
+them through the profile pipeline and roll the services.
 
 ---
 

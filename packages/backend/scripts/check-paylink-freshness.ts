@@ -1,6 +1,6 @@
 /**
  * Paylink freshness drift guard. Checks over the paylink pipeline
- * (core constants → committed vk / address registry → live oxide manifest):
+ * (core constants → committed vk → live oxide manifest):
  *
  *   D. ZKJWT_VKEY_HASH constant matches the Poseidon2 hash of the committed
  *      zkJWT verification key (the email deposit binds vkey_hash from this

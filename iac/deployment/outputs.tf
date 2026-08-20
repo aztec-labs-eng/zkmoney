@@ -9,7 +9,7 @@ output "address_registry_distribution_domain" {
 }
 
 output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — the contract-deploy workflow / runbook uploads addresses/*.json here."
+  description = "Address-registry S3 bucket — frozen addresses/*.json for released pre-profile builds and the v4 exit, plus the deploy's bridge-claim resume state under deploy-state/."
   value       = module.backend_tier.address_registry_bucket
 }
 

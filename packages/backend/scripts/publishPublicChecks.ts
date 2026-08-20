@@ -8,7 +8,7 @@
  * Usage:
  *   pnpm publish:public-checks -n testnet --version 0.0.3
  *
- * Requires ADMIN_SECRET_KEY and a funded sponsorFPC in deployed-contracts.json.
+ * Requires ADMIN_SECRET_KEY and a funded sponsorFPC in the config profile document.
  */
 import { parseArgs } from "node:util"
 import { readFileSync, existsSync } from "node:fs"
@@ -35,17 +35,21 @@ import dotenv from "dotenv"
 dotenv.config()
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_REGISTRY = resolve(__dirname, "../address-registry/deployed-contracts.json")
+/** Per-network default: the committed staging document, or the generated sandbox one. */
+const DEFAULT_PROFILES: Partial<Record<string, string>> = {
+  [Network.TESTNET]: resolve(__dirname, "../config-service/profiles/staging-v5.json"),
+  [Network.SANDBOX]: resolve(__dirname, "../config-service/generated/sandbox.json"),
+}
 
 const { values } = parseArgs({
   options: {
     network: { type: "string", short: "n", default: Network.TESTNET },
     version: { type: "string", default: "0.0.3" },
     nodeUrl: { type: "string" },
-    registryPath: { type: "string" },
+    profile: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
-  strict: false,
+  strict: true,
   allowPositionals: false,
 })
 
@@ -56,9 +60,9 @@ Usage: pnpm publish:public-checks -n testnet --version 0.0.3
 
 Options:
   -n, --network     sandbox | testnet | mainnet (default: testnet)
-  --version         registry version for sponsorFPC lookup (default: 0.0.3)
+  --version         version slot for the local contract-service storage (default: 0.0.3)
   --nodeUrl         override node URL
-  --registryPath    path to deployed-contracts.json
+  --profile         path to the config profile document (default per network)
 `)
   process.exit(0)
 }
@@ -75,6 +79,8 @@ const nodeUrl =
 if (!nodeUrl) {
   throw new Error("--nodeUrl required for mainnet")
 }
+// Narrowed here at module scope: hoisted function bodies don't inherit the guard above.
+const resolvedNodeUrl: string = nodeUrl
 
 const adminSecretKey = process.env.ADMIN_SECRET_KEY
 if (!adminSecretKey) {
@@ -84,17 +90,23 @@ if (!adminSecretKey) {
 async function main() {
   console.log(`Publishing PublicChecks on ${network} via ${nodeUrl}`)
 
-  const registryPath = (values.registryPath as string) || DEFAULT_REGISTRY
-  if (!existsSync(registryPath)) {
-    throw new Error(`Registry not found: ${registryPath}`)
+  const profilePath = (values.profile as string) || DEFAULT_PROFILES[network]
+  if (!profilePath) {
+    throw new Error(`--profile required for ${network} — no default document exists for it`)
   }
-  const registry = JSON.parse(readFileSync(registryPath, "utf8"))
-  const sponsorHex = registry?.[version]?.sponsorFPC?.address?.[network]
+  if (!existsSync(profilePath)) {
+    throw new Error(`Config profile not found: ${profilePath}`)
+  }
+  const profile = JSON.parse(readFileSync(profilePath, "utf8")) as {
+    current?: string
+    versions?: Record<string, { contracts?: Record<string, { address?: string }> }>
+  }
+  const sponsorHex = profile.versions?.[profile.current ?? ""]?.contracts?.sponsorFPC?.address
   if (!sponsorHex) {
-    throw new Error(`No sponsorFPC for ${version}/${network} in ${registryPath}`)
+    throw new Error(`No sponsorFPC address in ${profilePath}'s current version`)
   }
 
-  const node = createNode(nodeUrl, AZTEC_NODE_API_KEY)
+  const node = createNode(resolvedNodeUrl, AZTEC_NODE_API_KEY)
   const nodeInfo = await node.getNodeInfo()
   const proverEnabled = Boolean(nodeInfo.realProofs) || network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })

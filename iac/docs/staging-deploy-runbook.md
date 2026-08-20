@@ -8,9 +8,8 @@ successfully — i.e. the per-service images are built and pushed to ECR, but th
 rest of the stack isn't standing yet. For the bring-up that precedes this point
 (Steps 0–4), see the recap below; the detailed work starts at **Step 5**.
 
-> Region is `eu-west-2` everywhere **except** `deploy-contracts-staging`, which
-> runs its OIDC session in `us-east-1` (see the gotcha in Step 6). KMS signing
-> keys, RDS, ECS, SSM all live in `eu-west-2`.
+> Region is `eu-west-2` everywhere. KMS signing keys, RDS, ECS, SSM all live in
+> `eu-west-2`.
 
 > **Decommissioned services.** `ens-gateway`, `bridge-relayer`, `fees`, and the
 > serverless `paylink` storage stack have been removed from the staging tier
@@ -71,7 +70,7 @@ TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, and the bastion.
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
-> no `DATABASE_URL` yet (5b) and the address registry isn't published until
+> no `DATABASE_URL` yet (5b) and the config profile isn't published until
 > Step 6. Each ECS service has a `deployment_circuit_breaker`, so failed
 > deployments auto-roll-back rather than wedge. You stabilize everything with the
 > re-roll in 5c.
@@ -116,50 +115,37 @@ aws ecs wait services-stable --region eu-west-2 \
 
 ---
 
-## Step 6 — Deploy contracts (`deploy-contracts-staging`)
+## Step 6 — Deploy contracts (`Deploy new version`)
 
-Trigger from the GitHub Actions UI (`workflow_dispatch`):
+Contracts deploy through the one-button lane: dispatch **Deploy new version** with
+`target: staging` (optionally `skip_infra`/`skip_backend` for a contracts-focused run), or run
+`scripts/deployctl contracts deploy --target staging [--slot <version>] [--dry-run]` from a
+workstation.
 
-- `version`: registry slot override — leave empty to deploy the checkout's
-  compiled-in `CONTRACT_SERVICE_VERSION` (**`0.0.3`** on v5), the slot clients
-  read; any other value deploys fine and is then invisible to them (DESIGN.md
-  §3.1). Not a release number. Re-run the same slot to add or replace a
-  contract. There is no per-contract scoping: the run always walks the full
-  contract graph, and the on-chain inventory decides what actually deploys.
-- `dry_run`: false
+- `slot`: leave empty to deploy the checkout's compiled-in `CONTRACT_SERVICE_VERSION`
+  (**`0.0.3`** on v5), the slot clients read; any other value deploys fine and is then invisible
+  to them (DESIGN.md §3.1). Not a release number. Re-run the same slot to add or replace a
+  contract. There is no per-contract scoping: the run always walks the full contract graph, and
+  the on-chain inventory decides what actually deploys.
 
-The workflow installs Aztec + Foundry, compiles Noir, builds the SDK + vendored
-oxide L1 artifacts, then runs `scripts/deployctl contracts deploy --target
-staging [--slot <version>] [--dry-run]` — the same command a workstation runs.
-That one call loads the deploy secrets from SSM (the
-`/obsidion/staging/deploy/CLAIM_FPC_PASSWORD` param is required on every deploy —
-the graph always includes ClaimFPC; the domain-owner pubkey is fetched from the
-KMS key named by the `services/account-service/domain-owner-key-arn` fact),
-restores the slot object and bridge-claim resume state from the registry bucket,
-deploys, then uploads `addresses/<version>.json` + `addresses/latest.json` back
-to it. The deployer pays L1 gas from
-`/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
+The deploy loads its secrets from SSM (the `/obsidion/staging/deploy/CLAIM_FPC_PASSWORD` param is
+required on every deploy — the graph always includes ClaimFPC; the domain-owner pubkey is fetched
+from the KMS key named by the `services/account-service/domain-owner-key-arn` fact), restores the
+bridge-claim resume state from S3, deploys, and emits the manifest-slice envelope the profile
+publish composes; `all deploy`'s finalize is the single store write. The deployer pays L1 gas
+from `/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
 
-> **Region gotcha.** Unlike every other staging workflow, this one configures
-> its OIDC session in `us-east-1` (`aws-region: us-east-1`), then reads SSM
-> params and writes the S3 registry under that session. Confirm the staging SSM
-> params and the `OBSIDION_REGISTRY_BUCKET` are reachable from `us-east-1`, or
-> the `Fetch deploy parameters` step fails with an empty-parameter error. (If
-> you hit this, it's a workflow-region mismatch, not a missing secret.)
+> **Pin watching.** `AZTEC_VERSION` in the workflow YAML must match the `@aztec/*` deps in
+> `pnpm-lock.yaml`. Bumping requires a coordinated change across both.
 
-> **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
-> `@aztec/*` deps in `pnpm-lock.yaml`. Bumping requires a coordinated change
-> across both.
-
-Smoke-verify the registry published:
+Smoke-verify the profile published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.0.3"}
-curl -fsS https://addresses.$ZONE/addresses/0.0.3.json | jq 'keys'
+curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
 ```
 
-Once the registry is live, any registry-reading service goes healthy. Re-roll
+Once the profile is live, any profile-reading service goes healthy. Re-roll
 one that is still crashlooping from Step 5a:
 
 ```sh
@@ -173,7 +159,7 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/address-registry/.deploy-state/<network>/state.json`,
+(`packages/backend/.deploy-state/<network>/state.json`,
 gitignored) is round-tripped through the registry S3 bucket, so an interrupted
 fee-juice bridge resumes instead of double-spending. No manual registry
 reconstruction is needed.

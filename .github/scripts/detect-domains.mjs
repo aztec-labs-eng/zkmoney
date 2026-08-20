@@ -155,7 +155,6 @@ export function computeFlags(rawFiles) {
         "packages/core/src/constants/",
       ) ||
       exact(
-        "packages/backend/address-registry/deployed-contracts.json",
         "packages/backend/src/deploy.ts",
         "packages/backend/scripts/check-paylink-freshness.ts",
         "packages/backend/src/checkPaylinkFreshness.test.ts",

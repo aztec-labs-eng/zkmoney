@@ -82,8 +82,8 @@ publish at launch (Phase 7). The `*.zk.money` ACM cert is still issued (visible 
   No separate flip step — `track_deployed_image` defaults to `true`, so every later apply reuses the
   CI-rolled image automatically.
 
-The address registry (S3 + CloudFront) is created here but **populated by the contract deploy**
-(Phase 5), not the backend workflow.
+The address registry (S3 + CloudFront) is created here; its addresses/* objects are frozen
+(released pre-profile builds read them) — services boot from the config profile (Phase 5).
 
 ## Phase 3 — Seed the remaining SSM secrets
 
@@ -131,14 +131,13 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
   run purges rows the outgoing task generation wrote during the ECS overlap; a missed run degrades
   retention timing, never correctness.
 
-## Phase 5 — Deploy mainnet contracts + publish the address registry
+## Phase 5 — Deploy mainnet contracts + publish the profile
 
-- **todo** — Deploy contracts to mainnet and upload `addresses/<version>.json` +
-  `addresses/latest.json` to the address-registry S3 bucket. **Gap:** there is no
-  `deploy-contracts-prod.yml` yet (only staging) — build it from `deploy-contracts-staging.yml`, or
-  run `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand
-  (the same full-graph deploy + registry upload the staging workflow runs). Services read the
-  registry via the `address_registry_url` output.
+- **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
+  `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
+  full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
+  the single store write. The mainnet factory resolves at the gate (previous profile / adopt /
+  `factory provision`); services boot from the published profile document.
 
 ## Phase 6 — On-chain wiring (account-service)
 

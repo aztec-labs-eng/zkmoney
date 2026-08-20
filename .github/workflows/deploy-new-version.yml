@@ -1,11 +1,10 @@
 # One-button tier deploy: `deployctl all deploy --promote` — infra apply, contracts into the
-# registry slot, backend build + roll, each layer composing its config-service profile slice and
+# deployment slot, backend build + roll, each layer composing its config-service profile slice and
 # one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
 # environment gates it (prod additionally behind required reviewers), and a credential-free
 # guard job refuses prod off main's tip before any approval is asked.
-# The build steps mirror deploy-contracts-staging; deployctl then drives every layer with the
-# same scripts a workstation runs. Each tier assumes its admin deploy role — the same identity
-# every credentialed job of that tier uses.
+# deployctl drives every layer with the same scripts a workstation runs. Each tier assumes its
+# admin deploy role — the same identity every credentialed job of that tier uses.
 
 name: Deploy new version
 

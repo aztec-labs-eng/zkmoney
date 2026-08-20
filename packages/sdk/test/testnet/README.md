@@ -23,9 +23,8 @@ Operator-run before merge of any cancel/speedup-touching PR.
 
 The test account does NOT need a pre-funded fee-juice balance. All txs
 go through the Obsidion-deployed `sponsorFPC`, the same fee path the
-mobile wallet uses on testnet. Seeded from the repo's
-`packages/backend/address-registry/deployed-contracts.json` ledger —
-the deploy tooling's source of truth — so nothing has to be running.
+mobile wallet uses on testnet. Seeded from the committed staging profile
+document's live version — so nothing has to be running.
 
 The oxide manifest pointer is required env: the token overlay and the
 TEE signer resolve through it.
@@ -75,8 +74,8 @@ TESTNET_SKIP=1 pnpm --prefix packages/sdk test
 
 The default node URL is pinned in `packages/core/src/constants/index.ts`
 as `TESTNET_NODE_URL`. Override via `TESTNET_NODE_URL_OVERRIDE` for
-forks / staging. `TESTNET_REGISTRY_PATH` overrides the ledger file
-(default `packages/backend/address-registry/deployed-contracts.json`).
+forks / staging. `TESTNET_PROFILE_PATH` overrides the profile document
+(default `packages/backend/config-service/profiles/staging-v5.json`).
 
 ## Env vars
 
@@ -86,7 +85,7 @@ forks / staging. `TESTNET_REGISTRY_PATH` overrides the ledger file
 | `OXIDE_MANIFEST_URL` / `OXIDE_VERSION` | **required** | The oxide manifest pointer (token overlay + TEE signer). |
 | `OXIDE_EXPECTED_GIT_SHA` | unset | Same-sha drift pin for the manifest. |
 | `TESTNET_NODE_URL_OVERRIDE` | unset | Override the canonical testnet node URL (forks, staging). |
-| `TESTNET_REGISTRY_PATH` | the repo ledger | Override the deployed-contracts.json path. |
+| `TESTNET_PROFILE_PATH` | the committed staging document | Override the profile document path. |
 | `TESTNET_L1_RPC_URL` | unset | L1 JSON-RPC for the TEE binding (`attachTeeSigner`). |
 | `TESTNET_FULL_CANCEL` | unset | `1` opts into the cancel race tests. |
 | `TESTNET_FULL_SPEEDUP` | unset | `1` opts into the speedup race tests. |
