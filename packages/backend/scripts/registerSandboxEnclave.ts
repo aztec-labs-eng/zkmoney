@@ -14,7 +14,7 @@ import { foundry } from "viem/chains"
 import type { Address, Hex } from "viem"
 import { registerLiveEnclave } from "./lib/oxideTeeRegistration.js"
 
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_VERSION = process.env.OXIDE_VERSION || "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"

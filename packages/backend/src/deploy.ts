@@ -20,9 +20,10 @@
  * salt 0.
  */
 
-import { existsSync, readFileSync } from "fs"
+import { existsSync, mkdirSync, readFileSync, renameSync } from "fs"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
+import { fileURLToPath } from "url"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -103,6 +104,41 @@ import dotenv from "dotenv"
 dotenv.config()
 
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
+const BACKEND_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
+/** The generated sandbox oxide manifest — written by deploySandboxOxide, served by config-service. */
+const SANDBOX_OXIDE_MANIFEST_PATH = resolvePath(
+  BACKEND_ROOT,
+  "config-service/generated/oxide/sandbox.json",
+)
+const ACCOUNT_SERVICE_SANDBOX_ENV = resolvePath(BACKEND_ROOT, "account-service/.env.sandbox")
+const DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, ".deploy-state")
+/** Pre-relocation home of the resume state — migrated, never read in place. */
+const LEGACY_DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, "address-registry/.deploy-state")
+
+/**
+ * The per-network state dir, with a one-time file-level migration from the legacy location. A
+ * bridge claim lives off-chain in state.json between "bridged on L1" and "claimed on L2" — a
+ * machine holding legacy state must carry it over, and finding state in BOTH homes is ambiguous
+ * (never guess which claim record is live).
+ */
+function resolveDeployStateDir(network: string): string {
+  const stateDir = resolvePath(DEPLOY_STATE_ROOT, network)
+  const legacyFile = resolvePath(LEGACY_DEPLOY_STATE_ROOT, network, "state.json")
+  const stateFile = resolvePath(stateDir, "state.json")
+  if (existsSync(legacyFile)) {
+    if (existsSync(stateFile)) {
+      throw new Error(
+        `deploy resume state exists at both ${legacyFile} and ${stateFile} — inspect and delete ` +
+          "the stale one by hand before deploying",
+      )
+    }
+    mkdirSync(stateDir, { recursive: true })
+    renameSync(legacyFile, stateFile)
+    console.log(`migrated deploy resume state: ${legacyFile} → ${stateFile}`)
+  }
+  return stateDir
+}
+
 const NETWORK_DEFAULTS = {
   sandbox: {
     nodeUrl: AZTEC_NODE_URL,
@@ -353,7 +389,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // ClaimFPC: policy bound to the live oxide deployment, immutable once configured. The password
   // gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
-  const registryDir = dirname(env.registryPath)
   const claimFpcPassword =
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
@@ -362,7 +397,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     tuple: oxideTuple,
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
+  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
   const { registry: oxideRegistry, l2Token } = oxideTuple
   // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
   // placeholder — so mainnet's factory is ours. The gate-phase resolver
@@ -401,7 +436,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       chainId: env.l1ChainId,
       domainOwnerPubKey: await resolveDomainOwnerPubKey({
         accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-        envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
+        envFile: ACCOUNT_SERVICE_SANDBOX_ENV,
       }),
       token: AztecAddress.fromStringUnsafe(l2Token),
       artifacts: {
@@ -677,7 +712,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     label: `${network}/${version}`,
     salt: slotSalt(version),
     // Per network: the state file only keys on its directory, and one slot exists per network.
-    stateDir: resolvePath(registryDir, ".deploy-state", network),
+    stateDir: resolveDeployStateDir(network),
     accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
     steps,
     fees,

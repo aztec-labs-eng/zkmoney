@@ -40,7 +40,7 @@ You can override any of these with CLI options (e.g., `--nodeUrl`, `--l1RpcUrl`,
 ## Deployment Pipeline
 
 For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configured by
-`pnpm oxide:sandbox:deploy`, which writes `address-registry/sandbox.json`, generated `.env.sandbox`
+`pnpm oxide:sandbox:deploy`, which writes `config-service/generated/oxide/sandbox.json`, generated `.env.sandbox`
 files, registry fallback slots for older readers, and the local Oxide `Registry` resolver record
 that mobile uses before account-service registration. If all `OXIDE_SANDBOX_*` output env vars are
 already supplied, the command skips deployment and only writes config from those addresses. The
@@ -171,7 +171,7 @@ Sandbox deploys pay through Aztec's canonical SponsoredFPC (free in sandbox). Te
 deploys pay real fee juice from the admin account, which self-funds by bridging from L1
 (`L1_PRIVATE_KEY`) whenever its balance drops below the threshold. The `fund:*` steps bridge a float
 into each FPC the same way; mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2
-bridge claim resumes from `address-registry/.deploy-state/<network>/state.json` (gitignored); CI
+bridge claim resumes from `.deploy-state/<network>/state.json` (gitignored); CI
 round-trips that file through the registry S3 bucket.
 
 ### Registry File

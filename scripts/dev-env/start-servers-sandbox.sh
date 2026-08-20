@@ -28,7 +28,7 @@ for arg in "$@"; do
 done
 
 # Contract version slot. Defaulted below once node is resolved, to CONTRACT_SERVICE_VERSION — the
-# ledger key every ContractService stamps locally, so a slot deployed under anything else is
+# version slot every ContractService stamps locally, so a slot deployed under anything else is
 # invisible to the wallet. Override for a one-off.
 CONTRACT_VERSION="${CONTRACT_VERSION:-}"
 
@@ -152,7 +152,7 @@ echo "Verifying resolver_circuit pin..."
 # missing or zero shared.nitroValidator predates resolver-service/oxide-relayer/mock-tee support,
 # so the generated .env.sandbox files this launcher now depends on are missing too), or
 # --force-deploy.
-MANIFEST_PATH="$BACKEND_DIR/address-registry/sandbox.json"
+MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 NEEDS_DEPLOY=0
 if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   NEEDS_DEPLOY=1

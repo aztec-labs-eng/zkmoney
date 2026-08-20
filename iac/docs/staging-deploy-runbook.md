@@ -173,7 +173,7 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/address-registry/.deploy-state/<network>/state.json`,
+(`packages/backend/.deploy-state/<network>/state.json`,
 gitignored) is round-tripped through the registry S3 bucket, so an interrupted
 fee-juice bridge resumes instead of double-spending. No manual registry
 reconstruction is needed.

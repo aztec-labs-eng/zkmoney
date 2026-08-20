@@ -112,7 +112,7 @@ async function main() {
     // re-resolves; store access (CONFIG_STORE_BUCKET/CONFIG_PROFILE_ID) is required.
     process.env.FACTORY_RESOLUTION_PATH ??= resolvePath(
       dirname(fileURLToPath(import.meta.url)),
-      "../address-registry/.deploy-state/mainnet/factory-resolution.json",
+      "../.deploy-state/mainnet/factory-resolution.json",
     )
     mainnetFactory = (await runResolve(values.dryRun ?? false, { l1RpcUrl: values.l1RpcUrl }))
       .address

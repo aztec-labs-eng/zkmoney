@@ -114,7 +114,7 @@ fi
 # per-sandbox output) survives, and the service launcher skips the oxide deploy
 # whenever the file exists — every service would then point at dead contracts.
 # Probe the manifest's Registry for code; no code → wipe so the launcher redeploys.
-MANIFEST="$BACKEND_DIR/address-registry/sandbox.json"
+MANIFEST="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 if [ -f "$MANIFEST" ]; then
   registry_addr=$(node -e "const s = require('$MANIFEST').shared; console.log(s?.accountRegistry ?? s?.registry ?? '')")
   code=$(cast code "$registry_addr" --rpc-url http://127.0.0.1:8545 2>/dev/null || echo "")
@@ -279,7 +279,7 @@ if port_in_use 8083; then
 else
   say "starting config-service (serving $PROFILE_DIR)"
   (cd "$CONFIG_DIR" && PORT=8083 CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
-    OXIDE_SANDBOX_MANIFEST_PATH="$BACKEND_DIR/address-registry/sandbox.json" \
+    OXIDE_SANDBOX_MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json" \
     nohup pnpm start > "$LOG_DIR/config-service.log" 2>&1 &)
   wait_http http://localhost:8083/health 30 1 || {
     echo "config-service did not come up (see $LOG_DIR/config-service.log)"; exit 1; }

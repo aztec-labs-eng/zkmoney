@@ -69,7 +69,7 @@ Run from `packages/backend`. The deployer is idempotent against the chain: every
 deterministic in (artifact, config, slot salt), so a re-run of a live slot no-ops, a crash is safe
 to re-run, and an artifact or config change redeploys exactly the contracts it touches.
 Bridge-claim resume state lands in
-`packages/backend/address-registry/.deploy-state/<network>/state.json` (gitignored), so an
+`packages/backend/.deploy-state/<network>/state.json` (gitignored), so an
 interrupted fee-juice bridge resumes on the next run.
 
 ### 1.1 Configure

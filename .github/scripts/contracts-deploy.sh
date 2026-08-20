@@ -104,7 +104,7 @@ if [ "${NETWORK}" = mainnet ]; then
     (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts --mode provision)
     exit 0
   fi
-  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/address-registry/.deploy-state/${NETWORK}/factory-resolution.json}"
+  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/.deploy-state/${NETWORK}/factory-resolution.json}"
   r_args=(--mode resolve)
   [ "${dry_run}" != true ] || r_args+=(--dry-run)
   (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
@@ -119,7 +119,7 @@ fi
 REGISTRY_FILE=packages/backend/address-registry/deployed-contracts.json
 # A bridge claim lives off-chain between "bridged on L1" and "claimed on L2"; losing this file
 # between runs strands the bridged funds. Everything else re-derives from the chain.
-STATE_FILE="packages/backend/address-registry/.deploy-state/${NETWORK}/state.json"
+STATE_FILE="packages/backend/.deploy-state/${NETWORK}/state.json"
 STATE_KEY="deploy-state/${NETWORK}.json"
 if [ "${dry_run}" != true ]; then
   if aws s3 cp "s3://${REGISTRY_BUCKET}/addresses/${SLOT}.json" "${REGISTRY_FILE}" 2>/dev/null; then

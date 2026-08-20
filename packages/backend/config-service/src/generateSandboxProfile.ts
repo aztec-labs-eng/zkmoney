@@ -29,7 +29,7 @@ const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const BACKEND_DIR = resolve(PACKAGE_ROOT, "..")
 
 export const DEFAULT_ENVELOPE_PATH = join(BACKEND_DIR, ".deploy-state/sandbox/manifest-slice.json")
-export const DEFAULT_MANIFEST_PATH = join(BACKEND_DIR, "address-registry/sandbox.json")
+export const DEFAULT_MANIFEST_PATH = join(PACKAGE_ROOT, "generated/oxide/sandbox.json")
 export const DEFAULT_ACCOUNT_SERVICE_ENV = join(BACKEND_DIR, "account-service/.env.sandbox")
 export const DEFAULT_OUTPUT_DIR = join(PACKAGE_ROOT, "generated")
 
