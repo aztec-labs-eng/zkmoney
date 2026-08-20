@@ -102,8 +102,9 @@ existing). It:
 - **prompts** for `common/L1_RPC_URL`, account-service's `OXIDE_ACCOUNT_L1_RPC_URL`, and the
   Pimlico credentials (`OXIDE_ACCOUNT_PIMLICO_API_KEY`,
   `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`);
-- leaves `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` to `.github/scripts/sync-oxide-pins.sh prod` (run it
-  once the oxide env manifest carries the mainnet stack);
+- leaves `OXIDE_ACCOUNT_REGISTRY` to `.github/scripts/sync-oxide-pins.sh prod` (run it once the
+  oxide env manifest carries the mainnet stack) and `OXIDE_ACCOUNT_FACTORY` to
+  `deploy-account-factory.yml` (Part 2);
 - leaves `*/DATABASE_URL` to `rds-bootstrap.sh` (Phase 4).
 
 Confirm with `TIER=prod iac/scripts/validate-secrets.sh` (the deploy gate). It cross-checks the

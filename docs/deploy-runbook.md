@@ -181,9 +181,9 @@ Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contra
 
 ### 2.4 Seed the account-service pin
 
-The oxide pin sync never writes this value on prod — `prod.json` publishes the zero address for
-`accountFactory` (self-deployed is ours) and `sync-oxide-pins.sh` skips zero derivations — so seed
-it once by hand with the address from 2.3:
+The oxide pin sync never writes this value — `sync-oxide-pins.sh` covers only the Registry pin
+(`prod.json` publishes the zero address for `accountFactory`; self-deployed is ours) — so seed it
+once by hand with the address from 2.3:
 
 ```sh
 aws ssm put-parameter --region eu-west-2 --type SecureString --name /obsidion/prod/account-service/OXIDE_ACCOUNT_FACTORY --value 0x...
