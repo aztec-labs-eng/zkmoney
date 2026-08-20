@@ -1,6 +1,6 @@
 /**
- * The oxide env tuple for a deploy target, sdk-free so registry tooling (emit-manifest-contracts)
- * can load it without the @obsidion/sdk build. `deployContracts` runs ContractService with the
+ * The oxide env tuple for a deploy target, sdk-free so deploy tooling can load it without the
+ * @obsidion/sdk build. `deployContracts` runs ContractService with the
  * oxide overlay deliberately disabled (the local registry file is its source of truth), so the
  * manifest is loaded here rather than through `getOxideClient()`. Sandbox reads the file
  * `deploySandboxOxide.ts` just wrote; other networks take the `OXIDE_MANIFEST_URL`/`OXIDE_VERSION`
