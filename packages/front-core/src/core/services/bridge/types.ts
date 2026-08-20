@@ -8,6 +8,7 @@
  * withdrawals with SIPA deposits at read time.
  */
 
+import type { WithdrawalPhase } from "@obsidion/core/types"
 import type { QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
@@ -25,13 +26,8 @@ import type { Address, Hash, Hex } from "viem"
  */
 export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
 
-export type WithdrawalPhase =
-  | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
-  | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
-  | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
-  | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
-  | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
+// Defined in the DTO leaf so sdk services share the vocabulary.
+export type { WithdrawalPhase }
 
 /**
  * Whether the destination is a wallet the user previously proved control of by
