@@ -64,6 +64,7 @@ import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
+import { LinksScreen } from "./ui/screens/LinksScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
@@ -303,6 +304,7 @@ export function App() {
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
                               <Route path="settings" element={<SettingsScreen />} />
+                              <Route path="links" element={<LinksScreen />} />
                               <Route path="links/new" element={<NewLinkScreen />} />
                               <Route path="links/new-split" element={<NewSplitLinkScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />

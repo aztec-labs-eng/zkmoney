@@ -19,6 +19,7 @@ import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "../contacts/myCode"
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
+import { rememberLink } from "./linkRecords"
 import { createSplitLink } from "./splitLink"
 import {
   clearSplitDraft,
@@ -130,16 +131,21 @@ export function NewSplitLinkScreen() {
   const create = async () => {
     setPhase("proving")
     try {
-      setLink(
-        await createSplitLink(
-          deps!,
-          members!,
-          clampedThreshold,
-          EXPIRY_DAYS,
-          seedAmount.trim() === "" ? undefined : seedAmount,
-          setStage,
-        ),
+      const created = await createSplitLink(
+        deps!,
+        members!,
+        clampedThreshold,
+        EXPIRY_DAYS,
+        seedAmount.trim() === "" ? undefined : seedAmount,
+        setStage,
       )
+      setLink(created)
+      rememberLink(localStorage, {
+        fragment: created.fragment,
+        flavor: "split",
+        role: "created",
+        detail: `${members!.length} members`,
+      })
       clearSplitDraft(localStorage)
       setPhase("success")
     } catch (e) {

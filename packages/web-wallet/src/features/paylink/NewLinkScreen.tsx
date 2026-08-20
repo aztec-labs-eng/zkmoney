@@ -21,6 +21,7 @@ import {
   createSponsoredLink,
   hasPendingDeposits,
 } from "./sponsoredPaylink"
+import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
@@ -104,6 +105,12 @@ export function NewLinkScreen() {
         },
         { email: emailLocked ? trimmedEmail : undefined, expiryDays },
       )
+      rememberLink(localStorage, {
+        fragment: link.fragment,
+        flavor: link.flavor,
+        role: "created",
+        detail: `$${link.amount}`,
+      })
       // The created link's detail sheet is the success screen.
       navigate("/activity", { replace: true, state: { openTxHash: link.txHash } })
     } catch (e) {

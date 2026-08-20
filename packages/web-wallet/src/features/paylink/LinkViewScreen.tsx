@@ -26,6 +26,7 @@ import { useAsyncAction, useCopy, useProvingOutcome } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
+import { rememberLink } from "./linkRecords"
 import { SplitLinkScreen } from "./SplitLinkScreen"
 import {
   claimSponsoredLink,
@@ -172,7 +173,14 @@ function DirectOrEmailLinkView() {
     // Show the amount immediately from the fragment; refine status via the paylink
     // nullifier once PXE is up (no passkey required).
     try {
-      setLink(decodeLink(fragment))
+      const decoded = decodeLink(fragment)
+      setLink(decoded)
+      rememberLink(localStorage, {
+        fragment,
+        flavor: decoded.flavor,
+        role: "opened",
+        detail: `$${decoded.amount}`,
+      })
     } catch {
       setLink(null)
       return
