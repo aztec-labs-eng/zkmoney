@@ -181,7 +181,7 @@ Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contra
 
 ### 2.4 Seed the account-service pin
 
-The oxide pin sync never writes this value — `sync-oxide-pins.sh` covers only the Registry pin
+The oxide pin sync never writes this value on prod — the factory pin is derived only on staging
 (`prod.json` publishes the zero address for `accountFactory`; self-deployed is ours) — so seed it
 once by hand with the address from 2.3:
 

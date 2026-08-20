@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Write a target's `derived` SSM parameters (iac/secrets/manifest.json class=derived — the
-# Registry pin only; the account factory is never synced) from the oxide env manifest — the ONE
-# deploy-time SSM writer. These are public contract addresses, not secrets; they move when the
-# tier's oxide stack moves, so a change is written but shouted (PIN MOVED) in the deploy log.
+# Registry pin on both tiers, the factory pin on staging only; prod's factory is
+# deploy-account-factory.yml's, never synced) from the oxide env manifest — the ONE deploy-time
+# SSM writer. These are public contract addresses, not secrets; they move when the tier's oxide
+# stack moves, so a change is written but shouted (PIN MOVED) in the deploy log.
 # Field precedence mirrors extractOxideEnvTuple (packages/core/src/oxide/index.ts) — v3 renamed
 # registry -> accountRegistry, and per-version values live under versions.<stack>.current with
 # deployment-wide ones in top-level `shared`.

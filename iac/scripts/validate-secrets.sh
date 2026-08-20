@@ -80,6 +80,6 @@ if [ -n "$unseeded" ]; then
   printf '%s' "$unseeded"
 fi
 echo
-echo "Seed with iac/scripts/seed-secrets.sh ${TIER} (OXIDE_ACCOUNT_REGISTRY: sync-oxide-pins.sh)."
+echo "Seed with iac/scripts/seed-secrets.sh ${TIER} (derived oxide pins: sync-oxide-pins.sh)."
 echo "An unseeded tier crashes at task boot with confusing Fr.fromString errors — fail fast here."
 exit 1
