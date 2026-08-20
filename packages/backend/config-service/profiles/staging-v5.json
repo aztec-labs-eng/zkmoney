@@ -11,8 +11,8 @@
   "versions": {
     "0.0.3": {
       "schemaVersion": "1",
-      "gitSha": "0000000000000000000000000000000000000000",
-      "deployedAt": "2026-08-14T14:56:11Z",
+      "gitSha": "1b5dabecbf0981a98890d9d299452f2e49579b78",
+      "deployedAt": "2026-08-19T08:11:59Z",
       "nodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
@@ -21,121 +21,117 @@
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
         "stack": "v5",
-        "expectedGitSha": "5e839cdbfedb7cba359c20efa0324d52ab3af184",
-        "expectedEntryTimestamp": "1970-01-01T00:00:00Z"
+        "expectedGitSha": "e2a2d064a7ec671aa4134f9bfe800ee9e49cfc1e",
+        "expectedEntryTimestamp": "2026-08-18T18:03:40.489Z"
       },
       "contracts": {
         "accountFactory": {
           "address": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
         },
-        "adminAccount": {
-          "address": "0x0b15d32736d752158af23801a237f8b200ae71b95d077ba4521d4288509f401f",
-          "classId": "0x0db539838feacc4420c8e33b01ffe733a8bae58bba2c403653691b1ed8d3d0c5"
-        },
         "sponsorFPC": {
-          "address": "0x1d6a5413c8afd51b83abfd0355b14d0569a0825f111b4f22b1ace35c9765a664",
-          "classId": "0x1780e5463da8fadf05b3ffc880bcc325fbd6973965976e577965cbb5a19b1b73"
+          "address": "0x16b85b5f8c8ec5ba3f77327e4994c65396b113244b8149ac7074255685ccc185",
+          "classId": "0x16e3bc75390913891be8d91d1f7246bc8193a4db5f97046b727e417487531adc"
         },
         "obsidionFPC": {
-          "address": "0x00c627d4fa9ef485a4959403eb13ce578f8cfd42080c6044f81eba46737c7db8",
-          "classId": "0x1ebb7e1120336dbad782b4d5124139f5cea97ec32326d6a49ed4f25d5d44b397"
+          "address": "0x1b89fd1915590d1685731b1abda51f11801391a029a70942dfacf9a091d0f42d",
+          "classId": "0x2db14928eae372018ae468ed65f4f490ed9baa162af52ed88aaa90af6650f571"
         },
         "oidcKeyRegistry": {
-          "address": "0x27a4fa1b5f09a082a97ac326026212ba680b6b07d1025f24d25b983a4d82a2a2",
-          "classId": "0x302e16c866edd12dcb7eca139017d450de37cec4ea84157f407ee7bd9e9ab539"
-        },
-        "passwordFPC": {
-          "address": "0x03a8dc1e89ba88e6a97dd63347fc3a46127ceee4fd556f83c3b54defff7f6f7c",
-          "classId": "0x0b12749b2cc7f15b41b4665caccdc7ba1133dc4509c90387b73154051555ac76"
+          "address": "0x0f826fa58eda0e0655a7950d4ffd2540da6ff5e64e2a9bba2ea3e93212772514",
+          "classId": "0x05c0419f2029dadb95fd75fc8fea90382d8d1f43261de91a3691f9db85b44220"
         },
         "claimFpc": {
-          "classId": "0x29b6efa297e5d0d8de469645a9d9c71d0cb609c9530ab23038103907a391a7a0",
+          "address": "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
+          "classId": "0x23e20c565c6c8728700cae99d16776dae83953edca6c23f2a66ce026619bd968",
           "meta": {
-            "configHash": "0x17d168e53ebbe75f2b30a1ec06a4a2a4e62814e79de0d43a44187fbef8b74afa",
+            "configHash": "0x1847f4f69ab06ff81c3423baa48aaf1ced114b1b0c486e0f3e724f3028d1bb68",
             "policyManifest": {
               "version": 1,
               "depth": 6,
-              "root": "0x145a00900f86c2a330f6553b6a5d22f9a7f7f546c2003cb5648acfbb73e43d1e",
+              "root": "0x27e5f500ff7849320906b3571fa577944d3c8352f39c65ae4362fbe8bf977ea8",
               "entries": [
                 {
                   "kind": 1,
-                  "target": "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b",
-                  "selector": "0x0000000000000000000000000000000000000000000000000000000049b80d25",
+                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
+                  "selector": "0x000000000000000000000000000000000000000000000000000000003f98eba2",
                   "maxFee": "6560600000000000000"
                 },
                 {
                   "kind": 1,
-                  "target": "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b",
+                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
                   "selector": "0x00000000000000000000000000000000000000000000000000000000c51a4345",
                   "maxFee": "6488240000000000000"
                 },
                 {
                   "kind": 1,
-                  "target": "0x1f83569d040daa5a126db19246b26d690ec03cffca181e49925818a3c0b7e56b",
+                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
                   "selector": "0x0000000000000000000000000000000000000000000000000000000089c860f7",
                   "maxFee": "0"
                 },
                 {
                   "kind": 2,
-                  "target": "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
+                  "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
                   "selector": "0x0000000000000000000000000000000000000000000000000000000030703924",
                   "maxFee": "6843680000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd",
+                  "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
                   "selector": "0x0000000000000000000000000000000000000000000000000000000099a06bfb",
                   "maxFee": "5701300000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
+                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
                   "selector": "0x00000000000000000000000000000000000000000000000000000000a09f2182",
                   "maxFee": "6843680000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
+                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
                   "selector": "0x00000000000000000000000000000000000000000000000000000000700d7360",
                   "maxFee": "6051150000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92",
+                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
                   "selector": "0x00000000000000000000000000000000000000000000000000000000cef6ba89",
                   "maxFee": "5701300000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x0ae31c79e39131332439d99c5f174f82ff1ef64cf350c3167e0c067f97e0cf0f",
+                  "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
                   "selector": "0x00000000000000000000000000000000000000000000000000000000c7efd6af",
                   "maxFee": "726480000000000000"
                 },
                 {
                   "kind": 2,
-                  "target": "0x0ae31c79e39131332439d99c5f174f82ff1ef64cf350c3167e0c067f97e0cf0f",
+                  "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
                   "selector": "0x000000000000000000000000000000000000000000000000000000004221afd4",
                   "maxFee": "283080000000000000"
                 },
                 {
-                  "kind": 3,
-                  "target": "0x0000000000000000000000000000000000000000000000000000000000000000",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000e1d9ddbd",
-                  "maxFee": "310320000000000000"
+                  "kind": 1,
+                  "target": "0x2f10522996d280a06787dcedf1aac0d4e5528bd4367dceb1ff62d5a4c151d54e",
+                  "selector": "0x000000000000000000000000000000000000000000000000000000003c0cd3b2",
+                  "maxFee": "150000000000000000"
                 }
               ]
             }
-          },
-          "address": "0x19d1394e8cc1bb39308d01063526c9851daa230195e096aebe1659b5600ce3b8"
+          }
+        },
+        "passwordFPC": {
+          "address": "0x24191ee72d755c7f3c893bb043057878d257b427e0241f1cc79677cfb04c76be",
+          "classId": "0x0908fa6c6da02767413e5998c02e0c9b397288fc40f1de25021567a632122e9c"
         },
         "paylinkDirect": {
-          "classId": "0x1dfb2c0ff2f38d78af265907dd4276da3493ea69898bb3e26dff52427cf028cd"
+          "classId": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27"
         },
         "paylinkEmail": {
-          "classId": "0x210255f7feb97bcffd1c4cc6d284239a7f72862e58c9ec24123c8365a1d21f92"
+          "classId": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167"
         },
         "alphaAccount": {
-          "classId": "0x0ae31c79e39131332439d99c5f174f82ff1ef64cf350c3167e0c067f97e0cf0f"
+          "classId": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129"
         }
       },
       "vkeys": {
