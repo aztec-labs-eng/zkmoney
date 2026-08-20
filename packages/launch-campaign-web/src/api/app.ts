@@ -26,7 +26,7 @@ import {
 } from "../../lib/invite/constants"
 import { CLIENT_ASSERTED_ACTIONS, type RewardActionTypeId } from "../../lib/rewards/constants"
 import type { Auth, CampaignContext } from "./auth"
-import type { Db } from "./db"
+import { dbTransaction, type Db } from "./db"
 import {
   claimedCategories,
   claimExists,
@@ -199,20 +199,25 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const valid = await verifyEligibilityProof(proof as Hex, publicInputs).catch(() => false)
     if (!valid) throw apiError(400, "Invalid proof")
 
-    const awarded = await insertClaim(db, {
-      userId,
-      category,
-      nullifier: canonicalNullifier,
-      merkleRoot: ELIGIBILITY_ROOT,
-      proof,
-    })
-    if (awarded) {
-      await setUserCategoryFlag(db, userId, category as EligibleAddressCategoryId)
-      await awardReward(db, {
+    // One transaction: a crash after the insert alone would burn the nullifier with no flag and
+    // no points, and every retry would hit the claimExists short-circuit above.
+    const awarded = await dbTransaction(db, async (tx) => {
+      const inserted = await insertClaim(tx, {
         userId,
-        typeId: CATEGORY_REWARD_TYPE[category as EligibleAddressCategoryId],
+        category,
+        nullifier: canonicalNullifier,
+        merkleRoot: ELIGIBILITY_ROOT,
+        proof,
       })
-    }
+      if (inserted) {
+        await setUserCategoryFlag(tx, userId, category as EligibleAddressCategoryId)
+        await awardReward(tx, {
+          userId,
+          typeId: CATEGORY_REWARD_TYPE[category as EligibleAddressCategoryId],
+        })
+      }
+      return inserted
+    })
     return c.json({ awarded })
   })
 
