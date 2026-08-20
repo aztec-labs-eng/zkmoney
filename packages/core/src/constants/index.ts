@@ -228,6 +228,23 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   },
 }
 
+/**
+ * The mainnet `OxideAccountFactory`. Oxide ships no ERC-4337 stack on mainnet — prod.json carries
+ * `accountFactory` as a zero placeholder — so this one is ours, deployed by the operator and live
+ * since July 2026. It is the initCode target of every onboarding op and the address ClaimFPC's
+ * immutable config derives eligible accounts from, so every reader (the deploy, the published
+ * profile, the address registry, account-service's SSM copy) must name the same one.
+ *
+ * REPLACING IT IS NOT A CONFIG CHANGE. The factory sets its clone `implementation` as a
+ * constructor immutable, so a different factory predicts a different account for the same
+ * bootstrap key: already-deployed accounts stay where they are, but the app would resolve past
+ * them, and ClaimFPC — its config one-shot — would stop finding them eligible. Superseding it
+ * means redeploying ClaimFPC, re-coordinating with oxide, and migrating accounts.
+ *
+ * Retires when config-service publishes the factory and account-service reads it from the profile.
+ */
+export const MAINNET_ACCOUNT_FACTORY = "0x4cdcb56943088919e881f8d00a6db9083ef3b788"
+
 // Every network runs an 18-dec stablecoin (TestERC20 on sandbox/testnet, DAI on
 // mainnet). The resolver + fail-loud guard are retained so a future token with
 // different decimals is a single-entry change. Nothing here reads env or ambient

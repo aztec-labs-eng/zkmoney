@@ -225,7 +225,7 @@ describe("the handoff the deploy and the publish share", () => {
       expect(source).toContain("DEPLOY_SOURCE_COMMIT")
     }
     // The deploy's own tuple read has to resolve the stack the profile records, or the envelope's
-    // accountFactory and the composed oxide block come from different reads.
+    // oxide-derived entries and the composed oxide block come from different reads.
     expect(contractsDeploy).toMatch(/export OXIDE_VERSION=.*OXIDE_STACK/)
   })
 

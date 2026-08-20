@@ -71,6 +71,7 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   CLAIM_FPC_ADDRESS_PINS,
+  MAINNET_ACCOUNT_FACTORY,
   L1_CHAIN_ID,
   SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
@@ -362,11 +363,22 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
-  const { registry: oxideRegistry, accountFactory, l2Token } = oxideTuple
-  if (!oxideRegistry || !accountFactory || !l2Token) {
+  const { registry: oxideRegistry, l2Token } = oxideTuple
+  // Mainnet's factory is ours, not oxide's — their prod manifest carries a zero placeholder there
+  // (MAINNET_ACCOUNT_FACTORY). One value feeds both readers below: ClaimFPC's immutable config and
+  // the published profile slice.
+  const accountFactory =
+    network === Network.MAINNET ? MAINNET_ACCOUNT_FACTORY : oxideTuple.accountFactory
+  if (!oxideRegistry || !l2Token) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
-        "eligibility constants without them",
+      "oxide manifest lacks registry / l2Token — ClaimFPC cannot bind its eligibility constants " +
+        "without them",
+    )
+  }
+  if (!accountFactory) {
+    throw new Error(
+      "oxide manifest lacks accountFactory — ClaimFPC cannot bind its eligibility constants " +
+        "without it",
     )
   }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =

@@ -84,7 +84,7 @@ export interface ClaimFpcMeta {
 }
 
 export interface ManifestSliceInput {
-  /** The L1 initCode target obsidion owns, from the oxide tuple this run read. */
+  /** The L1 initCode target obsidion owns: the mainnet pin, or the oxide tuple off mainnet. */
   accountFactory: string
   classIds: Record<string, string>
   /** Manifest entry → L2 address, holding only what this run deployed. */
