@@ -72,7 +72,9 @@ jobs:
   deploy:
     name: All-layer deploy (${{ inputs.target }})
     needs: guard
-    runs-on: ubuntu-latest
+    # Same ephemeral spot pool the staging backend deploy builds on; the environment gate resolves
+    # before runner assignment, so no instance idles while approval is pending.
+    runs-on: gantry-x64-16cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 120
     steps:

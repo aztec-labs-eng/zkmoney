@@ -47,9 +47,9 @@ module "backend_tier" {
   # 180 for prod's long account-service onboarding/proving, keep >= CloudFront
   # origin_read_timeout; null = core-backend default (60).
   alb_idle_timeout_seconds = var.environment == "prod" ? 180 : null
-  # Staging already owns the mutable buildx cache repository. Prod has no cache resource; its
-  # published fact uses the explicit NONE sentinel instead (see ssm-facts.tf).
-  create_buildcache_repo = var.environment == "prod" ? false : true
+  # Both tiers own a mutable buildx cache repository — images stay content-addressed by source
+  # sha, so the cache trades nothing for the ~40min a cold prod build costs per deploy.
+  create_buildcache_repo = true
 
   # Staging trusts the CloudFront prefix list alone; prod additionally locks the ALB to its own
   # distributions.
