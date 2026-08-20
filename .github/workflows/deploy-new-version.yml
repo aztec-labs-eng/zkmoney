@@ -72,9 +72,10 @@ jobs:
   deploy:
     name: All-layer deploy (${{ inputs.target }})
     needs: guard
-    # Same ephemeral spot pool the staging backend deploy builds on; the environment gate resolves
-    # before runner assignment, so no instance idles while approval is pending.
-    runs-on: gantry-x64-16cpu
+    # The aztec-flavored gantry pool: toolchain + Foundry + docker baked into the AMI under the
+    # runner's own HOME, 8 vCPU / 100 GB gp3. The environment gate resolves before runner
+    # assignment, so no instance idles while approval is pending.
+    runs-on: gantry-aztec-8cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 120
     steps:
