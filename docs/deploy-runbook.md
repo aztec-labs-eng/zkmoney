@@ -197,7 +197,7 @@ Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 
 - `scripts/deployctl web deploy --target <t>` — wallet-only, from a workstation (build first).
 - The `Deploy Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
-- `Deploy new version` with `deploy_web: true` → `deployctl all deploy --web` — the unified flow.
+- `Deploy new version` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
 
 ### 3.1 The serving contract
 

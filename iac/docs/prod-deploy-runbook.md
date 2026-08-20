@@ -154,7 +154,7 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
   Pimlico credentials are seeded.
 - **todo** — Dispatch `release-prod.yml`: fast-forwards `main` to `next`'s tip (reviewer-gated;
   no tag is cut).
-- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `skip_contracts: true`) from `main`;
+- **todo** — Dispatch `deploy-new-version.yml` (target: prod, `contracts` unticked) from `main`;
   it **pauses for reviewer approval** (the `production` environment) before building + rolling —
   the first actual service roll.
 - **todo** — Verify healthy on the `*.cloudfront.net` domains first (the ECS ones need a

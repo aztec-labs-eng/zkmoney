@@ -21,15 +21,16 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   NameClaimStore,
+  resolveOxideAccountFactory,
   type NameClaimRecord,
 } from "@obsidion/front-core"
 import {
+  ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
-  type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -163,7 +164,13 @@ async function recoverNameClaim(
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
+  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+  // published registry (prod.json's is zero); on testnet it stays the manifest's.
+  const accountFactory = await resolveOxideAccountFactory({
+    network: config.network,
+    tuple,
+    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+  })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
 

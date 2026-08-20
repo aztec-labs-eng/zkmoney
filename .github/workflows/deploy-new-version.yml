@@ -1,10 +1,18 @@
-# One-button tier deploy: `deployctl all deploy --promote` — infra apply, contracts into the
-# deployment slot, backend build + roll, each layer composing its config-service profile slice and
-# one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
-# environment gates it (prod additionally behind required reviewers), and a credential-free
-# guard job refuses prod off main's tip before any approval is asked.
-# deployctl drives every layer with the same scripts a workstation runs. Each tier assumes its
-# admin deploy role — the same identity every credentialed job of that tier uses.
+# One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
+# gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
+# aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
+# the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
+# config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
+# wallet — is a tick-what-you-ship input, all on by default; the gates refuse a selection whose
+# promote would carry no slice. The composed profile document travels between jobs as a workflow
+# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
+# additionally behind required reviewers — expect up to three approval waves: prepare, the
+# build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
+# before any approval is asked. `scripts/deployctl all deploy --promote` remains the
+# workstation-parity path; each job here drives the same layer scripts it does.
+# A second operation, provision-factory, is the mainnet-only armed path for a fresh
+# OxideAccountFactory: it runs nothing but the provisioning (every layer job sits behind
+# `operation == 'deploy'`), reports the deployed address, and stops — a later deploy adopts it.
 
 name: Deploy new version
 
@@ -16,23 +24,28 @@ on:
         required: true
         type: choice
         options: [staging, prod]
-      skip_infra:
-        description: "Skip the terraform apply"
+      infra:
+        description: "Infra — terraform apply + infra profile slice"
         required: false
         type: boolean
-        default: false
-      skip_contracts:
-        description: "Skip the contracts deploy"
+        default: true
+      contracts:
+        description: "Contracts — deploy the graph + contracts profile slice"
         required: false
         type: boolean
-        default: false
-      deploy_web:
-        description: "Also build + publish the web wallet to the tier CDN"
+        default: true
+      backend:
+        description: "Backend — build service images + roll the services"
         required: false
         type: boolean
-        default: false
+        default: true
+      web_wallet:
+        description: "Web wallet — build + publish to the tier CDN"
+        required: false
+        type: boolean
+        default: true
       operation:
-        description: "deploy = the normal all-layers run; provision-factory = mainnet-only armed fresh OxideAccountFactory (deploys, reports, stops — adopt on a later deploy)"
+        description: "deploy = the normal fan-out run; provision-factory = mainnet-only armed fresh OxideAccountFactory (deploys, reports, stops — adopt on a later deploy; the layer toggles above are inert)"
         required: false
         type: choice
         options: [deploy, provision-factory]
@@ -102,29 +115,94 @@ jobs:
 
       # Positive input state machine, credential-free: each operation accepts exactly its own
       # inputs — a silently ignored input is how the wrong thing gets deployed confidently.
+      # (The layer toggles are the exception under provision-factory: they default on, so they
+      # are documented as inert and every layer job is gated on the operation instead.)
       - name: Refuse mismatched operation inputs
         run: |
           op="${{ inputs.operation }}"
           if [ "${op}" = provision-factory ]; then
             [ -z "${{ inputs.adopt_factory }}" ] || { echo "provision-factory rejects adopt_factory — adopt on a later deploy" >&2; exit 1; }
             [ -z "${{ inputs.previous_profile_id }}" ] || { echo "provision-factory rejects previous_profile_id" >&2; exit 1; }
-            [ "${{ inputs.skip_infra }}" != true ] && [ "${{ inputs.skip_contracts }}" != true ] && [ "${{ inputs.deploy_web }}" != true ] ||
-              { echo "provision-factory rejects skip_*/deploy_web — it runs nothing but the provisioning" >&2; exit 1; }
           else
             [ -z "${{ inputs.new_factory_arm }}" ] || { echo "new_factory_arm is not a deploy input — use operation: provision-factory" >&2; exit 1; }
             [ "${{ inputs.factory_dry_run }}" = true ] || { echo "factory_dry_run applies only to provision-factory" >&2; exit 1; }
             if [ -n "${{ inputs.adopt_factory }}${{ inputs.previous_profile_id }}" ]; then
               [ "${{ inputs.target }}" = prod ] || { echo "factory inputs apply only to the prod (mainnet) target" >&2; exit 1; }
-              [ "${{ inputs.skip_contracts }}" != true ] || { echo "factory inputs need the contracts stage — they would be silently ignored with skip_contracts" >&2; exit 1; }
+              [ "${{ inputs.contracts }}" = true ] || { echo "factory inputs need the contracts layer — they would be silently ignored without it" >&2; exit 1; }
             fi
           fi
 
-  deploy:
-    name: All-layer deploy (${{ inputs.target }})
+  # ── Stage 1a: gates + infra under one credential set ────────────────────────
+  # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
+  # that publishes the facts bus the other layers resolve names from, the infra profile slice,
+  # and the service matrix (from the tier's own facts, not a list kept here).
+  prepare:
+    name: Gates + infra (${{ inputs.target }})
     needs: guard
+    if: inputs.operation != 'provision-factory'
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
-    timeout-minutes: 120
+    timeout-minutes: 60
+    outputs:
+      services: ${{ steps.services.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: services
+        env:
+          TARGET: ${{ inputs.target }}
+        run: .github/scripts/resolve-backend-matrix.sh
+
+      - name: Gates — inputs, publish env, /obsidion/${{ inputs.target }}/*
+        env:
+          DEPLOY_INFRA: ${{ inputs.infra }}
+          DEPLOY_CONTRACTS: ${{ inputs.contracts }}
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
+          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+        run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
+
+      - uses: hashicorp/setup-terraform@v3
+        if: inputs.infra
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Terraform apply — iac/deployment
+        if: inputs.infra
+        run: scripts/deployctl infra deploy --target "${{ inputs.target }}"
+
+      - name: Compose infra profile slice
+        if: inputs.infra
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+        run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.infra
+        with:
+          name: profile-infra
+          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
+  # Credential-free, so it runs alongside prepare rather than behind the approval. The image and
+  # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
+  toolchain:
+    name: Compile contracts
+    needs: guard
+    # Every layer but infra consumes the compiled artifacts.
+    if: inputs.operation != 'provision-factory' && (inputs.contracts || inputs.backend || inputs.web_wallet)
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -133,18 +211,19 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
+      # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
+      # keeps that writable on any runner (same as deploy-backend-staging).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - uses: ./.github/actions/setup-pnpm
 
       - uses: ./.github/actions/setup-aztec
         with:
           version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ github.token }}
-          # build-oxide-tee.mjs always needs forge in a fresh checkout, and a provision run
-          # skips the contract builds whose cache-miss path would otherwise install it.
-          foundry: ${{ inputs.operation == 'provision-factory' && 'always' || 'on-cache-miss' }}
 
       - name: Cache compiled Noir contracts
-        if: inputs.operation != 'provision-factory'
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
@@ -154,31 +233,183 @@ jobs:
             'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Build contracts + codegen
-        if: inputs.operation != 'provision-factory'
         run: |
           [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
           pnpm codegen
 
-      # A poisoned artifact cache would otherwise surface 20 minutes later as deployctl's
-      # clean-worktree refusal, after the environment approval.
+      # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
+      # or a wrong-class-id deploy, after the environment approval.
       - name: Assert codegen matches the commit
-        if: inputs.operation != 'provision-factory'
         run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
+  # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
+  # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
+  build-images:
+    name: Build ${{ matrix.service.name }} (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    if: inputs.operation != 'provision-factory' && inputs.backend
+    runs-on: gantry-x64-8cpu
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.prepare.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build + push
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --services "${{ matrix.service.name }}" --build-only
+
+      # Absence of this annotation on a failed run means the runner died during the build itself.
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
+
+  # ── Stage 2b: contracts into the registry slot ──────────────────────────────
+  contracts:
+    name: Deploy contracts (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    if: inputs.operation != 'provision-factory' && inputs.contracts
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
       - name: Build workspace packages
-        if: inputs.operation != 'provision-factory'
         run: pnpm --filter @obsidion/sdk build
 
-      # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
-      # environment-scoped (staging / production hold different values). The Predicate API key is
-      # NOT baked — the CDN's /svc proxy injects it from SSM; /svc/analytics is the same-origin
-      # zkmoney-api path the CDN serves.
-      - name: Build front-core
-        if: inputs.deploy_web
-        run: pnpm --filter @obsidion/front-core build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
 
+      # The infra slice composed by prepare; the contracts slice composes on top of it, so the
+      # document finalize publishes carries both.
+      - uses: actions/download-artifact@v4
+        if: inputs.infra
+        with:
+          name: profile-infra
+          path: packages/backend/config-service/profiles
+
+      - name: Deploy contract graph + compose slice
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
+          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          # Mainnet factory resolution (contracts-deploy.sh prologue): adopt an explicit address,
+          # or name the predecessor profile document on a generation roll. Both prod-only,
+          # enforced credential-free in the guard job.
+          ADOPT_FACTORY: ${{ inputs.adopt_factory }}
+          PREVIOUS_PROFILE_ID: ${{ inputs.previous_profile_id }}
+        run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: profile-contracts
+          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
+  # Credential-free but environment-gated: WEB_WALLET_* vars/secrets are environment-scoped
+  # (staging / production hold different values). Independent of the contracts job so a
+  # contracts-less run can still ship the wallet.
+  build-web:
+    name: Build web wallet (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    if: inputs.operation != 'provision-factory' && inputs.web_wallet
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    steps:
+      # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
+      # (loadConfig coalesces only on undefined), so refuse to build on incomplete config.
+      - name: Check deploy configuration presence
+        env:
+          V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
+          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+        run: |
+          missing=""
+          for pair in V_NETWORK:WEB_WALLET_NETWORK \
+                      V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
+            var="${pair%%:*}"; name="${pair##*:}"
+            [ -n "${!var}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      - name: Build @obsidion deps
+        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+
+      # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
+      # /svc/analytics is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
-        if: inputs.deploy_web
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
@@ -196,38 +427,105 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: packages/web-wallet/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
+  # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
+  # finalize at the end is the deploy's single store write.
+  finalize:
+    name: Roll + promote (${{ inputs.target }})
+    needs: [prepare, toolchain, build-images, contracts, build-web]
+    # Every selected layer must have SUCCEEDED — a layer job that is skipped (which a failed
+    # toolchain also causes) satisfies this only when its input is off.
+    if: ${{ !cancelled() && inputs.operation != 'provision-factory' && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - uses: hashicorp/setup-terraform@v3
+      - name: Roll services
+        if: inputs.backend
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
+
+      - uses: actions/download-artifact@v4
+        if: inputs.web_wallet
         with:
-          terraform_version: "1.10.5"
-          terraform_wrapper: false
+          name: web-dist
+          path: packages/web-wallet/dist
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Publish web wallet
+        if: inputs.web_wallet
+        run: scripts/deployctl web deploy --target "${{ inputs.target }}"
 
-      - name: Deploy all layers (promote)
-        if: inputs.operation != 'provision-factory'
+      # The most-composed profile document this run produced: contracts' (which contains the
+      # infra slice) when the contracts stage ran, prepare's otherwise.
+      - uses: actions/download-artifact@v4
+        if: inputs.contracts
+        with:
+          name: profile-contracts
+          path: packages/backend/config-service/profiles
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.contracts && inputs.infra }}
+        with:
+          name: profile-infra
+          path: packages/backend/config-service/profiles
+
+      - name: Promote — the single store write
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
-          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
-          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
-          ADOPT_FACTORY: ${{ inputs.adopt_factory }}
-          PREVIOUS_PROFILE_ID: ${{ inputs.previous_profile_id }}
-        run: |
-          args=(all deploy --target "${{ inputs.target }}" --promote)
-          [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
-          [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
-          [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
-          scripts/deployctl "${args[@]}"
+        run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
 
-      # Provision-only: build just what the resolver CLI needs (no Noir, no sdk chain), deploy,
-      # report, stop. Adoption happens on a later `deploy` dispatch via adopt_factory.
+  # ── Provision-factory: the armed, provision-only mainnet path ───────────────
+  # Builds just what the resolver CLI needs (no Noir, no sdk chain), deploys the fresh
+  # OxideAccountFactory, reports the address plainly, and stops before any infra. Adoption
+  # happens on a later `deploy` dispatch via adopt_factory. A fresh factory forces a
+  # CLAIM_FPC_SALT bump — documented at the arming site in deployctl.
+  provision:
+    name: Provision mainnet factory (${{ inputs.target }})
+    needs: guard
+    if: inputs.operation == 'provision-factory'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-aztec
+        with:
+          version: ${{ env.AZTEC_VERSION }}
+          github-token: ${{ github.token }}
+          # build-oxide-tee.mjs always needs forge in a fresh checkout, and a provision run
+          # skips the contract builds whose cache-miss path would otherwise install it.
+          foundry: always
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
       - name: Provision mainnet factory (armed, provision-only)
-        if: inputs.operation == 'provision-factory'
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           NEW_FACTORY_ARM: ${{ inputs.new_factory_arm }}
