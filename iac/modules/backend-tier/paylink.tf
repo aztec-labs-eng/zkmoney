@@ -7,7 +7,9 @@ module "paylink" {
 
   name_prefix = local.name_prefix
 
-  alias               = "paylink.${var.service_domain_suffix}"
+  # paylink.<suffix> (no -api) is the universal-link host serving the AASA file, hosted on Vercel
+  # (packages/paylink-web) — this API must not contest it.
+  alias               = "paylink-api.${var.service_domain_suffix}"
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
   web_acl_arn         = module.waf_cloudfront.web_acl_arn
 
@@ -19,7 +21,7 @@ resource "aws_route53_record" "paylink" {
   count = var.publish_dns && var.enable_paylink ? 1 : 0
 
   zone_id = data.aws_route53_zone.service.zone_id
-  name    = "paylink.${var.service_domain_suffix}"
+  name    = "paylink-api.${var.service_domain_suffix}"
   type    = "A"
 
   alias {

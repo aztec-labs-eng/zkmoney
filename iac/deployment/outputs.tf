@@ -97,7 +97,7 @@ output "paylink_api_endpoint" {
 }
 
 output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS points here automatically."
+  description = "Public CDN domain for paylink. The `paylink-api.<service_domain_suffix>` Route53 ALIAS points here automatically."
   value       = module.backend_tier.paylink_cloudfront_domain
 }
 
