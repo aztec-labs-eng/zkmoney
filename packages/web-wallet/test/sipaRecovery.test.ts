@@ -67,6 +67,14 @@ describe("recoveryReasonFor", () => {
     ).toBeNull()
   })
 
+  it("treats a stale broadcast record as stuck too", () => {
+    // No relayer ever acknowledged the deposit — the signature of one funded on a since-retired
+    // deployment. The exits' own funding reads still gate an unfunded one.
+    const stale = record({ phase: "broadcast", startTime: NOW - STUCK_SWEEP_MS })
+    expect(recoveryReasonFor(stale, NOW)).toBe("stuck")
+    expect(recoveryReasonFor(record({ phase: "broadcast", startTime: NOW - 1 }), NOW)).toBeNull()
+  })
+
   it("offers nothing once a self-sweep has been submitted", () => {
     // The funds are in the portal; the next sync scan claims them. Recovery would find an empty
     // SIPA and abort, so the affordance goes away rather than inviting a doomed attempt.
@@ -98,7 +106,6 @@ describe("recoveryReasonFor", () => {
       "resolved",
       "funding",
       "funded",
-      "broadcast",
       "pendingClaim",
       "claimed",
       "failed",
@@ -119,11 +126,17 @@ describe("recoverSipaDeposit", () => {
   const store = { upsert: vi.fn() }
   const stealthKey = { scalar: 7n, publicKey: { x: 1n, y: 2n } }
 
+  const deployment = {
+    readDeployed: vi.fn(async () => true),
+    candidates: [],
+    predict: vi.fn(async () => SIPA),
+  }
   const deps = (readBalance: () => Promise<bigint>) => ({
     channel,
     chainId: 11155111,
     token: TUPLE_TOKEN,
     readBalance,
+    deployment,
     store,
     stealthKey: async () => stealthKey as never,
     run: run as never,
@@ -147,10 +160,22 @@ describe("recoverSipaDeposit", () => {
     // nothing while marking the record recovered.
     await expect(
       recoverSipaDeposit(
-        record(),
+        record({ tokenAddress: RECORD_TOKEN }),
         deps(async () => 0n),
       ),
     ).rejects.toThrow(/already been swept/)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it("flags the current-token fallback as inconclusive on a zero balance", async () => {
+    // Without its own tokenAddress the read hit the CURRENT deployment's token — wrong contract
+    // for a historic-generation SIPA, so zero must not read as "swept".
+    await expect(
+      recoverSipaDeposit(
+        record(),
+        deps(async () => 0n),
+      ),
+    ).rejects.toThrow(/predates token tracking/)
     expect(run).not.toHaveBeenCalled()
   })
 
@@ -167,6 +192,7 @@ describe("recoverSipaDeposit", () => {
         chainId: 11155111,
         stealthKey,
         store,
+        deployment,
         sendTransaction: channel.sendTransaction,
         waitForReceipt: channel.waitForReceipt,
       }),

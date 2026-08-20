@@ -354,6 +354,41 @@ export function encodeRecoverErc20Call(params: {
 }
 
 /**
+ * Build the recovery transaction. A relayer only ever deploys a SIPA as part of a sweep, so the
+ * `recoverable` population (sub-fee/over-cap) is typically undeployed — and `recoverERC20` sent to
+ * a codeless address confirms while moving nothing. Mirrors `buildSipaSweepCall`: an undeployed
+ * SIPA is deployed and recovered atomically through Multicall3 `aggregate3`; a deployed one is
+ * recovered directly.
+ */
+export function buildSipaRecoverCall(params: {
+  /** Whether the SIPA already has code (`getCode` non-empty). */
+  deployed: boolean
+  /** CREATE2 origin, required on the deploy path (`deployed: false`). */
+  registry?: Address
+  deployArgs?: SipaDeployArgs
+  recover: Parameters<typeof encodeRecoverErc20Call>[0]
+  multicall3?: Address
+}): SipaSweepCall {
+  const recoverCall = encodeRecoverErc20Call(params.recover)
+  if (params.deployed) return recoverCall
+  if (!params.registry || !params.deployArgs) {
+    throw new Error("registry + deployArgs required to recover an undeployed SIPA")
+  }
+  const calls = [
+    {
+      target: params.registry,
+      allowFailure: false,
+      callData: encodeDeploySIPAContract(params.deployArgs),
+    },
+    { target: recoverCall.to, allowFailure: false, callData: recoverCall.data },
+  ]
+  return {
+    to: params.multicall3 ?? MULTICALL3_ADDRESS,
+    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+  }
+}
+
+/**
  * Build the permissionless deploy-and-sweep transaction (the recipient-side
  * fallback for when no relayer picks a discovered deposit up). Mirrors the
  * relayer's own construction: an undeployed SIPA is deployed and swept
