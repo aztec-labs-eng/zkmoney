@@ -1,11 +1,14 @@
-# One-button tier deploy: `deployctl all deploy --promote` — infra apply, contracts into the
-# registry slot, backend build + roll, each layer composing its config-service profile slice and
-# one finalize publishing them with `current` promoted. Dispatch-only; the tier's GH
-# environment gates it (prod additionally behind required reviewers), and a credential-free
-# guard job refuses prod off main's tip before any approval is asked.
-# The build steps mirror deploy-contracts-staging; deployctl then drives every layer with the
-# same scripts a workstation runs. Each tier assumes its admin deploy role — the same identity
-# every credentialed job of that tier uses.
+# One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
+# gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
+# aztec pool, images build one per runner, the contracts job deploys the graph and builds the web
+# bundle, and a single finalize job rolls the services and performs the deploy's one
+# config-service store write with `current` promoted. The composed profile document travels
+# between jobs as a workflow artifact, so a failed layer still cannot leave a torn document in
+# the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
+# additionally behind required reviewers — expect up to three approval waves: prepare, the
+# build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
+# before any approval is asked. `scripts/deployctl all deploy --promote` remains the
+# workstation-parity path; each job here drives the same layer scripts it does.
 
 name: Deploy new version
 
@@ -69,15 +72,75 @@ jobs:
                 `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
             }
 
-  deploy:
-    name: All-layer deploy (${{ inputs.target }})
+  # ── Stage 1a: gates + infra under one credential set ────────────────────────
+  # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
+  # that publishes the facts bus the other layers resolve names from, the infra profile slice,
+  # and the service matrix (from the tier's own facts, not a list kept here).
+  prepare:
+    name: Gates + infra (${{ inputs.target }})
     needs: guard
-    # The aztec-flavored gantry pool: toolchain + Foundry + docker baked into the AMI under the
-    # runner's own HOME, 8 vCPU / 100 GB gp3. The environment gate resolves before runner
-    # assignment, so no instance idles while approval is pending.
-    runs-on: gantry-aztec-8cpu
+    runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
-    timeout-minutes: 120
+    timeout-minutes: 60
+    outputs:
+      services: ${{ steps.services.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: services
+        env:
+          TARGET: ${{ inputs.target }}
+        run: .github/scripts/resolve-backend-matrix.sh
+
+      - name: Gates — inputs, publish env, oxide pins, /obsidion/${{ inputs.target }}/*
+        env:
+          SKIP_INFRA: ${{ inputs.skip_infra }}
+          SKIP_CONTRACTS: ${{ inputs.skip_contracts }}
+          DEPLOY_WEB: ${{ inputs.deploy_web }}
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+          OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
+          OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+        run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
+
+      - uses: hashicorp/setup-terraform@v3
+        if: ${{ !inputs.skip_infra }}
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Terraform apply — iac/deployment
+        if: ${{ !inputs.skip_infra }}
+        run: scripts/deployctl infra deploy --target "${{ inputs.target }}"
+
+      - name: Compose infra profile slice
+        if: ${{ !inputs.skip_infra }}
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+        run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.skip_infra }}
+        with:
+          name: profile-infra
+          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 1b: compile the Noir contracts once for the whole run ─────────────
+  # Credential-free, so it runs alongside prepare rather than behind the approval. The image and
+  # contracts jobs unpack the artifact over their checkout and never run aztec themselves.
+  toolchain:
+    name: Compile contracts
+    needs: guard
+    runs-on: gantry-aztec-8cpu
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -86,8 +149,8 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
-      # setup-pnpm's `corepack enable` symlinks into node's prefix; the gantry AMI's system node
-      # lives under root-owned /usr, so a tool-cache node must lead PATH (same as deploy-backend-staging).
+      # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
+      # keeps that writable on any runner (same as deploy-backend-staging).
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -112,22 +175,100 @@ jobs:
           [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
           pnpm codegen
 
-      # A poisoned artifact cache would otherwise surface 20 minutes later as deployctl's
-      # clean-worktree refusal, after the environment approval.
+      # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
+      # or a wrong-class-id deploy, after the environment approval.
       - name: Assert codegen matches the commit
         run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 2a: one image per runner, in parallel ─────────────────────────────
+  # The registry buildcache keeps the fan-out flat: the deps and build stages are identical
+  # across images, so parallel jobs share them through the cache repo instead of each rebuilding.
+  build-images:
+    name: Build ${{ matrix.service.name }} (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    runs-on: gantry-x64-8cpu
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.prepare.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Dockerfile COPYs vendor/ and .dockerignore admits the oxide subtree.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build + push
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --services "${{ matrix.service.name }}" --build-only
+
+      # Absence of this annotation on a failed run means the runner died during the build itself.
+      - name: Disk after build
+        if: always()
+        run: |
+          echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
+
+  # ── Stage 2b: contracts into the registry slot; the web bundle rides along ──
+  # The web wallet builds here because this is the job that already holds the built sdk chain and
+  # the tier's environment-scoped WEB_WALLET_* config.
+  contracts:
+    name: Deploy contracts (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    if: ${{ !inputs.skip_contracts }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
 
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
-      # Web-wallet bundle for deployctl's --web stage. WEB_WALLET_* vars/secrets are
-      # environment-scoped (staging / production hold different values). The Predicate API key is
-      # NOT baked — the CDN's /svc proxy injects it from SSM; /svc/analytics is the same-origin
-      # zkmoney-api path the CDN serves.
       - name: Build front-core
         if: inputs.deploy_web
         run: pnpm --filter @obsidion/front-core build
 
+      # WEB_WALLET_* vars/secrets are environment-scoped (staging / production hold different
+      # values). The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
+      # /svc/analytics is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         if: inputs.deploy_web
         env:
@@ -148,27 +289,88 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 
+      - uses: actions/upload-artifact@v4
+        if: inputs.deploy_web
+        with:
+          name: web-dist
+          path: packages/web-wallet/dist
+          retention-days: 1
+          if-no-files-found: error
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - uses: hashicorp/setup-terraform@v3
+      # The infra slice composed by prepare; the contracts slice composes on top of it, so the
+      # document finalize publishes carries both.
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.skip_infra }}
         with:
-          terraform_version: "1.10.5"
-          terraform_wrapper: false
+          name: profile-infra
+          path: packages/backend/config-service/profiles
 
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Deploy all layers (promote)
+      - name: Deploy contract graph + compose slice
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-          PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
-        run: |
-          args=(all deploy --target "${{ inputs.target }}" --promote)
-          [ "${{ inputs.skip_infra }}" != true ] || args+=(--skip-infra)
-          [ "${{ inputs.skip_contracts }}" != true ] || args+=(--skip-contracts)
-          [ "${{ inputs.deploy_web }}" != true ] || args+=(--web)
-          scripts/deployctl "${args[@]}"
+        run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: profile-contracts
+          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
+  # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
+  # finalize at the end is the deploy's single store write.
+  finalize:
+    name: Roll + promote (${{ inputs.target }})
+    needs: [prepare, toolchain, build-images, contracts]
+    # contracts is skipped only by the skip_contracts input; anything else short of full success
+    # upstream must keep the roll and the store write from running.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (needs.contracts.result == 'success' || needs.contracts.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Roll services
+        run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
+
+      - uses: actions/download-artifact@v4
+        if: inputs.deploy_web
+        with:
+          name: web-dist
+          path: packages/web-wallet/dist
+
+      - name: Publish web wallet
+        if: inputs.deploy_web
+        run: scripts/deployctl web deploy --target "${{ inputs.target }}"
+
+      # The most-composed profile document this run produced: contracts' (which contains the
+      # infra slice) when the contracts stage ran, prepare's otherwise.
+      - uses: actions/download-artifact@v4
+        if: ${{ !inputs.skip_contracts }}
+        with:
+          name: profile-contracts
+          path: packages/backend/config-service/profiles
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.skip_contracts && !inputs.skip_infra }}
+        with:
+          name: profile-infra
+          path: packages/backend/config-service/profiles
+
+      - name: Promote — the single store write
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
