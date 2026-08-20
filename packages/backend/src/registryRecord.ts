@@ -49,6 +49,39 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
   }
 }
 
+/**
+ * Stamp the network's L1 account factory into the ledger. The rest of the `l1Addresses` block is
+ * hand-maintained (oxide-owned addresses reached via their manifest), but the factory is ours and
+ * has a live source of truth (SSM, seeded by the factory deploy workflow) — recording it in the
+ * same run that binds ClaimFPC to it keeps the published registry in lockstep with the pin.
+ * Written to both slots ContractService reads: the versioned one first, the legacy top-level
+ * fallback beside it.
+ */
+export function saveL1AccountFactory(factory: string, options: DeployOptions): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+
+  let registry: ContractInfoByVersion = {}
+  try {
+    if (existsSync(registryPath)) {
+      registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    }
+  } catch {
+    console.warn(`Could not read existing registry, creating new one`)
+  }
+
+  const stamp = (root: Record<string, unknown>) => {
+    const block = (root.l1Addresses ??= {}) as Record<string, Record<string, string>>
+    const slot = (block[options.network] ??= {})
+    slot.factory = factory
+  }
+  stamp((registry[options.version] ??= {}) as unknown as Record<string, unknown>)
+  stamp(registry as unknown as Record<string, unknown>)
+
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved l1Addresses.${options.network}.factory to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
+}
+
 /** Persist one contract's deploy result, merging over the other networks' entries. */
 export function saveDeploymentProgress(
   contractName: string,

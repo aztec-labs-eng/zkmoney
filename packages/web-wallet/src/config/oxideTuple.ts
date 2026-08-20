@@ -1,10 +1,12 @@
-import { createPublicClient, type Hex, type PublicClient } from "viem"
+import { createPublicClient, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSignupResolver,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
+  resolveOxideAccountFactory,
 } from "@obsidion/front-core"
+import { ContractService } from "@obsidion/sdk"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
@@ -69,10 +71,17 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
+  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+  // published registry (prod.json's is zero); on testnet it stays the manifest's.
+  const accountFactory = await resolveOxideAccountFactory({
+    network: config.network,
+    tuple,
+    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+  })
   const env = oxideEnvFromTuple(tuple, {
     resolver,
     l1ChainId: config.l1ChainId,
-    accountFactory: requireTupleField(tuple, "accountFactory") as Hex,
+    accountFactory,
   })
   return { tuple, env, publicClient }
 }
