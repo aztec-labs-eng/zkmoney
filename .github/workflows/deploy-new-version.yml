@@ -1,11 +1,11 @@
 # One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
-# aztec pool, images build one per runner, the contracts job deploys the graph, an optional web
-# job builds the wallet bundle, and a single finalize job rolls the services and performs the
-# deploy's one
-# config-service store write with `current` promoted. The composed profile document travels
-# between jobs as a workflow artifact, so a failed layer still cannot leave a torn document in
-# the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
+# aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
+# the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
+# config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
+# wallet — is a tick-what-you-ship input, all on by default; the gates refuse a selection whose
+# promote would carry no slice. The composed profile document travels between jobs as a workflow
+# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
 # additionally behind required reviewers — expect up to three approval waves: prepare, the
 # build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
@@ -21,21 +21,26 @@ on:
         required: true
         type: choice
         options: [staging, prod]
-      skip_infra:
-        description: "Skip the terraform apply"
+      infra:
+        description: "Infra — terraform apply + infra profile slice"
         required: false
         type: boolean
-        default: false
-      skip_contracts:
-        description: "Skip the contracts deploy"
+        default: true
+      contracts:
+        description: "Contracts — deploy the graph + contracts profile slice"
         required: false
         type: boolean
-        default: false
-      deploy_web:
-        description: "Also build + publish the web wallet to the tier CDN"
+        default: true
+      backend:
+        description: "Backend — build service images + roll the services"
         required: false
         type: boolean
-        default: false
+        default: true
+      web_wallet:
+        description: "Web wallet — build + publish to the tier CDN"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   id-token: write
@@ -100,8 +105,8 @@ jobs:
 
       - name: Gates — inputs, publish env, oxide pins, /obsidion/${{ inputs.target }}/*
         env:
-          SKIP_INFRA: ${{ inputs.skip_infra }}
-          SKIP_CONTRACTS: ${{ inputs.skip_contracts }}
+          DEPLOY_INFRA: ${{ inputs.infra }}
+          DEPLOY_CONTRACTS: ${{ inputs.contracts }}
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
@@ -109,24 +114,24 @@ jobs:
         run: .github/scripts/deploy-gates.sh "${{ inputs.target }}"
 
       - uses: hashicorp/setup-terraform@v3
-        if: ${{ !inputs.skip_infra }}
+        if: inputs.infra
         with:
           terraform_version: "1.10.5"
           terraform_wrapper: false
 
       - name: Terraform apply — iac/deployment
-        if: ${{ !inputs.skip_infra }}
+        if: inputs.infra
         run: scripts/deployctl infra deploy --target "${{ inputs.target }}"
 
       - name: Compose infra profile slice
-        if: ${{ !inputs.skip_infra }}
+        if: inputs.infra
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
         run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.skip_infra }}
+        if: inputs.infra
         with:
           name: profile-infra
           path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
@@ -139,6 +144,8 @@ jobs:
   toolchain:
     name: Compile contracts
     needs: guard
+    # Every layer but infra consumes the compiled artifacts.
+    if: inputs.contracts || inputs.backend || inputs.web_wallet
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -193,6 +200,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.service.name }} (${{ inputs.target }})
     needs: [prepare, toolchain]
+    if: inputs.backend
     runs-on: gantry-x64-8cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -234,7 +242,7 @@ jobs:
   contracts:
     name: Deploy contracts (${{ inputs.target }})
     needs: [prepare, toolchain]
-    if: ${{ !inputs.skip_contracts }}
+    if: inputs.contracts
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 90
@@ -268,7 +276,7 @@ jobs:
       # The infra slice composed by prepare; the contracts slice composes on top of it, so the
       # document finalize publishes carries both.
       - uses: actions/download-artifact@v4
-        if: ${{ !inputs.skip_infra }}
+        if: inputs.infra
         with:
           name: profile-infra
           path: packages/backend/config-service/profiles
@@ -290,15 +298,35 @@ jobs:
   # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
   # Credential-free but environment-gated: WEB_WALLET_* vars/secrets are environment-scoped
   # (staging / production hold different values). Independent of the contracts job so a
-  # skip_contracts run can still ship the wallet.
+  # contracts-less run can still ship the wallet.
   build-web:
     name: Build web wallet (${{ inputs.target }})
     needs: [prepare, toolchain]
-    if: inputs.deploy_web
+    if: inputs.web_wallet
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     steps:
+      # Same presence gate as deploy-web-wallet.yml: an empty var bakes an empty string
+      # (loadConfig coalesces only on undefined), so refuse to build on incomplete config.
+      - name: Check deploy configuration presence
+        env:
+          V_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          V_REGISTRY: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          V_ACCOUNT: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          V_RPID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
+          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+        run: |
+          missing=""
+          for pair in V_NETWORK:WEB_WALLET_NETWORK V_REGISTRY:WEB_WALLET_REGISTRY_URL \
+                      V_ACCOUNT:WEB_WALLET_ACCOUNT_SERVICE_URL V_RPID:WEB_WALLET_PASSKEY_RP_ID \
+                      S_NODE:WEB_WALLET_NODE_URL S_L1:WEB_WALLET_L1_RPC_URL; do
+            var="${pair%%:*}"; name="${pair##*:}"
+            [ -n "${!var}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
+
       - uses: actions/checkout@v4
 
       - name: Init oxide submodule
@@ -354,9 +382,9 @@ jobs:
   finalize:
     name: Roll + promote (${{ inputs.target }})
     needs: [prepare, toolchain, build-images, contracts, build-web]
-    # contracts and build-web are skipped only by their inputs; anything else short of full
-    # success upstream must keep the roll and the store write from running.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (needs.contracts.result == 'success' || needs.contracts.result == 'skipped') && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') }}
+    # Every selected layer must have SUCCEEDED — a layer job that is skipped (which a failed
+    # toolchain also causes) satisfies this only when its input is off.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -369,27 +397,28 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll services
+        if: inputs.backend
         run: scripts/deployctl backend deploy --target "${{ inputs.target }}" --roll-only
 
       - uses: actions/download-artifact@v4
-        if: inputs.deploy_web
+        if: inputs.web_wallet
         with:
           name: web-dist
           path: packages/web-wallet/dist
 
       - name: Publish web wallet
-        if: inputs.deploy_web
+        if: inputs.web_wallet
         run: scripts/deployctl web deploy --target "${{ inputs.target }}"
 
       # The most-composed profile document this run produced: contracts' (which contains the
       # infra slice) when the contracts stage ran, prepare's otherwise.
       - uses: actions/download-artifact@v4
-        if: ${{ !inputs.skip_contracts }}
+        if: inputs.contracts
         with:
           name: profile-contracts
           path: packages/backend/config-service/profiles
       - uses: actions/download-artifact@v4
-        if: ${{ inputs.skip_contracts && !inputs.skip_infra }}
+        if: ${{ !inputs.contracts && inputs.infra }}
         with:
           name: profile-infra
           path: packages/backend/config-service/profiles
