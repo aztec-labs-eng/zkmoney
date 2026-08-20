@@ -29,7 +29,7 @@ name: Deploy Launch Campaign (Vercel)
 # So: `CI — Vercel Pages` builds the bundle from PR code holding no secrets, and this workflow
 # deploys that immutable artifact. On a preview run it checks out the PR's BASE commit — never
 # the head — and the only PR-authored bytes it touches are the static files in the artifact.
-# vercel.json's `buildCommand` is replaced with a no-op before `vercel build`, both because the
+# vercel.ts swaps its `buildCommand` for a no-op under LCW_PREBUILT_BUNDLE, both because the
 # bundle is already built and because a buildCommand is itself executable code.
 #
 # Branch deploys have no separate build run and build in-job; that code is already merged.
@@ -400,26 +400,32 @@ jobs:
           run-id: ${{ needs.gate.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # `vercel build` still runs on preview deploys — it is what turns vercel.json's rewrites
+      # `vercel build` still runs on preview deploys — it is what turns vercel.ts's rewrites
       # and headers into the deployment's route config — but it must not BUILD anything: the
       # output is already here, and a buildCommand is executable code that would otherwise run
-      # with the deploy token in scope. Routes and headers still come from the trusted checkout.
+      # with the deploy token in scope. vercel.ts reads this flag at compile time (both `vercel
+      # build` and `vercel deploy` compile it in the step env) and swaps its buildCommand for a
+      # no-op. Routes and headers still come from the trusted checkout. The vercel.json branch
+      # covers a PR whose base commit predates the vercel.json -> vercel.ts switch.
       - name: Point the build at the downloaded bundle
         if: env.PREBUILT == 'true'
         run: |
-          VERCEL_JSON="$PKG_DIR/vercel.json" node -e '
-            const fs = require("node:fs")
-            const file = process.env.VERCEL_JSON
-            const config = JSON.parse(fs.readFileSync(file, "utf8"))
-            config.installCommand = ""
-            config.buildCommand = "echo bundle supplied by the CI — Vercel Pages run"
-            fs.writeFileSync(file, JSON.stringify(config, null, 2))
-          '
+          echo "LCW_PREBUILT_BUNDLE=true" >> "$GITHUB_ENV"
+          if [ -f "$PKG_DIR/vercel.json" ]; then
+            VERCEL_JSON="$PKG_DIR/vercel.json" node -e '
+              const fs = require("node:fs")
+              const file = process.env.VERCEL_JSON
+              const config = JSON.parse(fs.readFileSync(file, "utf8"))
+              config.installCommand = ""
+              config.buildCommand = "echo bundle supplied by the CI — Vercel Pages run"
+              fs.writeFileSync(file, JSON.stringify(config, null, 2))
+            '
+          fi
 
       # Root install without the oxide submodule, like ci-core/ci-backend. Branch deploys build
-      # from source; preview deploys already have their bundle.
+      # from source; preview deploys need it too — compiling vercel.ts requires @vercel/config
+      # (and its deps) in node_modules, and the checkout is the trusted base commit either way.
       - name: Install dependencies
-        if: env.PREBUILT != 'true'
         run: pnpm install --frozen-lockfile
 
       # `pnpm build` is vite + swc and never runs tsc. Previews were typechecked by the build run.

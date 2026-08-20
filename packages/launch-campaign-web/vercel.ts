@@ -13,9 +13,14 @@ if (!apiOrigin) {
   )
 }
 
+// PR previews deploy a bundle prebuilt by CI — Vercel Pages; the deploy workflow sets
+// LCW_PREBUILT_BUNDLE so `vercel build` executes nothing (a buildCommand is executable code that
+// would otherwise run with the deploy token in scope).
+const prebuilt = process.env.LCW_PREBUILT_BUNDLE === "true"
+
 export const config: VercelConfig = {
   framework: "vite",
-  buildCommand: "pnpm build",
+  buildCommand: prebuilt ? "echo bundle supplied by the CI — Vercel Pages run" : "pnpm build",
   installCommand: "",
   outputDirectory: "dist",
   rewrites: [
