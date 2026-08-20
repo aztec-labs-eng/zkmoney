@@ -63,6 +63,8 @@ function env(name: string, fallback = ""): string {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
+    // `--no-relayers` negates the `relayers` boolean.
+    allowNegative: true,
     options: {
       manifestPath: { type: "string", default: DEFAULT_MANIFEST_PATH },
       historicPath: { type: "string", default: DEFAULT_HISTORIC_PATH },
@@ -201,15 +203,24 @@ Wait until Home shows the notes, then run this.`)
   // succeeds. Nothing refuels the retired FPC on sandbox — it runs migration burns on its float.
   try {
     const backendDir = resolve(fileURLToPath(import.meta.url), "../..")
-    execFileSync("pnpm", ["run:deploy", "-n", "sandbox", "--version", CONTRACT_SERVICE_VERSION], {
-      stdio: "inherit",
-      cwd: backendDir,
-      env: {
-        ...dotenvLines(resolve(backendDir, ".env")),
-        GOOGLE_CLIENT_ID_SANDBOX: "local-sandbox-google-client-id",
-        ...process.env,
-      },
-    })
+    const redeploy = () =>
+      execFileSync("pnpm", ["run:deploy", "-n", "sandbox", "--version", CONTRACT_SERVICE_VERSION], {
+        stdio: "inherit",
+        cwd: backendDir,
+        env: {
+          ...dotenvLines(resolve(backendDir, ".env")),
+          GOOGLE_CLIENT_ID_SANDBOX: "local-sandbox-google-client-id",
+          ...process.env,
+        },
+      })
+    try {
+      redeploy()
+    } catch {
+      // The deploy's OIDC seeding fetches public JWKs; one transient network failure must not
+      // leave ClaimFPC pinned to the retired generation. Idempotent on-chain, so re-walk once.
+      console.warn("run:deploy failed once — retrying")
+      redeploy()
+    }
     console.log(
       "ClaimFPC redeployed for portal B (pin printed above; hand it to oxide for the funder).",
     )
@@ -261,7 +272,9 @@ function restartRelayers(registryUrl: string): void {
       },
     })
     child.unref()
-    console.log(`Started ${name} relayer (pid ${child.pid}, log ${logDir}/oxide-relayer.${name}.log)`)
+    console.log(
+      `Started ${name} relayer (pid ${child.pid}, log ${logDir}/oxide-relayer.${name}.log)`,
+    )
   }
 }
 

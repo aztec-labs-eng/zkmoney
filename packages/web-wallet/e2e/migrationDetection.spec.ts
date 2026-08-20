@@ -8,10 +8,10 @@ import { OXIDE_SANDBOX_VERSION_KEY, WITHDRAW_PROCESSOR_TIP } from "@obsidion/cor
 import { createPublicClient, encodeFunctionData, http, parseAbiItem } from "viem"
 import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./helpers"
 
-// Same-rollup portal migration, end to end in the browser against a REAL roll of the sandbox
+// Same-rollup portal migration, end to end in the browser against REAL rolls of the sandbox
 // deployment (`oxide:sandbox:roll-portal`): onboard + fund on deployment A, leave value in every
-// shape the residual probe looks for, roll to B, then drive the "Migration detected" modal's
-// Migrate and watch the balance land on B.
+// shape the residual probe looks for, roll A → B → C, then drive the "Migration detected" modal's
+// Migrate and watch the balance land on C — funds stranded two deployments back, not one.
 //
 // Residuals left on A before the roll:
 //   - a private balance (the stored-unclaimed-deposit rail + one $5 link create to redeem it);
@@ -21,11 +21,10 @@ import { addVirtualAuthenticator, forwardBrowserProblems, onboard } from "./help
 //   - a withdrawal burned on A and not yet finalized — migration must leave it alone; portal A's
 //     relayer still releases it to the EOA afterwards.
 //
-// The roll pushes A into `history[]` and snapshots it as sandbox.historic.json. Finalization on A
-// and sweeping into B are two relayers' jobs, so the spec owns both for its duration: it stops the
-// launcher's relayer (started against A) and runs a historic one (A, withdrawals) plus a current
-// one (B). The sandbox is consumed by the roll — bring it up fresh (`pnpm sandbox:up`) before
-// each run.
+// Each roll pushes the retiring deployment into `history[]` and snapshots it as
+// sandbox.historic.json. Finalization on A and sweeping into C are different relayers' jobs, so the
+// spec owns the relayers for its duration. The sandbox is consumed by the rolls — bring it up fresh
+// (`pnpm sandbox:up`) before each run.
 //
 // Background console noise from rails re-probing the retired tuple is expected: no collectPageErrors.
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
@@ -46,7 +45,7 @@ const WITHDRAW_AMOUNT = "10"
 // Actions default to no timeout; a missing control must fail, not hang the 1h flow.
 test.use({ actionTimeout: 120_000 })
 
-test("portal roll A → B: residuals pop the modal, Migrate moves the balance", async ({
+test("portal roll A → B → C: residuals on A pop the modal, Migrate moves the balance to C", async ({
   context,
   page,
 }) => {
@@ -122,27 +121,25 @@ test("portal roll A → B: residuals pop the modal, Migrate moves the balance", 
     // Steady state: history is empty — no modal.
     await expect(page.getByTestId("migration-detected-modal")).toHaveCount(0)
 
-    // ---- Roll the deployment: fresh portal + l2Token become current, A goes into history. ----
-    const rollLog = openSync(logPath("roll-portal.log"), "w")
-    execSync("pnpm oxide:sandbox:roll-portal", {
-      cwd: BACKEND_DIR,
-      stdio: ["ignore", rollLog, rollLog],
-      env: { ...process.env, LOG_LEVEL: "info" },
-      timeout: 600_000,
-    })
-    const manifestB = await manifest(page)
-    const current = manifestB.versions[OXIDE_SANDBOX_VERSION_KEY]
+    // ---- Roll TWICE: A → B → C. The funds stay on A while the app boots into C, so the probe
+    // must reach past the most recent retired deployment. Each roll snapshots the retiring
+    // deployment as sandbox.historic.json and run.sh reads its manifest once at start, so the
+    // historic relayer for A is spawned between the rolls. The launcher's relayer (started
+    // against A) is replaced by: historic A (finalizes the withdrawal and the migration's burn),
+    // historic B (idle), current C (sweeps the migration SIPA into portal C).
+    execSync("pkill -f oxide-relayer.js || true", { stdio: "ignore" })
+    const manifestB = await rollPortal(page, "a-to-b")
+    const portalB = manifestB.versions[OXIDE_SANDBOX_VERSION_KEY].current.portal as string
+    relayers.push(startRelayer("historic-a", `${REGISTRY_URL}/oxide/sandbox.historic.json`))
+    const manifestC = await rollPortal(page, "b-to-c")
+    const current = manifestC.versions[OXIDE_SANDBOX_VERSION_KEY]
     expect(current.history.map((h: { portal: string }) => h.portal.toLowerCase())).toEqual([
       portalA.toLowerCase(),
+      portalB.toLowerCase(),
     ])
     expect(current.current.portal.toLowerCase()).not.toBe(portalA.toLowerCase())
-
-    // The launcher's relayer was started against A. Replace it with the two the roll calls for:
-    // historic A (finalizes the withdrawal and the migration's burn) and current B (sweeps the
-    // migration SIPA into portal B).
-    execSync("pkill -f oxide-relayer.js || true", { stdio: "ignore" })
     relayers.push(
-      startRelayer("historic", `${REGISTRY_URL}/oxide/sandbox.historic.json`),
+      startRelayer("historic-b", `${REGISTRY_URL}/oxide/sandbox.historic.json`),
       startRelayer("current", MANIFEST_URL),
     )
 
@@ -187,7 +184,7 @@ test("portal roll A → B: residuals pop the modal, Migrate moves the balance", 
     })
     expect(sweeps).toHaveLength(1)
     const forwarded = sweeps[0]!.args.amount!
-    const depositFee = await readDepositFee(page, manifestB.shared.depositFeeStore, token)
+    const depositFee = await readDepositFee(page, manifestC.shared.depositFeeStore, token)
     expect(forwarded).toBeGreaterThanOrEqual(85n * 10n ** 18n - WITHDRAW_PROCESSOR_TIP - depositFee)
     await expect(page.getByText(usd(forwarded), { exact: true })).toBeVisible({ timeout: 240_000 })
 
@@ -225,6 +222,20 @@ test("portal roll A → B: residuals pop the modal, Migrate moves the balance", 
     }
   }
 })
+
+/** One `oxide:sandbox:roll-portal --no-relayers`; returns the rolled manifest. The script's own
+ *  relayer restart would kill the earlier roll's historic relayer, so the spec owns them all.
+ *  Capped so a stall fails fast with the script's own PXE logs. */
+async function rollPortal(page: import("@playwright/test").Page, name: string) {
+  const log = openSync(logPath(`roll-portal-${name}.log`), "w")
+  execSync("pnpm oxide:sandbox:roll-portal --no-relayers", {
+    cwd: BACKEND_DIR,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, LOG_LEVEL: "info" },
+    timeout: 600_000,
+  })
+  return manifest(page)
+}
 
 function logPath(name: string): string {
   mkdirSync(LOG_DIR, { recursive: true })
