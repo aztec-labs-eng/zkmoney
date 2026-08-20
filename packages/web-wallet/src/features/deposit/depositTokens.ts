@@ -26,7 +26,14 @@ export const MAINNET_DEPOSIT_TOKENS: DepositTokenOption[] = [
   { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", symbol: "USDT", decimals: 6 },
 ]
 
-/** The manifest token first (the default), plus the rest of the mainnet list where the pool takes it. */
+/**
+ * The manifest token first (the default), plus the rest of the mainnet list where the pool takes it.
+ *
+ * No staging/Sepolia list: the staging pool registers a portal for the manifest token ONLY (its
+ * `$portalFor` holds nothing else), and the swap route is compiled to mainnet — so any other token
+ * deposited there strands until `recoverERC20`. A Sepolia entry belongs here only after oxide
+ * registers portals for the tokens and adds them to the resolver's watch list.
+ */
 export function depositTokenOptions(
   l1ChainId: number,
   manifestToken: DepositTokenOption,
