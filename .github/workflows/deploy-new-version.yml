@@ -1,7 +1,8 @@
 # One-button tier deploy, fanned out the way deploy-backend-staging is: one prepare job runs the
 # gates and the terraform apply that feeds the facts bus, the Noir toolchain compiles once on the
-# aztec pool, images build one per runner, the contracts job deploys the graph and builds the web
-# bundle, and a single finalize job rolls the services and performs the deploy's one
+# aztec pool, images build one per runner, the contracts job deploys the graph, an optional web
+# job builds the wallet bundle, and a single finalize job rolls the services and performs the
+# deploy's one
 # config-service store write with `current` promoted. The composed profile document travels
 # between jobs as a workflow artifact, so a failed layer still cannot leave a torn document in
 # the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
@@ -101,7 +102,6 @@ jobs:
         env:
           SKIP_INFRA: ${{ inputs.skip_infra }}
           SKIP_CONTRACTS: ${{ inputs.skip_contracts }}
-          DEPLOY_WEB: ${{ inputs.deploy_web }}
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
@@ -230,9 +230,7 @@ jobs:
         run: |
           echo "::notice title=Disk after build::$(df -h -P / | awk 'NR>1 {printf "%s free of %s", $4, $2}')"
 
-  # ── Stage 2b: contracts into the registry slot; the web bundle rides along ──
-  # The web wallet builds here because this is the job that already holds the built sdk chain and
-  # the tier's environment-scoped WEB_WALLET_* config.
+  # ── Stage 2b: contracts into the registry slot ──────────────────────────────
   contracts:
     name: Deploy contracts (${{ inputs.target }})
     needs: [prepare, toolchain]
@@ -262,41 +260,6 @@ jobs:
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
-      - name: Build front-core
-        if: inputs.deploy_web
-        run: pnpm --filter @obsidion/front-core build
-
-      # WEB_WALLET_* vars/secrets are environment-scoped (staging / production hold different
-      # values). The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
-      # /svc/analytics is the same-origin zkmoney-api path the CDN serves.
-      - name: Build web wallet
-        if: inputs.deploy_web
-        env:
-          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
-          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
-          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
-          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
-          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          VITE_ZKMONEY_API_URL: /svc/analytics
-          VITE_APP_VERSION: ${{ github.sha }}
-          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
-          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
-          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
-          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
-          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
-        run: pnpm --filter @obsidion/web-wallet build
-
-      - uses: actions/upload-artifact@v4
-        if: inputs.deploy_web
-        with:
-          name: web-dist
-          path: packages/web-wallet/dist
-          retention-days: 1
-          if-no-files-found: error
-
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
@@ -324,15 +287,76 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # ── Stage 2c: build the web wallet bundle ───────────────────────────────────
+  # Credential-free but environment-gated: WEB_WALLET_* vars/secrets are environment-scoped
+  # (staging / production hold different values). Independent of the contracts job so a
+  # skip_contracts run can still ship the wallet.
+  build-web:
+    name: Build web wallet (${{ inputs.target }})
+    needs: [prepare, toolchain]
+    if: inputs.deploy_web
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: contract-artifacts
+          path: packages/contracts/src/artifacts
+
+      - name: Build @obsidion deps
+        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+
+      # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
+      # /svc/analytics is the same-origin zkmoney-api path the CDN serves.
+      - name: Build web wallet
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_ZKMONEY_API_URL: /svc/analytics
+          VITE_APP_VERSION: ${{ github.sha }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
+          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_OXIDE_MANIFEST_URL }}
+          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_OXIDE_VERSION }}
+          VITE_OXIDE_EXPECTED_GIT_SHA: ${{ vars.WEB_WALLET_OXIDE_EXPECTED_GIT_SHA }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+        run: pnpm --filter @obsidion/web-wallet build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: packages/web-wallet/dist
+          retention-days: 1
+          if-no-files-found: error
+
   # ── Stage 3: roll, publish the wallet, promote ──────────────────────────────
   # Contracts before the roll, so a freshly rolled service never reads an unwritten slot; the
   # finalize at the end is the deploy's single store write.
   finalize:
     name: Roll + promote (${{ inputs.target }})
-    needs: [prepare, toolchain, build-images, contracts]
-    # contracts is skipped only by the skip_contracts input; anything else short of full success
-    # upstream must keep the roll and the store write from running.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (needs.contracts.result == 'success' || needs.contracts.result == 'skipped') }}
+    needs: [prepare, toolchain, build-images, contracts, build-web]
+    # contracts and build-web are skipped only by their inputs; anything else short of full
+    # success upstream must keep the roll and the store write from running.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build-images.result == 'success' && (needs.contracts.result == 'success' || needs.contracts.result == 'skipped') && (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60

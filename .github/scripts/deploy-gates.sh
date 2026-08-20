@@ -4,7 +4,7 @@
 # surface — the same refusals `deployctl all deploy` makes before its first mutation, minus the
 # artifact assertions the job graph itself guarantees.
 #
-# Usage: SKIP_INFRA=<bool> SKIP_CONTRACTS=<bool> DEPLOY_WEB=<bool> deploy-gates.sh <target>
+# Usage: SKIP_INFRA=<bool> SKIP_CONTRACTS=<bool> deploy-gates.sh <target>
 
 set -euo pipefail
 
@@ -12,14 +12,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
-: "${SKIP_INFRA:=false}" "${SKIP_CONTRACTS:=false}" "${DEPLOY_WEB:=false}"
+: "${SKIP_INFRA:=false}" "${SKIP_CONTRACTS:=false}"
 
 if [ "${SKIP_INFRA}" = true ] && [ "${SKIP_CONTRACTS}" = true ]; then
-  echo "::error::both publishes skipped — no slice would carry the promoted entry" >&2
-  exit 1
-fi
-if [ "${DEPLOY_WEB}" = true ] && [ "${SKIP_CONTRACTS}" = true ]; then
-  echo "::error::the web bundle builds in the contracts job; for a wallet-only publish use deploy-web-wallet.yml" >&2
+  echo "::error::both publishes skipped — no slice would carry the promoted entry; for a wallet-only publish use deploy-web-wallet.yml" >&2
   exit 1
 fi
 
