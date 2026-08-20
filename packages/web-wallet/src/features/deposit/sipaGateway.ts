@@ -52,6 +52,7 @@ import {
   SELF_BROADCAST_RESWEEPABLE,
   SipaSelfResolver,
   SIPABroadcasterContract,
+  type ClassWitnessInput,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -482,7 +483,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // The setup call's WebAuthn assertion has to happen while the click that started this is still
     // recent — browsers only honour `credentials.get()` inside a live user-activation window — so
     // the subscribe leg is collected before anything slow.
-    const { fpcAddress, fpcArtifact, subscribe } = await claimSponsorContext({
+    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
       wallet,
       account: keys.account,
       contractService,
@@ -517,8 +518,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const common = {
       fpcAddress,
       fpcArtifact,
+      policy,
       user,
       innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
+      // The broadcast matches by address or the OPEN entry — no class witness; only the account
+      // call needs one, and it leads the batch when present.
+      classWitnesses: batch ? [batch.classWitness] : [],
       combinedAuthWitness: batch?.authWitness,
     }
     const payload = subscribe
@@ -549,10 +554,10 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     contractService: ContractService,
     account: ObsidionAccount,
     setupPubkey: { x: number[]; y: number[] },
-  ): Promise<{ call: FunctionCall; authWitness: AuthWitness }> {
+  ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput; authWitness: AuthWitness }> {
     const authProvider = await getAuthService().getAuthProvider()
     if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
-    const call = await buildAccountBatchCall(
+    const { call, classWitness } = await buildAccountBatchCall(
       wallet,
       contractService,
       account.getAddress(),
@@ -561,6 +566,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     )
     return {
       call,
+      classWitness,
       authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
     }
   }

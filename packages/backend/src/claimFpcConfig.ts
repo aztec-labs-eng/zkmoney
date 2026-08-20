@@ -5,9 +5,10 @@
  *
  * The config is one-shot IMMUTABLE, so every input has to match the target chain exactly:
  * the Registry's EIP-712 domain separator (chain-scoped), the OxideAccountFactory + its clone
- * implementation, and the domain owner whose NameClaim signatures the FPC will accept.
- * Sponsorship is open — the spend brakes are the flat batch caps and fee-per-gas ceilings below,
- * and changing any of them means a redeploy.
+ * implementation, and the domain owner whose NameClaim signatures the FPC will accept. The
+ * sponsorship policy is a SINGLE OPEN_BATCH entry — any private, non-FPC call an eligible user
+ * batches is dispatchable — so the spend brakes are that entry's flat per-batch budget, the
+ * fee-per-gas ceilings below, and the daily allowance; changing any of them means a redeploy.
  */
 import { readFileSync } from "fs"
 import { createHash } from "crypto"
@@ -15,7 +16,13 @@ import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms"
 import { Fr } from "@aztec/aztec.js/fields"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { bytes32ToFieldPair, type ClaimFpcConfig } from "@obsidion/sdk"
+import {
+  KIND_OPEN_BATCH,
+  buildClaimFpcPolicy,
+  bytes32ToFieldPair,
+  serializeClaimFpcPolicy,
+  type ClaimFpcConfig,
+} from "@obsidion/sdk"
 import { PORTAL_CONSTANT_SECRET } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import {
   CLAIM_FPC_MAX_BATCH_DA_GAS,
@@ -24,12 +31,13 @@ import {
 
 /**
  * The deployer knob: the fee-per-gas the FPC is willing to sponsor, per dimension. The circuit
- * asserts a sponsored tx's DECLARED fee-per-gas against these, so together with the batch caps
- * they bound the worst case per batch at caps x ceilings.
+ * prices its own overhead gas with it, and the OPEN entry's per-batch budget is the shared cap
+ * constants priced at the same rate, so the worst case per batch is caps x this knob.
  *
  * A sponsored batch declares the caps as its limits (`claimFpcSponsoredFee`) and lets the wallet
  * price the fee-per-gas — the worst-case predicted min fee plus the base wallet's 1.5x padding.
- * Sponsorship keeps working while `padded min fee <= 1e13` and pauses above it until the fee falls
+ * The whitelist assert therefore reduces to a comparison of the two fee-per-gas figures:
+ * sponsorship keeps working while `padded min fee <= 1e13` and pauses above it until the fee falls
  * or a redeploy raises the knob. That pause IS the drain brake under a sustained spike, and the
  * config is immutable by design.
  *
@@ -44,6 +52,11 @@ const MAX_FEE_PER_L2_GAS = 10n ** 13n
  * Matches the App-Attest FPC's MAX_DAILY_TX (libs/fpc). */
 const MAX_DAILY_TX = 100
 const REFILL_PERIOD_SECONDS = 86400n
+
+/** The OPEN entry's per-batch budget: the shared caps at the knob's price. */
+const OPEN_BATCH_MAX_FEE =
+  BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * MAX_FEE_PER_DA_GAS +
+  BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * MAX_FEE_PER_L2_GAS
 
 const FACTORY_IMPLEMENTATION_ABI = [
   {
@@ -107,9 +120,10 @@ export interface ClaimFpcConfigInputs {
 }
 
 /**
- * Build the immutable `configure` payload: NameClaim eligibility constants plus the spend brakes
- * (flat batch caps, fee-per-gas ceilings, daily allowance). Sponsorship is open, so no call set is
- * committed — anything private and non-FPC an eligible user batches is dispatchable.
+ * Build the immutable `configure` payload: NameClaim eligibility constants plus the spend brakes.
+ * The policy is one OPEN_BATCH entry — no call set is committed, so no per-flavor artifacts or
+ * addresses feed the build, and an oxide deployment roll cannot invalidate the sponsorship
+ * surface (the eligibility constants remain deployment-coupled).
  */
 export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const { l1, registry, factory, chainId, domainOwnerPubKey } = inputs
@@ -135,6 +149,9 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
   const [yHi, yLo] = bytes32ToFieldPair(ownerPub.slice(33, 65))
   const [sepHi, sepLo] = bytes32ToFieldPair(separator)
 
+  const policy = await buildClaimFpcPolicy([
+    { kind: KIND_OPEN_BATCH, target: Fr.ZERO, selector: Fr.ZERO, max_fee: OPEN_BATCH_MAX_FEE },
+  ])
   const config: ClaimFpcConfig = {
     domain_owner_pub_key_x_hi: xHi,
     domain_owner_pub_key_x_lo: xLo,
@@ -148,15 +165,12 @@ export async function buildClaimFpcConfig(inputs: ClaimFpcConfigInputs) {
     refill_period: REFILL_PERIOD_SECONDS,
     max_fee_per_da_gas: MAX_FEE_PER_DA_GAS,
     max_fee_per_l2_gas: MAX_FEE_PER_L2_GAS,
-    // The shared caps (sizing rationale on the constants) — the same numbers every sponsored tx
-    // declares as its limits.
-    max_batch_da_gas: CLAIM_FPC_MAX_BATCH_DA_GAS,
-    max_batch_l2_gas: CLAIM_FPC_MAX_BATCH_L2_GAS,
+    policy_root: policy.root,
     // Oxide's FPC funders deposit through the FeeJuicePortal with this constant's hash (their
     // `fpcFunder` / OxidePortal skim), so `refuel` must prove exactly this preimage.
     claim_secret: new Fr(PORTAL_CONSTANT_SECRET),
   }
-  return { config }
+  return { config, policyManifest: serializeClaimFpcPolicy(policy) }
 }
 
 export { loadOxideTupleForDeploy } from "./oxideEnv.js"

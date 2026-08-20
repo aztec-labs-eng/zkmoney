@@ -8,6 +8,7 @@
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { execFileSync } from "node:child_process"
+import { isNetworkScoped } from "@obsidion/core/constants"
 import type { DeployOptions, ContractInfoByVersion } from "./deploy.types.js"
 
 export const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
@@ -84,6 +85,24 @@ export function saveDeploymentProgress(
     existingRecord.artifactHashByNetwork && typeof existingRecord.artifactHashByNetwork === "object"
       ? (existingRecord.artifactHashByNetwork as Record<string, string>)
       : {}
+  const existingPolicyManifest =
+    existingRecord.policyManifest && typeof existingRecord.policyManifest === "object"
+      ? (existingRecord.policyManifest as Record<string, unknown>)
+      : undefined
+  const existingPolicyManifests =
+    existingPolicyManifest && isNetworkScoped(existingPolicyManifest) ? existingPolicyManifest : {}
+  const hasPolicyManifest = Boolean(metadata && Object.hasOwn(metadata, "policyManifest"))
+  const storedMetadata = {
+    ...metadata,
+    ...(hasPolicyManifest
+      ? {
+          policyManifest: {
+            ...existingPolicyManifests,
+            [options.network]: metadata?.policyManifest,
+          },
+        }
+      : {}),
+  }
 
   registry[options.version][contractName] = {
     ...existingEntry,
@@ -99,7 +118,7 @@ export function saveDeploymentProgress(
     ...(configHash
       ? { configHash: { ...existingConfigHashes, [options.network]: configHash } }
       : {}),
-    ...metadata,
+    ...storedMetadata,
   }
 
   // Write locally, then checkpoint to S3 on CI so each contract is durable on save.

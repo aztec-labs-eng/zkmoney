@@ -56,6 +56,7 @@ export interface ContractAddressAndArtifactHash {
    */
   artifactHashByNetwork?: Partial<Record<NetworkType, string>>
   configHash?: Partial<Record<NetworkType, string>> | string
+  policyManifest?: Record<string, unknown>
 }
 
 export interface ContractInfoByVersion {

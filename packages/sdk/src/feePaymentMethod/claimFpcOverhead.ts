@@ -15,10 +15,10 @@ import {
  * delivery log — on top of the protocol's per-tx overhead (PRIVATE_TX_L2_GAS_OVERHEAD, the
  * tx-request nullifier, the fee-payer public-data write, TX_DA_GAS_OVERHEAD).
  *
- * Informational under open sponsorship: the flat batch caps bound spend, and this is the floor
- * they must be sized above. `claimFpcGasInventory.test.ts` asserts the contract's own
- * `CLAIM_FPC_OVERHEAD_GAS` global equals this derivation, so a metering constant that moves under
- * an aztec bump fails loudly instead of leaving a stale artifact export.
+ * The circuit charges the contract's own `CLAIM_FPC_OVERHEAD_GAS` global (`claimFpcOverheadGas()`)
+ * once per batch, on top of the matched policy entries' budgets. `claimFpcGasInventory.test.ts`
+ * asserts the global equals this derivation, so a metering constant that moves under an aztec bump
+ * fails loudly instead of silently mispricing every batch.
  */
 
 /** Emitted length (in fields) of the SubscriptionNote delivery log. Asserted against a real

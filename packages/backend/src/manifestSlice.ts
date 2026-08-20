@@ -80,6 +80,7 @@ export async function manifestClassIds(
 
 export interface ClaimFpcMeta {
   configHash?: string
+  policyManifest?: unknown
 }
 
 export interface ManifestSliceInput {
@@ -174,5 +175,6 @@ function classIdFor(classIds: Record<string, string>, name: string): string {
 function claimFpcMeta(meta: ClaimFpcMeta | undefined): Record<string, unknown> | undefined {
   const record: Record<string, unknown> = {}
   if (meta?.configHash) record.configHash = meta.configHash
+  if (meta?.policyManifest) record.policyManifest = meta.policyManifest
   return Object.keys(record).length > 0 ? record : undefined
 }

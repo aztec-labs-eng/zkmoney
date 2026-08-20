@@ -6,8 +6,10 @@
  *
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
- *   - calls are `FunctionCall` structs dispatched by the FPC (open
- *     sponsorship: any private, non-FPC call), not an account `BatchCall`;
+ *   - calls are `FunctionCall` structs dispatched by the FPC, matched against
+ *     its policy (the shipped single OPEN entry matches them all; class
+ *     witnesses are still supplied so a per-call ByClass policy also matches),
+ *     not an account `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
  *     they are keyed by (contract, slot), so per-call attachment was never
  *     load-bearing.
@@ -51,6 +53,8 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
+  type ClaimFpcPolicy,
+  type ClassWitnessInput,
   type NameClaimWitness,
 } from "../feePaymentMethod/index.js"
 import { computePublishDaLogEmittedLengths } from "../oxide/publishDaLogs.js"
@@ -74,6 +78,7 @@ async function toCallAndCapsules(
 export interface SponsoredTeeOperationArgs {
   fpcAddress: AztecAddress
   fpcArtifact: ContractArtifact
+  policy: ClaimFpcPolicy
   user: AztecAddress
   tokenContract: Contract
   signer: TeeSigner
@@ -83,8 +88,10 @@ export interface SponsoredTeeOperationArgs {
   /** Metadata (address preimage + nullifier hiding key) for deposits the batch spends. */
   resolveDepositSpendMetadata?: DepositSpendMetadataResolver
   additionalScopes?: AztecAddress[]
+  /** Class witnesses aligned with `operations` (undefined for ByAddress targets). */
+  operationClassWitnesses: (ClassWitnessInput | undefined)[]
   /** Account authorization riding the batch (authorize_intents), when the ops consume intents. */
-  accountCall?: FunctionCall
+  accountCall?: { call: FunctionCall; classWitness: ClassWitnessInput }
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
   /** First-tx subscribe: ride `subscribe_with_name_claim` instead of `sponsor`. */
@@ -97,7 +104,7 @@ export interface SponsoredTeeOperationResult {
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
-    /** The config's batch caps, declared as the tx's limits — see `claimFpcSponsoredFee`. */
+    /** The shared batch-cap constants, declared as the tx's limits — see `claimFpcSponsoredFee`. */
     fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
@@ -126,6 +133,7 @@ export async function buildSponsoredTeeOperation(
     buildOperationCall,
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
+    operationClassWitnesses,
   } = args
   if (operations.length === 0) {
     throw new Error("buildSponsoredTeeOperation called with no operations")
@@ -157,12 +165,14 @@ export async function buildSponsoredTeeOperation(
 
   const assembleSponsored = async (
     opCapsules: Capsule[],
-    tail: { call: FunctionCall }[],
+    tail: { call: FunctionCall; classWitness?: undefined }[],
     extraCapsules: Capsule[],
   ): Promise<{ payload: ExecutionPayload; innerCalls: FunctionCall[] }> => {
     const innerCalls: FunctionCall[] = []
+    const classWitnesses: (ClassWitnessInput | undefined)[] = []
     if (args.accountCall) {
-      innerCalls.push(args.accountCall)
+      innerCalls.push(args.accountCall.call)
+      classWitnesses.push(args.accountCall.classWitness)
     }
     const collectedOpCapsules: Capsule[] = []
     for (let i = 0; i < operations.length; i++) {
@@ -170,16 +180,20 @@ export async function buildSponsoredTeeOperation(
         buildOperationCall(operations[i]!, opCapsules),
       )
       innerCalls.push(call)
+      classWitnesses.push(operationClassWitnesses[i])
       collectedOpCapsules.push(...capsules)
     }
     for (const t of tail) {
       innerCalls.push(t.call)
+      classWitnesses.push(undefined)
     }
     const common = {
       fpcAddress,
       fpcArtifact,
+      policy: args.policy,
       user,
       innerCalls,
+      classWitnesses,
       intentHashes: args.intentHashes,
       combinedAuthWitness: args.combinedAuthWitness,
       extraCapsules: dedupeCapsules([...collectedOpCapsules, ...extraCapsules]),
@@ -353,8 +367,8 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  // Flat declaration: the config's batch caps cover the finalized batch (publish_da appended)
-  // the same as the simulated one.
+  // Flat declaration: the shared batch-cap constants cover the finalized batch (publish_da
+  // appended) the same as the simulated one.
   const fee = claimFpcSponsoredFee()
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }

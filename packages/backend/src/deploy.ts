@@ -381,16 +381,17 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         "constants without them",
     )
   }
-  const { config: claimFpcConfig } = await buildClaimFpcConfig({
-    l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
-    registry: oxideRegistry as Hex,
-    factory: accountFactory as Hex,
-    chainId: env.l1ChainId,
-    domainOwnerPubKey: await resolveDomainOwnerPubKey({
-      accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-      envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
-    }),
-  })
+  const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
+    await buildClaimFpcConfig({
+      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+      registry: oxideRegistry as Hex,
+      factory: accountFactory as Hex,
+      chainId: env.l1ChainId,
+      domainOwnerPubKey: await resolveDomainOwnerPubKey({
+        accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+        envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
+      }),
+    })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
@@ -630,6 +631,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       alias: DEFAULT_CONTRACTS.claimFpc,
       artifact: claimFpcArtifact,
       configHash: claimFpcConfigHash,
+      metadata: { policyManifest: claimFpcPolicyManifest },
     },
     ...(!isSandbox
       ? [{ alias: DEFAULT_CONTRACTS.passwordFPC, artifact: passwordFpcArtifact }]
@@ -713,6 +715,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           addresses,
           claimFpcMeta: {
             configHash: claimFpcConfigHash,
+            policyManifest: claimFpcPolicyManifest,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),

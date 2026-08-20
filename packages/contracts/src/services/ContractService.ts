@@ -17,6 +17,7 @@ import {
   ADDRESS_REGISTRY_URL,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
+  isNetworkScoped,
   Network,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
@@ -481,7 +482,7 @@ export class ContractService {
   /**
    * Public, versioned metadata attached to a registry contract record. Address/artifact loading
    * remains typed above; this narrow escape hatch lets higher layers parse contract-specific
-   * immutable data (for example a deploy's config fingerprint) without making contracts depend
+   * immutable data (for example ClaimFPC's public policy manifest) without making contracts depend
    * on sdk types.
    */
   public async getRegistryContractMetadata(
@@ -491,7 +492,14 @@ export class ContractService {
     const version = await this.storage.getLocalVersion()
     const metadata = this.registryData?.[version]?.[contract]
     if (!metadata || typeof metadata !== "object") return undefined
-    return metadata as Record<string, unknown>
+
+    const record = metadata as Record<string, unknown>
+    const manifests = record.policyManifest
+    if (!manifests || typeof manifests !== "object") return record
+
+    const manifestRecord = manifests as Record<string, unknown>
+    if (!isNetworkScoped(manifestRecord)) return record
+    return { ...record, policyManifest: manifestRecord[this.network] }
   }
 
   /**

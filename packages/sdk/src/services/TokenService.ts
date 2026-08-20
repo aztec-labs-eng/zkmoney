@@ -744,6 +744,7 @@ export class TokenService extends ServiceContractBase {
    * {@link sendToken} for fronts with no fee service (web). Batch shape
    * `[authorize_intents, transfer, publish_da]`: the FPC dispatches `transfer(from=user, ...)`
    * itself, so msg_sender is the FPC and the spend rides a delegated intent the user signs once.
+   * The call matches the FPC's policy (the shipped OPEN entry matches any non-FPC private call).
    *
    * Resolves once the transfer is mined — there is no intermediate `sentTx`/`txPromise` handle as on
    * the self-paid path, because the sponsored send owns the whole simulate-attest-prove pipeline.
@@ -821,6 +822,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
@@ -829,6 +831,8 @@ export class TokenService extends ServiceContractBase {
           this.buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
+        // `transfer` matches by address or the OPEN entry — no class witness needed.
+        operationClassWitnesses: [undefined],
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,
@@ -868,7 +872,8 @@ export class TokenService extends ServiceContractBase {
    * user via a delegated authwit (`withdraw` is `#[authorize_once]`; msg_sender is the FPC), so
    * an `authorize_intents` account call rides the batch:
    * `[authorize_intents, withdraw, publish_da]` — inside the FPC's
-   * 4-call budget.
+   * 4-call budget. The call matches the FPC's policy (the shipped OPEN entry matches any non-FPC
+   * private call).
    *
    * The published withdrawal log and downstream finalization (oxide relayer, the client's
    * `WithdrawalTrackingService` watcher) are identical to the self-paid path.
@@ -955,6 +960,7 @@ export class TokenService extends ServiceContractBase {
       {
         fpcAddress: sponsor.fpcAddress,
         fpcArtifact,
+        policy: sponsor.policy,
         user,
         tokenContract,
         signer: this.getTeeSigner(),
@@ -963,6 +969,8 @@ export class TokenService extends ServiceContractBase {
           this.buildTokenOperationCall(tokenContract, op, capsules),
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
+        // The withdraw call matches by address or the OPEN entry — no class witness needed.
+        operationClassWitnesses: [undefined],
         accountCall,
         intentHashes: [intentHash],
         combinedAuthWitness: combinedWitness,

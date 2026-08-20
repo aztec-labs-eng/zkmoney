@@ -55,7 +55,8 @@ const contractName = z
  *
  * `meta` is the deliberate exception to strict-object-everywhere: it is per-contract config with no
  * other home, and its shape is owned by whoever consumes it, not by this schema. Consumers must
- * validate their own payload fail-closed rather than trusting whatever a profile carries.
+ * validate their own payload fail-closed — `parseClaimFpcPolicyManifest` in @obsidion/sdk is the
+ * pattern (it recomputes the policy root and rejects any entry that does not reproduce it).
  */
 const l1ContractEntry = z.strictObject({
   address: l1Address,
