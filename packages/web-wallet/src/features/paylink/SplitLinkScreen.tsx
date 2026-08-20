@@ -24,6 +24,7 @@ import {
   splitLinkStatus,
   splitMemberIndex,
 } from "./splitLink"
+import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type Busy = "fund" | "sign" | "claim" | "reclaim" | undefined
@@ -47,6 +48,16 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
       return null
     }
   }, [fragment])
+
+  useEffect(() => {
+    if (!params) return
+    rememberLink(localStorage, {
+      fragment,
+      flavor: "split",
+      role: "opened",
+      detail: `${params.members?.length ?? 0} members`,
+    })
+  }, [fragment, params])
 
   const [status, setStatus] = useState<SplitLinkStatus>()
   const [loadError, setLoadError] = useState<string>()
@@ -87,26 +98,28 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
       </Shell>
     )
   }
-  // Pre-auth invite pane: the roster is fragment-carried, so the invitation renders before any
-  // wallet exists. `accountExists === false` is a browser with no account record — onboarding via
-  // /enter, which returns here through `state.next` (same round-trip as the direct-claim path).
+  // Pre-auth pane: the roster is fragment-carried, so the pot renders before any wallet exists.
+  // Membership is fixed at creation, so the CTA only ever promises a way back IN — open (or
+  // recover) the wallet you were added with via /enter, returning here through `state.next`.
+  // It never suggests creating a wallet: a fresh address cannot be in the roster.
   if (!deps) {
     const memberCount = params.members?.length ?? 0
     const noAccount = accountExists === false
     return (
       <Shell title="Split link" onBack={back}>
         <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>You're invited to a shared pot</div>
+          <div style={{ fontSize: 22, fontWeight: 700 }}>Shared pot</div>
           <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-            {memberCount} members share this split link.{" "}
+            {memberCount} members share this pot.{" "}
             {noAccount
-              ? "Create your wallet to see the pot and take part — this link brings you right back."
+              ? "If you're one of them, open the wallet you were added with — this link brings " +
+                "you right back. A newly created wallet won't be a member of this pot."
               : "Open your wallet to see the pot and take part."}
           </div>
         </div>
         <div style={{ marginTop: 24 }}>
           <PrimaryGradientButton
-            title={noAccount ? "Create your wallet" : "Open wallet"}
+            title={noAccount ? "Open your wallet" : "Open wallet"}
             onClick={() => navigate("/enter", { state: { next: `/link#${fragment}` } })}
           />
         </div>

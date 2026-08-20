@@ -1,5 +1,6 @@
-/** The split link's pre-auth invite pane: a visitor with no wallet is routed through /enter with a
- *  `next` that returns to the link, and the CTA copy tracks whether an account record exists. */
+/** The split link's pre-auth pane: a visitor without their wallet open is routed through /enter
+ *  with a `next` that returns to the link. A no-account browser is told to open the wallet they
+ *  were added with — never to create one, since a fresh address cannot be in the fixed roster. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -75,13 +76,15 @@ describe("SplitLinkScreen invite pane", () => {
     container.remove()
   })
 
-  it("invites a browser with no account through /enter and back to the link", async () => {
+  it("points a no-account browser at the wallet it was added with, never at signup", async () => {
     accountState.accountExists = false
     await render()
-    expect(container.textContent).toContain("You're invited to a shared pot")
+    expect(container.textContent).toContain("Shared pot")
     expect(container.textContent).toContain("3 members")
+    expect(container.textContent).toContain("won't be a member")
+    expect(container.textContent).not.toContain("Create your wallet")
     const cta = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Create your wallet",
+      (b) => b.textContent === "Open your wallet",
     )!
     await act(async () => cta.click())
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })

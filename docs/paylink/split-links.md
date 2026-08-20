@@ -107,10 +107,12 @@ and non-sponsored callers.
 
 ## 7. Invites
 
-The share link doubles as the invite. A visitor with no wallet opening `/link#<fragment>` sees the
-invitation (member count comes from the fragment's roster) and is routed through `/enter` with a
-`next` that returns to the link once onboarding finishes; if their fresh address is not in the
-roster they land on a watch-only view, because the roster is fixed at creation. Inviting someone
+Membership is fixed at creation, so the share link is the way IN for existing members, not an
+invitation for new wallets. A visitor whose wallet isn't open on `/link#<fragment>` sees the pot
+summary (member count comes from the fragment's roster) and is routed through `/enter` with a
+`next` that returns to the link; a browser with no account record is told to open the wallet it
+was added with — the pane never offers signup, since a freshly created address cannot be in the
+roster. A signed-in non-member gets a watch-only view. Inviting someone
 who has no address yet is a two-visit flow on the existing connect handshake: the creation screen
 persists the roster as a draft (`splitInvite.ts`), hands out the creator's `/connect#…` link, and
 the invitee's post-onboarding connect-back lands them in the creator's contacts — a picker on the
@@ -125,3 +127,6 @@ resolving automatically.
 - A refund tx pops at most 8 contribution notes; heavy contributors reclaim over multiple txs.
 - Split links are excluded from `recoverPaylinks`' default flavour scan (the refund flow differs);
   recovery-by-master-secret is a follow-up.
+- Nothing on-chain enumerates a wallet's pots (the roster rides the fragment). The web wallet's
+  Links page (`/links`, `linkRecords.ts`) indexes every link this browser created or opened in
+  localStorage — a convenience list, not recovery: losing the browser still means keeping the URL.
