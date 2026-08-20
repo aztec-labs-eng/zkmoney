@@ -5,6 +5,7 @@
  * mirror the contract's). Any other token, or these on any other chain, hard-reverts
  * `Pool__NoPortalForToken`, so the picker only offers what the pool takes.
  */
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import type { Address } from "viem"
 
 export interface DepositTokenOption {
@@ -12,8 +13,6 @@ export interface DepositTokenOption {
   symbol: string
   decimals: number
 }
-
-const ETHEREUM_MAINNET_CHAIN_ID = 1
 
 /**
  * Every token the mainnet pool accepts, pinned as in Pool.sol: DAI deposits directly through its
@@ -38,7 +37,7 @@ export function depositTokenOptions(
   l1ChainId: number,
   manifestToken: DepositTokenOption,
 ): DepositTokenOption[] {
-  if (l1ChainId !== ETHEREUM_MAINNET_CHAIN_ID) return [manifestToken]
+  if (l1ChainId !== L1_CHAIN_ID.MAINNET) return [manifestToken]
   return [
     manifestToken,
     ...MAINNET_DEPOSIT_TOKENS.filter(
