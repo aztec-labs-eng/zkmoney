@@ -2,7 +2,6 @@
 // (schema v2 or v3). Lives in the leaf package so every consumer shares ONE
 // canonical validator with zero `@aztec/*` runtime weight:
 //   - `@obsidion/contracts` OxideEnvRegistryClient (the runtime tuple client)
-//   - the address-registry `sync-from-oxide` patcher
 //   - front-core's loadOxideManifestTuple (wallet-side fetch seam)
 //   - account-service's own loader (backend-side; cannot take front-core's weight)
 //

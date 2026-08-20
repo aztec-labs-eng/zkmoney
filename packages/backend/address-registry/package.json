@@ -1,25 +1,7 @@
 {
   "name": "contract-deployer-serve",
   "version": "1.0.0",
-  "main": "index.js",
   "author": "porco",
   "license": "MIT",
-  "type": "module",
-  "scripts": {
-    "build": "pnpm clean && tsc -b",
-    "typecheck": "tsc --noEmit",
-    "clean": "rm -rf ./dist .tsbuildinfo",
-    "sync": "tsx sync-from-oxide.ts",
-    "pretest": "pnpm --filter @obsidion/core build",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@obsidion/core": "workspace:*",
-    "@types/node": "^18.7.23",
-    "typescript": "5.7.3"
-  },
-  "devDependencies": {
-    "tsx": "^4.19.3",
-    "vitest": "^2.1.9"
-  }
+  "type": "module"
 }

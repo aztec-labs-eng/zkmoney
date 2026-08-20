@@ -125,7 +125,7 @@ pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mai
 
 The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
 key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
-doesn't touch them (their registry slots are filled by `sync-from-oxide`).
+doesn't touch them; consumers read them from oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
   on device the runtime fee payer is `obsidionFPC`, not `sponsorFPC`, so mainnet bridges no float

@@ -9,10 +9,7 @@ import type {
 // The canonical manifest validator + extractor live in the leaf package
 // (@obsidion/core/oxide), which carries zero @aztec/* weight, so strict
 // full-tuple consumers can share one copy. Re-exported here for consumers that
-// import them from this module. The address-registry sync patcher keeps its own
-// deliberately LENIENT extractor (addresses only, tolerant of a missing
-// enclaveUrl); a parity fixture asserts the two agree on the shared address
-// fields.
+// import them from this module.
 import {
   OxideManifestValidationError,
   assertProdOxideTuple,

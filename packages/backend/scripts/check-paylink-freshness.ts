@@ -63,7 +63,7 @@ const ENTRY_PIN_FIX =
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
- *  the L2_ADDRESS validation in OxideEnvRegistryClient / sync-from-oxide:
+ *  the L2_ADDRESS validation in OxideEnvRegistryClient:
  *  every producer in this pipeline (registry sync, deploy patcher,
  *  Fr.toString class ids, manifest) emits full-width addresses, so anything
  *  shorter is malformed input, not a candidate for comparison. */
