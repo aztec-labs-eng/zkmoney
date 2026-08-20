@@ -12,7 +12,7 @@
  * `useWithdrawals` whenever a wallet is available.
  */
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { Address } from "viem"
+import type { Address, Hex } from "viem"
 import { createPublicClient } from "viem"
 import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
@@ -26,6 +26,7 @@ import {
 import {
   newWithdrawalLocalId,
   resolveWithdrawalWiring,
+  type WithdrawalDeployment,
   WithdrawalStorage,
   WithdrawalTrackingService,
   type AddressScreener,
@@ -46,6 +47,19 @@ export function getWithdrawalStore(): WithdrawalStorage {
 
 let trackerBoot: Promise<WithdrawalTrackingService | null> | undefined
 
+function l1Client() {
+  const config = getConfig()
+  return createPublicClient({ chain: config.l1Chain, transport: l1Transport(config) })
+}
+
+/** The live deployment's withdrawal coordinates, stamped on every new record. */
+async function currentDeployment(): Promise<WithdrawalDeployment | undefined> {
+  const config = getConfig()
+  const tuple = await getOxideTuple(config)
+  const wiring = resolveWithdrawalWiring(tuple, BigInt(config.l1ChainId))
+  return wiring ? { portal: wiring.portal, pool: wiring.pool, l2Token: tuple.l2Token } : undefined
+}
+
 /**
  * Boot (once per page load) and resume the chain watcher. Returns null when
  * the manifest lacks the oxide-rails coordinates — withdrawals are simply
@@ -59,19 +73,18 @@ export function ensureWithdrawalTracker(
       const config = getConfig()
       const wiring = resolveWithdrawalWiring(await getOxideTuple(config), BigInt(config.l1ChainId))
       if (!wiring) return null
-      const publicClient = createPublicClient({
-        chain: config.l1Chain,
-        transport: l1Transport(config),
-      })
-      const finalizationReader = new L1WithdrawalFinalizationReader(
-        publicClient as unknown as ConstructorParameters<typeof L1WithdrawalFinalizationReader>[0],
-        { portal: wiring.portal, pool: wiring.pool },
-      )
+      const publicClient = l1Client() as unknown as ConstructorParameters<
+        typeof L1WithdrawalFinalizationReader
+      >[0]
+      const readerFor = (d: { portal: Hex; pool: Hex }) =>
+        new L1WithdrawalFinalizationReader(publicClient, { portal: d.portal, pool: d.pool })
       const tracker = WithdrawalTrackingService.get({
         store: getWithdrawalStore(),
         node: wallet.node,
-        finalizationReader,
+        finalizationReader: readerFor(wiring),
         portalContext: wiring.portalContext,
+        // A burn on a since-retired deployment finalizes on ITS portal, not the live one.
+        readerForDeployment: readerFor,
       })
       await tracker.resumeAll()
       return tracker
@@ -135,6 +148,7 @@ export async function submitSponsoredWithdrawal(
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
+    deployment: await currentDeployment(),
   })
 
   try {

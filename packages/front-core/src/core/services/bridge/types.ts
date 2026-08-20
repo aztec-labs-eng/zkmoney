@@ -38,6 +38,14 @@ export type WithdrawalProvenance =
   | "deposit-attested" // Recipient is a linked wallet the user proved control of by depositing from it.
   | "saved-recipient" // Recipient is an L1 address the user entered manually.
 
+/** The oxide deployment a burn targeted. Finalization lives on THIS portal even after the live
+ *  deployment rolls, so the tracker reads `$isWithdrawalSpent` here, not on the current tuple. */
+export interface WithdrawalDeployment {
+  portal: Hex
+  pool: Hex
+  l2Token: string
+}
+
 export interface WithdrawalRecord {
   /**
    * Locally-generated stable ID, assigned when the user taps Confirm. The
@@ -138,6 +146,9 @@ export interface WithdrawalRecord {
    * moves the record to `done`.
    */
   finalizeTxHash?: Hex
+
+  /** Stamped at create. Unset only on records written before deployments could roll. */
+  deployment?: WithdrawalDeployment
 
   /** Current phase (see WithdrawalPhase). */
   phase: WithdrawalPhase

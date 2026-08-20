@@ -8,6 +8,7 @@ export type {
   WithdrawalCancelReason,
   WithdrawalPhase,
   WithdrawalProvenance,
+  WithdrawalDeployment,
   WithdrawalRecord,
 } from "./types"
 
