@@ -35,6 +35,42 @@ describe("reportId", () => {
   })
 })
 
+// Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable
+// in-memory id instead of throwing into the wallet action that fired the event.
+describe("storage-hostile environments", () => {
+  it("ids stay stable and distinct when localStorage throws on every access", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError")
+    })
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError")
+    })
+    try {
+      bindAnalyticsConsent(() => true)
+      expect(() => fireEvent("send_submitted", { flow: "send" })).not.toThrow()
+      expect(sessionId()).toBe(sessionId())
+      expect(reportId()).toBe(reportId())
+      expect(reportId()).not.toBe(sessionId())
+    } finally {
+      getItem.mockRestore()
+      setItem.mockRestore()
+      bindAnalyticsConsent(() => false)
+    }
+  })
+
+  it("read-only storage (writes throw) still yields a stable id", () => {
+    localStorage.removeItem("zkm_sid")
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError")
+    })
+    try {
+      expect(sessionId()).toBe(sessionId())
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+})
+
 describe("viewportBucket", () => {
   it("maps widths to sm/md/lg", () => {
     const widths: [number, string][] = [

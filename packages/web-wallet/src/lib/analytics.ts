@@ -41,7 +41,8 @@ export type AnalyticsEvent =
   | "request_declined"
   // ── Proving outcomes (ULT-734) ── `proving_cancelled` = the user navigated away in-app while a
   // prove ran; `proving_abandoned` = the tab/page went away mid-prove; `retry_clicked` = a flow
-  // re-submitted after a failed attempt. All carry the `flow` prop only.
+  // re-submitted after a failed attempt. All carry `flow`; the cancelled/abandoned pair adds the
+  // coarse `stage` label.
   | "proving_cancelled"
   | "proving_abandoned"
   | "retry_clicked"
@@ -105,17 +106,32 @@ export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
 /**
+ * Storage that throws (private mode, quota, disabled) degrades to a stable in-memory id for the
+ * page's lifetime — an id lookup must never break the wallet action that fired the event.
+ */
+function persistentRandomId(key: string, memory: { id?: string }): string {
+  try {
+    let id = localStorage.getItem(key)
+    if (!id) {
+      id = memory.id ?? crypto.randomUUID()
+      localStorage.setItem(key, id)
+    }
+    return (memory.id = id)
+  } catch {
+    return (memory.id ??= crypto.randomUUID())
+  }
+}
+
+const sessionIdMemory: { id?: string } = {}
+const reportIdMemory: { id?: string } = {}
+
+/**
  * Anonymous per-device analytics id. Persistent (localStorage) so cross-session funnels and
  * retention are computable; the key and the `session_id` wire field are unchanged, so the server
  * schema and views are untouched. Random UUID — never derived from account material.
  */
 export function sessionId(): string {
-  let id = localStorage.getItem("zkm_sid")
-  if (!id) {
-    id = crypto.randomUUID()
-    localStorage.setItem("zkm_sid", id)
-  }
-  return id
+  return persistentRandomId("zkm_sid", sessionIdMemory)
 }
 
 /**
@@ -125,12 +141,7 @@ export function sessionId(): string {
  * still correlate with each other (debugging needs that), just never with `/events` rows.
  */
 export function reportId(): string {
-  let id = localStorage.getItem("zkm_rid")
-  if (!id) {
-    id = crypto.randomUUID()
-    localStorage.setItem("zkm_rid", id)
-  }
-  return id
+  return persistentRandomId("zkm_rid", reportIdMemory)
 }
 
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
@@ -158,14 +169,18 @@ function postJson(path: string, body: Record<string, unknown>): void {
  * Explicit allowlisted events only — no autocapture, no identify.
  */
 export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
-  if (!analyticsEnabled()) return
-  postJson("/events", {
-    event,
-    session_id: sessionId(),
-    platform: "web",
-    app_version: appVersion,
-    props: { viewport: viewportBucket(), ...props },
-  })
+  try {
+    if (!analyticsEnabled()) return
+    postJson("/events", {
+      event,
+      session_id: sessionId(),
+      platform: "web",
+      app_version: appVersion,
+      props: { viewport: viewportBucket(), ...props },
+    })
+  } catch {
+    // Optional analytics must never break the wallet action that fired it.
+  }
 }
 
 /** Ascending ladder; anything at or above the last threshold clamps to ">=1k". */
@@ -242,8 +257,12 @@ export interface PaylinkEvent {
  * the pid is the only join, deliberately.
  */
 export function firePaylinkEvent(event: PaylinkEvent) {
-  if (!analyticsEnabled()) return
-  postJson("/paylink-events", { ...event, app_version: appVersion })
+  try {
+    if (!analyticsEnabled()) return
+    postJson("/paylink-events", { ...event, app_version: appVersion })
+  } catch {
+    // Same guarantee as fireEvent.
+  }
 }
 
 /** ms since the last call, or since creation: one call reads elapsed time, repeated calls lap a pipeline. */
