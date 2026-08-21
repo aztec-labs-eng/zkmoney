@@ -39,8 +39,18 @@ output "push_lambda_name" {
 }
 
 output "rds_address" {
-  description = "Hostname of the staging/prod campaign Postgres (null on dev, which uses Neon) for composing DATABASE_URL; private, reachable only from the Lambdas."
+  description = "Hostname of the staging/prod campaign Postgres (null on dev, which uses Neon); the direct paths — bastion tunnel and DATABASE_URL_UNPOOLED — use it. The Lambdas' DATABASE_URL uses db_proxy_endpoint instead."
   value       = local.rds_enabled ? aws_db_instance.campaign[0].address : null
+}
+
+output "db_proxy_endpoint" {
+  description = "Host for the Lambdas' DATABASE_URL (db-proxy.tf; null on dev): postgres://campaign_app:<pw>@<this>:5432/launch_campaign?sslmode=no-verify."
+  value       = local.rds_enabled ? aws_db_proxy.campaign[0].endpoint : null
+}
+
+output "db_proxy_auth_secret_name" {
+  description = "Fill with the campaign_app credentials JSON (README's database section) before anything connects through the proxy."
+  value       = local.rds_enabled ? aws_secretsmanager_secret.db_proxy_auth[0].name : null
 }
 
 output "rds_master_secret_arn" {

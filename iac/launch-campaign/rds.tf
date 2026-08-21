@@ -2,8 +2,9 @@
 # and a NAT gateway for their internet egress (xAI, X API, AWS APIs). Dev stays on Neon (cheap),
 # so none of this exists there; staging mirrors what prod runs. The master password is
 # RDS-managed (rotating, used only by the operator through the bastion tunnel); the app connects
-# as a static role the operator creates, and DATABASE_URL reaches the Lambdas via the campaign
-# secrets like every other environment. See the README's database section for the bring-up.
+# as a static role the operator creates, through the RDS Proxy (db-proxy.tf), and DATABASE_URL
+# reaches the Lambdas via the campaign secrets like every other environment. See the README's
+# database section for the bring-up.
 
 locals {
   rds_enabled = contains(["staging", "prod"], var.environment)

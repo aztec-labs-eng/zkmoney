@@ -54,7 +54,7 @@ Terraform sets the infrastructure-derived config directly on the function (`OG_I
 
 ## The database (staging/prod: RDS; dev: Neon)
 
-Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. Staging mirrors prod exactly. Dev has none of this and keeps Neon; its Lambdas stay out of any VPC.
+Staging and prod run a dedicated private Postgres (`rds.tf`): a small VPC (two AZs, one NAT gateway), `db.t4g.micro` gp3 RDS with encryption, 7-day backups and deletion protection, and both Lambdas joined to the VPC. The Lambdas reach Postgres through an RDS Proxy (`db-proxy.tf`), never directly: each frozen Lambda environment holds its pg connection open between invokes, so without multiplexing the DB's ~100 connection slots track peak request concurrency and one burst of cold starts exhausts them for everyone. The proxy folds those client connections onto a small shared server pool (90% of the instance's slots, 30s borrow timeout to match the API Lambda's 28s). Staging mirrors prod exactly. Dev has none of this and keeps Neon, whose pooled endpoint already does the same job; its Lambdas stay out of any VPC.
 
 Operator access goes through the bastion (`rds.tf`): a `t4g.nano` in a private subnet with no public IP, no SSH keys, and no ingress rules; sessions ride SSM Session Manager, so IAM is the authorization and nothing is exposed to the network. The local prerequisite is the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) (`brew install --cask session-manager-plugin`). The master password is RDS-managed and rotating; only the one-time role bootstrap below uses it, and nothing running in AWS can read it. Migrations stay a Lambda invoke task (`src/api/aws/db-admin.ts`, IAM `lambda:InvokeFunction`) since the app's own `DATABASE_URL` covers them. Bring-up after the first apply:
 
@@ -75,11 +75,19 @@ GRANT ALL ON DATABASE launch_campaign TO campaign_app;
 GRANT ALL ON SCHEMA public TO campaign_app;
 SQL
 
-# 2. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
-#    postgres://campaign_app:$APP_PW@<rds_address output>:5432/launch_campaign?sslmode=no-verify
-#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+# 2. Give the proxy the app role's credentials (it authenticates clients against this secret
+#    and dials Postgres with it; re-run after any ALTER ROLE ... PASSWORD rotation):
+AWS_PROFILE=zkmoney-<env> aws secretsmanager put-secret-value \
+  --secret-id launch-campaign-db-proxy-<env> \
+  --secret-string "{\"username\":\"campaign_app\",\"password\":\"$APP_PW\"}"
 
-# 3. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
+# 3. DATABASE_URL for the campaign secrets (.env.<env>, then pnpm secrets:push <env>):
+#    postgres://campaign_app:$APP_PW@<db_proxy_endpoint output>:5432/launch_campaign?sslmode=no-verify
+#    (no-verify: encrypted without CA pinning; pin the RDS CA bundle later if wanted.)
+#    Also set DATABASE_URL_UNPOOLED to the same URL with <rds_address output> as the host: the
+#    migration runner's session advisory lock must not cross the proxy's multiplexing.
+
+# 4. Apply migrations (needs DATABASE_URL in the secret, so after secrets:push; re-run after
 #    any deploy that ships new migration files). From packages/launch-campaign-web:
 AWS_PROFILE=zkmoney-<env> pnpm db:migrate:aws <env>
 ```
