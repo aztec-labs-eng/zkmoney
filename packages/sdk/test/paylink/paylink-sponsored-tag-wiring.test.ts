@@ -1,30 +1,23 @@
 /**
  * Tag-sender wiring guard for the ClaimFPC-sponsored paylink paths.
  *
- * `paylink-create-wiring.test.ts` pins the same property on the account-paid
- * `createPaylinkContract`. This pins the sponsored twin, which is what the web
- * wallet ships: the deposit MUST go out with `sendMessagesAs = escrow`.
+ * The sponsored create keeps the creator as the tx-level tag sender, because that tx also emits the
+ * creator's own notes — the funding change note and the refreshed ClaimFPC `SubscriptionNote` —
+ * and those must stay discoverable after a reload, when the escrow is no longer one of the PXE's
+ * accounts. (An escrow-tagged `SubscriptionNote` reads as "unsubscribed", and the wallet answers
+ * that by replaying the one-per-account subscribe nullifier: every later sponsored tx then dies on
+ * a nullifier collision.)
  *
- * Why it matters: the oxide token delivers balance notes with a bare
- * `MessageDelivery::onchain_unconstrained()`, so their tag sender is the
- * tx-level one. PXE discovery scans `getSenders() ∪ keyStore.getAccounts()`,
- * and a link holder knows exactly one of those senders — the reconstructed
- * escrow. Dispatch the deposit as the creator and the escrow's note is
- * discoverable only inside the creator's own PXE; every other wallet's claim
- * reads a zero escrow balance and reverts inside the token with
- * "Balance too low", AFTER the `PaylinkNote` read passes (that note carries a
- * contract-side `with_sender(self.address)`, so it is found either way).
+ * What that costs is the escrow's own token note, which the oxide token also delivers under the
+ * tx-level sender: a claimer's PXE scans `getSenders() ∪ keyStore.getAccounts()` and never holds
+ * the creator, so it reads a zero escrow balance and the claim reverts inside the token with
+ * "Balance too low". The create therefore returns `escrowTagSecret` — the ECDH point behind that
+ * tag — for the link to carry, and every claim path registers it as an `arbitrary-secret` source.
+ * `direct/escrow-tag-secret.test.ts` proves that unlocks the note on a real token; this file pins
+ * the wiring that produces and consumes it.
  *
- * The claim direction is pinned too: it keeps `sendMessagesAs = user`, since
- * its payout note is the claimer's own.
- *
- * `direct/cold-claim.test.ts` is the end-to-end proof that an escrow-tagged
- * deposit is claimable from a PXE that never saw the creator; it runs the
- * account-paid create, so the sponsored path's only untested delta was this
- * dispatch option.
- *
- * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and
- * its TEE signing) is stubbed — only the dispatch options are under test.
+ * Everything before dispatch (key derivation, authwit, the ClaimFPC batch and its TEE signing) is
+ * stubbed — only the dispatch options and the tag-secret plumbing are under test.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -36,9 +29,10 @@ const USER_ADDR = AztecAddress.fromBigIntUnsafe(11n)
 const TOKEN_ADDR = AztecAddress.fromBigIntUnsafe(44n)
 const FPC_ADDR = AztecAddress.fromBigIntUnsafe(55n)
 
-const { depositSpy, claimSpy } = vi.hoisted(() => ({
+const { depositSpy, claimSpy, TAG_SECRET } = vi.hoisted(() => ({
   depositSpy: vi.fn(() => ({ __fake: "depositInteraction" })),
   claimSpy: vi.fn(() => ({ __fake: "claimInteraction" })),
+  TAG_SECRET: { __fake: "escrowTagSecret" },
 }))
 
 // The escrow contract handle: `deposit` on create, `claim` on claim.
@@ -71,6 +65,8 @@ vi.mock("../../src/services/paylink/paylinkKeys.js", () => ({
   registerPaylinkContractWithKeys: vi.fn(async () => undefined),
   reconstructPaylinkPublicKeys: vi.fn(async () => ({ __fake: "publicKeys" })),
   deriveDeterministicPaylinkKeys: vi.fn(async () => paylinkKeyMaterial()),
+  computeEscrowTagSecret: vi.fn(async () => TAG_SECRET),
+  registerEscrowTagSecret: vi.fn(async () => undefined),
 }))
 
 vi.mock("../../src/services/claimSponsor.js", () => ({
@@ -101,6 +97,10 @@ vi.mock("@aztec/aztec.js/authorization", () => ({
 
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+import {
+  computeEscrowTagSecret,
+  registerEscrowTagSecret,
+} from "../../src/services/paylink/paylinkKeys.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 function paylinkKeyMaterial() {
@@ -173,6 +173,7 @@ const linkParams = {
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
   amount: 3_000_000_000_000_000_000n,
   taggingPublicKey: { __fake: "taggingPublicKey" } as any,
+  escrowTagSecret: TAG_SECRET as any,
 }
 
 describe("sponsored paylink dispatch — tag sender", () => {
@@ -180,10 +181,10 @@ describe("sponsored paylink dispatch — tag sender", () => {
     vi.clearAllMocks()
   })
 
-  it("createSponsoredPaylink tags the deposit from the escrow, not the creator", async () => {
+  it("createSponsoredPaylink tags from the creator and hands the escrow tag secret to the link", async () => {
     const { service, sendTx } = makeService()
 
-    await service.createSponsoredPaylink(
+    const params = await service.createSponsoredPaylink(
       {
         amount: linkParams.amount,
         token: TOKEN_ADDR,
@@ -196,17 +197,21 @@ describe("sponsored paylink dispatch — tag sender", () => {
 
     expect(sendTx).toHaveBeenCalledTimes(1)
     const opts = sendTx.mock.calls[0]![1] as any
-    // The regression: `user` here leaves the escrow note undiscoverable to every
-    // wallet but the creator's, and the claim dies in the token.
-    expect(opts.sendMessagesAs).toBe(INSTANCE_ADDR)
+    expect(opts.sendMessagesAs).toBe(USER_ADDR)
     expect(opts.from).toBe(NO_FROM)
     expect(opts.additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
     expect(opts.kind).toBe("paylink-create")
     expect(opts.operationId).toBe("op-123")
     expect(depositSpy).toHaveBeenCalledTimes(1)
+
+    // Without this the escrow note is findable in the creator's PXE and nowhere else.
+    expect(computeEscrowTagSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ creator: USER_ADDR }),
+    )
+    expect(params.escrowTagSecret).toBe(TAG_SECRET)
   })
 
-  it("claimSponsoredPaylink tags the payout from the claimer", async () => {
+  it("claimSponsoredPaylink tags the payout from the claimer and registers the link's tag secret", async () => {
     const { service, sendTx } = makeService()
 
     await service.claimSponsoredPaylink(linkParams, sponsor)
@@ -217,5 +222,18 @@ describe("sponsored paylink dispatch — tag sender", () => {
     expect(opts.additionalScopes).toEqual([USER_ADDR, INSTANCE_ADDR])
     expect(opts.kind).toBe("paylink-claim")
     expect(claimSpy).toHaveBeenCalledTimes(1)
+    expect(registerEscrowTagSecret).toHaveBeenCalledWith({
+      wallet: expect.anything(),
+      escrow: INSTANCE_ADDR,
+      secret: TAG_SECRET,
+    })
+  })
+
+  it("claimSponsoredPaylink registers nothing for a link with no tag secret", async () => {
+    const { service } = makeService()
+
+    await service.claimSponsoredPaylink({ ...linkParams, escrowTagSecret: undefined }, sponsor)
+
+    expect(registerEscrowTagSecret).not.toHaveBeenCalled()
   })
 })
