@@ -156,8 +156,7 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     networkId: z.string().min(1),
     /** Optional short note from the requester, capped to keep payloads small. */
     note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
-    /** Optional paylink URL this request points at (e.g. a shared-pot link). Older receivers
-     * strip unknown keys, so the field degrades to a plain request. */
+    /** Optional paylink URL this request points at (e.g. a shared-pot link). */
     link: z.string().max(PAYMENT_REQUEST_LINK_MAX_LEN).optional(),
     /** Marks the request as an invitation rather than a bill. `"split-pot"`: join a shared pot
      * before it deploys — the recipient answers with `request-accepted` or `request-declined`. */

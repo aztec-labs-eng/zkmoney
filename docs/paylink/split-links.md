@@ -145,5 +145,3 @@ signup path from a pot link; membership is decided before the pot exists.
   localStorage — a convenience list, not recovery: losing the browser still means keeping the URL.
 - The pot draft is browser-local: invites keep landing if the creator switches devices, but the
   draft (and so the deploy) lives where it was started.
-- Older clients strip the `invite`/`link` fields (a pot message degrades to a $0 request) and
-  warn-skip `request-accepted`, so a member on an old build can't join a pot until they update.

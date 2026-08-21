@@ -684,9 +684,8 @@ avoid leaking request details to non-Obsidion clients. The `request` kind carrie
 shared-pot fields (§2.3 split flavor): `invite: "split-pot"` marks a pot invitation rather than a
 bill, `link` (≤1600 chars) carries a paylink URL so a deployed pot lands in the member's chat with
 an open affordance, and `request-accepted` is the tx-free join signal (accepting an invite fulfills
-nothing, so `request-fulfilled`'s mandatory tx hash would be wrong). Older receivers strip the
-unknown fields and warn-skip the unknown kind, so pot messages degrade instead of breaking;
-`RequestStorage` gains the matching `accepted` status, applied only from `pending`. Link requests carry the request inline in the URL fragment
+nothing, so `request-fulfilled`'s mandatory tx hash would be wrong). `RequestStorage` carries the
+matching `accepted` status, applied only from `pending`. Link requests carry the request inline in the URL fragment
 as integer-keyed CBOR (`packages/front-core/src/core/paymentRequest/requestInlineCodec.ts`) — same
 fail-closed ≤512-byte posture as the paylink codec, with the amount as a 16-byte u128; expiry is
 checked **soft at the UI**, never in decode. The encoder emits **wire format v3** (v1/v2 remain decode-only): the `requestId` is a 254-bit BN254 field carried as 32 raw bytes (minted via
