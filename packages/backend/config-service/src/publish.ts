@@ -4,7 +4,7 @@ import { resolve } from "path"
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { loadProfileFile } from "./profiles.ts"
-import { type ConfigProfile, parseConfigProfile } from "@obsidion/config-service"
+import { type ConfigProfile, parseConfigProfile } from "@obsidion/config-client"
 
 /**
  * Bucket/distribution arrive as flags or env — deliberately no environment-name switch anywhere,

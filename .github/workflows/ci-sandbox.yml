@@ -618,8 +618,8 @@ jobs:
       - name: Build @obsidion/front-core
         run: pnpm --filter @obsidion/front-core build
 
-      - name: Build @obsidion/config-service
-        run: pnpm --filter @obsidion/config-service build
+      - name: Build @obsidion/config-client
+        run: pnpm --filter @obsidion/config-client build
 
       # Here rather than ci-unit: both resolve @obsidion/sdk, whose dist/ needs the contract
       # artifacts this workflow's build-contracts job produces. ci-unit has no such producer.
@@ -663,14 +663,14 @@ jobs:
       - name: Setup pnpm + install workspace
         uses: ./.github/actions/setup-pnpm
 
-      # web-wallet resolves @obsidion/{config-service,core,sdk,front-core} from built dist (only
+      # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
       # @obsidion/web-ds is aliased to source), so build the front-core chain first
       # — build:sdk pulls in contracts + the vendored @oxide/* via build-oxide-tee.
       # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
       # consumes.
       - name: Build @obsidion deps
         run: |
-          pnpm --filter @obsidion/config-service build
+          pnpm --filter @obsidion/config-client build
           cd packages/front-core && pnpm build:sdk && pnpm build
 
       - name: Typecheck web-wallet
@@ -721,14 +721,14 @@ jobs:
         uses: ./.github/actions/setup-pnpm
 
       # sandbox-up's deploy scripts (tsx) import @obsidion/core|sdk from their built
-      # dist, and the app build consumes front-core and config-service dist. build:sdk chains
+      # dist, and the app build consumes front-core and config-client dist. build:sdk chains
       # core→contracts→sdk + build-oxide-tee (vendored @oxide); then front-core's dist.
       # (Contract artifacts were downloaded above so the contracts tsc resolves them.)
       # The leaf goes first: its build rebuilds @obsidion/core's dist, which the chain then
       # consumes.
       - name: Build @obsidion packages
         run: |
-          pnpm --filter @obsidion/config-service build
+          pnpm --filter @obsidion/config-client build
           cd packages/front-core && pnpm build:sdk && pnpm build
 
       # Playwright's own bundled Chromium (config uses devices["Desktop Chrome"], no

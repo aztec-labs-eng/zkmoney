@@ -99,14 +99,14 @@ jobs:
             echo "::error::repository variable STAGING_CONFIG_EXPECTED_PROFILE_ID is not set — it is the literal profile id this tier accepts"; exit 1; }
 
       - name: Build workspace packages
-        # Sequential, not one recursive --filter: both chains reach @obsidion/core (config-service
+        # Sequential, not one recursive --filter: both chains reach @obsidion/core (config-client
         # directly, sdk through contracts) and each starts with `rm -rf dist`, so run concurrently
         # one can delete core's output while the other is reading or writing it.
-        # config-service is here because it publishes only dist/ and `pnpm exec tsx` does not
+        # config-client is here because it publishes only dist/ and `pnpm exec tsx` does not
         # trigger its prebuild.
         run: |
           pnpm --filter @obsidion/sdk build
-          pnpm --filter @obsidion/config-service build
+          pnpm --filter @obsidion/config-client build
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4

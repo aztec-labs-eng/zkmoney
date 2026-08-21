@@ -1,6 +1,6 @@
 packages:
   - packages/core
-  - packages/config-service
+  - packages/config-client
   - packages/contracts
   - packages/proving-progress
   - packages/sdk

@@ -3,7 +3,7 @@ import {
   resolveVersion,
   toContractServiceConfig,
   type ConfigProfile,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import { Network } from "@obsidion/sdk"
 import { z } from "zod"

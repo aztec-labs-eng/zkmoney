@@ -38,7 +38,7 @@ const RECOMPILE_FIX = "cd packages/backend && pnpm recompile:paylinks"
 
 export class DriftError extends Error {}
 
-/** Mirrors the `versionId` grammar in @obsidion/config-service's schema. */
+/** Mirrors the `versionId` grammar in @obsidion/config-client's schema. */
 const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 /** Mirrors the schema's pin grammar: zone-explicit (a zoneless string parses differently per
@@ -137,7 +137,7 @@ export async function checkVkeyHash(args: {
   return drifts
 }
 
-/** Check E's manifest pointer, read as plain JSON (no @obsidion/config-service dependency): a
+/** Check E's manifest pointer, read as plain JSON (no @obsidion/config-client dependency): a
  *  malformed committed profile must be a loud DriftError, never an incidental TypeError — a
  *  malformed value silently reaching a comparison is what this guard exists to prevent. */
 export function resolveStagingOxidePointer(profileDoc: any): {

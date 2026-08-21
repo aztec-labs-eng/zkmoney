@@ -4,7 +4,7 @@ import { STAGING_PROFILE_ID, stagingDoc, writeProfilesDir } from "./helpers.ts"
 
 /**
  * The documents this package ships and the file layer that loads them. Schema *rules* are the
- * contract's own concern and are tested in @obsidion/config-service.
+ * contract's own concern and are tested in @obsidion/config-client.
  */
 
 describe("shipped profiles", () => {

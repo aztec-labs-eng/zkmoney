@@ -23,7 +23,7 @@
     "@aztec/pxe": "v5.2.0",
     "@aztec/stdlib": "v5.2.0",
     "@noble/hashes": "^1.7.2",
-    "@obsidion/config-service": "workspace:*",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",

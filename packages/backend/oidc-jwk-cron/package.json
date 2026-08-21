@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "pretest": "pnpm --filter @obsidion/config-service build",
+    "pretest": "pnpm --filter @obsidion/config-client build",
     "test": "vitest run",
     "start": "tsx jwk-cron.ts",
     "script:update-aud": "tsx src/scripts/update_aud.ts",
@@ -23,7 +23,7 @@
     "@aws-sdk/client-ssm": "^3.620.0",
     "@aztec/aztec.js": "v5.2.0",
     "@aztec/stdlib": "v5.2.0",
-    "@obsidion/config-service": "workspace:*",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "dotenv": "^16.4.7",

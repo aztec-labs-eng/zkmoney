@@ -11,14 +11,14 @@
     "validate": "tsx src/validate.ts",
     "generate:sandbox": "tsx src/generateSandboxProfile.ts",
     "publish:profile": "tsx src/publish.ts",
-    "pretest": "pnpm --filter @obsidion/config-service build",
+    "pretest": "pnpm --filter @obsidion/config-client build",
     "test": "vitest run"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
     "@aztec/stdlib": "v5.2.0",
-    "@obsidion/config-service": "workspace:*",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.21.2",

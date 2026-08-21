@@ -1,4 +1,4 @@
-# @obsidion/config-service
+# @obsidion/config-client
 
 The config-profile contract every consumer shares: the schema that defines a profile document, the client that fetches and resolves one, and the mapping from a profile into the snapshot `ContractService` consumes. It holds a vocabulary, not a service — zero runtime logic beyond those three jobs, and no workspace dependency but `@obsidion/core`.
 

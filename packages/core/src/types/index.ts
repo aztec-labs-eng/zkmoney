@@ -106,7 +106,7 @@ export interface ContractServiceConfigEntry {
 /**
  * The config a ContractService runs on, as data. Hand-written here rather than derived from the
  * profile schema because core carries no zod and never imports the config package: the arrow
- * points the other way, and `@obsidion/config-service` maps a fetched profile onto this shape.
+ * points the other way, and `@obsidion/config-client` maps a fetched profile onto this shape.
  */
 export interface ContractServiceConfig {
   /** Must agree with the network the service was constructed for; a mismatch is rejected. */

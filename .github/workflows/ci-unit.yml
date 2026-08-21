@@ -29,9 +29,9 @@ jobs:
         suite:
           # ── Backend services ─────────────────────────────────────────────
           # Node-only — no Aztec, Foundry or oxide submodule.
-          - name: config-service
+          - name: config-client
             build_core: true
-            run: cd packages/config-service && pnpm test && pnpm typecheck:test
+            run: cd packages/config-client && pnpm test && pnpm typecheck:test
 
           - name: config-service-host
             build_core: true

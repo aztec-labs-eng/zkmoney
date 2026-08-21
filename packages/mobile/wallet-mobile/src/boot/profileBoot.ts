@@ -9,7 +9,7 @@ import {
   resolveWalletProfile,
   type ConfigProfile,
   type WalletProfileBoot,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import { GENERATIONS, Network, ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import type { ContractServiceConfig, OxideEnvProfile } from "@obsidion/core/types"
 

@@ -201,7 +201,7 @@ export async function checkOxideEntryPin(
     if (typeof live !== "string" || Number.isNaN(Date.parse(live))) return
     if (Date.parse(live) !== Date.parse(recorded)) {
       warn(
-        `[config-service] oxide ${oxide.stack}.current was published ${live}, after profile ` +
+        `[config-client] oxide ${oxide.stack}.current was published ${live}, after profile ` +
           `"${profile.profileId}" version "${profile.current}" pinned ${recorded} — compare the ` +
           "live entry against the pinned deployment before trusting it",
       )

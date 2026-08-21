@@ -26,7 +26,7 @@
     "@aztec/noir-noirc_abi": "v5.2.0",
     "@aztec/stdlib": "v5.2.0",
     "@noble/curves": "^1.7.0",
-    "@obsidion/config-service": "workspace:*",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",

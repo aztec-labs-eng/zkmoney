@@ -164,9 +164,9 @@ importers:
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../../config-service
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -234,9 +234,9 @@ importers:
       '@aztec/stdlib':
         specifier: v5.2.0
         version: 5.2.0(typescript@5.7.3)
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../../config-service
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -280,9 +280,9 @@ importers:
       '@aztec/stdlib':
         specifier: v5.2.0
         version: 5.2.0(typescript@5.7.3)
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../../config-service
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -384,9 +384,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../../config-service
+        version: link:../../config-client
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
@@ -449,7 +449,7 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1)(lightningcss@1.33.0)(terser@5.50.0)
 
-  packages/config-service:
+  packages/config-client:
     dependencies:
       '@obsidion/core':
         specifier: workspace:*
@@ -1094,9 +1094,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../config-service
+        version: link:../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1216,9 +1216,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
-      '@obsidion/config-service':
+      '@obsidion/config-client':
         specifier: workspace:*
-        version: link:../config-service
+        version: link:../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core

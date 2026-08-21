@@ -133,11 +133,11 @@ if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo ""
 fi
 
-# The profile generator and config-service import the compiled @obsidion/config-service leaf.
-CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-service/dist/index.js"
+# The profile generator and config-service import the compiled @obsidion/config-client leaf.
+CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-client/dist/index.js"
 if [ ! -f "$CONFIG_LEAF_DIST" ]; then
-  echo "Building @obsidion/config-service (missing compiled leaf dist)..."
-  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-service)
+  echo "Building @obsidion/config-client (missing compiled leaf dist)..."
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-client)
   echo ""
 fi
 

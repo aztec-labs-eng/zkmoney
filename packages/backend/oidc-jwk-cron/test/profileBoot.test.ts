@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest"
-import { ConfigProfileError } from "@obsidion/config-service"
+import { ConfigProfileError } from "@obsidion/config-client"
 import { profileBootEnv, resolveProfileBoot, type ProfileBootEnv } from "../src/profileBoot.js"
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
