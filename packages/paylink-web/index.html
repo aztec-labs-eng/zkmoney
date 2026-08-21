@@ -50,8 +50,8 @@
             body: JSON.stringify({
               event: "paylink_landing_view",
               platform: "paylink-web",
-              // Bare page revision: platform already names the page, and the API's forwarded
-              // app_version grammar accepts SHA/semver shapes only.
+              // Bare page revision: platform already names the page, and "1" is in the API's
+              // exact forwarded app_version allowlist (FORWARDED_APP_VERSIONS).
               app_version: "1",
               props: { path: location.pathname },
             }),
