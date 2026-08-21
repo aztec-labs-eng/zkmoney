@@ -22,7 +22,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
-import { emptyTransferMeta, EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
+import { emptyTransferMeta } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -702,16 +702,30 @@ export class PaylinkService extends ServiceBase {
       publicKeys: paylinkKeys.publicKeys,
     })
 
-    // Assert class ID matches expected value for supported paylink types
-    const expectedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
-    if (expectedClassId) {
-      assert(
-        instance.currentContractClassId.toString() === expectedClassId,
-        `Unexpected class ID for ${escrowtype}: got ${instance.currentContractClassId.toString()}, expected ${expectedClassId}`,
-      )
-    }
+    this.assertEscrowClass(escrowtype, instance)
 
     return { instance, secret, artifact }
+  }
+
+  /**
+   * Hold a derived escrow instance to the class the deployment states. The instance class comes
+   * from the bundled artifact, so this compares what the served config states against what this
+   * binary compiles. `getConfiguredClassId` throws when the document omits the entry — a profile
+   * cannot skip the check by leaving it out; only a local-ledger service (the deploy tooling,
+   * which states no class ids) skips.
+   * Every path that derives an escrow instance to fund must call this. A creation path that skips
+   * it can fund a counterfactual address of the old class after the deployment rolls, and the link
+   * carries no class id — so a recipient on a current build reconstructs a different address and
+   * the funds are unreachable.
+   */
+  private assertEscrowClass(escrowtype: ContractName, instance: { currentContractClassId: Fr }) {
+    const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
+    if (!servedClassId) return
+    const actualClassId = instance.currentContractClassId.toString()
+    assert(
+      actualClassId.toLowerCase() === servedClassId.toLowerCase(),
+      `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId}`,
+    )
   }
 
   public async getContractAddress(
@@ -1014,6 +1028,7 @@ export class PaylinkService extends ServiceBase {
       salt: new Fr(0n),
       publicKeys: paylinkKeys.publicKeys,
     })
+    this.assertEscrowClass(paylinkType, instance)
     await registerPaylinkContractWithKeys({
       wallet: this.wallet,
       instance,
@@ -1151,7 +1166,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()
@@ -1293,7 +1308,7 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
     const token = await this.tokenService.getTokenContract()

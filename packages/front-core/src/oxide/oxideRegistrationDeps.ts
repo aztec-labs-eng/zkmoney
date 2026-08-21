@@ -64,7 +64,7 @@ export async function fetchSignupResolver(
 /**
  * The a1 account factory to predict against. On mainnet oxide ships no factory
  * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
- * and read it from the published address registry — L1-format + non-zero validated,
+ * and read it from the config profile document — L1-format + non-zero validated,
  * failing closed rather than predicting a garbage account from a stale/empty slot.
  * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
  * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
