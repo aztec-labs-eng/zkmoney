@@ -4,7 +4,12 @@
  * record is the only way to list "your links" and reopen a pot without keeping the URL around.
  * One JSON array under one localStorage key, newest first, fail-closed on any malformed read.
  */
-import type { DraftStorage } from "./splitInvite"
+/** Minimal storage surface (localStorage-shaped) so tests inject a plain Map-backed fake. */
+export interface DraftStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
 
 export const LINK_RECORDS_KEY = "obsidion.link-records"
 /** Oldest records fall off past this; a browser-local convenience list, not an archive. */

@@ -18,6 +18,8 @@ export function incomingRequestToRow(input: IncomingRequestInput): PaymentReques
     amountAtomic: input.amountAtomic,
     tokenDecimals: input.decimals,
     note: input.note,
+    link: input.link,
+    invite: input.invite,
     expiresAt: input.expiresAt,
     networkId: input.networkId,
   }

@@ -3,7 +3,7 @@ import { REQUEST_STORAGE_KEY } from "./storage-constants.js"
 
 export type RequestDirection = "outgoing" | "incoming"
 
-export type RequestStatus = "pending" | "cancelled" | "declined" | "fulfilled"
+export type RequestStatus = "pending" | "cancelled" | "declined" | "fulfilled" | "accepted"
 
 /**
  * How the request was created: `"contact"` (announced to a saved contact over
@@ -26,6 +26,10 @@ export interface PaymentRequest {
   createdAt: number
   /** Optional free-form note. */
   note?: string
+  /** Paylink URL the request points at (e.g. a shared-pot link), carried over XMTP. */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: string
   /** Contact request vs shareable link. Defaults to `"contact"` on read. */
   kind?: RequestKind
   /** Token contract address (hex) — carried on requests delivered over XMTP. */

@@ -1,6 +1,5 @@
-/** The split link's pre-auth pane: a visitor without their wallet open is routed through /enter
- *  with a `next` that returns to the link. A no-account browser is told to open the wallet they
- *  were added with — never to create one, since a fresh address cannot be in the fixed roster. */
+/** Shared-pot access gates: a locked wallet routes through /enter with a `next` back to the pot,
+ *  and a non-member gets a closed door — no pot data, no invite framing, no signup offer. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -8,16 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const FRAGMENT = "splitfrag"
 const navigate = vi.fn()
-const accountState: { accountExists?: boolean } = {}
+const depsState: { deps?: unknown } = {}
+const memberIndex = vi.fn(() => -1)
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({
-  parseEscrowAmount: vi.fn(),
-  useAccountContext: () => accountState,
-}))
+vi.mock("@obsidion/front-core", () => ({ parseEscrowAmount: vi.fn() }))
 vi.mock("@obsidion/sdk", () => ({ computeSplitProposalHash: vi.fn() }))
 vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => 6 }))
 vi.mock("../src/config/env", () => ({
@@ -25,13 +22,26 @@ vi.mock("../src/config/env", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
-vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => depsState.deps,
+}))
 vi.mock("../src/features/paylink/splitLink", () => ({
   decodeSplitFragment: () => ({
-    members: [{ toString: () => "0xa" }, { toString: () => "0xb" }, { toString: () => "0xc" }],
+    members: [{ toString: () => "0xa" }, { toString: () => "0xb" }],
   }),
-  splitMemberIndex: () => -1,
-  splitLinkStatus: vi.fn(),
+  splitMemberIndex: (...args: unknown[]) => memberIndex(...(args as [])),
+  splitLinkStatus: vi.fn(async () => ({
+    status: {
+      settled: false,
+      potTotal: 0n,
+      expiresAt: 999999999999n,
+      threshold: 2,
+      memberCount: 2,
+      contributions: [],
+      approvals: [],
+      pendingPayouts: [],
+    },
+  })),
   claimSplitPayoutWeb: vi.fn(),
   fundSplitLinkWeb: vi.fn(),
   reclaimSplitWeb: vi.fn(),
@@ -49,7 +59,7 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { SplitLinkScreen } = await import("../src/features/paylink/SplitLinkScreen")
 
-describe("SplitLinkScreen invite pane", () => {
+describe("SplitLinkScreen access gates", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -68,7 +78,8 @@ describe("SplitLinkScreen invite pane", () => {
     document.body.appendChild(container)
     root = createRoot(container)
     navigate.mockClear()
-    delete accountState.accountExists
+    memberIndex.mockReturnValue(-1)
+    delete depsState.deps
   })
 
   afterEach(async () => {
@@ -76,27 +87,23 @@ describe("SplitLinkScreen invite pane", () => {
     container.remove()
   })
 
-  it("points a no-account browser at the wallet it was added with, never at signup", async () => {
-    accountState.accountExists = false
+  it("routes a locked wallet through /enter and back to the pot", async () => {
     await render()
-    expect(container.textContent).toContain("Shared pot")
-    expect(container.textContent).toContain("3 members")
-    expect(container.textContent).toContain("won't be a member")
-    expect(container.textContent).not.toContain("Create your wallet")
-    const cta = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Open your wallet",
-    )!
-    await act(async () => cta.click())
-    expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
-  })
-
-  it("offers the open-wallet CTA when an account record exists but the wallet isn't up", async () => {
-    accountState.accountExists = true
-    await render()
+    expect(container.textContent).toContain("Open your wallet to see this pot")
     const cta = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Open wallet",
     )!
     await act(async () => cta.click())
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+  })
+
+  it("shows a non-member a closed door with no pot data", async () => {
+    depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
+    memberIndex.mockReturnValue(-1)
+    await render()
+    expect(container.textContent).toContain("This pot isn't shared with your wallet")
+    expect(container.textContent).not.toContain("Add funds")
+    expect(container.textContent).not.toContain("Payout")
+    expect(container.textContent).not.toContain("watch")
   })
 })

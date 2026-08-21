@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import type { DraftStorage } from "../src/features/paylink/splitInvite"
 import {
   forgetLink,
   LINK_RECORDS_KEY,
   listLinkRecords,
   rememberLink,
+  type DraftStorage,
 } from "../src/features/paylink/linkRecords"
 
 function fakeStorage(): DraftStorage {

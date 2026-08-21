@@ -4,7 +4,8 @@ import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
- *  sit beside it as siblings, never inside it. */
+ *  sit beside it as siblings, never inside it. Pot messages (`invite`/`link`) ride the same rail
+ *  with a honey-pot face; their Join/Decline/Open-pot buttons come in via `actions`. */
 export function ChatBubble({
   message,
   leftName,
@@ -24,6 +25,14 @@ export function ChatBubble({
   const view = bubbleViewOf(message.role)
   const right = view.side === "right"
   const avatarName = right ? rightName : leftName
+  const isPot = !!message.invite || !!message.link
+  const label = message.invite
+    ? right
+      ? "Pot invite sent"
+      : "Pot invite"
+    : message.link
+      ? "Shared pot"
+      : view.label
   return (
     <div className="ww-chat__row" data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
@@ -46,14 +55,18 @@ export function ChatBubble({
             data-gold={view.request || undefined}
             data-settled={view.settled || undefined}
           >
-            {view.label}
+            {label}
             <Icon name={view.icon} size={12} color="currentColor" />
           </span>
           <span
             className="ww-bubble__amount"
             style={{ textDecoration: view.struck ? "line-through" : undefined }}
           >
-            {view.request || view.settled ? message.amount.replace(/^[+-]/, "") : message.amount}
+            {isPot
+              ? "🍯"
+              : view.request || view.settled
+                ? message.amount.replace(/^[+-]/, "")
+                : message.amount}
           </span>
           {!view.request && (
             <span className="ww-bubble__time">

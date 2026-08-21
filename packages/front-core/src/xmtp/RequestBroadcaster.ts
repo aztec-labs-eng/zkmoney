@@ -15,6 +15,7 @@
 
 import {
   buildPaymentRequest,
+  buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
   buildPaymentRequestFulfilled,
 } from "@obsidion/sdk"
@@ -41,6 +42,10 @@ export interface AnnounceRequestInput {
   networkId: string
   /** Optional short note, ≤500 chars per the content-type schema. */
   note?: string
+  /** Optional paylink URL this request points at (e.g. a shared-pot link). */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: "split-pot"
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -60,6 +65,13 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** Inputs to `signalAccepted` — sent by a pot invitee back to the creator on join. */
+export interface SignalAcceptedInput {
+  recipientXmtpAddress: string | null | undefined
+  requestId: string
+  networkId: string
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
@@ -72,6 +84,8 @@ export class RequestBroadcaster {
         token: input.token,
         networkId: input.networkId,
         note: input.note,
+        link: input.link,
+        invite: input.invite,
         expiresAt: input.expiresAt,
       }),
     )
@@ -90,6 +104,15 @@ export class RequestBroadcaster {
   async signalDeclined(input: SignalDeclinedInput): Promise<BroadcastStatus> {
     return this.send(input.recipientXmtpAddress, () =>
       buildPaymentRequestDeclined({
+        requestId: input.requestId,
+        networkId: input.networkId,
+      }),
+    )
+  }
+
+  async signalAccepted(input: SignalAcceptedInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestAccepted({
         requestId: input.requestId,
         networkId: input.networkId,
       }),

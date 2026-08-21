@@ -15,15 +15,9 @@ export {
   type BuildXmtpBindingArgs,
 } from "./xmtpBinding.js"
 
-export {
-  AztecSendTransferCodec,
-  AztecSendTransferContentTypeId,
-} from "./AztecSendTransferCodec.js"
+export { AztecSendTransferCodec, AztecSendTransferContentTypeId } from "./AztecSendTransferCodec.js"
 
-export {
-  ConnectBackCodec,
-  ConnectBackContentTypeId,
-} from "./ConnectBackCodec.js"
+export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
 export {
   AztecPaymentRequestCodec,
@@ -58,7 +52,9 @@ export {
   buildPaymentRequest,
   buildPaymentRequestFulfilled,
   buildPaymentRequestDeclined,
+  buildPaymentRequestAccepted,
   type BuildPaymentRequestArgs,
   type BuildPaymentRequestFulfilledArgs,
   type BuildPaymentRequestDeclinedArgs,
+  type BuildPaymentRequestAcceptedArgs,
 } from "./buildPaymentRequest.js"

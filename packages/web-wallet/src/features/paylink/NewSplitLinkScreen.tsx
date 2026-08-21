@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { IssuedConnectStorage, useBalance, useContactsDirectory } from "@obsidion/front-core"
+import {
+  getActiveNetworkId,
+  resolveAssetConstants,
+  RequestStorage,
+  useBalance,
+  useContactsDirectory,
+  type RequestStatus,
+} from "@obsidion/front-core"
 import {
   Card,
   ConfirmationSheetDetailRow,
@@ -14,29 +21,33 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
-import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { mintMyConnectLink } from "../contacts/myCode"
+import { resolveXmtpAddress } from "../contacts/requestActions"
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
 import { createSplitLink } from "./splitLink"
 import {
-  clearSplitDraft,
-  draftHasContent,
-  loadSplitDraft,
-  saveSplitDraft,
-  splitMemberContactOptions,
-} from "./splitInvite"
+  clearPotDraft,
+  loadPotDraft,
+  newPotDraftId,
+  potInviteRequestId,
+  potMemberContactOptions,
+  savePotDraft,
+  type PotDraft,
+  type PotDraftMember,
+} from "./potDraft"
+import { sendPotInvites, sharePotWithMembers, type PotShareOutcome } from "./splitShare"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
 import { StageProgress } from "../../ui/StageProgress"
 
-type Phase = "details" | "confirm" | "proving" | "success"
+type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
 const STAGES: { key: CreateStage; label: string }[] = [
-  { key: "building", label: "Building your split link" },
+  { key: "building", label: "Building the pot" },
   { key: "proving", label: "Proving — this can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
@@ -44,78 +55,74 @@ const STAGES: { key: CreateStage; label: string }[] = [
 const MAX_MEMBERS = 10
 const EXPIRY_DAYS = 7
 
-function parseAddress(raw: string): AztecAddress | null {
-  try {
-    return AztecAddress.fromStringUnsafe(raw.trim())
-  } catch {
-    return null
+/** XMTP deps for the invite/share legs, or null while the wallet identity isn't ready. */
+function potXmtpDeps(tokenAddress: string | undefined) {
+  const requesterTag = loadWalletIdentity()?.handle
+  const networkId = getActiveNetworkId()
+  if (!requesterTag || !tokenAddress || !networkId) return null
+  const asset = resolveAssetConstants(getConfig().network).DAI
+  return {
+    broadcaster: getRequestBroadcaster(),
+    resolveXmtpAddress,
+    requesterTag,
+    networkId,
+    token: { address: tokenAddress, symbol: asset.symbol, decimals: asset.decimals },
   }
 }
 
-/** Create a split link: members + signatures threshold → confirm → prove → share. */
+/**
+ * Create a shared pot. The pot deploys only after everyone joins: pick members from contacts,
+ * each gets an XMTP invitation, the draft stays editable while invites are pending, and the
+ * deploy unlocks when every member has accepted. Members then receive the pot in their chat.
+ */
 export function NewSplitLinkScreen() {
   const navigate = useNavigate()
-  const back = useBack("/links/new")
+  const back = useBack("/links")
   const deps = usePaylinkDeps()
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
-  const [phase, setPhase] = useState<Phase>("details")
-  // Deferred creation: the roster draft survives leaving to invite someone (connect handshake,
-  // onboarding on their side), so seed the form from any saved draft.
-  const draft = useMemo(() => loadSplitDraft(localStorage), [])
-  const [memberInputs, setMemberInputs] = useState<string[]>(
-    draftHasContent(draft) ? draft.memberInputs : [""],
-  )
-  const [threshold, setThreshold] = useState(draftHasContent(draft) ? draft.threshold : 2)
-  const [seedAmount, setSeedAmount] = useState(draftHasContent(draft) ? draft.seedAmount : "")
+  const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(localStorage))
+  const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
+  const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
+  const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
+  const [seedAmount, setSeedAmount] = useState(draft?.seedAmount ?? "")
+  const [joinStatuses, setJoinStatuses] = useState<Record<string, RequestStatus>>({})
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
+  const [shareOutcomes, setShareOutcomes] = useState<PotShareOutcome[]>()
+  const [busy, setBusy] = useState(false)
   const { copied, copy } = useCopy()
   const { contacts } = useContactsDirectory()
-  const contactOptions = useMemo(() => splitMemberContactOptions(contacts), [contacts])
-  const [inviteLink, setInviteLink] = useState<string>()
-  const { copied: inviteCopied, copy: copyInvite } = useCopy()
-
-  useEffect(() => {
-    if (phase !== "details") return
-    saveSplitDraft(localStorage, { memberInputs, threshold, seedAmount })
-  }, [phase, memberInputs, threshold, seedAmount])
-
-  // The creator's own connect link: the invite for someone without a wallet. Once they onboard and
-  // confirm, connect-back lands them in this browser's contacts and their address is pickable.
-  const mintInvite = useCallback(async () => {
-    try {
-      const msk = await getAuthService().getSecretKey()
-      if (!msk) throw new Error("wallet locked")
-      const identity = loadWalletIdentity()
-      setInviteLink(
-        await mintMyConnectLink({
-          ownTag: identity?.handle,
-          masterSecret: msk,
-          chain: getConfig().network,
-          l2Address: identity?.address,
-          record: (uuid) => IssuedConnectStorage.get().recordHandshake(uuid),
-        }),
-      )
-    } catch (e) {
-      showReportableError(e, "paylink:split-invite", {
-        message: "Couldn't create an invite link — try again in a moment",
-      })
-    }
-  }, [])
 
   const creator = deps?.account.getAddress()
-  const others = memberInputs.map((raw) => ({ raw, parsed: parseAddress(raw) }))
-  const filled = others.filter((o) => o.raw.trim() !== "")
-  const allValid = filled.length > 0 && filled.every((o) => o.parsed !== null)
-  const members = useMemo(() => {
-    if (!creator || !allValid) return undefined
-    const list = [creator, ...filled.map((o) => o.parsed!)]
-    const distinct = new Set(list.map((a) => a.toString())).size === list.length
-    return distinct && list.length >= 2 && list.length <= MAX_MEMBERS ? list : undefined
-  }, [creator, allValid, memberInputs])
+  const creatorAddress = creator?.toString()
+  const contactOptions = useMemo(() => {
+    const taken = new Set(selected.map((o) => o.address))
+    return potMemberContactOptions(contacts).filter(
+      (o) => !taken.has(o.address) && o.address !== creatorAddress,
+    )
+  }, [contacts, selected, creatorAddress])
 
-  const memberCount = members?.length ?? filled.length + 1
+  // Per-member join state = the outgoing invite rows, flipped by accept/decline over XMTP.
+  const refreshJoins = useCallback(async () => {
+    if (!draft) return
+    const rows = await RequestStorage.get()
+      .list()
+      .catch(() => [])
+    const statuses: Record<string, RequestStatus> = {}
+    for (const m of draft.members) {
+      const row = rows.find((r) => r.id === potInviteRequestId(draft.draftId, m.tag))
+      if (row) statuses[m.tag] = row.status
+    }
+    setJoinStatuses(statuses)
+  }, [draft])
+
+  useEffect(() => {
+    void refreshJoins()
+    return RequestStorage.get().subscribe(() => void refreshJoins())
+  }, [refreshJoins])
+
+  const memberCount = selected.length + 1
   const clampedThreshold = Math.min(threshold, memberCount)
   const seedParsed = Number.parseFloat(seedAmount)
   const validSeed = seedAmount.trim() === "" || (Number.isFinite(seedParsed) && seedParsed > 0)
@@ -125,18 +132,98 @@ export function NewSplitLinkScreen() {
     seedAmount.trim() !== "" &&
     seedParsed > (walletAsset?.balance ?? 0) &&
     !hasPendingDeposits()
-  const canContinue = !!members && validSeed && !overspent
+  const allJoined =
+    !!draft &&
+    draft.members.length > 0 &&
+    draft.members.every((m) => joinStatuses[m.tag] === "accepted")
   const ready = !!deps
 
+  const persistDraft = (next: PotDraft) => {
+    savePotDraft(localStorage, next)
+    setDraft(next)
+  }
+
+  const sendInvites = async () => {
+    if (!creator || selected.length === 0) return
+    const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
+    if (!xmtp) {
+      showReportableError(new Error("wallet identity not ready"), "paylink:pot-invite")
+      return
+    }
+    setBusy(true)
+    const next: PotDraft = {
+      draftId: newPotDraftId(),
+      members: selected,
+      threshold: clampedThreshold,
+      seedAmount,
+      createdAt: Date.now(),
+    }
+    persistDraft(next)
+    await sendPotInvites(next.draftId, next.members, next.members.length + 1, {
+      ...xmtp,
+      store: RequestStorage.get(),
+    })
+    setBusy(false)
+    setPhase("waiting")
+  }
+
+  const inviteMore = async (member: PotDraftMember) => {
+    if (!draft) return
+    const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
+    const next = { ...draft, members: [...draft.members, member] }
+    persistDraft(next)
+    setSelected(next.members)
+    if (xmtp) {
+      await sendPotInvites(next.draftId, [member], next.members.length + 1, {
+        ...xmtp,
+        store: RequestStorage.get(),
+      })
+    }
+  }
+
+  const removeMember = async (member: PotDraftMember) => {
+    if (!draft) return
+    const next = { ...draft, members: draft.members.filter((m) => m.tag !== member.tag) }
+    persistDraft(next)
+    setSelected(next.members)
+    // Their pending invite row is dead weight now; a late accept lands "no-matching-request".
+    await RequestStorage.get()
+      .applyStatus(potInviteRequestId(draft.draftId, member.tag), "cancelled")
+      .catch(() => {})
+  }
+
+  const discardDraft = async () => {
+    if (draft) {
+      await Promise.all(
+        draft.members.map((m) =>
+          RequestStorage.get()
+            .applyStatus(potInviteRequestId(draft.draftId, m.tag), "cancelled")
+            .catch(() => {}),
+        ),
+      )
+    }
+    clearPotDraft(localStorage)
+    setDraft(null)
+    setSelected([])
+    setThreshold(2)
+    setSeedAmount("")
+    setPhase("details")
+  }
+
   const create = async () => {
+    if (!draft || !creator) return
     setPhase("proving")
     try {
+      const members = [
+        creator,
+        ...draft.members.map((m) => AztecAddress.fromStringUnsafe(m.address)),
+      ]
       const created = await createSplitLink(
         deps!,
-        members!,
-        clampedThreshold,
+        members,
+        Math.min(draft.threshold, members.length),
         EXPIRY_DAYS,
-        seedAmount.trim() === "" ? undefined : seedAmount,
+        draft.seedAmount.trim() === "" ? undefined : draft.seedAmount,
         setStage,
       )
       setLink(created)
@@ -144,36 +231,53 @@ export function NewSplitLinkScreen() {
         fragment: created.fragment,
         flavor: "split",
         role: "created",
-        detail: `${members!.length} members`,
+        detail: `${members.length} members`,
       })
-      clearSplitDraft(localStorage)
+      clearPotDraft(localStorage)
       setPhase("success")
+      // Delivery is best-effort and never blocks the success pane; the copyable link is the
+      // fallback for any member the announce couldn't reach.
+      const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
+      if (xmtp) {
+        void sharePotWithMembers(draft.members, created.url, members.length, xmtp).then(
+          setShareOutcomes,
+        )
+      } else {
+        setShareOutcomes(draft.members.map((m) => ({ ...m, delivered: false })))
+      }
     } catch (e) {
       showReportableError(e, "paylink:split-create")
       fireEvent("action_failed", { action: "paylink:split-create", code: failureCode(e) })
-      setPhase("confirm")
+      setPhase("waiting")
     }
   }
 
   if (!getConfig().splitLinksEnabled) {
     return (
       <div className="ww-flow">
-        <ScreenNavBar title="Split link" leadingIcon="back" onLeading={back} />
+        <ScreenNavBar title="Shared pot" leadingIcon="back" onLeading={back} />
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
-          Split links aren't enabled in this build.
+          Shared pots aren't enabled in this build.
         </div>
       </div>
     )
   }
 
+  const joinLabel = (tag: string): string => {
+    const status = joinStatuses[tag]
+    if (status === "accepted") return "Joined ✓"
+    if (status === "declined") return "Declined"
+    return "Invited…"
+  }
+
   return (
     <div className="ww-flow">
       <ScreenNavBar
-        title="New split link"
+        title="New shared pot"
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
-          if (phase === "details" || phase === "success") back()
-          else if (phase === "confirm") setPhase("details")
+          if (phase === "confirm") setPhase("waiting")
+          else back()
         }}
       />
 
@@ -188,63 +292,40 @@ export function NewSplitLinkScreen() {
                 </div>
               </div>
               <div style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 12 }}>
-                You, plus the addresses below. Any member can add any amount to the pot, as often
-                as they like.
+                You, plus contacts you pick. Everyone gets an invitation — the pot is created once
+                all of them join.
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {memberInputs.map((value, i) => (
-                  <TextField
-                    key={i}
-                    placeholder="Member address (0x…)"
-                    value={value}
-                    onChange={(v: string) =>
-                      setMemberInputs((prev) => prev.map((p, j) => (j === i ? v : p)))
-                    }
-                    error={
-                      value.trim() !== "" && parseAddress(value) === null
-                        ? "Not a valid Aztec address"
-                        : undefined
-                    }
-                  />
+                <div style={memberRowStyle}>
+                  <span style={{ fontSize: 14 }}>You</span>
+                </div>
+                {selected.map((o) => (
+                  <div key={o.address} style={memberRowStyle}>
+                    <span style={{ fontSize: 14 }}>
+                      {o.name} <span style={{ color: "var(--text-secondary)" }}>@{o.tag}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable"
+                      aria-label={`Remove ${o.name}`}
+                      style={{ color: "var(--text-secondary)", fontSize: 14, padding: 4 }}
+                      onClick={() =>
+                        setSelected((prev) => prev.filter((p) => p.address !== o.address))
+                      }
+                    >
+                      ✕
+                    </button>
+                  </div>
                 ))}
               </div>
-              <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
-                {memberInputs.length < MAX_MEMBERS - 1 && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    style={{ color: "var(--text-secondary)", fontSize: 13, fontWeight: 500 }}
-                    onClick={() => setMemberInputs((prev) => [...prev, ""])}
-                  >
-                    + Add member
-                  </button>
-                )}
-                {memberInputs.length > 1 && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    style={{ color: "var(--text-secondary)", fontSize: 13, fontWeight: 500 }}
-                    onClick={() => setMemberInputs((prev) => prev.slice(0, -1))}
-                  >
-                    − Remove
-                  </button>
-                )}
-              </div>
-              {contactOptions.length > 0 && memberInputs.length < MAX_MEMBERS - 1 && (
+              {contactOptions.length > 0 && memberCount < MAX_MEMBERS ? (
                 <select
                   aria-label="Add member from contacts"
                   value=""
                   style={contactSelectStyle}
                   onChange={(e) => {
-                    const address = e.target.value
-                    if (!address) return
-                    setMemberInputs((prev) => {
-                      if (prev.includes(address)) return prev
-                      const empty = prev.findIndex((p) => p.trim() === "")
-                      return empty >= 0
-                        ? prev.map((p, j) => (j === empty ? address : p))
-                        : [...prev, address]
-                    })
+                    const option = contactOptions.find((c) => c.address === e.target.value)
+                    if (option) setSelected((prev) => [...prev, option])
                   }}
                 >
                   <option value="">Add from contacts…</option>
@@ -254,30 +335,14 @@ export function NewSplitLinkScreen() {
                     </option>
                   ))}
                 </select>
-              )}
-            </Card>
-
-            <Card radius={16} padding={16}>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Inviting someone without a wallet?</div>
-              <div style={{ color: "var(--text-secondary)", fontSize: 12, margin: "4px 0 12px" }}>
-                Share your connect link. Once they create a wallet and add you, they appear in your
-                contacts — your draft is saved here, so come back and pick them.
-              </div>
-              {inviteLink ? (
-                <CopyableLinkRow
-                  url={inviteLink}
-                  copied={inviteCopied}
-                  onCopy={() => copyInvite(inviteLink)}
-                />
               ) : (
-                <button
-                  type="button"
-                  className="zkm-btn-reset"
-                  style={{ color: "var(--text-secondary)", fontSize: 13, fontWeight: 500 }}
-                  onClick={() => void mintInvite()}
-                >
-                  + Get invite link
-                </button>
+                contactOptions.length === 0 &&
+                selected.length === 0 && (
+                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 12 }}>
+                    Members come from your contacts. Add someone under Contacts first — once they're
+                    there, you can pick them here.
+                  </div>
+                )
               )}
             </Card>
 
@@ -305,7 +370,9 @@ export function NewSplitLinkScreen() {
                   >
                     −
                   </button>
-                  <span style={{ fontSize: 16, fontWeight: 600, minWidth: 56, textAlign: "center" }}>
+                  <span
+                    style={{ fontSize: 16, fontWeight: 600, minWidth: 56, textAlign: "center" }}
+                  >
                     {clampedThreshold} of {memberCount}
                   </span>
                   <button
@@ -330,40 +397,165 @@ export function NewSplitLinkScreen() {
                 overspent
                   ? `Not enough funds — your balance is $${walletBalance}`
                   : seedAmount.trim() !== "" && !validSeed
-                    ? "Enter a valid amount"
-                    : undefined
+                  ? "Enter a valid amount"
+                  : undefined
               }
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              The link expires in {EXPIRY_DAYS} days. If the pot hasn't paid out by then, each
-              member reclaims exactly what they put in.
+              Invitations go out over messaging. Nothing exists on-chain until everyone joins and
+              you create the pot.
             </div>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
-              title="Continue"
-              isDisabled={!canContinue}
-              onClick={() => setPhase("confirm")}
+              title={busy ? "Sending invites…" : "Send invites"}
+              isDisabled={selected.length === 0 || !validSeed || overspent || busy || !ready}
+              onClick={() => void sendInvites()}
             />
           </div>
         </>
       )}
 
-      {phase === "confirm" && (
+      {phase === "waiting" && draft && (
         <>
           <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              {seedAmount.trim() !== "" ? "Your first contribution" : "Starting an empty pot"}
-            </div>
-            <div style={{ fontSize: 40, fontWeight: 700 }}>
-              {seedAmount.trim() !== "" ? usd(seedParsed) : "$0.00"}
+            <div style={{ fontSize: 22, fontWeight: 700 }}>Waiting for members</div>
+            <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
+              The pot is created once everyone joins. You can still change the roster and terms.
             </div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow label="Link type" value={`Split — ${memberCount} members`} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={memberRowStyle}>
+                <span style={{ fontSize: 14 }}>You</span>
+                <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>Creator</span>
+              </div>
+              {draft.members.map((m) => (
+                <div key={m.tag} style={memberRowStyle}>
+                  <span style={{ fontSize: 14 }}>
+                    {m.name} <span style={{ color: "var(--text-secondary)" }}>@{m.tag}</span>
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                      {joinLabel(m.tag)}
+                    </span>
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable"
+                      aria-label={`Remove ${m.name}`}
+                      style={{ color: "var(--text-secondary)", fontSize: 14, padding: 4 }}
+                      onClick={() => void removeMember(m)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+            {contactOptions.length > 0 && draft.members.length + 1 < MAX_MEMBERS && (
+              <select
+                aria-label="Invite another contact"
+                value=""
+                style={contactSelectStyle}
+                onChange={(e) => {
+                  const option = contactOptions.find((c) => c.address === e.target.value)
+                  if (option) void inviteMore(option)
+                }}
+              >
+                <option value="">Invite another contact…</option>
+                {contactOptions.map((c) => (
+                  <option key={c.address} value={c.address}>
+                    {c.name} (@{c.tag})
+                  </option>
+                ))}
+              </select>
+            )}
+          </Card>
+          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <div style={{ fontSize: 14, fontWeight: 600 }}>Signatures to pay out</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  style={stepBtnStyle}
+                  onClick={() => {
+                    const t = Math.max(1, draft.threshold - 1)
+                    persistDraft({ ...draft, threshold: t })
+                    setThreshold(t)
+                  }}
+                >
+                  −
+                </button>
+                <span style={{ fontSize: 16, fontWeight: 600, minWidth: 56, textAlign: "center" }}>
+                  {Math.min(draft.threshold, draft.members.length + 1)} of{" "}
+                  {draft.members.length + 1}
+                </span>
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  style={stepBtnStyle}
+                  onClick={() => {
+                    const t = Math.min(draft.members.length + 1, draft.threshold + 1)
+                    persistDraft({ ...draft, threshold: t })
+                    setThreshold(t)
+                  }}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </Card>
+          <div
+            style={{
+              marginTop: "auto",
+              padding: "24px 0",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <PrimaryGradientButton
+              title={allJoined ? "Create the pot" : "Waiting for everyone to join…"}
+              isDisabled={!allJoined || !ready}
+              onClick={() => setPhase("confirm")}
+            />
+            <PrimaryGradientButton
+              title="Discard draft"
+              buttonStyle="dark"
+              onClick={() => void discardDraft()}
+            />
+          </div>
+        </>
+      )}
+
+      {phase === "confirm" && draft && (
+        <>
+          <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
+            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
+              {draft.seedAmount.trim() !== "" ? "Your first contribution" : "Starting an empty pot"}
+            </div>
+            <div style={{ fontSize: 40, fontWeight: 700 }}>
+              {draft.seedAmount.trim() !== "" ? usd(Number.parseFloat(draft.seedAmount)) : "$0.00"}
+            </div>
+          </div>
+          <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+            <ConfirmationSheetDetailRow
+              label="Members"
+              value={`You + ${draft.members.map((o) => o.name).join(", ")}`}
+            />
             <ConfirmationSheetDetailRow
               label="Signatures to pay out"
-              value={`${clampedThreshold} of ${memberCount}`}
+              value={`${Math.min(draft.threshold, draft.members.length + 1)} of ${
+                draft.members.length + 1
+              }`}
             />
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
@@ -371,22 +563,22 @@ export function NewSplitLinkScreen() {
           </Card>
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>
             <div style={{ fontSize: 13, lineHeight: 1.45 }}>
-              Members add to the pot whenever they like, any amount. It pays out once — when{" "}
-              {clampedThreshold} of the {memberCount} members sign the same payout amounts. After
-              expiry, anything left goes back to whoever put it in.
+              Everyone has joined. Creating the pot deploys it and sends it to each member's chat.
+              Members then add any amount, whenever they like; it pays out once, when the required
+              signatures agree on the same amounts.
             </div>
           </Card>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
               title={
                 ready
-                  ? seedAmount.trim() !== ""
-                    ? `Create & add ${usd(seedParsed)}`
-                    : "Create split link"
+                  ? draft.seedAmount.trim() !== ""
+                    ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
+                    : "Create shared pot"
                   : "Connecting…"
               }
               isDisabled={!ready}
-              onClick={create}
+              onClick={() => void create()}
             />
           </div>
         </>
@@ -403,32 +595,45 @@ export function NewSplitLinkScreen() {
           <div style={{ textAlign: "center", padding: "40px 0 24px" }}>
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>
-              Split link created
+              Shared pot created
             </h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
               {Number(link.amount) > 0
                 ? `Your $${link.amount} started the pot. `
                 : "The pot is ready. "}
-              Share the link — members use it to add funds and sign the payout.
+              It's on its way to each member's chat.
             </div>
           </div>
-          <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
-          <div
-            style={{
-              marginTop: "auto",
-              padding: "24px 0",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
+          <Card radius={16} padding={16}>
+            {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map((o) => (
+              <div
+                key={o.tag}
+                style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}
+              >
+                <span style={{ fontSize: 14 }}>
+                  {o.name} <span style={{ color: "var(--text-secondary)" }}>@{o.tag}</span>
+                </span>
+                <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                  {o.delivered === undefined
+                    ? "Sending…"
+                    : o.delivered
+                    ? "Sent ✓"
+                    : "Not delivered"}
+                </span>
+              </div>
+            ))}
+          </Card>
+          {shareOutcomes?.some((o) => !o.delivered) && (
+            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
+              Some members couldn't be reached over messaging — send them the link below instead.
+            </div>
+          )}
+          <div style={{ marginTop: 12 }}>
+            <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
+          </div>
+          <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
-              title={copied ? "Copied!" : "Copy link"}
-              onClick={() => copy(link.url)}
-            />
-            <PrimaryGradientButton
-              title="View link"
-              buttonStyle="dark"
+              title="View pot"
               onClick={() => navigate(`/link#${link.fragment}`, { replace: true })}
             />
           </div>
@@ -436,6 +641,16 @@ export function NewSplitLinkScreen() {
       )}
     </div>
   )
+}
+
+const memberRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  padding: "10px 12px",
+  borderRadius: 12,
+  background: "rgba(255,255,255,0.06)",
+  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
 }
 
 const contactSelectStyle: React.CSSProperties = {

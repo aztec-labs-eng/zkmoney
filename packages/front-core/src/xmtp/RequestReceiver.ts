@@ -36,7 +36,7 @@ export function fulfillmentSatisfiesRequest(
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
-      : (request.amount ?? 0)
+      : request.amount ?? 0
   if (!(requested > 0)) return true
   return tx.token.amount >= requested - requested * 1e-9
 }
@@ -79,6 +79,8 @@ export class RequestReceiver {
           tokenSymbol: content.tokenSymbol,
           networkId: content.networkId,
           note: content.note,
+          link: content.link,
+          invite: content.invite,
           expiresAt: content.expiresAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
@@ -91,6 +93,14 @@ export class RequestReceiver {
         const { applied } = await this.store.applyStatus(content.requestId, "declined")
         return applied
           ? { status: "accepted", kind: "request-declined" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-accepted": {
+        const gate = await this.flipGate(content.requestId, senderXmtpAddress)
+        if (gate) return gate
+        const { applied } = await this.store.applyStatus(content.requestId, "accepted")
+        return applied
+          ? { status: "accepted", kind: "request-accepted" }
           : { status: "ignored", reason: "no-matching-request" }
       }
     }

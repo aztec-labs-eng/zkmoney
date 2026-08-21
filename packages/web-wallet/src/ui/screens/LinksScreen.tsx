@@ -8,6 +8,7 @@ import {
   type LinkRecord,
   type LinkRecordFlavor,
 } from "../../features/paylink/linkRecords"
+import { loadPotDraft } from "../../features/paylink/potDraft"
 
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
   direct: "Payment link",
@@ -19,6 +20,7 @@ const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
 export function LinksScreen() {
   const navigate = useNavigate()
   const [records, setRecords] = useState<LinkRecord[]>(() => listLinkRecords(localStorage))
+  const draft = loadPotDraft(localStorage)
 
   const remove = (fragment: string) => {
     forgetLink(localStorage, fragment)
@@ -50,10 +52,28 @@ export function LinksScreen() {
         </div>
       </div>
 
-      {records.length === 0 ? (
+      {draft && (
+        <Card radius={16} padding={16} style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable"
+            style={{ width: "100%", textAlign: "left" }}
+            onClick={() => navigate("/links/new-split")}
+          >
+            <div style={{ fontSize: 14, fontWeight: 600 }}>
+              Shared pot draft · {draft.members.length + 1} members
+            </div>
+            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
+              Waiting for members to join — created once everyone accepts.
+            </div>
+          </button>
+        </Card>
+      )}
+
+      {records.length === 0 && !draft ? (
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-          Links you create or open show up here. The link itself is the only key to its funds —
-          this list is stored in this browser, so keep a copy of any link you can't afford to lose.
+          Links you create or open show up here. The link itself is the only key to its funds — this
+          list is stored in this browser, so keep a copy of any link you can't afford to lose.
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

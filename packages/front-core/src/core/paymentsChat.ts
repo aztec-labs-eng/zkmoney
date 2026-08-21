@@ -43,6 +43,10 @@ export interface ChatMessage {
   /** Block-explorer URL for the message's tx hash. Unset when `id` isn't an
    * on-chain tx hash (requests, paylinks, SIPA deposits keyed by address). */
   explorerUrl?: string
+  /** Paylink URL a request points at (e.g. a shared-pot link) — renders an open affordance. */
+  link?: string
+  /** Marks a request bubble as a shared-pot invitation (join/decline instead of pay/decline). */
+  invite?: string
 }
 
 /** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
@@ -249,6 +253,8 @@ export function buildChatMessages(
       timeLabel: formatTimeLabel(r.createdAt),
       amount,
       role,
+      link: r.link,
+      invite: r.invite,
       _ts: r.createdAt,
     })
   }

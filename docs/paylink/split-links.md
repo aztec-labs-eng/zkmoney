@@ -105,24 +105,37 @@ spend, while the note-only legs (`setup`, `approve`, `distribute`) ride a plain 
 no token accounting exists for the TEE to sign. The self-paid twins remain for integration tests
 and non-sponsored callers.
 
-## 7. Invites
+## 7. Draft, join, deploy — how a pot reaches its members
 
-Membership is fixed at creation, so the share link is the way IN for existing members, not an
-invitation for new wallets. A visitor whose wallet isn't open on `/link#<fragment>` sees the pot
-summary (member count comes from the fragment's roster) and is routed through `/enter` with a
-`next` that returns to the link; a browser with no account record is told to open the wallet it
-was added with — the pane never offers signup, since a freshly created address cannot be in the
-roster. A signed-in non-member gets a watch-only view. Inviting someone
-who has no address yet is a two-visit flow on the existing connect handshake: the creation screen
-persists the roster as a draft (`splitInvite.ts`), hands out the creator's `/connect#…` link, and
-the invitee's post-onboarding connect-back lands them in the creator's contacts — a picker on the
-creation screen then fills the drafted slot. The address returns via the handshake's XMTP
-connect-back, so the creator finishes the link on their next visit rather than the roster
-resolving automatically.
+A pot's roster is fixed on-chain at deploy, so the pot starts as a local DRAFT and nothing exists
+on-chain until everyone has agreed to be in it. The whole lifecycle rides the existing XMTP
+payment-request rail (`obsidion.xyz/payment-request:1.0`), which gains three optional pieces for
+pots: an `invite: "split-pot"` marker on `request`, a `link` field carrying a paylink URL, and a
+`request-accepted` lifecycle kind (joining needs no tx, so there is nothing to "fulfill").
+
+1. **Draft** — the creator picks members from their CONTACTS only (tagged L2 rows; there is no
+   free-address input, so every member already has a wallet and a resolvable XMTP binding). The
+   draft (roster, threshold, seed) persists in localStorage (`potDraft.ts`); the Links page shows
+   it as "waiting for members".
+2. **Invite** — each member gets a `request` marked `invite: "split-pot"` (amount `"0"`). The
+   creator persists one outgoing row per member (`pot-invite-<draftId>-<tag>`); the member's chat
+   renders a "Pot invite" bubble with Join / Decline.
+3. **Join** — Join sends `request-accepted` back; the receiver flips the creator's outgoing row to
+   `accepted` (sender-binding-gated like every flip). The creator's draft screen shows live per-
+   member state and stays editable — add or remove members, change the threshold — while invites
+   are pending.
+4. **Deploy** — enabled only when every member has joined. `setup` runs, and each member then
+   receives the pot itself: a `request` whose `link` carries the `/link#<fragment>` URL, rendering
+   an "Open pot" bubble in their chat. Delivery is best-effort per member; the success pane shows
+   per-member outcomes and keeps the copyable URL as the fallback.
+
+The pot view is member-only: a locked wallet is offered `/enter` with a `next` back to the pot, and
+a non-member holding the URL gets a closed door — no pot data. There is no watch-only state and no
+signup path from a pot link; membership is decided before the pot exists.
 
 ## 8. Known limits
 
-- Contributions are member-only; outsiders holding the link can watch the pot but not add to it.
+- The pot view and all actions are member-only; a non-member holding the URL sees nothing.
 - `distribute` requires the executor's approval to be mined first (two txs for the last signer).
 - A refund tx pops at most 8 contribution notes; heavy contributors reclaim over multiple txs.
 - Split links are excluded from `recoverPaylinks`' default flavour scan (the refund flow differs);
@@ -130,3 +143,7 @@ resolving automatically.
 - Nothing on-chain enumerates a wallet's pots (the roster rides the fragment). The web wallet's
   Links page (`/links`, `linkRecords.ts`) indexes every link this browser created or opened in
   localStorage — a convenience list, not recovery: losing the browser still means keeping the URL.
+- The pot draft is browser-local: invites keep landing if the creator switches devices, but the
+  draft (and so the deploy) lives where it was started.
+- Older clients strip the `invite`/`link` fields (a pot message degrades to a $0 request) and
+  warn-skip `request-accepted`, so a member on an old build can't join a pot until they update.

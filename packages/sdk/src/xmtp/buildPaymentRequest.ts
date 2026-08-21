@@ -8,10 +8,7 @@
  * second Zod validation on encode.
  */
 
-import {
-  AztecPaymentRequestContentSchema,
-  type AztecPaymentRequestContent,
-} from "./types.js"
+import { AztecPaymentRequestContentSchema, type AztecPaymentRequestContent } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
   /** Join key minted by the requester; echoed back on fulfill/decline. */
@@ -33,6 +30,10 @@ export interface BuildPaymentRequestArgs {
   networkId: string
   /** Optional short note, ≤500 chars per the content-type schema. */
   note?: string
+  /** Optional paylink URL this request points at (e.g. a shared-pot link). */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: "split-pot"
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -55,6 +56,8 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   // absent, not an empty string.
   if (args.token.symbol) draft.tokenSymbol = args.token.symbol
   if (args.note) draft.note = args.note
+  if (args.link) draft.link = args.link
+  if (args.invite) draft.invite = args.invite
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
 
   return AztecPaymentRequestContentSchema.parse(draft)
@@ -89,6 +92,22 @@ export function buildPaymentRequestDeclined(
 ): AztecPaymentRequestContent {
   return AztecPaymentRequestContentSchema.parse({
     kind: "request-declined",
+    requestId: args.requestId,
+    networkId: args.networkId,
+  })
+}
+
+export interface BuildPaymentRequestAcceptedArgs {
+  requestId: string
+  networkId: string
+}
+
+/** Build the `request-accepted` signal payload (pot-invite join; no tx involved). */
+export function buildPaymentRequestAccepted(
+  args: BuildPaymentRequestAcceptedArgs,
+): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "request-accepted",
     requestId: args.requestId,
     networkId: args.networkId,
   })

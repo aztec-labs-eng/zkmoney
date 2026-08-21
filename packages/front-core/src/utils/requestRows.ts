@@ -96,41 +96,45 @@ export function buildPaidLinkRows(
 }
 
 export function buildRequestRows(requests: PaymentRequest[], now: number): RequestRowView[] {
-  return requests
-    .filter((r) => r.status === "pending" && !isExpired(r, now))
-    .map((r): RequestRowView => {
-      const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
-      if (r.direction === "incoming") {
+  return (
+    requests
+      // Pot invitations and pot deliveries (`invite`/`link`) are not bills — they render in the
+      // contact chat, never as owed amounts.
+      .filter((r) => r.status === "pending" && !isExpired(r, now) && !r.invite && !r.link)
+      .map((r): RequestRowView => {
+        const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
+        if (r.direction === "incoming") {
+          return {
+            ...base,
+            kind: "incoming",
+            counterparty: `@${r.contactTag}`,
+            contactTag: r.contactTag,
+            statusLabel: "You owe",
+            amount: usd(r.amount, "-"),
+            direction: "out",
+          }
+        }
+        if (r.kind === "link") {
+          return {
+            ...base,
+            kind: "outgoingLink",
+            counterparty: "Requested via link",
+            statusLabel: "Pending",
+            amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
+            direction: "in",
+          }
+        }
         return {
           ...base,
-          kind: "incoming",
+          kind: "outgoingContact",
           counterparty: `@${r.contactTag}`,
           contactTag: r.contactTag,
-          statusLabel: "You owe",
-          amount: usd(r.amount, "-"),
-          direction: "out",
-        }
-      }
-      if (r.kind === "link") {
-        return {
-          ...base,
-          kind: "outgoingLink",
-          counterparty: "Requested via link",
-          statusLabel: "Pending",
-          amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
+          statusLabel: "Owes you",
+          amount: usd(r.amount, "+"),
           direction: "in",
         }
-      }
-      return {
-        ...base,
-        kind: "outgoingContact",
-        counterparty: `@${r.contactTag}`,
-        contactTag: r.contactTag,
-        statusLabel: "Owes you",
-        amount: usd(r.amount, "+"),
-        direction: "in",
-      }
-    })
+      })
+  )
 }
 
 /** Drop verified receives that fulfilled a paid request link — the paid-link row is the canonical entry. */

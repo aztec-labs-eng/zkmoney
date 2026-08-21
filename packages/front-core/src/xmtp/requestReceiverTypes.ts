@@ -39,7 +39,7 @@ export interface RequestTagBindingResolver {
   resolveXmtpBinding(tag: string): Promise<string | null>
 }
 
-export type RequestTerminalStatus = "fulfilled" | "declined"
+export type RequestTerminalStatus = "fulfilled" | "declined" | "accepted"
 
 /** Fields for an incoming request row. */
 export interface IncomingRequestInput {
@@ -53,6 +53,10 @@ export interface IncomingRequestInput {
   tokenSymbol?: string
   networkId: string
   note?: string
+  /** Paylink URL the request points at (e.g. a shared-pot link). */
+  link?: string
+  /** Marks the request as a shared-pot invitation rather than a bill. */
+  invite?: string
   expiresAt?: number
 }
 

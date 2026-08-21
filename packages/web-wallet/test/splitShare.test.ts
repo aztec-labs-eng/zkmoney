@@ -1,0 +1,101 @@
+// @vitest-environment node
+import { describe, expect, it, vi, type Mock } from "vitest"
+import {
+  newPotInviteRow,
+  sendPotInvites,
+  sharePotWithMembers,
+  type PotInviteDeps,
+  type PotXmtpDeps,
+} from "../src/features/paylink/splitShare"
+
+const members = [
+  { tag: "alice", name: "Alice", address: "0xa" },
+  { tag: "bob", name: "Bob", address: "0xb" },
+]
+
+function makeDeps(announce?: Mock) {
+  const announceMock = announce ?? vi.fn(async () => ({ status: "sent", messageId: "m" }))
+  const addIfAbsent = vi.fn(async (_row: unknown) => ({ inserted: true }))
+  const deps: PotInviteDeps = {
+    broadcaster: { announce: announceMock } as unknown as PotInviteDeps["broadcaster"],
+    resolveXmtpAddress: async (tag: string) => `xmtp-${tag}`,
+    requesterTag: "creator",
+    networkId: "aztec-sandbox",
+    token: { address: "0xt", symbol: "zkUSD", decimals: 6 },
+    store: { addIfAbsent },
+  }
+  return { deps, announceMock, addIfAbsent }
+}
+
+describe("sendPotInvites", () => {
+  it("persists one outgoing invite row per member and announces with the invite marker", async () => {
+    const { deps, announceMock, addIfAbsent } = makeDeps()
+    const outcomes = await sendPotInvites("d1", members, 3, deps)
+    expect(outcomes).toEqual([
+      { tag: "alice", name: "Alice", delivered: true },
+      { tag: "bob", name: "Bob", delivered: true },
+    ])
+    expect(addIfAbsent).toHaveBeenCalledTimes(2)
+    expect(addIfAbsent.mock.calls[0]![0]).toMatchObject({
+      id: "pot-invite-d1-alice",
+      contactTag: "alice",
+      direction: "outgoing",
+      status: "pending",
+      invite: "split-pot",
+      amountAtomic: "0",
+    })
+    expect(announceMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: "pot-invite-d1-alice",
+        invite: "split-pot",
+        amountAtomic: "0",
+        recipientXmtpAddress: "xmtp-alice",
+      }),
+    )
+  })
+
+  it("marks a member undelivered when the announce is skipped, without blocking the rest", async () => {
+    const announce = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "skipped", reason: "no-xmtp-address" })
+      .mockResolvedValueOnce({ status: "sent", messageId: "m" })
+    const { deps } = makeDeps(announce)
+    const outcomes = await sendPotInvites("d1", members, 3, deps)
+    expect(outcomes.map((o) => o.delivered)).toEqual([false, true])
+  })
+
+  it("still persists rows with no broadcaster", async () => {
+    const { deps, addIfAbsent } = makeDeps()
+    const outcomes = await sendPotInvites("d1", members, 3, { ...deps, broadcaster: null })
+    expect(outcomes.every((o) => !o.delivered)).toBe(true)
+    expect(addIfAbsent).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("sharePotWithMembers", () => {
+  it("announces the pot URL as the request link to each member", async () => {
+    const { deps, announceMock } = makeDeps()
+    const xmtp: PotXmtpDeps = deps
+    const outcomes = await sharePotWithMembers(members, "https://w/link#frag", 3, xmtp)
+    expect(outcomes.every((o) => o.delivered)).toBe(true)
+    expect(announceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ link: "https://w/link#frag", amountAtomic: "0" }),
+    )
+  })
+
+  it("never throws on a broadcaster failure", async () => {
+    const { deps } = makeDeps(vi.fn(async () => ({ status: "failed", reason: "x" })))
+    const outcomes = await sharePotWithMembers(members, "u", 3, deps)
+    expect(outcomes.every((o) => !o.delivered)).toBe(true)
+  })
+})
+
+describe("newPotInviteRow", () => {
+  it("mints a pending outgoing row keyed by the invite request id", () => {
+    const row = newPotInviteRow("d9", members[1]!, "net", 6)
+    expect(row.id).toBe("pot-invite-d9-bob")
+    expect(row.direction).toBe("outgoing")
+    expect(row.tokenDecimals).toBe(6)
+    expect(row.networkId).toBe("net")
+  })
+})

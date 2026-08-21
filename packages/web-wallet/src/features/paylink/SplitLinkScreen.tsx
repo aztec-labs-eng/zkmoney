@@ -4,7 +4,7 @@ import { formatUnits } from "viem"
 import { computeSplitProposalHash, type PaylinkParams } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
-import { parseEscrowAmount, useAccountContext } from "@obsidion/front-core"
+import { parseEscrowAmount } from "@obsidion/front-core"
 import {
   Card,
   DoubleCheckIcon,
@@ -33,12 +33,11 @@ function short(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`
 }
 
-/** Split link view (/link#fragment, split flavor): pot, members, payout signing, reclaim. */
+/** Shared-pot view (/link#fragment, split flavor), member-only: pot, payout signing, reclaim. */
 export function SplitLinkScreen({ fragment }: { fragment: string }) {
   const navigate = useNavigate()
   const back = useBack("/")
   const deps = usePaylinkDeps()
-  const { accountExists } = useAccountContext()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
 
   const params = useMemo<PaylinkParams | null>(() => {
@@ -49,15 +48,17 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
     }
   }, [fragment])
 
+  // Members only: a pot someone else's link happens to reach is not "yours" to index.
   useEffect(() => {
-    if (!params) return
+    if (!params || !deps) return
+    if (splitMemberIndex(params, deps.account.getAddress()) < 0) return
     rememberLink(localStorage, {
       fragment,
       flavor: "split",
       role: "opened",
       detail: `${params.members?.length ?? 0} members`,
     })
-  }, [fragment, params])
+  }, [fragment, params, deps])
 
   const [status, setStatus] = useState<SplitLinkStatus>()
   const [loadError, setLoadError] = useState<string>()
@@ -82,44 +83,36 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell title="Split link" onBack={back}>
+      <Shell title="Shared pot" onBack={back}>
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
-          This is a split payment link, which isn't enabled in this build.
+          This is a shared pot, which isn't enabled in this build.
         </div>
       </Shell>
     )
   }
   if (!params) {
     return (
-      <Shell title="Split link" onBack={back}>
+      <Shell title="Shared pot" onBack={back}>
         <div style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
         </div>
       </Shell>
     )
   }
-  // Pre-auth pane: the roster is fragment-carried, so the pot renders before any wallet exists.
-  // Membership is fixed at creation, so the CTA only ever promises a way back IN — open (or
-  // recover) the wallet you were added with via /enter, returning here through `state.next`.
-  // It never suggests creating a wallet: a fresh address cannot be in the roster.
+  // Pots reach members through their contact chat, so the only pre-auth state is a locked
+  // wallet: hand off to /enter and return here through `state.next`.
   if (!deps) {
-    const memberCount = params.members?.length ?? 0
-    const noAccount = accountExists === false
     return (
-      <Shell title="Split link" onBack={back}>
+      <Shell title="Shared pot" onBack={back}>
         <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
           <div style={{ fontSize: 22, fontWeight: 700 }}>Shared pot</div>
           <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-            {memberCount} members share this pot.{" "}
-            {noAccount
-              ? "If you're one of them, open the wallet you were added with — this link brings " +
-                "you right back. A newly created wallet won't be a member of this pot."
-              : "Open your wallet to see the pot and take part."}
+            Open your wallet to see this pot.
           </div>
         </div>
         <div style={{ marginTop: 24 }}>
           <PrimaryGradientButton
-            title={noAccount ? "Open your wallet" : "Open wallet"}
+            title="Open wallet"
             onClick={() => navigate("/enter", { state: { next: `/link#${fragment}` } })}
           />
         </div>
@@ -128,7 +121,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
   }
   if (!status) {
     return (
-      <Shell title="Split link" onBack={back}>
+      <Shell title="Shared pot" onBack={back}>
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
           {loadError ? `Couldn't load this link: ${loadError}` : "Loading the pot…"}
         </div>
@@ -138,16 +131,24 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
   const members = params.members!
   const meIdx = splitMemberIndex(params, deps.account.getAddress())
-  const isMember = meIdx >= 0
+  // Pots are member-only: they arrive through each member's chat, so a non-member holding the
+  // URL gets a closed door, not a view of the pot.
+  if (meIdx < 0) {
+    return (
+      <Shell title="Shared pot" onBack={back}>
+        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
+          This pot isn't shared with your wallet.
+        </div>
+      </Shell>
+    )
+  }
   const nowSec = BigInt(Math.floor(Date.now() / 1000))
   const expired = !status.settled && nowSec > status.expiresAt
   const fmt = (v: bigint) => `$${formatUnits(v, decimals)}`
 
   const contributedBy = (idx: number) =>
-    status.contributions
-      .filter((c) => c.memberIndex === idx)
-      .reduce((acc, c) => acc + c.amount, 0n)
-  const myContrib = isMember ? contributedBy(meIdx) : 0n
+    status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
+  const myContrib = contributedBy(meIdx)
 
   // Payout editor state, seeded contribution-proportional on first render with a pot.
   const inputs =
@@ -187,13 +188,15 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
   return (
     <Shell
-      title="Split link"
+      title="Shared pot"
       subtitle={
         status.settled
           ? "paid out"
           : expired
-            ? "expired"
-            : `${fmt(status.potTotal)} pot · ${status.threshold} of ${status.memberCount} signatures to pay out`
+          ? "expired"
+          : `${fmt(status.potTotal)} pot · ${status.threshold} of ${
+              status.memberCount
+            } signatures to pay out`
       }
       onBack={back}
     >
@@ -203,18 +206,18 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Pot paid out</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              A split link pays out once — this one is closed.
+              A shared pot pays out once — this one is closed.
             </div>
           </div>
           {status.pendingPayouts.length > 0 && (
             <Card radius={16} padding={16}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>
-                Unclaimed shares
-              </div>
+              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Unclaimed shares</div>
               {status.pendingPayouts.map((p) => (
                 <Row
                   key={p.memberIndex}
-                  label={p.memberIndex === meIdx ? "You" : short(members[p.memberIndex]!.toString())}
+                  label={
+                    p.memberIndex === meIdx ? "You" : short(members[p.memberIndex]!.toString())
+                  }
                   value={fmt(p.amount)}
                   accent="green"
                 />
@@ -260,7 +263,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
             ))}
           </Card>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            {isMember && myContrib > 0n ? (
+            {myContrib > 0n ? (
               <PrimaryGradientButton
                 title={busy === "reclaim" ? "Reclaiming…" : `Reclaim your ${fmt(myContrib)}`}
                 isDisabled={!!busy}
@@ -298,35 +301,33 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
             ))}
           </Card>
 
-          {isMember && (
-            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Add funds</div>
-              <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <div style={{ flex: 1 }}>
-                  <TextField
-                    placeholder="0.00"
-                    inputMode="decimal"
-                    value={fundAmount}
-                    onChange={setFundAmount}
-                  />
-                </div>
-                <div style={{ width: 120 }}>
-                  <PrimaryGradientButton
-                    title={busy === "fund" ? "Adding…" : "Add"}
-                    isDisabled={!!busy || !(Number.parseFloat(fundAmount) > 0)}
-                    onClick={() =>
-                      run("fund", async () => {
-                        await fundSplitLinkWeb(deps, params, fundAmount)
-                        setFundAmount("")
-                      })
-                    }
-                  />
-                </div>
+          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Add funds</div>
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <div style={{ flex: 1 }}>
+                <TextField
+                  placeholder="0.00"
+                  inputMode="decimal"
+                  value={fundAmount}
+                  onChange={setFundAmount}
+                />
               </div>
-            </Card>
-          )}
+              <div style={{ width: 120 }}>
+                <PrimaryGradientButton
+                  title={busy === "fund" ? "Adding…" : "Add"}
+                  isDisabled={!!busy || !(Number.parseFloat(fundAmount) > 0)}
+                  onClick={() =>
+                    run("fund", async () => {
+                      await fundSplitLinkWeb(deps, params, fundAmount)
+                      setFundAmount("")
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </Card>
 
-          {isMember && status.potTotal > 0n && (
+          {status.potTotal > 0n && (
             <Card radius={16} padding={16} style={{ marginTop: 12 }}>
               <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Payout</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -363,8 +364,8 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                 </span>
               </div>
               <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
-                Amounts must add up to the full pot. If the pot changes before enough members
-                sign, signatures reset against the new total.
+                Amounts must add up to the full pot. If the pot changes before enough members sign,
+                signatures reset against the new total.
               </div>
               {proposalHash && (
                 <div style={{ marginTop: 12 }}>
@@ -380,17 +381,15 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                     busy === "sign"
                       ? "Signing…"
                       : iSigned
-                        ? signatures.length >= status.threshold
-                          ? "Execute payout"
-                          : "Signed — waiting for others"
-                        : executesPayout
-                          ? `Sign & pay out ${fmt(status.potTotal)}`
-                          : "Sign these amounts"
+                      ? signatures.length >= status.threshold
+                        ? "Execute payout"
+                        : "Signed — waiting for others"
+                      : executesPayout
+                      ? `Sign & pay out ${fmt(status.potTotal)}`
+                      : "Sign these amounts"
                   }
                   isDisabled={
-                    !!busy ||
-                    !sumsMatch ||
-                    (iSigned && signatures.length < status.threshold)
+                    !!busy || !sumsMatch || (iSigned && signatures.length < status.threshold)
                   }
                   onClick={() =>
                     run("sign", () =>
@@ -401,20 +400,14 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                         iSigned && signatures.length >= status.threshold
                           ? "execute"
                           : executesPayout
-                            ? "sign-and-execute"
-                            : "sign",
+                          ? "sign-and-execute"
+                          : "sign",
                       ),
                     )
                   }
                 />
               </div>
             </Card>
-          )}
-
-          {!isMember && (
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 16 }}>
-              You're not a member of this split link, so you can watch the pot but not take part.
-            </div>
           )}
         </>
       )}
@@ -441,15 +434,7 @@ function Shell({
   )
 }
 
-function Row({
-  label,
-  value,
-  accent,
-}: {
-  label: string
-  value: string
-  accent?: "green"
-}) {
+function Row({ label, value, accent }: { label: string; value: string; accent?: "green" }) {
   return (
     <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "4px 0" }}>
       <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{label}</span>

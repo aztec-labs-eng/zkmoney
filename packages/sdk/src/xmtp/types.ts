@@ -109,6 +109,10 @@ export const PAYMENT_REQUEST_ID_MAX_LEN = 128
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
 
+/** Max accepted length of a request `link` — a paylink URL whose fragment alone can reach 1024
+ * chars (the inline-codec cap for a 10-member split roster), plus origin and path. */
+export const PAYMENT_REQUEST_LINK_MAX_LEN = 1600
+
 /**
  * Payment-request content carried by the custom XMTP content type
  * `obsidion.xyz/payment-request:1.0`.
@@ -118,9 +122,12 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
  * single content type covers the whole lifecycle via a `kind`-discriminated
  * union, all keyed on the `requestId` join key threaded creator → payer → back:
  *
- *   - `request`           — the requester announces a bill to a contact.
+ *   - `request`           — the requester announces a bill (or, with `invite`, a shared-pot
+ *                           invitation) to a contact.
  *   - `request-fulfilled` — the payer signals the fulfilling L2 tx back.
  *   - `request-declined`  — the payer signals a decline back.
+ *   - `request-accepted`  — the recipient accepts a no-payment request (a pot invite: joining
+ *                           needs no tx, so there is nothing to fulfill).
  *
  * `requestId` is the join key that matches a fulfillment/decline to its
  * originating request across devices. Payloads carry no `Fr`/`Point` — only
@@ -149,6 +156,12 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     networkId: z.string().min(1),
     /** Optional short note from the requester, capped to keep payloads small. */
     note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
+    /** Optional paylink URL this request points at (e.g. a shared-pot link). Older receivers
+     * strip unknown keys, so the field degrades to a plain request. */
+    link: z.string().max(PAYMENT_REQUEST_LINK_MAX_LEN).optional(),
+    /** Marks the request as an invitation rather than a bill. `"split-pot"`: join a shared pot
+     * before it deploys — the recipient answers with `request-accepted` or `request-declined`. */
+    invite: z.literal("split-pot").optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
   }),
@@ -164,6 +177,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("request-declined"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    networkId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("request-accepted"),
     requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
     networkId: z.string().min(1),
   }),

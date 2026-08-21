@@ -39,6 +39,28 @@ export async function declineRequestById(id: string): Promise<boolean> {
   return declined
 }
 
+/** Join a pot invite: flip the local row and signal the creator; their invite row flips too. */
+export async function acceptRequestById(id: string): Promise<boolean> {
+  const store = RequestStorage.get()
+  const target = await store.findById(id)
+  const { applied } = await store.applyStatus(id, "accepted")
+  if (!applied) return false
+  const broadcaster = getRequestBroadcaster()
+  if (!broadcaster || !target?.contactTag) return true
+  try {
+    const xmtpAddress = await resolveXmtpAddress(target.contactTag)
+    if (!xmtpAddress) return true
+    await broadcaster.signalAccepted({
+      recipientXmtpAddress: xmtpAddress,
+      requestId: id,
+      networkId: target.networkId ?? getActiveNetworkId()!,
+    })
+  } catch (err) {
+    console.warn("[requestActions] accept signal failed", err)
+  }
+  return true
+}
+
 export async function cancelRequestById(id: string): Promise<boolean> {
   const { applied } = await RequestStorage.get().applyStatus(id, "cancelled")
   return applied

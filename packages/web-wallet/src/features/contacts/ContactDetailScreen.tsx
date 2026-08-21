@@ -61,7 +61,12 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
+import {
+  acceptRequestById,
+  declineRequestById,
+  remindRequestById,
+  resolveXmtpAddress,
+} from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
 
@@ -260,8 +265,21 @@ export function ContactDetailScreen() {
   }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step.
+  // through the detail modal's confirm step. Pot messages differ: a shared-pot link opens the
+  // pot, an incoming invite joins tx-free, and outgoing invites carry no actions — member
+  // accept/decline signals flip them.
   const requestActions = (m: ChatMessage) => {
+    if (m.link) {
+      const fragment = m.link.split("#")[1] ?? ""
+      return [{ label: "Open pot", onClick: () => navigate(`/link#${fragment}`) }]
+    }
+    if (m.invite) {
+      if (m.role !== "request-in") return undefined
+      return [
+        { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
+        { label: "Join", onClick: () => void acceptRequestById(m.id).catch(console.warn) },
+      ]
+    }
     if (m.role === "request-in")
       return [
         { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },

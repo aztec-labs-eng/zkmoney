@@ -142,6 +142,15 @@ describe("RequestReceiver", () => {
     expect(store.applies[0].status).toBe("declined")
   })
 
+  it("applies an accepted signal (pot-invite join)", async () => {
+    const store = new FakeStore()
+    const result = await new RequestReceiver(store).process({
+      content: { kind: "request-accepted", requestId: "req-1", networkId: "aztec-sandbox" },
+    })
+    expect(result).toEqual({ status: "accepted", kind: "request-accepted" })
+    expect(store.applies[0].status).toBe("accepted")
+  })
+
   it("defers on a store-write throw", async () => {
     const store = new FakeStore()
     store.throwOnAdd = true
