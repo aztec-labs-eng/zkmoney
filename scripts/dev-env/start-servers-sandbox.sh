@@ -296,15 +296,19 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   # no-op once built.
   node "$REPO_ROOT/scripts/build-oxide-tee.mjs"
 
-  # The enclave initializes Barretenberg's WASM CRS before it serves, which on a cold CI runner
-  # takes well over the 30s this used to allow — and the old loop registered anyway when the wait
-  # ran out, turning "not up yet" into an opaque 502/ECONNREFUSED from the registration RPC.
+  # Both enclave ports must be up before registration: tee-proxy binds the HTTP port and answers
+  # /health immediately WITHOUT probing the enclave behind it, while the enclave binds its TCP
+  # port only after Barretenberg CRS init and worker spin-up — minutes on a cold CI runner. A
+  # /health-only wait hands registration a live proxy with no backend: 502/ECONNREFUSED.
   wait_enclave() {
-    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-180}"); do
-      curl -sf http://localhost:$ENCLAVE_HTTP_PORT/health >/dev/null 2>&1 && return 0
+    for _ in $(seq 1 "${ENCLAVE_BOOT_SECS:-300}"); do
+      if curl -sf "http://localhost:$ENCLAVE_HTTP_PORT/health" >/dev/null 2>&1 &&
+        (exec 3<>"/dev/tcp/127.0.0.1/$ENCLAVE_TCP_PORT") 2>/dev/null; then
+        return 0
+      fi
       sleep 1
     done
-    echo "Enclave did not answer /health on $ENCLAVE_HTTP_PORT within ${ENCLAVE_BOOT_SECS:-180}s."
+    echo "Enclave not ready ($ENCLAVE_HTTP_PORT/health + tcp $ENCLAVE_TCP_PORT) within ${ENCLAVE_BOOT_SECS:-300}s."
     return 1
   }
 
