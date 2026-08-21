@@ -47,7 +47,6 @@ import {
   NODE_URL,
   OXIDE_ENV_OVERRIDE,
   toDeviceUrl,
-  USE_HARDCODED_ARTIFACT,
 } from "../config"
 import { TARGET_CHAIN } from "../wallet/config"
 import { MobileAlphaAuthService } from "../platform/passkey/MobileAlphaAuthService"
@@ -227,11 +226,8 @@ export function MigrationMount({ children }: { children: React.ReactNode }) {
         // The frozen band's own registry — the app's base URLs now point at the
         // canonical (v5) band. Pin the frozen slot's object directly: the hosted
         // registry (CloudFront) only serves /addresses/<version>.json, and the local
-        // Express registry serves the same route. The artifact flag mirrors the boot
-        // contractServiceOptions: without useHardcodedArtifact the v4 service tries
-        // a remote artifact download that sandbox doesn't serve ("Cannot fetch artifact ...").
+        // Express registry serves the same route.
         contractOptions: {
-          useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
           addressRegistryURL: frozen.services?.addressRegistry
             ? toDeviceUrl(
                 `${frozen.services.addressRegistry}/addresses/${

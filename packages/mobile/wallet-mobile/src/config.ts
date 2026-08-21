@@ -109,8 +109,6 @@ export const NETWORK: Network = resolveNetwork(process.env.EXPO_PUBLIC_NETWORK)
 // surface or persist a mainnet network. The mainnet-pointer build sets it true.
 export const ENABLE_MAINNET = process.env.EXPO_PUBLIC_ENABLE_MAINNET === "true"
 
-export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
-
 // On physical device, replace localhost with the dev machine's LAN IP. Exported so callers that
 // consume a URL not sourced from env — e.g. the resolver gateway URL viem reads from the Registry's
 // on-chain CCIP `OffchainLookup` — can apply the same rewrite before the phone dials localhost (itself).

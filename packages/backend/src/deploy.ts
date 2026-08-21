@@ -310,9 +310,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   console.log(`\n🚀 Deploying to ${network} (slot ${version}, node ${env.nodeUrl})`)
 
-  // Always the locally compiled artifacts (what USE_HARDCODED_ARTIFACT used to select). Every
-  // binding below is by contract name, so the step graph and the slice's class ids cannot come to
-  // disagree about which artifact belongs to which contract.
+  // Always the locally compiled artifacts. Every binding below is by contract name, so the step
+  // graph and the slice's class ids cannot come to disagree about which artifact belongs to which
+  // contract.
   const catalogContracts = [
     DEFAULT_CONTRACTS.sponsorFPC,
     DEFAULT_CONTRACTS.obsidionFPC,

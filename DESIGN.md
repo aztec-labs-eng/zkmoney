@@ -3288,12 +3288,9 @@ anvil the script started: on linux it merely fails to bind, but on macOS a `127.
 over the script's `0.0.0.0` one and every subsequent L1 call silently lands on a chain with no
 P256VERIFY at `0x100` — the stack comes up clean and onboarding then reverts `AA23`.
 `ANVIL_PORT=8546` parks the throwaway anvil elsewhere so the precompile probe stays true for the
-whole run. **A sandbox deploy resolves artifacts locally.** Every `run:deploy` the launcher fires
-exports `USE_HARDCODED_ARTIFACT`; without it `ContractService` has only the PXE cache left, which is
-cold at deploy time (`run:deploy` wipes `pxe-*` first), so artifact resolution fails outright. Its "already
-deployed" gate keys on `sponsorFPC`, which the deploy persists — a paylink address never reaches the
-registry file, so gating on one re-ran the full deploy on every warm launch and starved the health
-waits that follow. **Generated deploy bindings are pin-stamped.** `deploySandboxOxide.ts` deploys
+whole run. **A sandbox deploy's "already deployed" gate keys on `sponsorFPC`**, which the deploy
+persists — a paylink address never reaches the registry file, so gating on one re-ran the full
+deploy on every warm launch and starved the health waits that follow. **Generated deploy bindings are pin-stamped.** `deploySandboxOxide.ts` deploys
 `OxideToken`/`SIPABroadcaster` through the generated `@oxide/noir-contracts.js` bindings, whose
 `dest/` is materialized by `sandbox-up.sh` (compile + codegen + tsc) and gitignored — so a `dest/`
 left over from an older vendor pin silently deploys the OLD contract classes even after a full

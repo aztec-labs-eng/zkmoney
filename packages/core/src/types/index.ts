@@ -38,7 +38,6 @@ export { FPCPaymentType } from "../constants/index.js"
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 export interface ContractServiceOptions {
-  useHardcodedArtifact: boolean
   fetchFunction?: FetchFunction
   /**
    * Where contract addresses come from.

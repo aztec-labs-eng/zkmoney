@@ -51,8 +51,6 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, Network.SANDBOX, {
-    // Bundled artifacts — the sandbox PXE is cold, and it is the only other source.
-    useHardcodedArtifact: true,
     source: "profile",
     config: boot.snapshot,
   })

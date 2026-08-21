@@ -116,7 +116,7 @@ function mount() {
   }
   const utils = render(
     <Boundary onError={(e) => errors.push(e)}>
-      <ContractServiceProvider storage={{} as any} options={{ useHardcodedArtifact: true } as any}>
+      <ContractServiceProvider storage={{} as any} options={{} as any}>
         <Probe />
       </ContractServiceProvider>
     </Boundary>,

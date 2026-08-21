@@ -46,7 +46,6 @@ concurrency:
 
 env:
   AZTEC_VERSION: 5.2.0
-  USE_LOCAL_ARTIFACT: "true"
 
 jobs:
   build-contracts:

@@ -58,7 +58,6 @@ export async function placeholder(): Promise<Placeholder> {
   ContractService.resetInstance()
 
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
-    useHardcodedArtifact: true,
     source: "profile",
     config: boot.snapshot,
   })

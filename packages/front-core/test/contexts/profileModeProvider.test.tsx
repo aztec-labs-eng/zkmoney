@@ -260,7 +260,6 @@ const profileOptions = (
   contracts: Partial<Record<string, string>>,
   overrides: Record<string, unknown> = {},
 ) => ({
-  useHardcodedArtifact: true,
   source: "profile",
   config: {
     network: env.network,
@@ -365,7 +364,7 @@ describe("non-profile construction", () => {
     env.registryMap.set(DEFAULT_CONTRACTS.paylinkDirect, ADDR.paylinkDirect)
     env.registryMap.set(DEFAULT_CONTRACTS.oidcKeyRegistry, ADDR.oidcKeyRegistry)
 
-    const { probe } = boot({ useHardcodedArtifact: true })
+    const { probe } = boot({})
 
     await settle()
     expect(probe.current.resetConfirmation.isOpen).toBe(false)
@@ -377,7 +376,7 @@ describe("non-profile construction", () => {
     env.client = oxideClient
     oxideClient.tuple = makeTuple({ l2Token: ADDR.rolledToken })
 
-    const { probe } = boot({ useHardcodedArtifact: true })
+    const { probe } = boot({})
 
     await waitFor(() => expect(oxideClient.initializeCalls).toBeGreaterThan(0))
     await settle()
