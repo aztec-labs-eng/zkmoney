@@ -15,7 +15,7 @@
       "nodeUrl": "https://v4.testnet.rpc.aztec-labs.com",
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
-      "zkmoneyApiUrl": "https://api.staging.zk.money",
+      "zkmoneyApiUrl": "https://api.staging.zk.money/metrics",
       "paylinkDomain": "https://paylink.test.zk.money",
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
@@ -66,7 +66,7 @@
       "nodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
-      "zkmoneyApiUrl": "https://api.staging.zk.money",
+      "zkmoneyApiUrl": "https://api.staging.zk.money/metrics",
       "paylinkDomain": "https://paylink.test.zk.money",
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",

@@ -525,7 +525,7 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    Postgres is reachable), then POST a test event through the edge and confirm
    the stored `user_agent` is the client's, not "Amazon CloudFront".
 6. **Point the wallet at it** — set the GitHub repo variable
-   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money`; the next
+   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money/metrics`; the next
    web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
    client is a silent no-op by design.
 
