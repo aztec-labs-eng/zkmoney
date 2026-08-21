@@ -351,7 +351,7 @@ describe("activity scenario", () => {
     expect(transactions.map((tx) => tx.status)).toContain("failed")
     expect(WithdrawalStorage.get().list().length).toBeGreaterThan(0)
     expect(SIPADepositStore.get().list().length).toBeGreaterThan(0)
-    expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(4)
+    expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
     const requests = await RequestStorage.get(adapter).list()
     // `link` is absent: the web request writers only ever mint `contact` rows.
@@ -360,8 +360,8 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact"]))
-    // A settled request, which the pending filter drops from the list.
-    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(1)
+    // Settled requests (fulfilled + declined), which the pending filter drops from the list.
+    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(2)
     // The announce carries the token trio and the network with every row, so no row lacks them.
     const { getConfig } = await import("../src/config/env")
     for (const request of requests) {

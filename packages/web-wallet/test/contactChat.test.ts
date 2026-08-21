@@ -228,16 +228,19 @@ describe("bubbleViewOf", () => {
   it("labels each role like mobile's bubbles", () => {
     expect(bubbleViewOf("received-confirmed").label).toBe("Received")
     expect(bubbleViewOf("sent-confirmed").label).toBe("Sent")
-    expect(bubbleViewOf("request-out").label).toBe("Requested")
-    expect(bubbleViewOf("request-in").label).toBe("Is requesting")
-    expect(bubbleViewOf("request-declined").label).toBe("Rejected")
+    expect(bubbleViewOf("request-out").label).toBe("Owes you")
+    expect(bubbleViewOf("request-in").label).toBe("You owe")
+    expect(bubbleViewOf("request-declined").label).toBe("Declined")
+    expect(bubbleViewOf("sent-pending").label).toBe("Pending")
   })
 
-  it("marks outgoing bubbles gradient and declined requests struck through", () => {
-    expect(bubbleViewOf("sent-confirmed").gradient).toBe(true)
-    expect(bubbleViewOf("request-out").gradient).toBe(true)
-    expect(bubbleViewOf("received-confirmed").gradient).toBe(false)
-    expect(bubbleViewOf("request-declined").struck).toBe(true)
-    expect(bubbleViewOf("sent-confirmed").struck).toBe(false)
+  it("sides outgoing right, tints declined red + struck, checks only settled transfers", () => {
+    expect(bubbleViewOf("sent-confirmed").side).toBe("right")
+    expect(bubbleViewOf("request-out").side).toBe("right")
+    expect(bubbleViewOf("received-confirmed").side).toBe("left")
+    expect(bubbleViewOf("request-declined")).toMatchObject({ error: true, struck: true })
+    expect(bubbleViewOf("sent-failed")).toMatchObject({ error: true, struck: true })
+    expect(bubbleViewOf("sent-confirmed")).toMatchObject({ struck: false, confirmed: true })
+    expect(bubbleViewOf("sent-pending").confirmed).toBe(false)
   })
 })
