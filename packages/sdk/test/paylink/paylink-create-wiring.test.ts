@@ -163,6 +163,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
 
     // Deposit values are private calldata. The paylink instance itself is initializerless, so
     // these values do not influence its deterministic initialization hash/address.
+    // Both flavors take the funding account last — refund rights bind to it.
     expect(depositSpy).toHaveBeenCalledWith(
       emailInitParams.amount,
       emailInitParams.registry_address,
@@ -171,6 +172,7 @@ describe("PaylinkService.createPaylinkContract — dispatch wiring", () => {
       emailInitParams.from_claimable,
       emailInitParams.until_claimable,
       emailInitParams.token,
+      SENDER_ADDR,
     )
 
     // txHash is read off the `sentTx` result, not txPromise.
