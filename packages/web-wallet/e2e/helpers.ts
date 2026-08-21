@@ -60,11 +60,9 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   // status is a real Registry read.
   await page.getByRole("button", { name: /Unlock access/ }).click()
   await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real passkey ceremony (waits on PXE boot when it is still coming up).
+  // Real passkey ceremony (waits on PXE boot when it is still coming up), then the
+  // claim chains automatically — custody saves the identity and shows "All set!".
   await page.getByRole("button", { name: "Create account" }).click()
-  await expect(page.getByText("You're almost in")).toBeVisible({ timeout: 600_000 })
-  // Gasless L1 claim through account-service; custody saves the identity and shows "All set!".
-  await page.getByRole("button", { name: "Claim @tag" }).click()
   await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
   // Onboarding carousel: two Next slides, then "Let's go!" lands home with the setup deferred.
   await page.getByRole("button", { name: /^Next/ }).click()

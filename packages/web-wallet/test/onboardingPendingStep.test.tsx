@@ -165,13 +165,21 @@ vi.mock("../src/features/onboarding/steps/CreateAccountModal", () => ({
     onCreate,
     onCancel,
     error,
+    busy,
+    busyPhase,
   }: {
     onCreate: () => void
     onCancel: () => void
     error?: string
+    busy?: boolean
+    busyPhase?: "passkey" | "claim"
   }) => (
     <div>
-      create-modal
+      {busy
+        ? busyPhase === "claim"
+          ? "create-modal-claiming"
+          : "create-modal-busy"
+        : "create-modal"}
       {error && <span>{error}</span>}
       <button onClick={onCreate}>passkey-create</button>
       <button onClick={onCancel}>cancel-op</button>
@@ -302,7 +310,6 @@ async function walkToPendingWithKeys(
   await render("/claim/taga")
   await click("landing-signin")
   await click("passkey-create")
-  await click("claim-tag")
   expect(container.textContent).toContain("Claiming @taga")
 }
 
@@ -802,7 +809,7 @@ describe("check status — ordering fix and custody heuristic", () => {
   })
 })
 
-describe("signup modals — split create/claim flow (ULT-667)", () => {
+describe("signup modals — chained create-then-claim (ULT-667)", () => {
   it("custody completes the signup: identity first, then All set! and the carousel", async () => {
     h.claimTag.mockResolvedValue({
       kind: "custody",
@@ -814,8 +821,6 @@ describe("signup modals — split create/claim flow (ULT-667)", () => {
     await click("landing-signin")
     expect(container.textContent).toContain("create-modal")
     await click("passkey-create")
-    expect(container.textContent).toContain("claim-modal")
-    await click("claim-tag")
 
     // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
     expect(loadWalletIdentity()).toMatchObject({ handle: "taga", address: L2_ADDRESS })
@@ -848,8 +853,24 @@ describe("signup modals — split create/claim flow (ULT-667)", () => {
     expect(container.textContent).toContain("create-modal")
     expect(h.showReportableError).not.toHaveBeenCalled()
 
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await click("passkey-create")
+    expect(container.textContent).toContain("all-set")
+  })
+
+  it("a failed claim after passkey lands on the claim retry modal", async () => {
+    h.claimTag.mockRejectedValueOnce(new Error("down"))
+    await render("/claim/taga")
+    await click("landing-signin")
     await click("passkey-create")
     expect(container.textContent).toContain("claim-modal")
+    expect(container.textContent).toContain("Couldn't claim your tag")
+    expect(h.createAccount).toHaveBeenCalledTimes(1)
   })
 
   it("cancelling the claim spinner stops the wait; a landed op still completes truthfully", async () => {
@@ -858,11 +879,10 @@ describe("signup modals — split create/claim flow (ULT-667)", () => {
     await render("/claim/taga")
     await click("landing-signin")
     await click("passkey-create")
-    await click("claim-tag")
-    expect(container.textContent).toContain("claim-modal-busy")
+    expect(container.textContent).toContain("create-modal-claiming")
 
     await click("cancel-op")
-    expect(container.textContent).not.toContain("claim-modal-busy")
+    expect(container.textContent).not.toContain("create-modal-claiming")
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
     await act(async () =>

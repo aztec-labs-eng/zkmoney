@@ -280,11 +280,6 @@
   top: 32px;
   left: 64px;
 }
-.ww-onboard__feature {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
 
 .ww-onboard__pane {
   position: relative;
@@ -490,34 +485,53 @@
   font-size: 13px;
 }
 
-/* Educational banner floating above a loading modal. */
+/* Educational header bleeding to the modal edges above a spinner. */
 .ww-invite-banner {
-  position: fixed;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 51;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: min(420px, calc(100vw - 32px));
-  padding: 12px 16px;
+  align-items: center;
+  gap: 8px;
+  min-height: 74px;
+  margin: calc(-1 * var(--modal-pad-y, 24px)) calc(-1 * var(--modal-pad-x, 24px)) 24px;
+  padding: 10px 66px;
   box-sizing: border-box;
-  border-radius: var(--radius-16);
-  background: rgba(24, 48, 36, 0.92);
-  box-shadow: inset 0 0 0 1px rgba(86, 231, 157, 0.25), 0 12px 40px rgba(0, 0, 0, 0.45);
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.45;
-  animation: ww-fade-in 0.18s ease;
+  background: #29312d;
+  color: var(--accent-green);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.ww-invite-banner svg {
+  flex: none;
+}
+@media (max-width: 560px) {
+  .ww-invite-banner {
+    padding: 10px 24px;
+  }
 }
 
 .ww-invite-spinner {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 16px 8px 8px;
+  gap: 24px;
+  padding: 16px 8px 0;
+}
+.ww-invite-spinner__label {
+  max-width: 180px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+}
+.zkm-btn-reset.ww-invite-pill {
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .ww-modal__close {
@@ -538,15 +552,19 @@
   width: min(320px, calc(100vw - 32px));
 }
 .ww-modal--create {
+  --modal-pad-y: 40px;
+  --modal-pad-x: 64px;
   width: min(500px, calc(100vw - 32px));
-  padding: 40px 64px;
+  padding: var(--modal-pad-y) var(--modal-pad-x);
+  overflow: hidden;
   border: 1px solid #303030;
   border-radius: 24px;
   box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
 }
 @media (max-width: 560px) {
   .ww-modal--create {
-    padding: 32px 24px;
+    --modal-pad-y: 32px;
+    --modal-pad-x: 24px;
   }
 }
 .ww-invite-modal-badge {
@@ -591,6 +609,51 @@
 .ww-invite-facts li svg {
   flex: none;
 }
+.ww-invite-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 24px 0;
+}
+.ww-invite-field__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.ww-invite-field__input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ww-invite-field__input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+.ww-invite-field__input input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-invite-modal-foot {
+  margin: 16px 0 0;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
 .ww-invite-modal-head {
   display: flex;
   flex-direction: column;
@@ -625,53 +688,55 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(480px, 100%);
+  width: min(467px, 100%);
   text-align: center;
 }
 .ww-carousel__art {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 168px;
-  height: 168px;
-  margin-bottom: 32px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 30% 25%,
-    rgba(160, 0, 255, 0.55),
-    rgba(45, 156, 219, 0.35) 70%
-  );
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 80px rgba(160, 0, 255, 0.25);
+  width: 268px;
+  height: 262px;
+  margin-bottom: 12px;
+  object-fit: contain;
 }
 .ww-carousel__title {
-  margin: 0 0 10px;
-  color: var(--text-primary);
+  margin: 0 0 12px;
   font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.3px;
+  background: var(--gradient-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .ww-carousel__body {
   margin: 0 0 24px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.55;
-  max-width: 380px;
+  padding: 4px 12px;
+  color: #c2bfbf;
+  font-size: 18px;
+  line-height: normal;
 }
 .ww-carousel__dots {
   display: flex;
-  gap: 8px;
+  gap: 16px;
+  width: 168px;
   margin-bottom: 24px;
 }
 .ww-carousel__dot {
-  width: 8px;
+  position: relative;
+  flex: 1;
   height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-  transition: all 0.2s ease;
+  overflow: hidden;
+  background: rgba(253, 253, 253, 0.25);
 }
-.ww-carousel__dot--active {
-  width: 22px;
-  background: #fff;
+.ww-carousel__dot--active::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 23px;
+  border-radius: 999px;
+  background: #fdfdfd;
 }
 
 @media (max-width: 640px) {

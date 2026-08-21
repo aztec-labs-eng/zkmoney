@@ -6,13 +6,15 @@ export const passkeysSupported = () =>
   typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined"
 
 /**
- * Create Account modal (ULT-667): passkey explainer + "Create account", with
- * the "Creating account with passkey..." spinner (and its backup banner) as
- * the busy variant. Errors render inline so the ceremony can be retried.
+ * Create Account modal (ULT-667): passkey explainer + "Create account". The busy
+ * variant covers the whole signup burst — passkey ceremony, then the chained
+ * claim — swapping only the spinner label. Errors render inline so the
+ * ceremony can be retried; a failed claim leaves this modal for ClaimTagModal.
  */
 export function CreateAccountModal({
   handle,
   busy,
+  busyPhase = "passkey",
   error,
   onCreate,
   onCancel,
@@ -20,19 +22,30 @@ export function CreateAccountModal({
 }: {
   handle: string
   busy: boolean
+  /** Passkey ceremony vs. the auto-started tag claim. */
+  busyPhase?: "passkey" | "claim"
   error?: string
   onCreate: () => void
-  /** Stops watching the in-flight ceremony and returns to the idle modal. */
+  /** Stops watching the in-flight ceremony/claim and returns to the idle modal. */
   onCancel: () => void
   onClose: () => void
 }) {
   if (busy) {
+    const claiming = busyPhase === "claim"
     return (
       <OnboardingModal
-        narrow
-        banner="Your account is automatically backed up, so you don't need to write anything down or remember extra details."
+        className="ww-modal--create"
+        banner={
+          claiming
+            ? `People pay to '${handle}.zk.money', instead of a complex 0x hex address.`
+            : "Your account is automatically backed up, so you don't need to write anything down or remember extra details."
+        }
       >
-        <OnboardingSpinnerBody label="Creating account with passkey..." onCancel={onCancel} />
+        <OnboardingSpinnerBody
+          label={claiming ? "Claiming your tag..." : "Creating account with passkey..."}
+          cancelLabel="Cancel sign-up"
+          onCancel={onCancel}
+        />
       </OnboardingModal>
     )
   }

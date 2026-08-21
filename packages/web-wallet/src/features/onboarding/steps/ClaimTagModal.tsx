@@ -2,9 +2,8 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { OnboardingModal, OnboardingSpinnerBody } from "../OnboardingModal"
 
 /**
- * Claim Tag modal (ULT-667): the derived tag with "Claim @tag", plus the
- * "Claiming your tag..." spinner (and its pay-to-tag banner) as the busy
- * variant. Errors render inline so the claim can be retried.
+ * Claim retry modal: shown when the auto-started claim fails so it can be
+ * retried without minting a second passkey. Busy variant is the claiming spinner.
  */
 export function ClaimTagModal({
   handle,
@@ -25,7 +24,7 @@ export function ClaimTagModal({
   if (busy) {
     return (
       <OnboardingModal
-        narrow
+        className="ww-modal--create"
         banner={`People pay to '${handle}.zk.money', instead of a complex 0x hex address.`}
       >
         <OnboardingSpinnerBody label="Claiming your tag..." onCancel={onCancel} />

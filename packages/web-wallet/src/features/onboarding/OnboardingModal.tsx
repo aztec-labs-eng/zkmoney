@@ -1,10 +1,9 @@
 import type { ReactNode } from "react"
-import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 
 /**
  * Signup step modal over the invitation page. The optional banner (the
- * educational line shown while a spinner runs) floats above the modal, part of
- * the loading state rather than a separate screen.
+ * educational line shown while a spinner runs) is the modal's full-bleed header.
  */
 export function OnboardingModal({
   onClose,
@@ -23,17 +22,17 @@ export function OnboardingModal({
 }) {
   return (
     <div className="ww-modal-overlay">
-      {banner && (
-        <div className="ww-invite-banner" role="status">
-          <Icon name="lock-shield" size={16} color="var(--accent-green)" />
-          <span>{banner}</span>
-        </div>
-      )}
       <div
         role="dialog"
         aria-modal="true"
         className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
       >
+        {banner && (
+          <div className="ww-invite-banner" role="status">
+            <Icon name="shield-check" size={24} color="var(--accent-green)" />
+            <span>{banner}</span>
+          </div>
+        )}
         {onClose && (
           <div className="ww-modal__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
@@ -57,13 +56,11 @@ export function OnboardingSpinnerBody({
 }) {
   return (
     <div className="ww-invite-spinner">
-      <Spinner size={28} color="#4da3ff" />
-      <span className="zkm-type-body" style={{ color: "var(--text-primary)", textAlign: "center" }}>
-        {label}
-      </span>
+      <GradientSpinner />
+      <span className="ww-invite-spinner__label">{label}</span>
       <button
         type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-cancel"
+        className="zkm-btn-reset zkm-pressable ww-invite-pill"
         onClick={onCancel}
       >
         {cancelLabel}

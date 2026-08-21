@@ -12,6 +12,7 @@ import {
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
+import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
@@ -81,12 +82,13 @@ const passkeyErrorMessage = (err: unknown): string => {
 
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
- * the signup steps as modals over it — create account (passkey), claim tag,
- * "All set!", then the onboarding carousel into Home. Step order follows the
- * key-derivation chain: the X session gates the NameClaim, but the passkey
- * must exist BEFORE the claim — the claimed OxideAccount is CREATE2-derived
- * from the bootstrap key, which derives from the passkey's PRF. An
- * already-claimed handle surfaces on the invitation page with a log-in lead.
+ * the signup steps as modals over it — create account (passkey, then the
+ * chained claim on the same spinner), "All set!", then the onboarding carousel
+ * into Home. The passkey must exist BEFORE the claim — the claimed OxideAccount
+ * is CREATE2-derived from the bootstrap key, which derives from the passkey's
+ * PRF — but the claim itself needs no extra click. An already-claimed handle
+ * surfaces on the invitation page with a log-in lead. A failed claim drops to
+ * the claim-retry modal without minting a second passkey.
  *
  * The claim returns as soon as the bundler holds the op, and the wizard's
  * chain work ends there: the L2 subscription rides the account's first
@@ -116,11 +118,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // deferred to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   const [openRecord] = useState(() => getPendingStore().current())
-  const [step, setStep] = useState<Step>(() => (openRecord ? "pending" : "invite"))
-  const [handle, setHandle] = useState(routeHandle ?? openRecord?.tag ?? "")
+  const [mock] = useState(mockOnboarding)
+  const [step, setStep] = useState<Step>(() => mock?.step ?? (openRecord ? "pending" : "invite"))
+  const [handle, setHandle] = useState(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "")
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
-  const [modalBusy, setModalBusy] = useState(false)
+  const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
+  const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
   const [modalError, setModalError] = useState<string>()
   const [pendingReason, setPendingReason] = useState<"ambiguous" | "needs_signin">()
   // No-keys retry is two explicit clicks (sign in, then the passkey assertion in its own
@@ -180,7 +184,21 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   }
 
   /** "Unlock access": X sign-in, then the claim-status read gates create vs. already-claimed. */
+  // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
+  const mockAdvance = (to: Step) => {
+    setModalBusy(true)
+    setTimeout(() => {
+      setModalBusy(false)
+      setStep(to)
+    }, 200000)
+  }
+
   const unlockAccess = async (chosenHandle: string) => {
+    if (mock) {
+      setHandle(chosenHandle)
+      setStep("create")
+      return
+    }
     setInviteNotice(undefined)
     setInviteBusy(true)
     try {
@@ -192,7 +210,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       const status = await getClaimStatus(session.handle)
       fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
       if (status === "claimed") setInviteNotice({ kind: "taken", handle: session.handle })
-      else setStep(keysRef.current ? "claim" : "create")
+      else if (keysRef.current) {
+        // Cancelled-but-completed ceremony: keys are already in memory — claim without a second click.
+        setCreateBusyPhase("claim")
+        setModalBusy(true)
+        setStep("create")
+        void claimTagStep()
+      } else setStep("create")
     } catch (err) {
       if (err instanceof Error && err.message === "X sign-in was cancelled") return
       fireEvent("action_failed", { action: "signin", code: failureCode(err) })
@@ -208,17 +232,23 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   }
 
   /**
-   * "Create account": the passkey ceremony + key derivation, then the claim
-   * modal. A cancelled ceremony that completes anyway keeps its keys so the
-   * next click resumes at the claim without minting a second passkey.
+   * "Create account": passkey ceremony + key derivation, then the claim on the
+   * same spinner. A cancelled ceremony that completes anyway keeps its keys so
+   * the next click claims without minting a second passkey. A failed claim drops
+   * to ClaimTagModal so it can be retried independently.
    */
   const createAccountStep = async () => {
     setModalError(undefined)
+    if (mock) {
+      setCreateBusyPhase("claim")
+      return mockAdvance("allset")
+    }
     if (keysRef.current) {
-      setStep("claim")
-      return
+      setCreateBusyPhase("claim")
+      return claimTagStep()
     }
     const gen = ++opGen.current
+    setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
@@ -229,37 +259,25 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       addressRef.current = account.getAddress().toString()
       if (gen !== opGen.current) return
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
-      setStep("claim")
+      setCreateBusyPhase("claim")
+      applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       if (gen !== opGen.current) return
-      fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
-      setModalError(passkeyErrorMessage(err))
+      if (keysRef.current) {
+        fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
+        setModalError(
+          `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
+        )
+        setStep("claim")
+      } else {
+        fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
+        setModalError(passkeyErrorMessage(err))
+      }
     } finally {
-      if (gen === opGen.current) setModalBusy(false)
-    }
-  }
-
-  /** Continue signup with a passkey that already exists on this device. */
-  const reusePasskeyStep = async () => {
-    setModalError(undefined)
-    const gen = ++opGen.current
-    setModalBusy(true)
-    try {
-      if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-      const elapsed = lapTimer()
-      const keys = await reusePasskeyAccount(obsidionWallet)
-      setObsidionAccount(keys.account)
-      keysRef.current = keys
-      addressRef.current = keys.account.getAddress().toString()
-      if (gen !== opGen.current) return
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "reuse" })
-      setStep("claim")
-    } catch (err) {
-      if (gen !== opGen.current) return
-      fireEvent("action_failed", { action: "reuse_account", code: failureCode(err) })
-      setModalError(passkeyErrorMessage(err))
-    } finally {
-      if (gen === opGen.current) setModalBusy(false)
+      if (gen === opGen.current) {
+        setModalBusy(false)
+        setCreateBusyPhase("passkey")
+      }
     }
   }
 
@@ -321,12 +339,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   }
 
   /**
-   * "Claim @tag". A cancel mid-flight only stops the spinner: the op has no
+   * Claim retry. A cancel mid-flight only stops the spinner: the op has no
    * client-side abort, so a submission that lands anyway still routes to the
    * true outcome — the tag IS claimed, and hiding that would strand it.
    */
   const claimTagStep = async () => {
     setModalError(undefined)
+    if (mock) return mockAdvance("allset")
     const keys = keysRef.current
     if (!keys) {
       setStep("create")
@@ -342,6 +361,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       setModalError(
         `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
       )
+      setStep("claim")
     } finally {
       if (gen === opGen.current) setModalBusy(false)
     }
@@ -350,6 +370,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const cancelModalOp = () => {
     opGen.current++
     setModalBusy(false)
+    setCreateBusyPhase("passkey")
   }
 
   /** Reloaded-tab completion: the record carries the identity and no wizard step remains. */
@@ -662,9 +683,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         <CreateAccountModal
           handle={handle}
           busy={modalBusy}
+          busyPhase={createBusyPhase}
           error={modalError}
           onCreate={() => void createAccountStep()}
-          onReuse={() => void reusePasskeyStep()}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
