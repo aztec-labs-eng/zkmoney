@@ -88,6 +88,7 @@ export interface AccountServiceConfig {
   // ── a1 gasless stack (paymaster + bundler) — required only when enabled ──
   /** L1 JSON-RPC endpoint (userOpHash computation + the self-mode clients). */
   l1RpcUrl?: string
+  l1RpcSource?: "env" | "profile"
   /** Deployed OxideAccountFactory — a deploying op's initCode must target it. */
   factory?: Address
   /** Pimlico bundler + verifying paymaster; present iff OXIDE_ACCOUNT_PIMLICO_API_KEY is set. */
@@ -263,17 +264,6 @@ function assertQuotaDisableAllowed(chainId: bigint, isTestMode: boolean): void {
 function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   if (!isTestMode) return
   if (process.env.ALLOW_TEST_MODE === "true") return
-  // The dev-chain allowlist is only fail-closed when chainId is EXPLICIT: OXIDE_ACCOUNT_CHAIN_ID
-  // defaults to 31337 (the sole allowlisted dev chain), so an operator who sets IS_TEST_MODE=true
-  // but forgets chainId would silently satisfy the allowlist and run the App-Attest bypass on a
-  // funded service. Require it explicitly under test mode.
-  if (!process.env.OXIDE_ACCOUNT_CHAIN_ID) {
-    throw new Error(
-      "refusing IS_TEST_MODE=true with OXIDE_ACCOUNT_CHAIN_ID unset — it defaults to the dev chain " +
-        "(31337) and would silently satisfy the test-mode allowlist, bypassing App-Attest. Set " +
-        "OXIDE_ACCOUNT_CHAIN_ID explicitly (or ALLOW_TEST_MODE=true to override).",
-    )
-  }
   const nodeEnv = process.env.NODE_ENV
   const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
   if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {
@@ -287,13 +277,21 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   }
 }
 
-export function loadConfig(): AccountServiceConfig {
+export interface ProfileSuppliedConfig {
+  chainId: bigint
+  l1RpcUrl: string
+  registry: Address
+  factory: Address
+  ensDomain: string
+}
+
+export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
   const acceptedCredentials = parseAcceptedCredentials(
     process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS,
   )
   const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
-  const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
+  const chainId = profile.chainId
   assertTestModeAllowed(chainId, IS_TEST_MODE)
 
   const sponsorshipQuotaMax = requireNonNegativeInt(
@@ -345,11 +343,11 @@ export function loadConfig(): AccountServiceConfig {
   // Minting a session stores a digest of the handle's nameHash over this domain, so the binding
   // needs it at session creation, not just at /domain/sign. Fail closed at boot: without it,
   // /domain/sign would sign any name for any signed-in X account.
-  const ensDomain = process.env.OXIDE_ACCOUNT_ENS_DOMAIN?.trim() || undefined
+  const ensDomain = profile.ensDomain.trim() || undefined
   if (wantsXAuth && !ensDomain) {
     throw new Error(
-      'OXIDE_ACCOUNT_ENS_DOMAIN is required with "xauth" — a session binds its X sign-in to ' +
-        "namehash(<handle>.<ensDomain>) at mint, and /domain/sign refuses any other name",
+      'an ensDomain is required with "xauth" — the profile/manifest supplies it, and a session ' +
+        "binds its X sign-in to namehash(<handle>.<ensDomain>) at mint",
     )
   }
 
@@ -382,16 +380,18 @@ export function loadConfig(): AccountServiceConfig {
     | Hex
     | undefined
 
-  const l1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL
-  let factory: Address | undefined
+  // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
+  // endpoint is a credential, which is why it is an SSM SecureString. A profile is served publicly,
+  // so it structurally cannot carry one — its `l1RpcUrl` is a public node by necessity. Letting the
+  // document win would silently move a funded operator off its paid provider onto a shared node on
+  // the first boot. A trimmed-blank env value counts as unset and falls back to the profile — a
+  // deploy pipeline that writes every allowlisted key writes "" for the ones nobody set.
+  const envL1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL?.trim()
+  const l1RpcUrl = envL1RpcUrl || profile.l1RpcUrl
+  const factory: Address = profile.factory
   let paymaster: Address | undefined
 
   if (wantsA1) {
-    if (!l1RpcUrl)
-      throw new Error(
-        "OXIDE_ACCOUNT_L1_RPC_URL is required when 'paymaster' or 'bundler' is enabled",
-      )
-    factory = requireAddress("OXIDE_ACCOUNT_FACTORY", process.env.OXIDE_ACCOUNT_FACTORY)
     if (!pimlico) {
       // Self mode is a dev affordance — raw keys only, guarded like every other raw key.
       if (enabledServices.includes("paymaster")) {
@@ -426,7 +426,7 @@ export function loadConfig(): AccountServiceConfig {
     IS_TEST_MODE,
     freeze: process.env.FREEZE === "true",
     chainId,
-    registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
+    registry: profile.registry,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(
@@ -442,6 +442,7 @@ export function loadConfig(): AccountServiceConfig {
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
     sponsorshipQuotaWindowSeconds,
     l1RpcUrl,
+    l1RpcSource: envL1RpcUrl ? "env" : "profile",
     factory,
     pimlico,
     paymaster,

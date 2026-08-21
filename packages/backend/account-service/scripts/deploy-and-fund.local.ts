@@ -1,18 +1,17 @@
 /**
  * deploy-and-fund.local — single-operator bring-up + top-up + verify of the L1 ERC-4337 contracts.
  *
- * Production sponsorship is Pimlico-hosted, so the only piece a PRODUCTION deploy needs from here
- * is the OxideAccountFactory (the initCode target every onboarding op deploys through). The
- * OxidePaymaster deploy + deposit/stake/bundler-float funding serve the SELF-MODE dev stack
- * (anvil/sandbox — the local stand-in for Pimlico). Modes:
- *   --factory-only  deploy just the OxideAccountFactory (the production/mainnet path).
+ * Serves the SELF-MODE dev stack (anvil/sandbox — the local stand-in for Pimlico): the
+ * OxidePaymaster deploy + deposit/stake/bundler-float funding, and a dev factory when one is
+ * needed. A MAINNET factory never comes from here — that is `deployctl factory provision`
+ * (armed, provision-only, rerun-guarded), and --factory-only refuses chain id 1. Modes:
+ *   --factory-only  deploy just the OxideAccountFactory (dev/self-mode chains only).
  *   default         deploy OxideAccountFactory + OxidePaymaster, then fund deposit + stake + bundler float.
  *   --fund-only     skip the deploy; top up an already-deployed paymaster (additive) when a balance runs low.
  *   --verify        read-only L1 health: baked signer, bundler allowlist, and the three balances. No key.
  *
- * A deploy writes the factory + paymaster into address-registry/deployed-contracts.json
- * (l1Addresses.<network>), so that one file is the whole deploy handoff — hand it back and we seed the
- * addresses into SSM.
+ * A deploy prints the factory + paymaster as a paste-ready block — that printout is the whole
+ * deploy handoff; hand the addresses back and we seed them into SSM.
  *
  * The paymaster-signer and bundler are passed as ADDRESSES (not keys), so this needs no KMS access.
  * The runtime SIGNERS (domain-owner, and in self mode paymaster-signer + bundler) live in the
@@ -33,7 +32,6 @@
  *     --verify is a read-only L1 check. --force redeploys when OXIDE_ACCOUNT_PAYMASTER is set.
  */
 
-import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -63,14 +61,11 @@ import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 loadEnv({ path: resolve(SCRIPT_DIR, "../.env") })
 
-/** deployed-contracts.json keys l1Addresses by network name, not chain-id. */
 const NETWORK_FOR_CHAIN: Record<string, string> = {
   "31337": "sandbox",
   "11155111": "testnet",
   "1": "mainnet",
 }
-
-const REGISTRY_PATH = resolve(SCRIPT_DIR, "../../address-registry/deployed-contracts.json")
 
 function reqEnv(name: string): string {
   const v = process.env[name]
@@ -105,23 +100,13 @@ function ethEnv(name: string, fallback: string): bigint {
 
 const eq = (a: Address, b: Address): boolean => a.toLowerCase() === b.toLowerCase()
 
-/**
- * Merge the deployed factory + paymaster into deployed-contracts.json's l1Addresses.<network>, so the
- * registry file is the single deploy handoff. Additive: preserves token/portal and every other slot
- * (sync-from-oxide later overwrites only token/portal, so factory/paymaster survive a sync).
- */
-function writeRegistry(chainId: bigint, factory: Address, paymaster?: Address): string {
-  const network = NETWORK_FOR_CHAIN[chainId.toString()]
-  if (!network) throw new Error(`no deployed-contracts.json network name for chain-id ${chainId}`)
-  const registry = JSON.parse(readFileSync(REGISTRY_PATH, "utf8")) as Record<string, any>
-  const l1Addresses = (registry.l1Addresses ??= {})
-  l1Addresses[network] = {
-    ...(l1Addresses[network] ?? {}),
-    factory,
-    ...(paymaster ? { paymaster } : {}),
-  }
-  writeFileSync(REGISTRY_PATH, `${JSON.stringify(registry, null, 2)}\n`)
-  return network
+/** Print the deployed addresses as a paste-ready handoff block; nothing on disk records them. */
+function reportAddresses(chainId: bigint, factory: Address, paymaster?: Address): void {
+  const network = NETWORK_FOR_CHAIN[chainId.toString()] ?? `chain-${chainId}`
+  console.log(`\ndeployed L1 addresses (${network}):`)
+  console.log(`  factory   ${factory}`)
+  if (paymaster) console.log(`  paymaster ${paymaster}`)
+  console.log("hand these back — we seed them into SSM.")
 }
 
 export interface Funding {
@@ -272,9 +257,16 @@ async function main() {
 
   const publicClient = createL1PublicClient(rpc, chainId)
 
-  // ── factory-only mode: the production path — sponsorship is Pimlico-hosted, so the
-  //    factory (the initCode target) is the only contract the operator deploys. ─────
+  // ── factory-only mode: dev/self-mode stacks only. A MAINNET factory is armed, provision-only
+  //    territory — `deployctl factory provision` — with rerun guards and adoption as a second
+  //    deliberate run; this script must not be a side door around that. ─────
   if (factoryOnly) {
+    if (chainId === 1n) {
+      throw new Error(
+        "mainnet factory provisioning runs through 'deployctl factory provision' " +
+          "(Deploy new version → operation: provision-factory), never this script",
+      )
+    }
     const deployer = await OperatorSigner.fromKeyMaterial({
       label: "deployer",
       privateKey: reqDeployerKey(),
@@ -290,7 +282,7 @@ async function main() {
         `predicted factory ${getContractAddress({ from: deployer.address, nonce: BigInt(nonce) })}`,
       )
       console.log(
-        "\n[preview] pass --execute to deploy + write the factory into deployed-contracts.json.",
+        "\n[preview] pass --execute to deploy the factory and print the handoff block.",
       )
       return
     }
@@ -301,11 +293,7 @@ async function main() {
     })
     const factory = await deployOxideAccountFactory(wallet, publicClient)
     console.log(`factory   ${factory}`)
-    const network = writeRegistry(chainId, factory)
-    console.log(`\nwrote factory into l1Addresses.${network} of ${REGISTRY_PATH}.`)
-    console.log(
-      "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
-    )
+    reportAddresses(chainId, factory)
     return
   }
 
@@ -408,7 +396,7 @@ async function main() {
       })}`,
     )
     console.log(
-      "\n[preview] pass --execute to deploy + fund + write the addresses into deployed-contracts.json.",
+      "\n[preview] pass --execute to deploy + fund and print the handoff block.",
     )
     return
   }
@@ -421,11 +409,7 @@ async function main() {
     funding,
   })
 
-  const network = writeRegistry(chainId, factory, paymaster)
-  console.log(`\nwrote factory + paymaster into l1Addresses.${network} of ${REGISTRY_PATH}.`)
-  console.log(
-    "hand that file back — it is the single deploy handoff; we seed the addresses into SSM.",
-  )
+  reportAddresses(chainId, factory, paymaster)
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
