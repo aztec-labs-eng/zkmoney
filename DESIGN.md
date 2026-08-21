@@ -3289,7 +3289,7 @@ excepted, since it finishes a one-time build in the background and gates SIPA de
 that gate the summary was a snapshot taken mid-bring-up, reporting ports the launcher killed seconds
 later. Two properties keep it from being reached at all. The enclave wait must clear BOTH enclave
 ports: tee-proxy binds the HTTP one and serves `/health` at once, while the enclave behind it binds
-TCP 5001 only after Barretenberg CRS init and worker spin-up, and registration reaches that backend
+TCP 5001 only after Barretenberg CRS init and worker spin-up (`mock-oxide-tee/index.ts` fills the uncompressed `~/.bb-crs` cache in-process before the pool spawns — each worker inits a 1-point CRS that bb accepts only from that cache, so a cold cache otherwise fails every worker and their racing downloads tear the file for other bb.js readers), and registration reaches that backend
 through the proxy — so waiting on `/health` alone hands registration the `502`/`ECONNREFUSED` the
 wait exists to prevent. And teardown walks the process tree: services start as `( … ) &`, so the
 recorded pid is the subshell (or the `run.sh` it tail-exec'd), and killing it alone orphans the
