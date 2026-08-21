@@ -57,12 +57,12 @@ and the operator-side deploys remain.
   `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
   `token`/`portal`/`l2Token`. `accountFactory`/`entryPoint`/`ensDomain` are zero/empty **by
   design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain`
-  (`zk.money`) and reads the self-deployed factory from the registry, so the mainnet prod-schema
+  (`zk.money`) and reads the self-deployed factory from the config profile, so the mainnet prod-schema
   gate does NOT require those three. It DOES require every other field present and **non-zero**, so
   a broken/partial manifest fails closed at boot rather than mid-flow. `resolverProofVerifier` is
   parsed but has no live consumer.
 - **OxideAccountFactory** — deployed by the operator runbook (#629), NOT oxide-supplied. Its address
-  is published into the registry `l1Addresses.mainnet.factory`; onboarding reads it from there and
+  is published in the profile document's `accountFactory`; onboarding reads it from there and
   every deploying op's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
   OxidePaymaster on mainnet).
 - **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
@@ -112,11 +112,12 @@ same-sha cut (enforced fatally by the manifest gitSha gate), and decimals are fl
 
 ### 2b. Backend runtime env — set + restart, no rebuild
 
-Per-service templates: `packages/backend/{address-registry,account-service}/`
-`.env.mainnet.example`.
+Per-service template: `packages/backend/account-service/.env.mainnet.example`.
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
-- account-service: `OXIDE_ACCOUNT_{CHAIN_ID,L1_RPC_URL,FACTORY,REGISTRY}`, the domainOwner KMS ARN,
+- account-service: the profile triple (`CONFIG_PROFILE_URL`, `CONFIG_EXPECTED_PROFILE_ID=prod-v5`,
+  `NETWORK=mainnet` — chain id, registry and factory come from the document + oxide manifest),
+  `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
 - oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
   localhost
@@ -126,18 +127,12 @@ Per-service templates: `packages/backend/{address-registry,account-service}/`
 
 ### 2c. Runtime-fetched / data op — no rebuild
 
-- oxide manifest content (enclave, portal, l2Token, token) — resolved live from the published
-  manifest.
-- the `token` / `portal` + `assertedToken` mainnet registry rows, patched by `sync-from-oxide`:
-  `SYNC_TARGET_NETWORK=mainnet OXIDE_EXPECTED_GIT_SHA=<sha> pnpm sync`. The gitSha input is
-  **mandatory** on mainnet — the sync runs a strict prod-schema + fatal same-sha preflight before
-  any write.
+- oxide manifest content (enclave, portal, l2Token, token, `assertedToken`) — resolved live from
+  the published manifest; never copied into the ledger.
 
-### 2d. Cutover blockers NOT covered by sync — must have owners
+### 2d. Cutover blockers — must have owners
 
-`sync-from-oxide` writes only `assertedToken.address[mainnet]` and
-`l1Addresses[mainnet].{token, portal}`. It does **not** write these mainnet L2 contract slots, all
-empty today:
+These mainnet L2 contract slots come only from the mainnet L2 deployment, all empty today:
 
 | Slot              | Owner                                         |
 | ----------------- | --------------------------------------------- |
@@ -147,9 +142,9 @@ empty today:
 | `passwordFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
-Without `sponsorFPC` the mobile boot's `initFPC()` throws — "manifest publish + sync" alone is
-insufficient. (`l1Addresses.mainnet.factory` is a separate onboarding blocker — the self-deployed
-OxideAccountFactory must be published there, or onboarding fails closed.)
+Without `sponsorFPC` the mobile boot's `initFPC()` throws — the manifest publish alone is
+insufficient. (The self-deployed OxideAccountFactory is a separate onboarding blocker — it must be
+published in the profile document's `accountFactory`, or onboarding fails closed.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
   wallet-side arm.
@@ -167,10 +162,10 @@ manifest) aimed at **testnet**, then `expo run:ios --device`.
 
 **Prerequisite (or it can't boot):** a mainnet-active build reads the **mainnet** L2 contract slots,
 which are empty today, and `initFPC()` throws if `sponsorFPC` is missing. Point the shadow at a
-registry whose **mainnet** L2 slots — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`, `passwordFPC`,
-`assertedToken`, `adminAccount` — hold the **testnet** addresses (a served shadow registry via
-`EXPO_PUBLIC_ADDRESS_REGISTRY_URL`, or a local `deployed-contracts.json` copy with mainnet :=
-testnet values).
+document whose **mainnet** L2 entries — `sponsorFPC`, `obsidionFPC`, `oidcKeyRegistry`,
+`passwordFPC`, `assertedToken`, `adminAccount` — hold the **testnet** addresses (a shadow profile
+served for the build via `EXPO_PUBLIC_CONFIG_PROFILE_URL`, hand-authored from the staging
+document with mainnet := testnet values).
 
 **Reliably validates:** config-boot → oxide-profile resolution → tag-resolution →
 deposit-**address** generation.

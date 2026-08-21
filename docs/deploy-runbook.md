@@ -16,9 +16,9 @@ Three deploy jobs for the **mainnet** (chain 1) bring-up:
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
-Parts 1 and 2 write their addresses into **one** file —
-`packages/backend/address-registry/deployed-contracts.json` — so that handoff is the single file:
-run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
+Part 1's addresses are deterministic and printed per step in the run log; Part 2's provision run
+reports its factory in the workflow log. Hand both address sets back — we publish them through
+the profile pipeline and roll the services.
 Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
@@ -68,7 +68,7 @@ Run from `packages/backend`. The deployer is idempotent against the chain: every
 deterministic in (artifact, config, slot salt), so a re-run of a live slot no-ops, a crash is safe
 to re-run, and an artifact or config change redeploys exactly the contracts it touches.
 Bridge-claim resume state lands in
-`packages/backend/address-registry/.deploy-state/<network>/state.json` (gitignored), so an
+`packages/backend/.deploy-state/<network>/state.json` (gitignored), so an
 interrupted fee-juice bridge resumes on the next run.
 
 ### 1.1 Configure
@@ -102,14 +102,15 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 
 ### 1.2 Preview (no transactions)
 
-`--dryRun` prints the resolved network / version / URLs and exits before any node call or deploy:
+`--dryRun` prints the resolved network / version / URLs and exits — it deploys and persists
+nothing, though a mainnet dry run still resolves the account factory over S3 + L1 RPC:
 
 ```sh
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc> --dryRun
 ```
 
-`0.0.3` is the current registry slot (`CONTRACT_SERVICE_VERSION`); its mainnet rows are empty
-today, so the deploy fills them fresh — no rotation semantics apply.
+`0.0.3` is the current version slot (`CONTRACT_SERVICE_VERSION`); no mainnet profile document
+carries it yet, so the deploy starts fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
@@ -123,9 +124,10 @@ and no force flag — the on-chain inventory decides what actually deploys:
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; addresses land under the version
-key in `deployed-contracts.json`. The L1 token + portal are **oxide-deployed** — the deployer
-doesn't touch them (their registry slots are filled by `sync-from-oxide`).
+The admin account self-bootstraps by bridging fee juice from L1; each step's deployed address is
+printed in the run log (deterministic in artifact, config, and slot, so re-derivable). The L1
+token + portal are **oxide-deployed** — the deployer doesn't touch them; consumers read them from
+oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
   on device the runtime fee payer is `obsidionFPC`, not `sponsorFPC`, so mainnet bridges no float
@@ -146,48 +148,40 @@ those endpoints.
 
 ---
 
-## Part 2 — L1 `OxideAccountFactory` (`deploy-and-fund.local --factory-only`)
+## Part 2 — L1 `OxideAccountFactory` (`deployctl factory provision`)
 
-Run from `packages/backend/account-service`. Sponsorship and bundling are Pimlico-hosted, so the
-factory is the only L1 contract the operator deploys — no paymaster, no funding, no bundler EOA.
-(The script's other modes — the default paymaster deploy+fund, `--fund-only`, `--verify` — serve
-the self-mode dev stack on anvil/sandbox and are not part of the mainnet bring-up.)
+Sponsorship and bundling are Pimlico-hosted, so the factory is the only L1 contract provisioned —
+no paymaster, no funding, no bundler EOA. Provisioning is deliberately hard: ClaimFPC binds the
+factory and its clone implementation immutably, and a fresh factory derives a different account
+address for every bootstrap key, so the deploy is armed, provision-only, and rerun-guarded — it
+deploys, reports, and stops; nothing adopts the address in the same run.
+(`deploy-and-fund.local.ts`'s other modes serve the self-mode dev stack on anvil/sandbox and are
+not part of the mainnet bring-up; its `--factory-only` refuses mainnet.)
 
-### 2.1 Configure
+### 2.1 Check run (no transactions)
 
-In `account-service/.env` (the private key stays local, never shared):
+Dispatch **Deploy new version** with `target: prod`, `operation: provision-factory`, the arming
+phrase in `new_factory_arm`, and `factory_dry_run` left on. It reports the deployer, its balance,
+the pending nonce, the predicted factory + implementation addresses, and the gas estimate.
 
-```sh
-OXIDE_ACCOUNT_L1_RPC_URL=<mainnet rpc>
-OXIDE_ACCOUNT_CHAIN_ID=1
-OXIDE_ACCOUNT_DEPLOYER_PRIVATE_KEY=<your funded EOA key>   # same EOA as Part 1 — or omit and export L1_PRIVATE_KEY
-```
+### 2.2 Deploy
 
-### 2.2 Preview (no transactions)
+Same dispatch with `factory_dry_run` off. The run logs the predictions before broadcasting and the
+transaction hash before waiting, reconciles the receipt against the prediction, verifies the
+deployed factory on-chain, prints it, and exits. A re-run of the same workflow run is refused —
+dispatch fresh.
 
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only
-```
+### 2.3 Adopt the factory into the contracts deploy
 
-Prints your deployer address and the predicted factory address.
-
-### 2.3 Deploy
-
-```sh
-pnpm exec tsx scripts/deploy-and-fund.local.ts --factory-only --execute
-```
-
-Deploys the factory and writes it into `l1Addresses.mainnet` of `deployed-contracts.json`.
-
-### 2.4 Seed the account-service pin
-
-The oxide pin sync never writes this value on prod — `prod.json` publishes the zero address for
-`accountFactory` (self-deployed is ours) and `sync-oxide-pins.sh` skips zero derivations — so seed
-it once by hand with the address from 2.3:
-
-```sh
-aws ssm put-parameter --region eu-west-2 --type SecureString --name /obsidion/prod/account-service/OXIDE_ACCOUNT_FACTORY --value 0x...
-```
+The contracts deploy resolves the mainnet factory itself: its gate reads the previous published
+profile version's `accountFactory` (find — don't redeploy), validates it on-chain, and hands the
+result to the deploy. On the first publish — when no previous profile version carries a factory —
+pass the address printed in 2.2 as the adopt input: the `adopt_factory` field on the
+`Deploy new version` dispatch, or `ADOPT_FACTORY` in the environment for a workstation
+`run:deploy:mainnet` (which also needs `CONFIG_STORE_BUCKET` + `CONFIG_PROFILE_ID` for the store
+read). The resolver validates the adopted address on-chain — code at the factory and its
+implementation, and the account-address derivation every client computes — and the profile publish
+records it; every later deploy finds it there. No SSM seeding is involved.
 
 ---
 
@@ -327,9 +321,8 @@ on-chain float or deposit is funded here.
 
 ## Hand off
 
-Send us **`deployed-contracts.json`**. That single file carries the L2 addresses (version key) and
-the L1 factory (`l1Addresses`) — it's the whole handoff. We seed the addresses into SSM and roll
-the services.
+Send us the deployed addresses from the Part 1 run log plus Part 2's reported factory. We publish
+them through the profile pipeline and roll the services.
 
 ---
 
