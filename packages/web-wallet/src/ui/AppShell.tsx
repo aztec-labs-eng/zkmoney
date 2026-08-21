@@ -3,7 +3,6 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
-  IconCircle,
   TabBarShell,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
@@ -20,29 +19,10 @@ export function AppShell() {
   )
 }
 
-const BRAND_FEATURES = [
-  {
-    icon: "lock-shield",
-    title: "Private by default",
-    body: "Balances and payments are encrypted — nothing hits the public chain.",
-  },
-  {
-    icon: "fingerprint",
-    title: "Secured by your passkey",
-    body: "No seed phrases and nothing stored on a server. Only you can enter.",
-  },
-  {
-    icon: "gift",
-    title: "Free to start",
-    body: "Your first transactions are sponsored with your claimed @tag.",
-  },
-]
-
 /**
- * Onboarding / public landing: brand panel (aurora, wordmark, feature rows)
- * beside a centered sheet card hosting the step content — claim, enter, and
- * `/link#…`. The panel hides under 960px; the pane keeps its own aurora so the
- * card never sits on a flat black canvas.
+ * Public landing: brand panel (aurora, wordmark) beside a centered sheet card
+ * hosting the content — `/link#…` and the 404. The panel hides under 960px; the
+ * pane keeps its own aurora so the card never sits on a flat black canvas.
  */
 export function OnboardingLayout() {
   return (
@@ -54,32 +34,6 @@ export function OnboardingLayout() {
           <GradientText gradient="brand" size={18} weight={700}>
             zk.money
           </GradientText>
-        </div>
-        <div className="ww-onboard__brand-inner">
-          <GradientText gradient="title" size={40} weight={700} style={{ lineHeight: 1.15 }}>
-            Your money, private by default.
-          </GradientText>
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-24)" }}>
-            {BRAND_FEATURES.map((f) => (
-              <div key={f.icon} className="ww-onboard__feature">
-                <IconCircle name={f.icon} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span
-                    className="zkm-type-card-title"
-                    style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-                  >
-                    {f.title}
-                  </span>
-                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {f.body}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            Built on Aztec — zero-knowledge proofs, on your device.
-          </span>
         </div>
       </div>
       <div className="ww-onboard__pane">
