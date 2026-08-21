@@ -20,7 +20,7 @@ import {
 } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
-import { getConfig } from "./config/env"
+import { getConfig, type WebBootConfig } from "./config/env"
 import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
@@ -204,7 +204,7 @@ function WalletGate() {
   )
 }
 
-export function App() {
+export function App({ boot }: { boot: WebBootConfig }) {
   const [services] = useState(createAppServices)
   // Stash an inbound /connect packet before any gate redirect can drop the fragment.
   useState(stashInboundConnect)
@@ -234,11 +234,7 @@ export function App() {
         }}
         storageAdapter={services.storageAdapter}
         contractServiceStorage={services.contractServiceStorage}
-        contractServiceOptions={{
-          useHardcodedArtifact: true,
-          addressRegistryURL: services.config.addressRegistryUrl,
-          oxideEnvProfile: services.config.oxideProfile,
-        }}
+        contractServiceOptions={boot.contractServiceOptions}
       >
         <RegistrationDetectionMount />
         <PxeBootProvider>

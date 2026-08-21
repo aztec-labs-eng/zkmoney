@@ -131,6 +131,34 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // lazy PXE client's dynamic imports, killing an in-flight sync/prove. Excluding
 // them instead breaks CJS interop (detect-node). Long wallet flows must run
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
+/**
+ * Emits the config target the build actually baked, so a deploy can assert on it.
+ */
+let buildTargetEnv: Record<string, string | undefined> = {}
+const buildTargetManifest: Plugin = {
+  name: "obsidion-build-target-manifest",
+  apply: "build",
+  configResolved(config) {
+    buildTargetEnv = config.env as Record<string, string | undefined>
+  },
+  generateBundle() {
+    const env = buildTargetEnv
+    this.emitFile({
+      type: "asset",
+      fileName: "build-target.json",
+      source: JSON.stringify(
+        {
+          VITE_NETWORK: env.VITE_NETWORK ?? "",
+          VITE_CONFIG_PROFILE_URL: env.VITE_CONFIG_PROFILE_URL ?? "",
+          VITE_CONFIG_EXPECTED_PROFILE_ID: env.VITE_CONFIG_EXPECTED_PROFILE_ID ?? "",
+        },
+        null,
+        2,
+      ),
+    })
+  },
+}
+
 export default defineConfig({
   // Aztec reads process.env.LOG_LEVEL at module init; PXE_LOG_LEVEL=debug
   // builds emit circuit/oracle traces.
@@ -144,6 +172,7 @@ export default defineConfig({
     sqliteRuntimeAssets,
     wasmContentType,
     basicAuthGate,
+    buildTargetManifest,
   ],
   // Per the @xmtp/browser-sdk README: the SDK + wasm-bindings use import.meta.url (worker/WASM
   // loading) and must not be pre-bundled; @xmtp/proto is CJS and must be.
