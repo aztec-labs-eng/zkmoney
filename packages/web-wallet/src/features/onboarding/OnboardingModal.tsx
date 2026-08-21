@@ -10,6 +10,7 @@ export function OnboardingModal({
   onClose,
   banner,
   narrow = false,
+  className,
   children,
 }: {
   /** Renders the close X; omit for states that must resolve via their own buttons. */
@@ -17,6 +18,7 @@ export function OnboardingModal({
   banner?: string
   /** Compact spinner/success card instead of the full step card. */
   narrow?: boolean
+  className?: string
   children: ReactNode
 }) {
   return (
@@ -30,13 +32,10 @@ export function OnboardingModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="ww-modal"
-        style={{
-          width: narrow ? "min(320px, calc(100vw - 32px))" : "min(400px, calc(100vw - 32px))",
-        }}
+        className={["ww-modal", narrow && "ww-modal--narrow", className].filter(Boolean).join(" ")}
       >
         {onClose && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 4 }}>
+          <div className="ww-modal__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
           </div>
         )}

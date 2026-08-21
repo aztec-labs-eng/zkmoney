@@ -1,4 +1,4 @@
-import { Icon, IconCircle, NumberedStepRow, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { OnboardingModal, OnboardingSpinnerBody } from "../OnboardingModal"
 
 /** WebAuthn present at all — absent on old or locked-down browsers. */
@@ -15,7 +15,6 @@ export function CreateAccountModal({
   busy,
   error,
   onCreate,
-  onReuse,
   onCancel,
   onClose,
 }: {
@@ -23,8 +22,6 @@ export function CreateAccountModal({
   busy: boolean
   error?: string
   onCreate: () => void
-  /** Continue signup with a passkey that already exists on this device. */
-  onReuse: () => void
   /** Stops watching the in-flight ceremony and returns to the idle modal. */
   onCancel: () => void
   onClose: () => void
@@ -41,20 +38,29 @@ export function CreateAccountModal({
   }
   const supported = passkeysSupported()
   return (
-    <OnboardingModal onClose={onClose}>
+    <OnboardingModal onClose={onClose} className="ww-modal--create">
       <div className="ww-invite-modal-head">
-        <IconCircle name="fingerprint" size={56} glyphSize={26} />
-        <h2 className="ww-invite-modal-title">Welcome @{handle}</h2>
+        <span className="ww-invite-modal-badge">
+          <Icon name="user-follow" size={28} color="#fff" />
+        </span>
+        <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+          Welcome <br />@{handle}
+        </h2>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, margin: "20px 0 24px" }}>
-        <NumberedStepRow icon="key">Create your account with passkeys.</NumberedStepRow>
-        <NumberedStepRow icon="lock-shield">
+      <ul className="ww-invite-facts">
+        <li>
+          <Icon name="key" size={20} />
+          Create your account with passkeys.
+        </li>
+        <li>
+          <Icon name="install" size={20} />
           Your account is backed up automatically. Nothing to write down or remember.
-        </NumberedStepRow>
-        <NumberedStepRow icon="at">
+        </li>
+        <li>
+          <Icon name="at" size={20} />
           Then claim '{handle}.zk.money' as your zk.money payments @tag.
-        </NumberedStepRow>
-      </div>
+        </li>
+      </ul>
       {!supported && (
         <p className="ww-invite-modal-error" role="alert">
           <Icon name="alert-triangle" size={14} color="var(--accent-pink)" /> This browser doesn't
@@ -68,15 +74,6 @@ export function CreateAccountModal({
         </p>
       )}
       <PrimaryGradientButton title="Create account" isDisabled={!supported} onClick={onCreate} />
-      <button
-        type="button"
-        className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-        style={{ alignSelf: "center", width: "100%" }}
-        disabled={!supported}
-        onClick={onReuse}
-      >
-        I already have a passkey on this device
-      </button>
     </OnboardingModal>
   )
 }
