@@ -19,10 +19,10 @@ import {
   nextOperationId,
   PaylinkActionEnum,
   QueueStatus,
+  TokenService,
   type ObsidionAccount,
   type ObsidionWallet,
   type TeeSigner,
-  type TokenService,
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
@@ -37,6 +37,7 @@ import {
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getOxideTuple } from "../../config/oxideTuple"
 import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
@@ -60,6 +61,12 @@ export interface SponsoredPaylinkDeps {
   teeSigner: TeeSigner
   /** Active network's rollup address (hydrated by AztecContext at boot) — a `paylinkPh` input. */
   rollupAddress: string
+  /**
+   * BY_ADDRESS targets the sponsoring ClaimFPC policy must cover. Set (with a matching historic
+   * `tokenService`) when acting on a link from a retired oxide deployment, so the retired
+   * generation's FPC sponsors instead of the current one. Omit for current-generation links.
+   */
+  sponsorTargets?: AztecAddress[]
 }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
@@ -76,6 +83,32 @@ interface PendingDeposit {
   amount: string
   recipient: string
   messageSecret: string
+}
+
+/**
+ * Deps for acting on the deployment that holds `row`'s escrow. A row whose `tokenAddress` is not
+ * the current l2Token lives on a retired oxide deployment: pin the token service to it and select
+ * the retired generation's ClaimFPC via `sponsorTargets`. Rows without a `tokenAddress` predate
+ * roll tracking and are treated as current.
+ */
+export async function paylinkDepsForRow(
+  deps: SponsoredPaylinkDeps,
+  row: Pick<PaylinkTransaction, "tokenAddress">,
+): Promise<SponsoredPaylinkDeps> {
+  if (!row.tokenAddress) return deps
+  const current = await getOxideTuple(getConfig())
+  if (current.l2Token?.toLowerCase() === row.tokenAddress.toLowerCase()) return deps
+  const historicToken = AztecAddress.fromStringUnsafe(row.tokenAddress)
+  return {
+    ...deps,
+    tokenService: await TokenService.create(
+      deps.wallet,
+      deps.account,
+      historicToken,
+      deps.teeSigner,
+    ),
+    sponsorTargets: [historicToken],
+  }
 }
 
 function service(deps: SponsoredPaylinkDeps): PaylinkService {
@@ -312,7 +345,7 @@ export async function createSponsoredLink(
 ): Promise<PaymentLink> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, { targets: deps.sponsorTargets })
   await redeemPendingDeposits(deps)
 
   let emailInit: { address: string; registryAddress: AztecAddress; vkeyHash: Fr } | undefined
@@ -407,7 +440,7 @@ export async function claimSponsoredLink(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, { targets: deps.sponsorTargets })
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
@@ -460,7 +493,7 @@ export async function refundSponsoredLink(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, { targets: deps.sponsorTargets })
   const params = decodePaylinkInline(fragment)
   if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
     throw new Error("Only email-locked links are reclaimed this way")
@@ -508,7 +541,7 @@ export async function cancelSponsoredLink(
 ): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
+  const sponsor = await claimSponsorContext(deps, { targets: deps.sponsorTargets })
   const params = decodePaylinkInline(fragment)
   if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
     throw new Error("Only direct links are cancelled this way")

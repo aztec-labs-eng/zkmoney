@@ -121,6 +121,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
         amount={token ? `${token.amount} ${token.symbol}` : row.amount}
         createdMs={row.timestampMs}
         untilClaimableSec={row.paylinkRow.untilClaimable}
+        tokenAddress={row.paylinkRow.tokenAddress}
         onClose={onClose}
       />
     )

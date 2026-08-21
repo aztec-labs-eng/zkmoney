@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest"
-import { paylinkRefundEligibility } from "../../src/core/services/paylink/refundParamsFromRow"
+import {
+  paylinkRefundEligibility,
+  paylinkHasEscrowValue,
+} from "../../src/core/services/paylink/refundParamsFromRow"
 import type { PaylinkTransaction } from "../../src/types"
 
 // A complete, refundable PAY row: PAY action, unclaimed/unrefunded, with the
@@ -18,7 +21,7 @@ const baseRow = (overrides: Partial<PaylinkTransaction> = {}): PaylinkTransactio
     fromClaimable: 1000,
     untilClaimable: 2000,
     ...overrides,
-  }) as PaylinkTransaction
+  } as PaylinkTransaction)
 
 describe("paylinkRefundEligibility", () => {
   it("eligible when expired (after the window closes)", () => {
@@ -121,5 +124,24 @@ describe("paylinkRefundEligibility", () => {
         3000,
       ),
     ).toEqual({ eligible: false, reason: "unavailable" })
+  })
+})
+
+describe("paylinkHasEscrowValue", () => {
+  it("true when refund-eligible (expired)", () => {
+    expect(paylinkHasEscrowValue(baseRow(), 3000)).toBe(true)
+  })
+
+  it("true while within the claim window (escrow held, not yet actionable)", () => {
+    expect(paylinkHasEscrowValue(baseRow(), 1500)).toBe(true)
+  })
+
+  it("false once claimed or refunded", () => {
+    expect(paylinkHasEscrowValue(baseRow({ isClaimed: true }), 1500)).toBe(false)
+    expect(paylinkHasEscrowValue(baseRow({ isRefunded: true }), 1500)).toBe(false)
+  })
+
+  it("false when the row lacks refund material", () => {
+    expect(paylinkHasEscrowValue(baseRow({ taggingSecret: undefined }), 1500)).toBe(false)
   })
 })

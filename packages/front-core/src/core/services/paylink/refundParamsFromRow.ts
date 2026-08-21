@@ -90,6 +90,16 @@ export function paylinkRefundEligibility(
 }
 
 /**
+ * True while the row's escrow still holds funds the creator can eventually take back:
+ * refund-eligible now, or unclaimed but still inside its claim window. Visibility ("a residual
+ * exists") as opposed to actionability (`eligible`).
+ */
+export function paylinkHasEscrowValue(row: PaylinkTransaction, nowSec: number): boolean {
+  const e = paylinkRefundEligibility(row, nowSec)
+  return e.eligible || e.reason === "within-window"
+}
+
+/**
  * Creator PAY rows whose escrow the v4->v5 migration should attempt: refund material intact AND
  * decodable, no local in-flight/migrated signal, and a create `txHash` (the spend-metadata anchor
  * and the row key). Local `isClaimed`/`isRefunded` flags are deliberately NOT trusted: a claim or

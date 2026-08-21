@@ -2,6 +2,7 @@ export {
   refundParamsFromRow,
   isPaylinkWithinGracePeriod,
   paylinkRefundEligibility,
+  paylinkHasEscrowValue,
   eligibleEscrowRows,
 } from "./refundParamsFromRow"
 export type { PaylinkRefundEligibility, PaylinkRefundIneligibleReason } from "./refundParamsFromRow"

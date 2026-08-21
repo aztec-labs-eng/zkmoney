@@ -96,23 +96,6 @@ export class IntraRollupMigrationError extends Error {
   }
 }
 
-/** Minimal persistence seam for {@link IntraRollupMigrationService.detectMigration} — the sdk owns
- *  no storage, so the app injects its adapter (AsyncStorage, localStorage, a Map in tests). */
-export interface MigrationDetectionCache {
-  get(key: string): Promise<string | null | undefined> | string | null | undefined
-  set(key: string, value: string): Promise<void> | void
-}
-
-export interface MigrationDetection {
-  changed: boolean
-  current: OxideEnvTuple
-  /** The retiring deployment's coordinates — exactly what the drain needs. Set only when changed. */
-  previous?: OxideEnvTuple
-  /** Persist `current` as the new baseline. Call AFTER acting on a change — until then, re-detects
-   *  keep reporting the roll with the old coordinates intact. */
-  acknowledge: () => Promise<void>
-}
-
 /**
  * Same-rollup oxide deployment roll: moves an account's balance from a retiring portal/token pair
  * to the new one. The L2 token's portal binding is immutable in both directions, so migration is
@@ -138,8 +121,7 @@ export class IntraRollupMigrationService {
    * Fetch the oxide env manifest and return the pinned version's live deployment alongside its
    * retired ones (`versions.<v>.history[]`). Every historic portal may still hold user funds —
    * the historic tuples are the residual probe's inputs, and `historic.length === 0` is the
-   * steady state that costs nothing. No cache: unlike {@link detectMigration}, presence of
-   * history is a manifest fact, not a diff.
+   * steady state that costs nothing. No cache: presence of history is a manifest fact, not a diff.
    */
   static async detectHistoricDeployments(args: {
     manifestUrl: string
@@ -158,55 +140,6 @@ export class IntraRollupMigrationService {
       current: extractOxideEnvTuple(manifest, args.version).tuple,
       historic: extractOxideEnvHistory(manifest, args.version),
     }
-  }
-
-  /**
-   * Fetch the oxide env manifest and report whether the pinned version's deployment rolled since
-   * the last acknowledged look. A roll is a changed `portal` or `l2Token`. First run baselines
-   * silently; a manifest older than the baseline (stale CDN read) is ignored rather than treated
-   * as a rollback-roll.
-   */
-  static async detectMigration(args: {
-    manifestUrl: string
-    version: string
-    cache: MigrationDetectionCache
-    fetchImpl?: typeof fetch
-  }): Promise<MigrationDetection> {
-    const fetchImpl = args.fetchImpl ?? fetch
-    const res = await fetchImpl(args.manifestUrl)
-    if (!res.ok) {
-      throw new Error(
-        `detectMigration: manifest fetch failed (${res.status}) at ${args.manifestUrl}`,
-      )
-    }
-    const { tuple: current, timestampMs } = extractOxideEnvTuple(await res.json(), args.version)
-
-    const key = `intra-rollup-migration/last-tuple/${args.version}@${args.manifestUrl}`
-    const acknowledge = async () => {
-      await args.cache.set(key, JSON.stringify(current))
-    }
-
-    const cachedRaw = await args.cache.get(key)
-    if (!cachedRaw) {
-      await acknowledge()
-      return { changed: false, current, acknowledge }
-    }
-    const previous = JSON.parse(cachedRaw) as OxideEnvTuple
-
-    // Stale read: never roll the baseline backwards or report a phantom migration.
-    if (timestampMs < Date.parse(previous.timestamp)) {
-      return { changed: false, current: previous, acknowledge: async () => {} }
-    }
-
-    const changed =
-      previous.portal.toLowerCase() !== current.portal.toLowerCase() ||
-      previous.l2Token.toLowerCase() !== current.l2Token.toLowerCase()
-    if (!changed) {
-      // Same deployment, possibly newer metadata — keep the baseline fresh.
-      await acknowledge()
-      return { changed: false, current, acknowledge }
-    }
-    return { changed: true, current, previous, acknowledge }
   }
 
   async migrate(args: {

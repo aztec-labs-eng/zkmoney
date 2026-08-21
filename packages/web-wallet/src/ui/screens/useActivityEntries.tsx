@@ -171,6 +171,7 @@ interface LinkRecovery {
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  tokenAddress?: string
 }
 
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
@@ -396,6 +397,7 @@ export function useActivityEntries(): ActivityEntriesState {
       amount: token ? `${token.amount} ${token.symbol}` : row.amount,
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
+      tokenAddress: row.paylinkRow.tokenAddress,
     })
   }
 
@@ -591,6 +593,7 @@ export function useActivityEntries(): ActivityEntriesState {
             amount={linkRecovery.amount}
             createdMs={linkRecovery.createdMs}
             untilClaimableSec={linkRecovery.untilClaimableSec}
+            tokenAddress={linkRecovery.tokenAddress}
             onClose={() => setLinkRecovery(null)}
           />
         )}

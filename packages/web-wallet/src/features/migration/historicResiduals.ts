@@ -15,7 +15,8 @@ import type { Account } from "@aztec/aztec.js/account"
 import {
   createDepositExitL1Reads,
   scanRefundableDeposits,
-  paylinkRefundEligibility,
+  paylinkHasEscrowValue,
+  paylinkStatusFor,
   type RefundableDeposit,
   type RefundableSipaSource,
   type PaylinkTransaction,
@@ -23,6 +24,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
+import { creatorLinkAction } from "../paylink/creatorLinkActions"
 
 /** In-flight withdrawals. Informational: their burns are already done, migration leaves them alone. */
 export function countPendingWithdrawals(records: readonly WithdrawalRecord[]): number {
@@ -37,8 +39,16 @@ export interface HistoricResidualSummary {
   sweptDeposits: number
   /** Broadcast SIPAs on the historic deployment that still hold L1 funds awaiting a sweep. */
   inTransitDeposits: number
-  /** Creator paylink escrows on the historic token still claimable/refundable. */
+  /** Creator paylink escrows on the historic token still holding value (any disposition). */
   paylinkEscrows: number
+  /**
+   * Escrows actionable from their Activity row right now (`creatorLinkAction`): an in-window
+   * direct cancel or an expired email reclaim. The rest either wait out their window
+   * (`escrowWaitUntilSec`) or have no sponsored exit (expired direct).
+   */
+  escrowActionable: number
+  /** Earliest expiry among escrows that must wait it out (unix seconds), or null. */
+  escrowWaitUntilSec: number | null
   hasResiduals: boolean
 }
 
@@ -118,26 +128,42 @@ export async function probeHistoricResiduals(
           })
           sweptDeposits = scan.refundable.length
           inTransitDeposits = scan.inTransit.length
-        } catch {
+        } catch (error) {
           // Under-report; next boot retries.
+          console.warn(`[migration] SIPA probe failed for historic portal ${tuple.portal}:`, error)
         }
       }
 
       let paylinkEscrows = 0
+      let escrowActionable = 0
+      let escrowWaitUntilSec: number | null = null
       try {
-        paylinkEscrows = deps.rows.filter((row) => {
+        const accountAddr = deps.account.getAddress().toString()
+        for (const row of deps.rows) {
           const p = row as PaylinkTransaction
-          return (
-            isHistoricPaylinkRow(p, tuple, currentTimestampMs) &&
-            paylinkRefundEligibility(p, nowSec).eligible
-          )
-        }).length
-      } catch {
+          if (!isHistoricPaylinkRow(p, tuple, currentTimestampMs)) continue
+          if (!paylinkHasEscrowValue(p, nowSec)) continue
+          paylinkEscrows += 1
+          const action = creatorLinkAction(p, {
+            nowSec,
+            liveStatus: paylinkStatusFor(p, nowSec),
+            account: accountAddr,
+          })
+          if (action) escrowActionable += 1
+          else if (p.untilClaimable != null && nowSec <= p.untilClaimable) {
+            escrowWaitUntilSec = Math.min(escrowWaitUntilSec ?? Infinity, p.untilClaimable)
+          }
+        }
+      } catch (error) {
         // Under-report; next boot retries.
+        console.warn(`[migration] escrow probe failed for historic token ${tuple.l2Token}:`, error)
       }
 
       console.info(
-        `[migration] probe ${tuple.l2Token.slice(0, 10)}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows}`,
+        `[migration] probe ${tuple.l2Token.slice(
+          0,
+          10,
+        )}: balance=${balance} swept=${sweptDeposits} inTransit=${inTransitDeposits} escrows=${paylinkEscrows} (${escrowActionable} actionable)`,
       )
       return {
         tuple,
@@ -145,6 +171,8 @@ export async function probeHistoricResiduals(
         sweptDeposits,
         inTransitDeposits,
         paylinkEscrows,
+        escrowActionable,
+        escrowWaitUntilSec,
         hasResiduals:
           balance > 0n || sweptDeposits > 0 || inTransitDeposits > 0 || paylinkEscrows > 0,
       }

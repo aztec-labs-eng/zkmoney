@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   refundSponsoredLink: h.refundSponsoredLink,
   cancelSponsoredLink: h.cancelSponsoredLink,
+  paylinkDepsForRow: async (deps: unknown) => deps,
 }))
 vi.mock("../src/errors/errorModal", () => ({
   showErrorModal: h.showErrorModal,

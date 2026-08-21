@@ -22,6 +22,7 @@ import { whenLabel } from "../../ui/detailRows"
 import type { CreatorLinkAction } from "./creatorLinkActions"
 import {
   cancelSponsoredLink,
+  paylinkDepsForRow,
   refundSponsoredLink,
   type SponsoredPaylinkDeps,
 } from "./sponsoredPaylink"
@@ -69,6 +70,7 @@ export function LinkRecoverModal({
   amount,
   createdMs,
   untilClaimableSec,
+  tokenAddress,
   onClose,
 }: {
   action: CreatorLinkAction
@@ -79,6 +81,8 @@ export function LinkRecoverModal({
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  /** The row's l2Token — selects the retired deployment's rail when the escrow predates a roll. */
+  tokenAddress?: string
   onClose: () => void
 }) {
   const copy = COPY[action]
@@ -97,7 +101,7 @@ export function LinkRecoverModal({
     setStage(undefined)
     try {
       const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
-      await run(deps, fragment, setStage)
+      await run(await paylinkDepsForRow(deps, { tokenAddress }), fragment, setStage)
       setPhase("done")
     } catch (e) {
       setPhase("form")

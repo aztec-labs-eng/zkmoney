@@ -22,6 +22,9 @@ import type { HistoricResidualSummary } from "./historicResiduals"
 import { probeAccountResiduals } from "./probeAccountResiduals"
 import { runIntraRollupMigration } from "./runIntraRollupMigration"
 
+/** "refundable on <date>" for an escrow that must wait out its claim window. */
+const expiryLabel = (untilSec: number) => new Date(untilSec * 1000).toLocaleDateString()
+
 export function MigrationDetectionMount() {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -117,13 +120,33 @@ export function MigrationDetectionMount() {
           Your funds live on a retired deployment. Migrate them to keep everything in one place.
         </p>
         {residuals.map((r) => (
-          <p key={r.tuple.portal} className="ww-text-muted">
-            {shortAddr(r.tuple.portal)} → {shortAddr(current?.portal ?? "")}
-            {r.balance > 0n ? " · balance" : ""}
-            {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
-            {r.inTransitDeposits > 0 ? ` · ${r.inTransitDeposits} deposit(s) in transit` : ""}
-            {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
-          </p>
+          <div key={r.tuple.portal}>
+            <p className="ww-text-muted">
+              {shortAddr(r.tuple.portal)} → {shortAddr(current?.portal ?? "")}
+              {r.balance > 0n ? " · balance" : ""}
+              {r.sweptDeposits > 0 ? ` · ${r.sweptDeposits} unclaimed deposit(s)` : ""}
+              {r.paylinkEscrows > 0 ? ` · ${r.paylinkEscrows} open paylink(s)` : ""}
+            </p>
+            {r.inTransitDeposits > 0 ? (
+              <p className="ww-text-muted" data-testid="migration-in-transit-deposits">
+                {r.inTransitDeposits} deposit(s) never entered this deployment — use Recover on the
+                Activity row to send the funds back to an Ethereum address.
+              </p>
+            ) : null}
+            {r.escrowActionable > 0 ? (
+              <p className="ww-text-muted" data-testid="migration-escrow-actionable">
+                {r.escrowActionable} link(s) can be reclaimed now — open the link&apos;s row in
+                Activity and use Cancel link / Reclaim funds.
+              </p>
+            ) : null}
+            {r.escrowWaitUntilSec != null ? (
+              <p className="ww-text-muted" data-testid="migration-escrow-wait">
+                Open paylink(s) can be refunded once their claim window closes on{" "}
+                {expiryLabel(r.escrowWaitUntilSec)} — nothing to do yet. This reminder returns until
+                they are reclaimed.
+              </p>
+            ) : null}
+          </div>
         ))}
         {pendingWithdrawals > 0 ? (
           <p className="ww-text-muted" data-testid="migration-pending-withdrawals">
