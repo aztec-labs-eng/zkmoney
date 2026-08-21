@@ -32,7 +32,7 @@ export const TARGET_CHAIN = pickTargetChain()
 
 export const MAINNET_CHAIN = mainnet
 
-// L1 contract addresses — from the address registry via ContractService.
+// L1 contract addresses — from the config profile via ContractService.
 // setL1Addresses() is a boot fast-path, not a precondition: the getters pull
 // from the live ContractService singleton on first use, so no consumer depends
 // on which boot path ran first (the v4 path installs its own service via
