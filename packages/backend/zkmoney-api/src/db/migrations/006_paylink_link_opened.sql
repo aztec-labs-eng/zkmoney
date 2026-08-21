@@ -18,19 +18,3 @@ BEGIN
   END IF;
 END
 $$;
-
--- link_opened is excluded from the generic funnel view: exact per-stage cells beside exact
--- claimed cells would let the reporting role subtract a sub-k complement (6 opens next to 5
--- claims exposes the one non-claimer). Open→claim conversion gets its own view with joint
--- suppression instead. This re-replaces 004's definition on every replay; 004 runs first, so the
--- filtered definition always wins. CREATE OR REPLACE preserves 004's reporting grant.
-CREATE OR REPLACE VIEW paylink_funnel_weekly AS
-SELECT
-  date_trunc('week', ts_hour) AS week,
-  stage,
-  amount_bucket,
-  count(DISTINCT paylink_pid) AS paylinks
-FROM paylink_events_deduped
-WHERE stage <> 'link_opened'
-GROUP BY 1, 2, 3
-HAVING count(DISTINCT paylink_pid) >= 5; -- k-anonymity, k=5
