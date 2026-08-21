@@ -14,16 +14,11 @@ import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
-import {
-  getContractClassFromArtifact,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
+import { type ContractArtifact } from "@aztec/stdlib/abi"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
   type ClassWitnessInput,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
@@ -44,11 +39,11 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
-const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-onetx")))
 
@@ -95,41 +90,8 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
     accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
-    const paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
 
-    const tokenSelector = async (name: string) => {
-      const abi = sandbox.tokenContract.artifact.functions.find((f) => f.name === name)
-      if (!abi) throw new Error(`token artifact has no ${name}`)
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-    const artifactSelector = async (artifact: ContractArtifact, name: string) => {
-      const abi = artifact.functions.find((f) => f.name === name)!
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-
-    const config = await makeTestClaimFpcConfig(
-      [
-        {
-          kind: KIND_BY_ADDRESS,
-          target: sandbox.tokenContract.address.toField(),
-          selector: await tokenSelector("publish_da"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: paylinkClassId,
-          selector: await artifactSelector(paylinkArtifact, "deposit"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "entrypoint_setup_intents_only"),
-          max_fee: MAX_FEE,
-        },
-      ],
-      { maxDailyTx: 5 },
-    )
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 5 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
