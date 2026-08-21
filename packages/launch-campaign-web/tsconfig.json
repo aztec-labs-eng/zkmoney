@@ -9,11 +9,12 @@
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["src", "lib", "middleware.ts", "vite.config.ts"],
+  "include": ["src", "lib", "scripts", "tests", "middleware.ts", "vite.config.ts", "vercel.ts"],
   "exclude": ["node_modules", "dist"]
 }

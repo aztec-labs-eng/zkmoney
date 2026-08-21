@@ -21,15 +21,16 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   NameClaimStore,
+  resolveOxideAccountFactory,
   type NameClaimRecord,
 } from "@obsidion/front-core"
 import {
+  ContractService,
   hasClaimFpcSubscription,
   loadClaimFpcPolicy,
   registerSponsorFpc,
   type ClaimSponsorContext,
   type ClaimSubscribeContext,
-  type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -62,23 +63,24 @@ export interface ClaimSponsorDeps {
 
 /**
  * ClaimFPC coordinates + the subscribe leg (below) — the shared preamble of every sponsored
- * rail (send, paylink, withdraw, SIPA broadcast). `register` additionally registers the FPC
- * instance in the wallet's PXE and returns the registered artifact — the SIPA broadcast is the
- * first tx a fresh wallet ever sends, so nothing upstream has registered it. Every shipped
- * network carries a ClaimFPC (deploys fail closed without it), so the address is asserted.
+ * rail (send, paylink, withdraw, SIPA broadcast). Every shipped network carries a ClaimFPC
+ * (deploys fail closed without it), so the address is asserted.
  */
-export async function claimSponsorContext(
-  deps: ClaimSponsorDeps,
-  opts: { register?: boolean } = {},
-): Promise<ClaimSponsorContext> {
+export async function claimSponsorContext(deps: ClaimSponsorDeps): Promise<ClaimSponsorContext> {
   const [{ policy, fpcAddress }, artifact] = await Promise.all([
     loadClaimFpcPolicy(deps.contractService),
     deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc),
   ])
   const address = fpcAddress!
-  const fpcArtifact = opts.register
-    ? await registerSponsorFpc(deps.wallet, { fpcAddress: address, fpcArtifact: artifact, policy })
-    : artifact
+  // Registration leads the subscription read below. `has_subscription` is a utility call on the FPC,
+  // and a PXE that holds neither the instance nor the class throws instead of answering — which the
+  // read takes for "unsubscribed", replaying the one-per-account claim nullifier. Registration is
+  // guarded: a PXE that already holds both pays two store reads, not the class hashing.
+  const fpcArtifact = await registerSponsorFpc(deps.wallet, {
+    fpcAddress: address,
+    fpcArtifact: artifact,
+    policy,
+  })
   return {
     fpcAddress: address,
     fpcArtifact,
@@ -159,7 +161,13 @@ async function recoverNameClaim(
   config: WebWalletConfig,
 ): Promise<NameClaimRecord | null> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
+  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+  // published registry (prod.json's is zero); on testnet it stays the manifest's.
+  const accountFactory = await resolveOxideAccountFactory({
+    network: config.network,
+    tuple,
+    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+  })
   const registry = requireTupleField(tuple, "registry") as Hex
   const publicClient = l1PublicClient(config)
 

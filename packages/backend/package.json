@@ -17,6 +17,7 @@
     "recompile:paylinks": "tsx scripts/recompile-paylinks.ts",
     "oxide:sandbox:deploy": "node ../../scripts/build-oxide-tee.mjs && tsx scripts/deploySandboxOxide.ts",
     "oxide:sandbox:publish-fpc": "node ../../scripts/build-oxide-tee.mjs && tsx scripts/publishSandboxSponsoredFpc.ts",
+    "oxide:mainnet:deploy-account-factory": "pnpm --filter @obsidion/core build && node ../../scripts/build-oxide-tee.mjs && tsx scripts/deployAccountFactory.ts",
     "oxide:sandbox:fund-sipa": "tsx scripts/fundSipaSandbox.ts",
     "oxide:sandbox:flip-registry": "tsx scripts/updateRegistryRecordSandbox.ts",
     "oxide:sandbox:pin-generations": "tsx scripts/pinGenerationsSandbox.ts",
@@ -31,6 +32,7 @@
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.620.0",
     "@aws-sdk/client-ssm": "^3.620.0",
     "@aztec/accounts": "v5.2.0",
     "@aztec/aztec": "v5.2.0",

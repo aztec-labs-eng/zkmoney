@@ -77,29 +77,14 @@ output "account_service_cloudfront_domain" {
   value       = module.backend_tier.account_service_cloudfront_domain
 }
 
-# In PendingImport until kms-import-material.sh runs — kms:Sign fails before then. null on
-# staging (raw-key domainOwner).
+# null on staging (raw-key domainOwner).
 output "domain_owner_key_arn" {
-  description = "KMS ARN of the account-service domainOwner (BYOK)."
+  description = "KMS ARN of the account-service domainOwner (AWS-managed)."
   value       = module.backend_tier.domain_owner_key_arn
 }
 
 output "domain_owner_alias" {
   value = module.backend_tier.domain_owner_alias
-}
-
-output "paylink_table_name" {
-  value = module.backend_tier.paylink_table_name
-}
-
-output "paylink_api_endpoint" {
-  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
-  value       = module.backend_tier.paylink_api_endpoint
-}
-
-output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS points here automatically."
-  value       = module.backend_tier.paylink_cloudfront_domain
 }
 
 output "config_service_bucket" {
@@ -113,6 +98,6 @@ output "config_service_distribution_id" {
 }
 
 output "config_service_profiles_base_url" {
-  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
+  description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://cdn.<zone>/profiles/)."
   value       = module.backend_tier.config_service_profiles_base_url
 }

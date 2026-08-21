@@ -8,6 +8,7 @@
  * withdrawals with SIPA deposits at read time.
  */
 
+import type { WithdrawalPhase } from "@obsidion/core/types"
 import type { QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
@@ -25,13 +26,8 @@ import type { Address, Hash, Hex } from "viem"
  */
 export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
 
-export type WithdrawalPhase =
-  | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
-  | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
-  | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
-  | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
-  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
-  | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
+// Defined in the DTO leaf so sdk services share the vocabulary.
+export type { WithdrawalPhase }
 
 /**
  * Whether the destination is a wallet the user previously proved control of by
@@ -107,12 +103,20 @@ export interface WithdrawalRecord {
   amount: string
 
   /**
-   * Raw on-chain amount (bigint serialized as string) emitted by the L2 burn.
-   * For zero-tip withdrawals this equals the net recipient amount, so the
-   * finalization reader uses it to disambiguate the L1 release tx. Set at
-   * `l2_mined` alongside `l2TxHash`/`blockNumber`.
+   * Raw on-chain amount (bigint serialized as string) emitted by the L2 burn —
+   * the gross, before the portal deducts `processorTip`. Set at `l2_mined`
+   * alongside `l2TxHash`/`blockNumber`.
    */
   rawAmount?: string
+
+  /**
+   * Processor tip the burn offered, raw token units. The L1 portal pays it out
+   * of `rawAmount`, so the recipient lands `rawAmount - processorTip`; the
+   * prover tip is zero, so this is the whole deduction. Stamped with the rest
+   * of the mined burn data. Absent where the writer did not record it, which
+   * leaves the amount breakdown unrenderable rather than guessed.
+   */
+  processorTip?: string
 
   /** Token ticker for display. */
   tokenSymbol: string
@@ -127,6 +131,13 @@ export interface WithdrawalRecord {
 
   /** L1 tx hash of the release (set best-effort at `done`; omitted when ambiguous). */
   l1TxHash?: Hex
+
+  /**
+   * L1 tx hash of a self-finalize the user submitted themselves. The "already submitted" marker
+   * that withdraws the manual-finalize affordance; the tracker's own `isSpent` pass is still what
+   * moves the record to `done`.
+   */
+  finalizeTxHash?: Hex
 
   /** Current phase (see WithdrawalPhase). */
   phase: WithdrawalPhase

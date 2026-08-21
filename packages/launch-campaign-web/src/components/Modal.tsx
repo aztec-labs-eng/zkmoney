@@ -19,9 +19,9 @@ export function CloseButton({ onClick, className }: { onClick: () => void; class
   )
 }
 
-export function BackButton({ onClick }: { onClick: () => void }) {
+export function BackButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
-    <button className="lcw-close lcw-back" onClick={onClick} aria-label="Back">
+    <button className="lcw-close lcw-back" onClick={onClick} disabled={disabled} aria-label="Back">
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
         <path
           d="M7.5 2 4 6l3.5 4"

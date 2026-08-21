@@ -1,0 +1,238 @@
+/**
+ * The contracts publish merges an envelope written by another process. Everything asserted here is
+ * the boundary between them: a version composed from a stale, foreign, or shapeless envelope is
+ * indistinguishable from a good one once it reaches the store.
+ */
+import { spawnSync } from "node:child_process"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+const SCRIPT = join(REPO_ROOT, ".github/scripts/publish-manifest.sh")
+
+const TARGET = "staging"
+const NETWORK = "testnet"
+const SLOT = "0.0.3"
+const SHA = "a".repeat(40)
+const MANIFEST_URL = "https://env-registry.example/staging.json"
+const STACK = "v5"
+const TIMESTAMP = "2026-08-19T12:00:00Z"
+const PROFILE = `${TARGET}-v5.json`
+
+const envelope = (overrides: Record<string, unknown> = {}) => ({
+  network: NETWORK,
+  slot: SLOT,
+  gitSha: SHA,
+  oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP },
+  contracts: {
+    accountFactory: { address: "0x" + "f1".repeat(20) },
+    claimFpc: { address: "0x" + "0c".repeat(32), classId: "0x" + "1c".repeat(32) },
+    paylinkDirect: { classId: "0x" + "2c".repeat(32) },
+  },
+  vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
+  ...overrides,
+})
+
+let dir: string
+let outDir: string
+let slicePath: string
+
+const stub = (path: string, body: string) => {
+  writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`)
+  chmodSync(path, 0o755)
+}
+
+const runPublish = (overrides: Record<string, string | undefined> = {}) => {
+  const merged: Record<string, string | undefined> = {
+    ...process.env,
+    MANIFEST_AZTEC_VERSION: "v5",
+    MANIFEST_DIR: outDir,
+    MANIFEST_SLICE_PATH: slicePath,
+    OXIDE_MANIFEST_URL: MANIFEST_URL,
+    OXIDE_STACK: STACK,
+    READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+    PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    ...overrides,
+  }
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(merged)) {
+    if (value !== undefined) env[key] = value
+  }
+  return spawnSync("bash", [SCRIPT, "contracts", TARGET, SHA], {
+    cwd: REPO_ROOT,
+    env,
+    encoding: "utf8",
+  })
+}
+
+const write = (value: unknown) =>
+  writeFileSync(slicePath, typeof value === "string" ? value : JSON.stringify(value))
+
+const composed = () => JSON.parse(readFileSync(join(outDir, PROFILE), "utf8"))
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "publish-manifest-"))
+  outDir = join(dir, "profiles")
+  slicePath = join(dir, "run", "contracts.json")
+  mkdirSync(join(dir, "bin"))
+  mkdirSync(dirname(slicePath))
+  // The store facts resolve to NONE, so the compose starts from a skeleton and never touches S3;
+  // any aws call at all would mean the publish reached past the boundary under test.
+  stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
+  stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
+})
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+describe("contracts publish: the envelope must be there", () => {
+  it("refuses when no path was handed over", () => {
+    write(envelope())
+    const { status, stderr } = runPublish({ MANIFEST_SLICE_PATH: undefined })
+
+    expect(status).not.toBe(0)
+    expect(stderr).toContain("MANIFEST_SLICE_PATH")
+  })
+
+  it("refuses when the deploy wrote nothing", () => {
+    const { status, stderr } = runPublish()
+
+    expect(status).not.toBe(0)
+    expect(stderr).toContain(slicePath)
+    expect(existsSync(join(outDir, PROFILE))).toBe(false)
+  })
+})
+
+describe("contracts publish: the envelope must have contracts in it", () => {
+  const rejected: Array<[string, unknown]> = [
+    ["truncated json", '{"network":"testnet","contracts":'],
+    ["contracts null", envelope({ contracts: null })],
+    ["contracts absent", (({ contracts: _, ...rest }) => rest)(envelope())],
+    ["contracts a string", envelope({ contracts: "0xdeadbeef" })],
+    ["contracts empty", envelope({ contracts: {} })],
+    ["vkeys absent", (({ vkeys: _, ...rest }) => rest)(envelope())],
+    ["vkeys empty", envelope({ vkeys: {} })],
+    ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
+    ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
+    ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, stack: STACK } })],
+    // Two documents in one file: the merge reads the first, so the second must not be what
+    // decides whether the file is acceptable.
+    [
+      "a second document hiding a bad first one",
+      JSON.stringify(envelope({ contracts: null })) + JSON.stringify(envelope()),
+    ],
+  ]
+
+  for (const [label, value] of rejected) {
+    it(`aborts on ${label}`, () => {
+      write(value)
+      const { status, stderr } = runPublish()
+
+      expect(status).not.toBe(0)
+      expect(stderr).toContain("malformed")
+      expect(existsSync(join(outDir, PROFILE))).toBe(false)
+    })
+  }
+})
+
+describe("contracts publish: the envelope must describe this deployment", () => {
+  const foreign: Array<[string, Record<string, unknown>]> = [
+    ["network", { network: "mainnet" }],
+    ["slot", { slot: "0.0.2" }],
+    ["gitSha", { gitSha: "b".repeat(40) }],
+    [
+      "oxide.manifestUrl",
+      {
+        oxide: {
+          manifestUrl: "https://elsewhere.example/x.json",
+          stack: STACK,
+          timestamp: TIMESTAMP,
+        },
+      },
+    ],
+    ["oxide.stack", { oxide: { manifestUrl: MANIFEST_URL, stack: "v4", timestamp: TIMESTAMP } }],
+  ]
+
+  for (const [field, override] of foreign) {
+    it(`aborts when ${field} belongs to another deployment`, () => {
+      write(envelope(override))
+      const { status, stderr } = runPublish()
+
+      expect(status).not.toBe(0)
+      expect(stderr).toContain(field)
+      expect(existsSync(join(outDir, PROFILE))).toBe(false)
+    })
+  }
+})
+
+describe("contracts publish: composition", () => {
+  it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
+    write(envelope())
+    const { status, stderr } = runPublish()
+    expect(status, stderr).toBe(0)
+
+    const version = composed().versions["0.1.0"]
+    expect(version.contracts).toEqual(envelope().contracts)
+    expect(version.vkeys).toEqual(envelope().vkeys)
+    expect(version.oxide).toEqual({
+      manifestUrl: MANIFEST_URL,
+      stack: STACK,
+      expectedEntryTimestamp: TIMESTAMP,
+    })
+  })
+
+  it("merges no envelope key beyond contracts and vkeys", () => {
+    write(envelope())
+    expect(runPublish().status).toBe(0)
+
+    const version = composed().versions["0.1.0"]
+    expect(version).not.toHaveProperty("network")
+    expect(version).not.toHaveProperty("slot")
+    expect(Object.keys(version).sort()).toEqual([
+      "contracts",
+      "deployedAt",
+      "gitSha",
+      "oxide",
+      "schemaVersion",
+      "vkeys",
+    ])
+  })
+})
+
+describe("the handoff the deploy and the publish share", () => {
+  const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8")
+
+  it("names the same variables on both sides of every hop", () => {
+    const deployctl = read("scripts/deployctl")
+    const contractsDeploy = read(".github/scripts/contracts-deploy.sh")
+    const publishManifest = read(".github/scripts/publish-manifest.sh")
+    const deployCli = read("packages/backend/scripts/deploy.ts")
+
+    for (const source of [deployctl, contractsDeploy, deployCli, publishManifest]) {
+      expect(source).toContain("MANIFEST_SLICE_PATH")
+    }
+    for (const source of [deployctl, contractsDeploy, deployCli]) {
+      expect(source).toContain("DEPLOY_SOURCE_COMMIT")
+    }
+    // The deploy's own tuple read has to resolve the stack the profile records, or the envelope's
+    // accountFactory and the composed oxide block come from different reads.
+    expect(contractsDeploy).toMatch(/export OXIDE_VERSION=.*OXIDE_STACK/)
+  })
+
+  it("allocates the run directory before anything writes into it", () => {
+    const deployctl = read("scripts/deployctl")
+
+    expect(deployctl.indexOf("mkdir -p")).toBeLessThan(deployctl.indexOf("mktemp -d"))
+    expect(deployctl).toContain("trap 'rm -rf \"${run_dir}\"' EXIT")
+  })
+})

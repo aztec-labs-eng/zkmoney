@@ -146,6 +146,7 @@ export interface OxideEnvTuple {
   resolverGatewayUrl?: string
   pool?: string
   subsidyManager?: string
+  withdrawalSubsidyManager?: string
   l2SipaBroadcaster?: string
   frozenNotesRefundVerifier?: string
   frozenDepositRefundVerifier?: string
@@ -259,7 +260,6 @@ export type PayToEmailClaimResult = BaseTransactionResult & {
   receipt: TxReceipt
 }
 export type PayToEmailRefundResult = BaseTransactionResult
-
 
 export type PayToEmailSendTransactionResult = {
   txPromise: Promise<PayToEmailSendResult>
@@ -432,3 +432,30 @@ export type {
   FlowSummary,
   BenchmarkReport,
 } from "./benchmark.js"
+
+// ── Bridge lifecycle phases ──────────────────────────────────────────
+// Shared vocabulary for L1↔L2 value movement. Defined here (the DTO leaf) so
+// sdk services and front-core stores speak the same phase names; front-core
+// re-exports them for its storage records.
+
+/** L2→L1 withdrawal lifecycle. */
+export type WithdrawalPhase =
+  | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
+  | "l2_mined" // Burn `withdraw` tx included on L2. l2TxHash + blockNumber known.
+  | "awaiting_proven" // Watching the L2 tx receipt until it is proven (or finalized).
+  | "finalizing_l1" // L2 proven; polling the portal's `$isWithdrawalSpent` for L1 release.
+  | "done" // L1 release observed. l1TxHash set best-effort. Never demotable.
+  | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
+
+/** SIPA deposit lifecycle (L1→L2). */
+export type SIPADepositPhase =
+  | "resolved" // self-initiated flow only: the name was resolved to a SIPA address
+  | "funding" // self-initiated flow only: the sender's L1 transfer is broadcast, awaiting receipt
+  | "funded" // self-initiated flow only: the sender's L1 transfer landed
+  | "broadcast" // the resolver's SIPANote was discovered (primary-flow creation phase)
+  | "sweeping" // a relayer is deploying the SIPA + sweeping into the pool
+  | "pendingClaim" // Sweep log read; waiting for the L1→L2 message to settle
+  | "claimed" // store_deposit succeeded — balance-visible. Terminal.
+  | "failed" // Terminal.
+  | "recoverable" // sweep cannot proceed (e.g. sub-fee funding) — recoverERC20 is the exit
+  | "recovered" // recoverERC20 completed. Terminal.

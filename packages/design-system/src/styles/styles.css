@@ -505,7 +505,7 @@
   min-width: 8px;
 }
 
-.zkm-txcard {
+.zkm-activity-row {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -514,61 +514,31 @@
   background: var(--surface-card);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
-.zkm-txcard__top {
+.zkm-activity-row__top {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 8px;
 }
-.zkm-txcard__disc {
+.zkm-activity-row__glyph {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  position: relative;
-}
-.zkm-txcard__disc--processing {
-  background: rgba(255, 255, 255, 0.08);
-}
-.zkm-txcard__disc--cancelled {
-  background: var(--surface-pink);
-}
-/* Strike through the type glyph on a cancelled card. */
-.zkm-txcard__disc--cancelled::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 50%;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent-pink);
-  transform: rotate(-45deg);
-}
-.zkm-txcard__disc--withdrawal {
-  background: linear-gradient(135deg, #0099ff 0%, #47b3ff 100%);
-}
-.zkm-txcard__disc--deposit {
-  background: linear-gradient(135deg, #a000ff 0%, #ad33ff 100%);
-}
-.zkm-txcard__disc--send,
-.zkm-txcard__disc--receive,
-.zkm-txcard__disc--paylinkSend,
-.zkm-txcard__disc--paylinkReceive,
-.zkm-txcard__disc--paylinkRequest {
   background: var(--gradient-brand);
+  flex: none;
 }
-.zkm-txcard__who {
+.zkm-activity-row__who {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
   flex: 1 1 0;
 }
-.zkm-txcard__title {
+.zkm-activity-row__name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.zkm-activity-row__name {
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 500;
@@ -576,76 +546,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: left;
 }
-.zkm-txcard__sub {
+.zkm-activity-row__name-badge {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-gold);
+  flex: none;
+}
+.zkm-activity-row__time {
   font-family: var(--font-body);
   font-size: 12px;
   color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: left;
 }
-.zkm-txcard__right {
+.zkm-activity-row__right {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
   flex: none;
-  max-width: 45%;
 }
-.zkm-txcard__amount {
+.zkm-activity-row__amount {
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 500;
   color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
 }
-.zkm-txcard__amount--credit {
-  color: var(--accent-green);
-}
-.zkm-txcard__amount--cancelled {
-  color: var(--accent-pink);
-  text-decoration: line-through;
-}
-.zkm-txcard__time {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.zkm-txcard__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  background: rgba(238, 208, 78, 0.08);
-  color: var(--accent-gold);
-  font-family: var(--font-body);
-  font-size: 11px;
-}
-.zkm-txcard__chip-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-gold);
-}
-.zkm-txcard__unread {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--gradient-brand);
-  flex: none;
-}
-.zkm-txcard__actions {
+.zkm-activity-row__actions {
   display: flex;
   gap: 12px;
 }
-.zkm-txcard-action {
+.zkm-activity-action {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -658,15 +589,11 @@
   font-size: 14px;
   font-weight: 600;
 }
-.zkm-txcard-action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.zkm-txcard-action--neutral {
+.zkm-activity-action--neutral {
   background: rgba(255, 255, 255, 0.1);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
-.zkm-txcard-action--gradient {
+.zkm-activity-action--gradient {
   background: var(--gradient-brand);
 }
 

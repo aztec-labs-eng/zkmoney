@@ -2,7 +2,8 @@ import { useState } from "react"
 import envelope from "../assets/envelope.png"
 import { GradientButton, GlassPill } from "../components/Chrome"
 import { BackButton, Modal } from "../components/Modal"
-import { addNotificationEmail, enablePushNotifications } from "../mocks"
+import { saveContactEmail } from "../auth"
+import { enableWebPush, isWebPushSupported } from "../push"
 import { useApp } from "../state/app"
 
 type Step = "main" | "email" | "thanks"
@@ -19,15 +20,20 @@ export function NotificationsFlow() {
   const [step, setStep] = useState<Step>("main")
   const [email, setEmail] = useState("")
   const [error, setError] = useState<EmailError>(null)
-  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied">("idle")
+  const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [saving, setSaving] = useState(false)
+  // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
+  // auto-denies without user input, so email is the only option shown.
+  const pushSupported = isWebPushSupported()
 
-  // Dismissing the prompt returns "default", which stays retryable; only an explicit denial locks
-  // the button.
+  // "Enabled" strictly means the backend holds the subscription (that is also what awards the
+  // reward). A dismissed prompt returns to "Enable"; a chain failure after the permission was
+  // granted shows "Try again"; only an explicit denial locks the button.
   const enablePush = async () => {
-    const permission = await enablePushNotifications()
-    if (permission === "granted") setPushState("enabled")
-    else if (permission === "denied") setPushState("denied")
+    const result = await enableWebPush()
+    if (result === "enabled") setPushState("enabled")
+    else if (result === "denied") setPushState("denied")
+    else if (result === "unavailable") setPushState("retry")
     else setPushState("idle")
   }
 
@@ -43,7 +49,7 @@ export function NotificationsFlow() {
     }
     setSaving(true)
     try {
-      await addNotificationEmail(email.trim())
+      await saveContactEmail(email.trim())
       setStep("thanks")
     } catch {
       setError("failed")
@@ -74,7 +80,7 @@ export function NotificationsFlow() {
         <div className="lcw-notif">
           <img className="lcw-notif__art" src={envelope} alt="" />
           <div className="lcw-notif__email-title">
-            <BackButton onClick={() => setStep("main")} />
+            <BackButton onClick={() => setStep("main")} disabled={saving} />
             <h2>Add your email</h2>
           </div>
           <div className="lcw-field">
@@ -86,6 +92,7 @@ export function NotificationsFlow() {
                 placeholder="you@email.com"
                 autoFocus
                 value={email}
+                disabled={saving}
                 onChange={(e) => {
                   setEmail(e.target.value)
                   setError(null)
@@ -114,29 +121,39 @@ export function NotificationsFlow() {
       <div className="lcw-notif">
         <img className="lcw-notif__art" src={envelope} alt="" />
         <h2 className="lcw-notif__title">How should we reach out when you are off the waitlist?</h2>
-        <div className="lcw-notif__option">
-          <span className="lcw-notif__option-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
-              <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
-            </svg>
-          </span>
-          <b>Push notifications</b>
-          {/* "Enable" triggers the native browser push permission prompt. A denied permission
+        {pushSupported && (
+          <div className="lcw-notif__option">
+            <span className="lcw-notif__option-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>
+                <path d="M20 17h2v2H2v-2h2v-7a8 8 0 1 1 16 0v7Zm-2 0v-7a6 6 0 1 0-12 0v7h12Zm-9 4h6v2H9v-2Z" />
+              </svg>
+            </span>
+            <b>Push notifications</b>
+            {/* "Enable" triggers the native browser push permission prompt. A denied permission
               cannot be re-prompted, so that state is a disabled "Blocked" (undesigned; minimal
               per ULT-560), leaving email as the alternative. */}
-          <GlassPill
-            className="lcw-notif__cta"
-            onClick={() => void enablePush()}
-            disabled={pushState !== "idle"}
-            title={
-              pushState === "denied"
-                ? "Notifications are blocked in your browser settings"
-                : undefined
-            }
-          >
-            {pushState === "enabled" ? "✓ Enabled" : pushState === "denied" ? "Blocked" : "Enable"}
-          </GlassPill>
-        </div>
+            <GlassPill
+              className="lcw-notif__cta"
+              onClick={() => void enablePush()}
+              disabled={pushState === "enabled" || pushState === "denied"}
+              title={
+                pushState === "denied"
+                  ? "Notifications are blocked in your browser settings"
+                  : pushState === "retry"
+                  ? "We couldn't finish enabling push notifications. Try again."
+                  : undefined
+              }
+            >
+              {pushState === "enabled"
+                ? "✓ Enabled"
+                : pushState === "denied"
+                ? "Blocked"
+                : pushState === "retry"
+                ? "Try again"
+                : "Enable"}
+            </GlassPill>
+          </div>
+        )}
         <div className="lcw-notif__option">
           <span className="lcw-notif__option-icon">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="#fdfdfd" aria-hidden>

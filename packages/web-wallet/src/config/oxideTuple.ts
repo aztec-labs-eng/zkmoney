@@ -1,13 +1,23 @@
-import { createPublicClient, type Hex, type PublicClient } from "viem"
+import { createPublicClient, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fetchSignupResolver,
   loadOxideManifestTuple,
   oxideEnvFromTuple,
+  resolveOxideAccountFactory,
 } from "@obsidion/front-core"
+import { ContractService } from "@obsidion/sdk"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
+
+const cacheKey = (config: WebWalletConfig) =>
+  `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+
+/** Dev demo seam: satisfy the profile from a fixture so nothing dials the env registry. */
+export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): void {
+  cached = { key: cacheKey(config), tuple: Promise.resolve(tuple) }
+}
 
 /**
  * The oxide manifest tuple for the active profile, fetched once per profile —
@@ -15,7 +25,7 @@ let cached: { key: string; tuple: Promise<OxideEnvTuple> } | undefined
  * the tuple every tick. A failed fetch is not sticky; the next call retries.
  */
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
-  const key = `${config.oxideProfile.manifestUrl}|${config.oxideProfile.version}`
+  const key = cacheKey(config)
   if (cached?.key !== key) {
     const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
     cached = { key, tuple }
@@ -61,10 +71,17 @@ export async function oxideEnvFor(config: WebWalletConfig): Promise<{
   const tuple = await getOxideTuple(config)
   const publicClient = l1PublicClient(config)
   const resolver = await fetchSignupResolver(publicClient, tuple, config.network)
+  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+  // published registry (prod.json's is zero); on testnet it stays the manifest's.
+  const accountFactory = await resolveOxideAccountFactory({
+    network: config.network,
+    tuple,
+    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+  })
   const env = oxideEnvFromTuple(tuple, {
     resolver,
     l1ChainId: config.l1ChainId,
-    accountFactory: requireTupleField(tuple, "accountFactory") as Hex,
+    accountFactory,
   })
   return { tuple, env, publicClient }
 }

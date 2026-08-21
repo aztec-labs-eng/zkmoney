@@ -1,0 +1,24 @@
+output "bucket_id" {
+  description = "S3 bucket the publish script syncs the built bundle into."
+  value       = aws_s3_bucket.this.id
+}
+
+output "distribution_id" {
+  description = "CloudFront distribution id (invalidations)."
+  value       = aws_cloudfront_distribution.this.id
+}
+
+output "distribution_domain" {
+  description = "CloudFront domain (Route53 alias target; pre-DNS verification host)."
+  value       = aws_cloudfront_distribution.this.domain_name
+}
+
+output "proxy_function_name" {
+  description = "svc-proxy Lambda name — the publish script's update-function-code target."
+  value       = module.svc_proxy.function_name
+}
+
+output "auth_kvs_arn" {
+  description = "KeyValueStore ARN for the basic-auth credential (aws cloudfront-keyvaluestore update-keys --kvs-arn <arn> ...)."
+  value       = aws_cloudfront_key_value_store.auth.arn
+}

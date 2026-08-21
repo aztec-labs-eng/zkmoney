@@ -11,7 +11,10 @@ global AUTHENTICATOR_DATA_INDEX: u32 = 128;
 pub global AUTHENTICATOR_DATA_LEN: u32 = 37;
 global CLIENT_DATA_JSON_LEN_INDEX: u32 = 165;
 global CLIENT_DATA_JSON_INDEX: u32 = 166;
-pub global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
+// Chromium pseudo-randomly appends a ~109-byte anti-templating key to clientDataJSON, which can
+// push it past 256 bytes on long origins. 319 is the largest value that keeps sha256_var at the
+// same block count (N / 64 = 4) and fits the witness (166 + 319 <= MAX_WITNESS_LEN).
+pub global MAX_CLIENT_DATA_JSON_LEN: u32 = 319;
 pub global CHALLENGE_LEN: u32 = 43;
 
 pub struct AlphaWebauthnWitness {

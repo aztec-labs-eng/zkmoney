@@ -37,8 +37,10 @@ TF_DATA_DIR=.terraform-prod terraform init \
 TF_DATA_DIR=.terraform-prod terraform plan -var environment=prod
 ```
 
-CI does the same via `.github/scripts/tf-apply.sh` / `tf-plan.sh` (the job id → root + env
-mapping is `tf-root.sh`). Reading outputs for the runbooks:
+`iac/scripts/tf.sh <env> deployment <cmd>` wraps exactly this (data dir, backend, `-var environment`).
+
+CI does the same via `scripts/deployctl infra plan|deploy --target staging|prod`, which shells out
+to `.github/scripts/tf-plan.sh` / `tf-apply.sh`. Reading outputs for the runbooks:
 
 ```sh
 TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_instance_id
@@ -47,14 +49,14 @@ TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment output -raw bastion_
 ## What this manages
 
 Via `module.backend_tier`, per tier: VPC, RDS Postgres, ECS cluster + services
-(account-service everywhere; oidc-jwk-cron, zkmoney-api, paylink, config-service where the
+(account-service everywhere; oidc-jwk-cron, zkmoney-api, config-service where the
 tier's enable flags say so), ALB, the CloudFront WAF, public DNS/ACM-cert wiring, the
 address-registry and config-service static stores, and the SSM parameter layer — REPLACE
 shells created by Terraform on staging (`create_secret_parameters = true`), created entirely
 out-of-band by the seeder on prod so no secret value ever enters TF state.
 
 The GitHub Actions OIDC roles live in the account roots, not here: staging's in
-`iac/accounts/nonprod`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
+`iac/accounts/staging`, prod's admin deploy role in `iac/accounts/prod/deploy-role.tf`.
 
 ## Bring-up
 
@@ -77,13 +79,6 @@ fresh tier:
    or manually), pinning each `*_image_tag` to the pushed SHA with
    `*_track_deployed_image=false` for the first full apply.
 4. `terraform apply`, then flip track back to true (see the runbooks).
-
-### Paylink Lambdas: stub returns non-HTTP shape
-
-`paylink_*_lambda_zip_path` default to `iac/scripts/lambda-stub.zip`, which returns the
-SQS-batch response shape, not API Gateway v2's `{ statusCode, body }`. The stack applies
-cleanly, but the paylink API is non-functional until CI deploys real zips
-(`update-function-code` owns the code post-bring-up).
 
 ## moved.tf
 

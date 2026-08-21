@@ -24,21 +24,28 @@ import {
   createOxideL1Reader,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
+  resolveOxideAccountFactory,
   startOxideRegistrationSession,
   type NameClaimResponse,
   type OxideRegistrationStage,
   type OxideSignDeps,
 } from "@obsidion/front-core"
 import { getPendingStore } from "./webRegistration"
-import type {
-  ObsidionWallet,
-  ObsidionAccount,
-  AlphaAuthProvider,
-  NameClaimWitness,
-  RecoverPasskeyResult,
+import {
+  ContractService,
+  type ObsidionWallet,
+  type ObsidionAccount,
+  type AlphaAuthProvider,
+  type NameClaimWitness,
+  type RecoverPasskeyResult,
 } from "@obsidion/sdk"
 import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
-import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -434,7 +441,13 @@ export async function enterWithPasskey(
   handle?: string,
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
-  const accountFactory = requireTupleField(tuple, "accountFactory") as Hex
+  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
+  // published registry (prod.json's is zero); on testnet it stays the manifest's.
+  const accountFactory = await resolveOxideAccountFactory({
+    network: config.network,
+    tuple,
+    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
+  })
   const registry = requireTupleField(tuple, "registry") as Hex
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))

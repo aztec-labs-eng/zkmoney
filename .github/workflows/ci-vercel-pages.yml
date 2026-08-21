@@ -39,13 +39,16 @@ concurrency:
 
 jobs:
   build:
-    # Drafts build nothing (previews start at ready_for_review) unless the vercel-deploy label
-    # opts them in; re-adding that label re-triggers a build, additions of any other label do
-    # not. Fork PRs DO build — there is nothing here to leak — they just never reach a deploy.
+    # Drafts build nothing (previews start at ready_for_review) unless the vercel-deploy or
+    # launch-campaign-deploy-dev label opts them in; re-adding either re-triggers a build,
+    # additions of any other label do not. Fork PRs DO build — there is nothing here to leak —
+    # they just never reach a deploy.
     if: >-
-      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'vercel-deploy' ||
+      github.event.label.name == 'launch-campaign-deploy-dev') &&
       (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name,
-      'vercel-deploy'))
+      'vercel-deploy') || contains(github.event.pull_request.labels.*.name,
+      'launch-campaign-deploy-dev'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

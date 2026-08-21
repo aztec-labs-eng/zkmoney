@@ -3,6 +3,26 @@
 Out-of-band bootstrap scripts. Things that aren't worth being declared infrastructure but need to
 run _somewhere_ during the lifecycle.
 
+## tf.sh
+
+Per-environment terraform wrapper for the iac roots (`dns`, `launch-campaign`, `deployment`):
+keeps each environment's local terraform data in its own `TF_DATA_DIR` (`.terraform-<env>`,
+gitignored) so environments stay initialized side by side, injects that environment's backend
+bucket/key on `init`, appends `-var environment=<env>` to the commands that take it, and defaults
+`AWS_PROFILE` to `zkmoney-<env>` when unset. Local convenience only; CI uses its own scripts.
+
+```sh
+./iac/scripts/tf.sh staging launch-campaign init   # once per env per root
+./iac/scripts/tf.sh staging launch-campaign apply
+```
+
+Tip: the per-env data dirs each download their own provider copies; set `plugin_cache_dir` in
+`~/.terraformrc` once to share a single download between them:
+
+```hcl
+plugin_cache_dir = "$HOME/.terraform.d/plugin-cache"
+```
+
 ## rds-bootstrap.sh
 
 One-shot, idempotent provisioner for per-service Postgres databases and roles. Declared here

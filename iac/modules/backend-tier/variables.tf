@@ -81,16 +81,6 @@ variable "waf_description" {
 
 # ─── Secrets ─────────────────────────────────────────────────────────────────
 
-variable "create_secret_parameters" {
-  description = "When true, Terraform creates SSM SecureString shells (value=REPLACE) for each declared key. Set false for tiers holding funded/high-value keys: the seeder creates every parameter out-of-band and no secret value ever enters Terraform state."
-  type        = bool
-}
-
-variable "declare_deploy_secrets" {
-  description = "Declare the contract-deploy secret bundle (deploy.ts keys) plus common/ADDRESS_REGISTRY_URL. Staging deploys contracts from CI; prod's contract deploy is a runbook phase that seeds its own material."
-  type        = bool
-}
-
 # ─── L2 network ──────────────────────────────────────────────────────────────
 
 variable "l2_network" {
@@ -164,7 +154,7 @@ variable "account_service_origin_read_timeout" {
 }
 
 variable "domain_owner_key_mode" {
-  description = "How account-service holds its one operator signing key (the domainOwner). \"kms\": a BYOK secp256k1 KMS key is created here, its ARN wired as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN with a kms:Sign task-role grant. \"raw\": the key is a raw SSM SecureString (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY) and ALLOW_RAW_KEYS=true lets config.ts accept it outside IS_TEST_MODE. Raw is non-rotatable if leaked — treat it as a root key; prefer kms."
+  description = "How account-service holds its one operator signing key (the domainOwner). \"kms\": an AWS-managed secp256k1 KMS key is created here, its ARN wired as OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN with a kms:Sign task-role grant. \"raw\": the key is a raw SSM SecureString (OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY) and ALLOW_RAW_KEYS=true lets config.ts accept it outside IS_TEST_MODE. Raw is non-rotatable if leaked — treat it as a root key; prefer kms."
   type        = string
 
   validation {
@@ -192,21 +182,15 @@ variable "zkmoney_api_track_deployed_image" {
   default     = false
 }
 
-# ─── paylink ─────────────────────────────────────────────────────────────────
+# ─── web wallet ──────────────────────────────────────────────────────────────
 
-variable "enable_paylink" {
-  description = "Stand up the serverless paylink storage stack (DynamoDB + Lambdas + API Gateway + CloudFront)."
+variable "enable_web_wallet" {
+  description = "Stand up the web-wallet host (S3 + CloudFront + generic /svc proxy Lambda)."
   type        = bool
 }
 
-variable "paylink_get_lambda_zip_path" {
-  description = "Path to the pre-built paylink-get Lambda zip (stub-zip-friendly — CI's update-function-code owns the real code post-bring-up)."
-  type        = string
-  default     = null
-}
-
-variable "paylink_store_lambda_zip_path" {
-  description = "Path to the pre-built paylink-store Lambda zip (same stub semantics)."
+variable "web_wallet_proxy_lambda_zip_path" {
+  description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
   default     = null
 }

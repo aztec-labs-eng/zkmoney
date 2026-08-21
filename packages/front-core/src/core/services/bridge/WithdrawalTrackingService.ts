@@ -95,6 +95,26 @@ export function isWithdrawalDelayed(
 }
 
 /**
+ * Whether `record` may be finalized by the user themselves. The portal's direct `withdraw`
+ * entrypoint is permissionless for zero-tip burns, so anyone can push a released-but-unclaimed
+ * withdrawal through — but only once the L2 side is done (`finalizing_l1`) and only once the wait
+ * has been delayed for a while, since a relayer that lands first will make the call revert.
+ */
+export function canSelfFinalizeWithdrawal(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+): boolean {
+  return (
+    record.phase === "finalizing_l1" &&
+    isWithdrawalDelayed(record, now) &&
+    // `l2TxHash` exists means the burn is done on the L2 side.
+    !!record.l2TxHash &&
+    // `finalizeTxHash` exists means one is already in flight.
+    !record.finalizeTxHash
+  )
+}
+
+/**
  * Structural view of the Aztec node the tracker needs. Widened to `AztecNode`
  * because `fetchWithdrawalsWithIds` requires the full node; the tracker itself
  * only calls `getTxReceipt` (+ hands the node to the derivation reader).
@@ -324,19 +344,12 @@ export class WithdrawalTrackingService {
     if (!record.withdrawalId) {
       let derivedId: Hex | undefined
       try {
-        const { withdrawals } = await fetchWithdrawalsWithIds(
-          this.node,
-          txHash,
-          this.portalContext,
-        )
+        const { withdrawals } = await fetchWithdrawalsWithIds(this.node, txHash, this.portalContext)
         derivedId = withdrawals[0]?.withdrawalId.toString() as Hex | undefined
       } catch (err) {
         // Burn effect not yet indexed (or transient RPC) — retryable. Surface
         // it, then defer the rest of the tick to the next pass.
-        logger.warn(
-          `[WithdrawalTracking] withdrawalId derivation deferred for ${l2TxHash}:`,
-          err,
-        )
+        logger.warn(`[WithdrawalTracking] withdrawalId derivation deferred for ${l2TxHash}:`, err)
         return
       }
       if (!derivedId) return // no withdrawal log yet — defer

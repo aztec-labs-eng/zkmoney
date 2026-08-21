@@ -20,6 +20,7 @@ import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalS
 import {
   WithdrawalTrackingService,
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
+  canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
   type WithdrawalTrackerNode,
 } from "../../../src/core/services/bridge/WithdrawalTrackingService"
@@ -306,6 +307,27 @@ describe("WithdrawalTrackingService (chain-watching)", () => {
       expect(isWithdrawalDelayed({ ...base, phase: "failed", phaseEnteredAt: past }, now)).toBe(
         false,
       )
+    })
+
+    it("offers the manual finalize only to a delayed finalizing_l1 burn nothing has been sent for", () => {
+      const now = 10_000_000_000
+      const stuck: WithdrawalRecord = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1",
+        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+        l2TxHash: L2TX_1,
+        withdrawalId: WID_1,
+      }
+      expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(true)
+
+      // Still finalizing normally: the relayer's window has not run out.
+      expect(canSelfFinalizeWithdrawal({ ...stuck, phaseEnteredAt: now - 60_000 }, now)).toBe(false)
+      // The L2 leg is not done, so there is nothing on L1 to push through yet.
+      expect(canSelfFinalizeWithdrawal({ ...stuck, phase: "awaiting_proven" }, now)).toBe(false)
+      // Everything the call re-derives comes from the burn tx hash.
+      expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
+      // One is already in flight.
+      expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
     })
 
     it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed", async () => {

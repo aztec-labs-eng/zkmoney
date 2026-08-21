@@ -86,13 +86,10 @@ output "address_registry_distribution_id" {
 
 output "service_cloudfront_distribution_ids" {
   description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
-  value = merge(
-    {
-      "addresses"       = module.address_registry.distribution_id
-      "account-service" = module.account_service_cloudfront.distribution_id
-    },
-    var.enable_paylink ? { "paylink" = module.paylink[0].distribution_id } : {},
-  )
+  value = {
+    "addresses"       = module.address_registry.distribution_id
+    "account-service" = module.account_service_cloudfront.distribution_id
+  }
 }
 
 output "account_service_cloudfront_domain" {
@@ -114,20 +111,6 @@ output "oidc_jwk_cron_log_group" {
   value       = one(module.oidc_jwk_cron[*].log_group_name)
 }
 
-output "paylink_table_name" {
-  value = one(module.paylink[*].table_name)
-}
-
-output "paylink_api_endpoint" {
-  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
-  value       = one(module.paylink[*].api_endpoint)
-}
-
-output "paylink_cloudfront_domain" {
-  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS points here automatically."
-  value       = one(module.paylink[*].distribution_domain)
-}
-
 output "config_service_bucket" {
   description = "Config-service S3 bucket — the publish CLI uploads profiles/*.json here."
   value       = one(module.config_service[*].bucket_id)
@@ -141,6 +124,31 @@ output "config_service_distribution_id" {
 output "config_service_profiles_base_url" {
   description = "Base URL for baked profile pointers (raw CloudFront domain; also reachable at https://config.<zone>/profiles/)."
   value       = one(module.config_service[*].profiles_base_url)
+}
+
+output "web_wallet_bucket" {
+  description = "Web-wallet S3 bucket — deployctl web deploy syncs the built bundle here."
+  value       = one(module.web_wallet[*].bucket_id)
+}
+
+output "web_wallet_distribution_id" {
+  description = "Web-wallet CloudFront distribution ID — the publish script invalidates here."
+  value       = one(module.web_wallet[*].distribution_id)
+}
+
+output "web_wallet_proxy_function" {
+  description = "svc-proxy Lambda name — the publish script's update-function-code target."
+  value       = one(module.web_wallet[*].proxy_function_name)
+}
+
+output "web_wallet_domain" {
+  description = "Web-wallet CloudFront domain (pre-DNS verification host)."
+  value       = one(module.web_wallet[*].distribution_domain)
+}
+
+output "web_wallet_auth_kvs_arn" {
+  description = "KeyValueStore ARN holding the basic-auth credential (operator-written, never in tfstate)."
+  value       = one(module.web_wallet[*].auth_kvs_arn)
 }
 
 output "account_service_url" {
