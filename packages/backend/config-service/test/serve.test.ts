@@ -43,8 +43,6 @@ describe("config-service dev server", () => {
     const dir = writeProfilesDir([doc])
     running = await listen(createConfigServiceApp({ profilesDir: dir }))
 
-    // A cutover is an appended version plus a moved pointer, and it reaches consumers through a
-    // live edit — so both halves have to survive one.
     const live = doc.current
     const next = "9.9.9"
     expect(doc.versions[next]).toBeUndefined()
@@ -55,9 +53,6 @@ describe("config-service dev server", () => {
     expect(Object.keys(fetched.versions)).toEqual([live, next])
     expect(fetched.current).toBe(next)
 
-    // A pointer left naming a version an edit removed is exactly the state the membership check
-    // exists to catch, and per-request validation is what catches it after boot. The error must
-    // name the field and the dangling id, or the operator is left diffing the document by hand.
     delete doc.versions[next]
     writeFileSync(join(dir, PROFILE_FILE), JSON.stringify(doc))
     const dangling = await fetch(`${running.baseUrl}/profiles/${PROFILE_FILE}`)
@@ -76,7 +71,6 @@ describe("config-service dev server", () => {
     const entry = { version: "v5", portal: "0xabc", timestamp: "2026-08-14T00:00:00Z" }
     const manifest = { schemaVersion: "3", versions: { v5: { current: entry } } }
 
-    // The generated sandbox pair: the profile pins the entry's publish-stamp.
     const profile = stagingDoc()
     profile.profileId = "sandbox"
     profile.network = "sandbox"

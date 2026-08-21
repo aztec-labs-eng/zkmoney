@@ -1,14 +1,8 @@
-/**
- * The retry wrapper. Its whole job is separating "the network failed" from "the document is wrong",
- * so most of these cases are about what must NOT be retried.
- */
-
 import { describe, expect, it, vi } from "vitest"
 import { createRetryingFetch } from "../src/retryingFetch.js"
 
 /**
  * Collects the sleeps rather than serving them, so the tests never actually wait.
- *
  * Takes response FACTORIES, not responses: the wrapper cancels the body of a response it is about to
  * abandon, so every attempt needs its own. Handing out clones of one Response locks its body on the
  * first tee and the next attempt hangs.
@@ -48,12 +42,10 @@ describe("createRetryingFetch — what it retries", () => {
 
     expect(callCount()).toBe(3)
     expect(response.status).toBe(503)
-    // The final retryable response is still the caller's answer, so its body must be readable.
     await expect(response.text()).resolves.toBe("upstream")
   })
 
   it.each([500, 501, 505, 507, 599])("retries %i, not just the common 5xx", async (code) => {
-    // Enumerating individual codes is how 501/505/507/599 quietly became non-retryable.
     const { fetchFn, callCount } = harness([status(code)])
 
     await fetchFn("https://example.test/doc")
@@ -153,7 +145,6 @@ describe("createRetryingFetch — the caller's signal", () => {
     let calls = 0
     const fetchImpl = (async () => {
       calls++
-      // The caller gives up while the wrapper is between attempts.
       controller.abort(new Error("caller deadline"))
       return new Response("upstream", { status: 503 })
     }) as unknown as typeof fetch

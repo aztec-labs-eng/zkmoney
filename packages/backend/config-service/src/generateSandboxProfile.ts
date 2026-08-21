@@ -14,15 +14,9 @@ import {
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
 /**
- * The sandbox profile: a schema-valid document built from what the local stack just deployed —
- * the deploy's manifest-slice envelope plus the generated oxide manifest — so profile-mode boot is
- * exercisable against a local chain. The envelope persists across warm relaunches (the launcher
- * regenerates the profile on every run but deploys only when its gate fires), so the generator
- * reads the prior run's envelope when the chain is already live.
- *
- * The document is ephemeral and expires 24h after generation, and `fetchConfigProfile` hard-fails
- * an expired document. A sandbox left up past that stops booting wallets with an EXPIRED error
- * until `sandbox-up.sh` runs again, which regenerates on every run.
+ * A schema-valid sandbox document built from the deploy's manifest-slice envelope + the generated
+ * oxide manifest; on a warm relaunch the generator reads the prior run's envelope. Expires 24h
+ * after generation (`fetchConfigProfile` hard-fails expired); `sandbox-up.sh` regenerates.
  */
 
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
@@ -39,10 +33,8 @@ export const SANDBOX_VERSION_ID = "0.0.1"
 const LIFESPAN_MS = 24 * 60 * 60 * 1000
 
 /**
- * Every contract the sandbox profile carries. `instance` entries need a deployed address in the
- * envelope; the rest are pinned by class alone (paylinks are deployed per link and alphaAccount
- * per user). `boot` entries are dereferenced while a wallet boots — missing is fatal, not a
- * warning.
+ * `instance` entries need a deployed address in the envelope; the rest are class-only. `boot`
+ * entries are dereferenced during wallet boot — missing is fatal, not a warning.
  */
 const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   sponsorFPC: { instance: true, boot: true },
@@ -57,8 +49,7 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
 
 /** Envelope entries the profile deliberately never carries. */
 const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set([
-  // Deploy-time operator account. The wallet has no ContractName for it, so an entry would be
-  // dropped the moment the snapshot is built.
+  // Deploy-time operator account — no wallet ContractName, so the snapshot would drop it anyway.
   "adminAccount",
   // Handled separately below — the one L1 entry, schema-shaped differently.
   "accountFactory",
@@ -88,12 +79,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Where every sandbox endpoint comes from: the node and L1 RPC mirror deploySandboxOxide's own
- * defaults, the account-service port is the one written into its generated .env.sandbox (so a
- * PORT_OFFSET band rides along), zkmoney-api is the 5090 sandbox-up.sh starts it on (5070 belongs
- * to resolver-service here), the paylink origin is the one PaylinkService composes links against,
- * and the oxide manifest is config-service's own `/oxide/sandbox.json` route (serve.ts reads it
- * from OXIDE_SANDBOX_MANIFEST_PATH).
+ * The account-service port is read from its generated .env.sandbox (a PORT_OFFSET band rides
+ * along); zkmoney-api is the 5090 sandbox-up.sh starts it on (5070 is resolver-service's here).
  */
 export function sandboxEndpoints(
   env: NodeJS.ProcessEnv = process.env,
@@ -146,8 +133,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
   if (envelope.network !== Network.SANDBOX) {
     throw new Error(`envelope is for network "${envelope.network}" — the generator is sandbox-only`)
   }
-  // The slot mirrors what every ContractService stamps locally; a foreign slot means the envelope
-  // came from a deploy this checkout's clients cannot read.
+  // A foreign slot means the envelope came from a deploy this checkout's clients cannot read.
   if (envelope.slot !== CONTRACT_SERVICE_VERSION) {
     throw new Error(
       `envelope slot "${envelope.slot}" is not this checkout's CONTRACT_SERVICE_VERSION ` +
@@ -157,8 +143,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
 
   const stack = manifestStack(input.manifest)
   const { tuple } = extractOxideEnvTuple(input.manifest, stack)
-  // The generator holds the manifest and the document in one run, so it records the entry's real
-  // publish-stamp rather than the sentinel a hand-authored document has to carry.
+  // Record the entry's real publish-stamp, not the hand-authored sentinel.
   const manifestVersions = isRecord(input.manifest) ? input.manifest.versions : undefined
   const stackEntry = isRecord(manifestVersions) ? manifestVersions[stack] : undefined
   const currentEntry = isRecord(stackEntry) ? stackEntry.current : undefined
@@ -179,9 +164,8 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         `re-run the deploy if the oxide stack moved`,
     )
   }
-  // Informational in the tuple (absent becomes ""), load-bearing here: it names the rollup the
-  // document is scoped to. Blame the manifest rather than letting the schema reject the document it
-  // produced.
+  // Informational in the tuple (absent becomes ""), load-bearing here — it names the rollup the
+  // document is scoped to; blame the manifest rather than let the schema reject its own output.
   if (!/^\d+$/.test(tuple.rollupVersion)) {
     throw new Error(
       `sandbox oxide manifest has no numeric rollupVersion (stack "${stack}", got ` +
@@ -242,8 +226,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     expiresAt: new Date(publishedAt + LIFESPAN_MS).toISOString(),
     shared: {
       l1ChainId: NETWORK_L1_CHAIN_IDS.sandbox,
-      // Nothing in the sandbox stack runs an XMTP node, and both wallets default every build to
-      // "dev" — serving "local" would point messaging at an address no launcher binds.
+      // "local" would point messaging at an address no launcher binds.
       xmtpEnv: "dev",
       rollupVersion: tuple.rollupVersion,
     },
@@ -251,11 +234,9 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     versions: {
       [SANDBOX_VERSION_ID]: {
         schemaVersion: "1",
-        // The commit of the deploy that produced these addresses — on a warm relaunch that is the
-        // prior run's envelope, and the provenance says so rather than borrowing HEAD.
+        // The deploy's own commit — never HEAD, which a warm relaunch would misattribute.
         gitSha: envelope.gitSha,
-        // Generation time is the deploy time here: the stack the document describes was brought up
-        // moments ago, which is the one case where the two genuinely coincide.
+        // Generation time is deploy time here — the one case where the two genuinely coincide.
         deployedAt: new Date(publishedAt).toISOString(),
         nodeUrl: input.endpoints.nodeUrl,
         l1RpcUrl: input.endpoints.l1RpcUrl,

@@ -252,8 +252,6 @@ describe("config.ts release-mode assertion", () => {
     const { GENERATIONS } = await vi.importActual<typeof import("@obsidion/core/constants")>(
       "@obsidion/core/constants",
     )
-    // Version defaults to the GENERATIONS canonical stack, not a hardcoded band; the URL
-    // defaults to the config-service dev server, which serves the sandbox oxide manifest.
     expect(config.OXIDE_ENV_OVERRIDE).toEqual({
       manifestUrl: "http://localhost:8083/oxide/sandbox.json",
       version: GENERATIONS.find((g) => g.status === "canonical")?.stack,
@@ -324,9 +322,6 @@ describe("config.ts release-mode assertion", () => {
     await expect(importConfig()).resolves.toBeDefined()
   })
 
-  // ─── EXPO_PUBLIC_NETWORK=mainnet (Design B: env-supplied oxide pointer) ─────
-  // The mainnet pointer is supplied via EXPO_PUBLIC_OXIDE_*_MAINNET and asserted
-  // non-empty so a misconfigured binary fails at config load.
   const MAINNET_SHA = "3e22bc848458039c94b406de93075581e00177e5"
 
   it("does NOT throw: release mainnet build with all pointers filled → resolves mainnet values", async () => {
@@ -348,7 +343,7 @@ describe("config.ts release-mode assertion", () => {
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(MAINNET_SHA)
   })
 
-  it("THROWS: mainnet build with no oxide manifest pointer (Design B fail-closed)", async () => {
+  it("THROWS: mainnet build with no oxide manifest pointer (fail-closed)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
@@ -376,7 +371,6 @@ describe("config.ts release-mode assertion", () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
-    // ACCOUNT_SERVICE_URL intentionally unset → ""
     process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET = "https://oxide.example/prod.json"
     // gitSha set so the pointer resolver passes and the empty ACCOUNT_SERVICE_URL is what trips.
     process.env.EXPO_PUBLIC_OXIDE_EXPECTED_GIT_SHA_MAINNET = MAINNET_SHA

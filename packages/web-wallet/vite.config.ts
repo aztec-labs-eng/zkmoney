@@ -133,11 +133,6 @@ function gateServer(server: { middlewares: Connect.Server }) {
 // against `pnpm build && pnpm preview` (no optimizer); the e2e scripts do.
 /**
  * Emits the config target the build actually baked, so a deploy can assert on it.
- *
- * Grepping the bundle for a value cannot: `testnet` occurs in network enums and error copy whatever
- * the config says, so the search passes even when a Vercel project variable outranked
- * `.env.production` — which is the one failure the assertion exists to catch. This states the
- * resolved pair once, keyed, from the same env Vite compiled against.
  */
 let buildTargetEnv: Record<string, string | undefined> = {}
 const buildTargetManifest: Plugin = {

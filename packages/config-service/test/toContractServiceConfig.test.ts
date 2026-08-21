@@ -41,7 +41,6 @@ describe("toContractServiceConfig", () => {
     doc.versions["0.0.2"].contracts.somethingLater = { classId: "0x" + "7".repeat(64) }
     const config = toContractServiceConfig(parseConfigProfile(doc))
     expect("somethingLater" in config.contracts).toBe(false)
-    // The rest of the version still maps.
     expect(config.contracts.sponsorFPC?.classId).toMatch(/^0x[0-9a-f]{64}$/)
   })
 
@@ -57,7 +56,6 @@ describe("toContractServiceConfig", () => {
   })
 
   it("rejects a profile whose version lacks an L1 accountFactory", () => {
-    // The schema enforces this on parse; the mapper guards hand-built objects on its own.
     const codeOf = (fn: () => unknown): string => {
       try {
         fn()

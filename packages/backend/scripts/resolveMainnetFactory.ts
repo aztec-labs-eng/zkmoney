@@ -1,6 +1,5 @@
 /**
  * Mainnet factory resolver CLI — the gate-time half of the fold described in mainnetFactory.ts.
- *
  * `--mode resolve` (the deploy preflight): fetches the previous published profile over the
  * deploy-role S3 channel, resolves find/adopt, validates on-chain, and atomically persists the
  * resolution to FACTORY_RESOLUTION_PATH. Idempotent against its own file — the contracts-deploy
@@ -10,12 +9,6 @@
  * `--mode provision` (`deployctl factory provision`): the armed, provision-only fresh deploy.
  * Requires NEW_FACTORY_ARM to equal the exact phrase, refuses workflow reruns and any usable
  * previous factory, deploys, reports, and stops — adoption is a second, deliberate run.
- *
- * Env (resolve): CONFIG_STORE_BUCKET, CONFIG_PROFILE_ID, FACTORY_RESOLUTION_PATH,
- *   L1_RPC_URL_MAINNET (or L1_RPC_URL), optional PREVIOUS_PROFILE_ID (a generation roll names its
- *   predecessor explicitly — the store has no implicit one), optional ADOPT_FACTORY.
- * Env (provision): NEW_FACTORY_ARM, L1_PRIVATE_KEY, the resolve vars above for the
- *   previous-factory refusal; DRY_RUN defaults on — set DRY_RUN=0 to broadcast.
  */
 
 import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -206,8 +199,6 @@ async function main(): Promise<void> {
   throw new Error(`--mode must be resolve or provision (got ${values.mode ?? "nothing"})`)
 }
 
-// Importable by the direct deploy CLI (scripts/deploy.ts), which runs the same resolver
-// in-process — only run main() when invoked as a script.
 if (process.argv[1]?.endsWith("resolveMainnetFactory.ts")) {
   main().catch((error) => {
     console.error(error)

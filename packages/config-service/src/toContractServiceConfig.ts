@@ -69,7 +69,6 @@ export function toContractServiceConfig(
   for (const [key, entry] of Object.entries(version.contracts)) {
     const name = toContractName(key)
     if (!name) continue
-    // An L1 entry has no class to verify — only L2 entries land in the snapshot's map.
     if (!isL2ContractEntry(entry)) continue
     contracts[name] = {
       ...(entry.address === undefined ? {} : { address: entry.address }),
@@ -82,7 +81,6 @@ export function toContractServiceConfig(
     network: NETWORKS[profile.network],
     contracts,
     l1: { factory: factory.address },
-    // `stack` is the profile's name for the manifest key OxideEnvProfile calls `version`.
     oxide: {
       manifestUrl: version.oxide.manifestUrl,
       version: version.oxide.stack,

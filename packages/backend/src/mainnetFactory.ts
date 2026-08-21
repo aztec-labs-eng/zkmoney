@@ -1,18 +1,11 @@
 /**
- * Resolves the mainnet OxideAccountFactory for a deploy. ClaimFPC binds the factory and its clone
- * implementation immutably at configure time, and the factory fixes `implementation` as a
- * constructor immutable — a wrong or accidentally-fresh factory derives a different account
- * address for every bootstrap key. So resolution is a ladder where the catastrophic path cannot
- * be reached by accident:
- *
- *   1. the previous published profile version's `accountFactory` (find — don't redeploy)
- *   2. an explicitly adopted address, validated on-chain
- *   3. fail closed, naming both escape hatches
- *
- * A genuinely NEW factory is provisioned by `provisionMainnetFactory` in a run of its own
- * (`deployctl factory provision`): it deploys, reports, and stops — adoption is a second,
- * deliberate run. Every leg passes the same on-chain validation; conflicting inputs are rejected
- * rather than resolved by precedence.
+ * Resolves the mainnet OxideAccountFactory for a deploy. ClaimFPC binds the factory immutably at
+ * configure time and a wrong or accidentally-fresh factory derives a different account address
+ * for every bootstrap key, so resolution is a ladder whose catastrophic path cannot be reached by
+ * accident: (1) the previous published profile version's `accountFactory` — find, don't
+ * redeploy; (2) an explicitly adopted address, validated on-chain; (3) fail closed. A NEW factory
+ * comes from `provisionMainnetFactory` in its own run (deploy, report, stop — adoption is a
+ * second run); conflicting inputs are rejected, never resolved by precedence.
  */
 
 import { L1_CHAIN_ID } from "@obsidion/core/constants"
@@ -82,10 +75,9 @@ function assertWellFormed(value: string, label: string): asserts value is Addres
 }
 
 /**
- * The full on-chain validation set, run on EVERY leg's result: the RPC decides which chain a key
- * signs for, so the fence reads the live chain id; the factory and its reported implementation
- * must both carry code; and the factory's own address derivation must match the local one the
- * wallets use — a mismatch means every client computes an address the factory never deploys to.
+ * Run on EVERY leg's result: live chain id, code at the factory and its implementation, and the
+ * factory's own address derivation matching the local one the wallets use — a mismatch means
+ * clients compute an address the factory never deploys to.
  */
 export async function validateFactoryOnChain(
   client: FactoryChainReader,
@@ -121,9 +113,8 @@ export async function validateFactoryOnChain(
 }
 
 /**
- * The previous document's live factory: `versions[current].contracts.accountFactory.address`.
- * Absent slots return null (the adopt leg is the remedy); a document too malformed to answer
- * fails closed — a shape error must never silently route to another leg.
+ * The previous document's live factory. Absent slots return null (adopt is the remedy); a
+ * malformed document fails closed — a shape error must never silently route to another leg.
  */
 export function extractPreviousFactory(profile: unknown): { address: string; versionId: string } | null {
   if (profile === null || profile === undefined) return null
@@ -206,8 +197,8 @@ export async function resolveMainnetFactory(
 
 /**
  * Consumer-side read of the persisted resolution — the deploy never re-decides what the gate
- * resolved. Fail-closed: when the consumer knows an identity (commit, run, profile), the file
- * must carry a MATCHING one — a file that omits it is a foreign or hand-written file, not a pass.
+ * resolved. Fail-closed: any identity the consumer knows (commit, run, profile) must MATCH in the
+ * file; one that omits it is foreign or hand-written, not a pass.
  */
 export function readFactoryResolution(
   raw: string,
@@ -261,10 +252,9 @@ export interface ProvisionInputs {
 }
 
 /**
- * Provision-only fresh deploy. The address is a pure function of (deployer, pending nonce), so it
- * is predicted and logged BEFORE submission and the tx hash immediately AFTER — a receipt-RPC or
- * validation failure must never leave an unidentified live factory. Never proceeds into ClaimFPC:
- * adoption is a separate run.
+ * Provision-only fresh deploy. The address is a pure function of (deployer, pending nonce) —
+ * predicted and logged BEFORE submission, tx hash immediately AFTER, so no failure leaves an
+ * unidentified live factory. Never proceeds into ClaimFPC: adoption is a separate run.
  */
 export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<Address | null> {
   const { client, wallet, deployer, dryRun } = inputs
@@ -283,8 +273,7 @@ export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<
   const nonce = await client.getTransactionCount({ address: deployer.address, blockTag: "pending" })
   report("deployerNonce", nonce)
 
-  // Predictions hold only while the nonce does; logged pre-broadcast so a mid-flight failure
-  // still names the contract that landed.
+  // Logged pre-broadcast so a mid-flight failure still names the contract that landed.
   const predictedFactory = getContractAddress({ from: deployer.address, nonce: BigInt(nonce) })
   report("predictedFactory", predictedFactory)
   // The factory's constructor deploys OxideAccount as its own first creation, hence nonce 1.

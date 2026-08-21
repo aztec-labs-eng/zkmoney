@@ -1,18 +1,3 @@
-/**
- * ContractService config-snapshot mode — unit tests.
- *
- * Profile mode answers every address read from a snapshot the composition root hands in, so the
- * things worth pinning are:
- *   - all reads are network-free, and the three address views (name lookup, enumeration, reverse
- *     lookup) agree even for oxide-owned contracts the snapshot deliberately omits
- *   - the shared accessors degrade honestly: metadata from the snapshot, L1 down to the
- *     factory, artifact hashes gone
- *   - the snapshot has exactly one writer, so the address mutators throw and the blanket cache
- *     clears cannot erase it
- *   - applyConfig is serialized and swaps last, so a failure leaves the previous config in force
- *   - `source` is required and the oxide overlay is an independent knob
- */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { readFileSync } from "fs"
 import { fileURLToPath } from "url"
@@ -69,7 +54,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
         classId: l2(2),
         meta: { policyManifest: { ...POLICY } },
       },
-      // Class-only: the profile knows what it is without knowing where it is.
       [DEFAULT_CONTRACTS.paylinkDirect]: { classId: l2(3) },
     },
     l1: { factory: FACTORY },
@@ -78,7 +62,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
   }
 }
 
-/** Storage that reports whether the oxide client reached for its persisted tuple. */
 class TupleCacheProbeStorage extends NodeContractServiceStorage {
   public readonly tupleCacheReads = vi.fn()
 
@@ -191,7 +174,6 @@ describe("ContractService profile mode — reads", () => {
       service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, callerAddress),
     ).rejects.toThrow(/Cannot resolve artifact/)
 
-    // The snapshot maps sponsorFPC elsewhere; the probe must still hit the caller's address.
     expect(probed).toEqual([callerAddress.toString()])
   })
 
@@ -220,7 +202,6 @@ describe("ContractService profile mode — reads", () => {
     )
     expect(anchored.name).toBe(`artifact-at-${SPONSOR}`)
 
-    // Name-only resolution still answers from the bundle.
     const named = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
     expect(named.name).not.toBe(`artifact-at-${SPONSOR}`)
 
@@ -251,7 +232,6 @@ describe("ContractService profile mode — reads", () => {
       config,
     })
 
-    // The deployment moves: new address AND new class, so the name's cache entry is evicted.
     await service.applyConfig(
       makeConfig({
         contracts: {
@@ -261,19 +241,15 @@ describe("ContractService profile mode — reads", () => {
       }),
     )
 
-    // Pre-seed the name cache with the CURRENT generation's artifact...
     const fresh = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
     expect(fresh.name).toBe(`artifact-at-${MOVED}`)
 
-    // ...the stale caller neither reads that entry nor replaces it: it gets its own
-    // generation's artifact...
     const stale = await service.getArtifactForContract(
       DEFAULT_CONTRACTS.sponsorFPC,
       AztecAddress.fromStringUnsafe(SPONSOR),
     )
     expect(stale.name).toBe(`artifact-at-${SPONSOR}`)
 
-    // ...and name-only readers still resolve the CURRENT deployment's artifact.
     const freshAgain = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
     expect(freshAgain.name).toBe(`artifact-at-${MOVED}`)
   })
@@ -298,7 +274,6 @@ describe("ContractService profile mode — the snapshot has one writer", () => {
     const { service } = makeService(makeConfig())
     await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
 
-    // An installed override does not survive any of the clears.
     const substituted = { name: "substituted" } as Awaited<
       ReturnType<typeof service.getArtifactForContract>
     >
@@ -325,7 +300,6 @@ describe("ContractService.getConfiguredClassId", () => {
     const { service } = makeService(makeConfig())
 
     expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.sponsorFPC)).toBe(l2(1))
-    // Class-only entries are the point: a paylink has a class without an instance.
     expect(service.getConfiguredClassId(DEFAULT_CONTRACTS.paylinkDirect)).toBe(l2(3))
   })
 
@@ -659,7 +633,6 @@ describe("ContractService.applyConfig", () => {
     const read = service.getL1Addresses()
     await applied
 
-    // The factory and the manifest-owned token belong to the same config or neither.
     const l1Addresses = await read
     expect(l1Addresses.factory).toBe(movedFactory)
   })
@@ -682,7 +655,6 @@ describe("ContractService.applyConfig", () => {
     await applied
 
     const record = await read
-    // A policy that parses cleanly but belongs to another FPC instance is the failure mode.
     expect(record.meta?.policyManifest).toEqual({ maxFeeBps: 77 })
     expect(record.address?.toString()).toBe(movedClaim)
   })
@@ -716,8 +688,6 @@ describe("ContractService.applyConfig", () => {
 
     original.contracts[DEFAULT_CONTRACTS.sponsorFPC]!.address = l2(0xdecafb)
     original.l1.factory = l1(0xbad)
-    // ClaimFPC's policy cache keys on this object's identity, so sharing it would let a caller
-    // desync what the cache parsed from what the metadata now reports.
     ;(original.contracts[DEFAULT_CONTRACTS.claimFpc]!.meta!.policyManifest as typeof POLICY).maxFeeBps = 9999
 
     expect((await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString()).toBe(
@@ -735,7 +705,6 @@ describe("ContractService.applyConfig", () => {
     service.registerContractWithAddress = register
 
     const moved = l2(0x5151)
-    // Mutating the retained snapshot to look like the incoming one must not defeat the diff.
     original.contracts[DEFAULT_CONTRACTS.sponsorFPC]!.address = moved
 
     const next = makeConfig()

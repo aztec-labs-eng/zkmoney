@@ -233,8 +233,6 @@ function sandboxFlags(all, any, exact) {
 
     // No @obsidion/web-ds dependency, so design-system does not reach it.
     sbx_front_core: all || chain || any("packages/front-core/"),
-    // xmtp-bot and web-bench both resolve @obsidion/sdk, so they ride the chain that needs the
-    // contract artifacts — hence a sandbox job rather than a ci-unit row.
     sbx_profile_consumers:
       all ||
       chain ||

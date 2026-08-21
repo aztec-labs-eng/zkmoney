@@ -1,9 +1,4 @@
 /**
- * Endpoint overrides have to be reachable from the actual CLI, not just from ConfigOverrides — a
- * precedence table whose top row only a unit test can set is not an operator feature. Identity
- * values (the oxide pointer, the chain id) deliberately have no flag: they come from the document
- * and nothing displaces them.
- *
  * Importing cli.ts must not execute the CLI; the direct-entry guard is what allows this file.
  */
 
@@ -82,9 +77,6 @@ async function parseAndBuild(argv: string[]) {
 
 describe("CLI flags reach the resolved config", () => {
   test("--l1-rpc-url lands", async () => {
-    // The only endpoint override left. Identity values — the oxide pointer and chain id — come from
-    // the profile and have no flag on purpose. The CLI has no fetch-injection seam, so the global
-    // fetch serves the document.
     vi.stubGlobal("fetch", serving)
     const { config } = await parseAndBuild([
       "--config-profile-url",
@@ -127,7 +119,6 @@ describe("the oxide pointer is profile identity, not an override", () => {
 
     expect(config.oxidePointer.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
     expect(config.oxidePointer.version).toBe("v5")
-    // And the pin survives, because nothing displaced the pointer it describes.
     expect(config.oxidePointer.expectedGitSha).toBe(
       "5e839cdbfedb7cba359c20efa0324d52ab3af184",
     )

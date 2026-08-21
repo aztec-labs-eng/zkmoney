@@ -27,7 +27,6 @@ const FACTORY = `0x${"ab".repeat(20)}`
 
 type Json = Record<string, unknown>
 
-/** A sandbox-shaped document: localhost everywhere, one version named by `current`. */
 function sandboxProfile(overrides: Json = {}): Json {
   return {
     profileId: "sandbox",
@@ -64,7 +63,6 @@ function sandboxProfile(overrides: Json = {}): Json {
   }
 }
 
-/** A staging-shaped testnet document: https everywhere. */
 function testnetProfile(): Json {
   return {
     profileId: "staging",
@@ -108,7 +106,6 @@ function serving(doc: Json): typeof fetch {
   })) as unknown as typeof fetch
 }
 
-/** Resolve against a served document; overrides merge on top of the profile plumbing. */
 function resolve(overrides: Json = {}, doc: Json = sandboxProfile()) {
   return resolveConfig({ configProfileUrl: PROFILE_URL, fetchImpl: serving(doc), ...overrides })
 }
@@ -172,7 +169,6 @@ describe("resolveConfig", () => {
     expect(cfg.aztecNodeUrl).toBe("http://env-node:1")
     expect(cfg.l1RpcUrl).toBe("http://env-l1:1")
     expect(cfg.xmtpEnv).toBe("production")
-    // The oxide pointer and the chain id come from the document alone.
     expect(cfg.oxidePointer.manifestUrl).toBe("http://localhost:8083/oxide/sandbox.json")
     expect(cfg.l1ChainId).toBe(31337)
   })

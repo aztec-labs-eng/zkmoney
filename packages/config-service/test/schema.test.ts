@@ -18,8 +18,6 @@ describe("document rules", () => {
 
   it("admits only x.y.z version ids", () => {
     expect(() => parseConfigProfile(withVersions("0.0.1", "0.0.2", "0.1.0", "10.2.30"))).not.toThrow()
-    // Leading zeros would make 0.0.3 and 0.0.03 two keys a reader cannot tell apart, and a
-    // prerelease or build suffix would invite compatibility meaning that nothing reads.
     for (const id of ["v1", "1", "0.0", "0.0.03", "00.1.0", "0.0.3-rc.1", "0.0.3+build", "current"]) {
       expect(() => parseConfigProfile(withVersions(id)), `${id} must be rejected`).toThrow()
     }
@@ -129,11 +127,9 @@ describe("document rules", () => {
     const extra = stagingDoc()
     extra.contractServiceVersion = "0.0.3"
     expect(() => parseConfigProfile(extra)).toThrow()
-    // The entry-level marker is the only schemaVersion; the envelope carries none.
     const versioned = stagingDoc()
     versioned.schemaVersion = "1"
     expect(() => parseConfigProfile(versioned)).toThrow()
-    // `class` was removed with the tier taxonomy; a document still carrying one is a schema bump.
     const classed = stagingDoc()
     classed.class = "staging"
     expect(() => parseConfigProfile(classed)).toThrow()
@@ -171,7 +167,6 @@ describe("versions", () => {
     delete doc.shared.rollupVersion
     expect(() => parseConfigProfile(doc)).toThrow(/rollupVersion/)
 
-    // A version claiming its own rollup would mean a migration hiding inside one document.
     const perVersion = stagingDoc()
     perVersion.versions["0.0.2"].rollupVersion = "1821665230"
     expect(() => parseConfigProfile(perVersion)).toThrow()
@@ -182,7 +177,6 @@ describe("versions", () => {
     for (const version of Object.values<any>(doc.versions)) {
       expect(version.gitSha).toMatch(/^[0-9a-f]{40}$/)
     }
-    // Oxide's pin qualifies their manifest pointer and is unrelated to ours.
     expect(doc.versions["0.0.2"].oxide.expectedGitSha).not.toBe(doc.versions["0.0.2"].gitSha)
   })
 
@@ -201,8 +195,6 @@ describe("versions", () => {
     tooPrecise.versions["0.0.2"].oxide.expectedEntryTimestamp = "2026-08-14T10:53:38.53612Z"
     expect(() => parseConfigProfile(tooPrecise)).toThrow(/millisecond/)
 
-    // The sentinel is a defined value, not an accident: a document whose producer has not recorded
-    // the pin yet still validates, and the readers treat it as unrecorded.
     const sentinel = stagingDoc()
     sentinel.versions["0.0.2"].oxide.expectedEntryTimestamp = "1970-01-01T00:00:00Z"
     expect(() => parseConfigProfile(sentinel)).not.toThrow()
@@ -231,7 +223,6 @@ describe("versions", () => {
     sentinel.versions["0.0.1"].oxide.expectedGitSha = "0".repeat(40)
     expect(() => parseConfigProfile(sentinel)).not.toThrow()
 
-    // The check is mainnet-scoped: the same pin-less version validates on testnet.
     expect(() => parseConfigProfile(stagingDoc())).not.toThrow()
   })
 
@@ -241,8 +232,6 @@ describe("versions", () => {
       expect(version.vkeys.zkJwtVkeyHash).toMatch(/^0x[0-9a-f]{64}$/)
     }
 
-    // A version with no meaningful circuit omits `vkeys` rather than serving a zero hash, which
-    // would read as a claim and report skew against every client.
     const omitted = stagingDoc()
     delete omitted.versions["0.0.2"].vkeys
     expect(() => parseConfigProfile(omitted)).not.toThrow()
@@ -254,7 +243,6 @@ describe("contracts map", () => {
     const doc = stagingDoc()
     const version = doc.versions["0.0.2"]
 
-    // paylinks have no single deployed instance — class-only is the normal case.
     expect(version.contracts.paylinkDirect.address).toBeUndefined()
     expect(() => parseConfigProfile(doc)).not.toThrow()
 
@@ -271,7 +259,6 @@ describe("contracts map", () => {
     })
     expect(() => parseConfigProfile(doc)).not.toThrow()
 
-    // An L1 entry carries no class, and a 20-byte address is never a valid L2 entry.
     version.contracts.accountFactory.classId = `0x${"1".repeat(64)}`
     expect(() => parseConfigProfile(doc)).toThrow()
   })
@@ -300,7 +287,6 @@ describe("contracts map", () => {
 
   it("lets key sets differ per version, so a later deployment can add a contract", () => {
     const doc = stagingDoc()
-    // 0.0.1 predates claimFpc; the 0.0.2 deployment added it.
     expect(doc.versions["0.0.1"].contracts.claimFpc).toBeUndefined()
     expect(doc.versions["0.0.2"].contracts.claimFpc.classId).toMatch(/^0x[0-9a-f]{64}$/)
     expect(() => parseConfigProfile(doc)).not.toThrow()
@@ -309,7 +295,6 @@ describe("contracts map", () => {
   it("carries opaque per-contract meta through validation unchanged", () => {
     const doc = stagingDoc()
     const shipped = doc.versions["0.0.2"].contracts.claimFpc.meta.policyManifest
-    // Nested, non-string payload: the schema must not flatten or reject it.
     expect(Array.isArray(shipped.entries)).toBe(true)
 
     const parsed = parseConfigProfile(doc)

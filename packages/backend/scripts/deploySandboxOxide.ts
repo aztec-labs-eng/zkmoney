@@ -1016,8 +1016,6 @@ deployment and only writes config from those supplied addresses.`)
         NETWORK: "sandbox",
         AZTEC_NODE_URL: aztecNodeUrl,
         L1_RPC_URL: l1RpcUrl,
-        // config-service serves the manifest on the base band only; offset-band runs
-        // override with an explicit OXIDE_ENV_REGISTRY_URL.
         OXIDE_ENV_REGISTRY_URL: env(
           "OXIDE_ENV_REGISTRY_URL",
           `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,

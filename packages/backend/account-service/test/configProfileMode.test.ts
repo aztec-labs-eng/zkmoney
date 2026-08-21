@@ -1,7 +1,3 @@
-/**
- * loadConfig's profile-supplied values and the env seams around them.
- */
-
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { loadConfig, type ProfileSuppliedConfig } from "../src/config.js"
@@ -34,7 +30,6 @@ beforeEach(() => {
   for (const key of OWNED_KEYS) delete process.env[key]
   delete process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY
   process.env.ACCOUNT_RATE_LIMIT_PEPPER = "test-pepper"
-  // The domain signer needs one custody source; unrelated to what these cases assert.
   process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = `0x${"1".repeat(64)}`
   process.env.ALLOW_RAW_KEYS = "true"
 })
@@ -92,7 +87,6 @@ describe("loadConfig — profile mode", () => {
   })
 
   it("still enforces unrelated required env", () => {
-    // The profile supplies five values; it does not soften anything else.
     delete process.env.ACCOUNT_RATE_LIMIT_PEPPER
     process.env.ENABLED_SERVICES = "domain"
 

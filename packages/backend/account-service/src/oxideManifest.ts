@@ -1,13 +1,8 @@
 /**
  * Fetch + validate the pinned oxide manifest, backend-side.
- *
  * A deliberate near-duplicate of front-core's `loadOxideManifestTuple`: this service cannot import
  * front-core without pulling `@aztec/*` runtime weight, and core must stay free of network I/O. The
  * two are held together by a parity test over a shared fixture rather than by a shared module.
- * Promote both to a leaf package when a second backend consumer appears.
- *
- * It also lifts the manifest's `shared.chainId`, which `extractOxideEnvTuple` does not carry, so the
- * caller can check it against the profile's own chain id.
  */
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "@obsidion/core/constants"
@@ -16,7 +11,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 
 export interface LoadOxideManifestOpts {
   manifestUrl: string
-  /** Oxide's stack key within the manifest (e.g. "v5"). */
   version: string
   network: Network
   /** Enforced on MAINNET only, where a mismatch is fatal. */

@@ -88,7 +88,6 @@ export interface AccountServiceConfig {
   // ── a1 gasless stack (paymaster + bundler) — required only when enabled ──
   /** L1 JSON-RPC endpoint (userOpHash computation + the self-mode clients). */
   l1RpcUrl?: string
-  /** Which side supplied `l1RpcUrl` — the env override is a keyed endpoint, the profile's is a public node. */
   l1RpcSource?: "env" | "profile"
   /** Deployed OxideAccountFactory — a deploying op's initCode must target it. */
   factory?: Address
@@ -278,11 +277,6 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   }
 }
 
-/**
- * The five values the config profile supplies — the profile is the only boot source (see
- * resolveBootConfig in app.ts). `OXIDE_ACCOUNT_L1_RPC_URL` is the one env override — see the note
- * at its read site; a keyed endpoint is a credential a public document cannot carry.
- */
 export interface ProfileSuppliedConfig {
   chainId: bigint
   l1RpcUrl: string

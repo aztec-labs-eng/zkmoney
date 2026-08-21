@@ -39,7 +39,6 @@ export function oxideManifest(
   }
 }
 
-/** A `fetchImpl` returning one JSON body, so no test reaches the network. */
 export function jsonFetch(body: unknown, status = 200): typeof fetch {
   return (async () =>
     new Response(JSON.stringify(body), {

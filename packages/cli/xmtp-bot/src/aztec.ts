@@ -1,11 +1,7 @@
 /**
  * Node-side Aztec sandbox wallet bootstrap.
  *
- * Mirrors the deploy-script's sponsor-FPC handling in `packages/backend/src/deploy.ts`:
  *   - in-process PXE via `ObsidionWalletBackend.create(node)` (`@aztec/pxe/server`)
- *   - sponsor FPC: prefer the deployed sandbox SponsorFPC the config profile's
- *     snapshot names; fall back to Aztec Labs' default `SponsoredFPC` only when
- *     the snapshot carries no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
  * The wallet must be pre-funded via the L1-deposit flow before
@@ -49,7 +45,6 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Default token (DAI) address resolved through the contract service's oxide overlay. */
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
@@ -89,11 +84,8 @@ export interface GetOrCreateWalletOptions {
   identity: Identity
   nodeUrl: string
   network: string
-  /** Addresses + class ids from the config profile. */
   snapshot: ContractServiceConfig
-  /** One pointer for every manifest reader, so they cannot land on different documents. */
   oxidePointer: EffectiveOxidePointer
-  /** L1 config for the TEE co-signer (sends dispatch through it). */
   l1RpcUrl: string
 }
 
@@ -163,8 +155,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   ContractService.resetInstance()
   const networkType: NetworkType = network as NetworkType
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
-  // The pointer is passed explicitly so the TEE signer, tag resolution and this service all
-  // overlay the SAME manifest.
   const contractService = ContractService.getInstance(
     csStorage,
     aztecNode,

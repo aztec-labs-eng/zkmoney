@@ -10,9 +10,8 @@ import {
 } from "./schema.js"
 
 /**
- * The baked build config a consumer carries is {profileUrl, version?} — everything else comes from
- * the fetched document. Every failure is fatal: a client that cannot resolve its profile must say so
- * at boot, not degrade to silently-stale config.
+ * A consumer's baked config shrinks to {profileUrl, version?}. Every failure is fatal — a client
+ * that cannot resolve its profile says so at boot rather than degrading to stale config.
  */
 
 export type ConfigProfileErrorCode =
@@ -39,28 +38,19 @@ export interface FetchProfileOptions {
   /** Bounds the fetch. A wallet blocked on a hung connection has no way forward. */
   timeoutMs?: number
   /**
-   * Gate for the advisory oxide-entry pin check, which fetches a URL the DOCUMENT names — I/O that
-   * must never happen for a document the caller is about to reject. It therefore runs only when
-   * the identity the caller expects matches what the document declares: `expectedProfileId` (and
-   * `expectedNetwork`, when given) must equal the document's own values. A caller with no identity
-   * expectation — one for which the URL itself is the intent — vouches with
-   * `oxideEntryPinCheck: true`; `false` disables the check outright.
+   * Gates the advisory pin check: document-named I/O must not fire for a document the caller is
+   * about to reject. No identity expectation → vouch with `oxideEntryPinCheck: true`; `false`
+   * disables.
    */
   expectedProfileId?: string
   expectedNetwork?: string
   oxideEntryPinCheck?: boolean
 }
 
-/**
- * Long enough for a cold CDN edge on a slow phone connection, short enough that a hung socket
- * reaches the caller's retry affordance rather than sitting behind a splash screen.
- */
+/** Long enough for a cold CDN edge on a slow phone; short enough that a hang reaches the retry UI. */
 export const DEFAULT_PROFILE_FETCH_TIMEOUT_MS = 15_000
 
-/**
- * Drop the keys a `strictObject` rejected, using the paths zod reported. Only unrecognized keys are
- * removed — every other issue still fails.
- */
+/** Drop only the keys a `strictObject` rejected (paths from zod); every other issue still fails. */
 type UnrecognizedKeys = Extract<z.ZodError["issues"][number], { code: "unrecognized_keys" }>
 
 const isUnrecognizedKeys = (issue: z.ZodError["issues"][number]): issue is UnrecognizedKeys =>
@@ -81,10 +71,9 @@ function withoutUnknownKeys(data: unknown, error: z.ZodError): unknown | undefin
 }
 
 /**
- * Documents arrive at binaries that cannot be updated on demand, so a published field a build
- * predates must not stop it booting: unknown keys are pruned and the document re-parsed, while
- * every other violation stays fatal. `parseConfigProfile` itself stays strict — the authoring
- * gates (validate, publish, the host loader) are where new keys get caught.
+ * Unknown keys are pruned and the document re-parsed, so a published field addition cannot brick
+ * binaries that cannot update; every other violation stays fatal. `parseConfigProfile` stays
+ * strict for the authoring gates.
  */
 function parseWireProfile(data: unknown): ConfigProfile {
   try {
@@ -105,10 +94,8 @@ export async function fetchConfigProfile(
   const now = options.now ?? (() => new Date())
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROFILE_FETCH_TIMEOUT_MS
 
-  // A connection that is accepted and never answered would otherwise leave the promise pending
-  // forever, and every caller renders a loading state until it settles. The deadline covers the
-  // BODY too: headers-then-stall is the same hang, and aborting the signal rejects a pending
-  // `json()` the way it rejects a pending fetch.
+  // The deadline covers the BODY too: headers-then-stall is the same hang, and aborting rejects
+  // a pending `json()` like a pending fetch.
   const controller = new AbortController()
   const expiry = setTimeout(() => controller.abort(), timeoutMs)
   const timedOut = (e: unknown) =>
@@ -160,9 +147,7 @@ export async function fetchConfigProfile(
     )
   }
 
-  // Fire-and-forget: the advisory must add no boot latency and no failure mode, so it is
-  // deliberately not awaited (checkOxideEntryPin never rejects). Gated on the caller's identity
-  // expectation matching the document — see FetchProfileOptions.
+  // Fire-and-forget: no boot latency, no failure mode; identity-gated per FetchProfileOptions.
   const identityMatches =
     (options.expectedProfileId === undefined || options.expectedProfileId === profile.profileId) &&
     (options.expectedNetwork === undefined || options.expectedNetwork === profile.network)
@@ -179,16 +164,11 @@ export async function fetchConfigProfile(
 }
 
 /**
- * Advisory oxide-entry pin check, run on every profile fetch so each consumer learns locally when
- * oxide has published since its live version was pinned — the scheduled drift guard alerts, this
- * puts the same fact in the consumer's own log. Warn-only by construction: a publish is not proof
- * anything this consumer relies on moved (a content-identical republish also restamps), and an
- * unreachable or malformed manifest is someone else's loud failure, so every non-comparable state
- * is silence rather than noise. Checks the version `current` names — the advisory is about the
- * live world, not about a consumer's explicit pin.
+ * Advisory: warns when oxide has published since the live version was pinned. Warn-only by
+ * construction — a publish is not proof anything moved, and every non-comparable state is
+ * silence. Checks the version `current` names.
  */
-/** Short: this is a probe, not a dependency. Aborting also settles the socket a hung connection
- *  would otherwise hold, which in a short-lived CLI is the difference between exiting and hanging. */
+/** A probe, not a dependency; aborting also frees the socket a short-lived CLI would hang on. */
 const ADVISORY_TIMEOUT_MS = 5_000
 
 export async function checkOxideEntryPin(
@@ -239,22 +219,13 @@ export interface ResolvedVersion {
 }
 
 /**
- * The document names its live version, so a cutover is an appended entry plus a moved pointer that
- * the consumer picks up at its next boot. A consumer that must not move underneath itself passes an
- * override — which is also how a version that is published but not yet current is reachable.
- *
- * `current` is validated as a key of `versions` at parse time, so the not-found path below is
- * reachable only through an override or a hand-built object.
- *
- * An entry whose own `schemaVersion` this build does not speak is tolerated at parse and refused
- * here instead: resolution is where an entry stops being cargo and becomes the config a consumer
- * acts on, and the typed code lets a consumer render "app update required" rather than "corrupt".
+ * A cutover is an appended entry plus a moved pointer, picked up next boot; an override pins
+ * (and reaches a published-but-not-yet-current version). An unknown-schema entry is refused
+ * HERE, typed "app update required" — resolution is where an entry becomes config acted on.
  */
 export function resolveVersion(profile: ConfigProfile, versionIdOverride?: string): ResolvedVersion {
   const versionId = versionIdOverride ?? profile.current
-  // Own keys only — a caller-supplied override must not reach the prototype chain. Presence and
-  // validity stay separate questions: NOT_FOUND means the key is absent, while a present slot
-  // holding junk (a hand-built profile can hold anything) classifies below like any other entry.
+  // Own keys only; NOT_FOUND means absent — a junk-filled present slot classifies below.
   if (!Object.hasOwn(profile.versions, versionId)) {
     throw new ConfigProfileError(
       "VERSION_NOT_FOUND",
@@ -263,9 +234,8 @@ export function resolveVersion(profile: ConfigProfile, versionIdOverride?: strin
   }
   const version = profile.versions[versionId]
   if (!isSupportedVersion(version)) {
-    // The guard is full validation, so this branch classifies WHY: a well-formed marker this
-    // build does not know is the app-update case; anything else — a malformed marker, or a
-    // hand-built entry whose marker vouches for a shape nothing validated — is just invalid.
+    // The guard is full validation, so this branch classifies WHY: a well-formed unknown marker
+    // is the app-update case; anything else is just invalid.
     const marker = (version as { schemaVersion?: unknown } | null | undefined)?.schemaVersion
     if (isVersionSchemaMarker(marker) && marker !== VERSION_ENTRY_SCHEMA_VERSION) {
       throw new ConfigProfileError(

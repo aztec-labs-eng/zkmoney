@@ -24,10 +24,6 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
-#
-# After this, run the web wallet against the generated profile (the wallet boots from a profile and
-# has no other address source, so the two VITE_CONFIG_* vars are required) and the e2e suites to
-# assert the app boots clean — see the summary this prints when it finishes.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -177,16 +173,11 @@ if ! grep -q '^ADMIN_SECRET_KEY=' "$BACKEND_DIR/.env" 2>/dev/null; then
 fi
 
 ENVELOPE_JSON="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
-# Deploy into the version slot clients actually read: the profile generator refuses an envelope
-# whose slot is not CONTRACT_SERVICE_VERSION, and every ContractService stamps the same constant
-# as its local version, so a deploy under any other key is invisible to the wallet.
 DEPLOY_VERSION="${DEPLOY_VERSION:-$(cd "$BACKEND_DIR" && node -e "import('@obsidion/core/constants').then(m => console.log(m.CONTRACT_SERVICE_VERSION))")}"
 # One run covers the whole graph — FPCs, funding, OIDC seeding, ClaimFPC (config bound to the
 # oxide stack deployed above), PublicChecks. Idempotent against the chain, so re-runs self-heal.
 say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
 # The envelope pair makes the deploy emit its manifest slice — the profile generator's input.
-# A stable path (not per-run scratch): warm relaunches regenerate the profile from the prior
-# run's envelope without redeploying.
 (cd "$BACKEND_DIR" && set -a && . ./.env && set +a && \
   GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" \
   MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" \
@@ -264,10 +255,6 @@ else
 fi
 
 # ── 5c. Sandbox config profile refresh ────────────────────────────────────────
-# config-service itself came up inside start-servers-sandbox.sh (step 5), serving the generated
-# profile dir and the oxide manifest. Regenerate the profile here so a reused stack still gets a
-# fresh document: it expires 24h after generation and clients hard-fail an expired one, and the
-# server re-reads per request, so no restart is needed.
 CONFIG_DIR="$BACKEND_DIR/config-service"
 PROFILE_DIR="$CONFIG_DIR/generated"
 say "generating sandbox config profile"
@@ -284,10 +271,6 @@ else
   wait_http http://localhost:8083/health 30 1 || {
     echo "config-service did not come up (see $LOG_DIR/config-service.log)"; exit 1; }
 fi
-# A listener is not the right listener: the testnet launcher also binds 8083, serving the committed
-# staging document and no sandbox profile at all. Assert the document this run just generated is
-# actually reachable rather than reporting OK for someone else's server — and that the oxide
-# manifest route the profile points at answers too.
 wait_http http://localhost:8083/profiles/sandbox.json 10 1 || {
   echo "8083 is serving something other than this sandbox profile — stop the other config-service"
   echo "(scripts/start-servers-testnet.sh also binds it) and rerun."; exit 1; }

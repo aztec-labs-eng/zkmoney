@@ -364,11 +364,6 @@ export const AZTEC_NODE_API_KEY = _env("AZTEC_NODE_API_KEY") || undefined
 // guard throws on it in non-dev builds. It is reachable only via the
 // EXPO_PUBLIC_OXIDE_ENV=dev selector plus the local-smoke escape hatch in
 // wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
-/**
- * Oxide streams whose deployed bytecode matches the vendored artifacts, and therefore this build's
- * class ids. Every other key a manifest exposes (v4new, mitch-*, vtest) resolves bytecode the app
- * cannot verify. Both wallets hold a pointer to this list, whether it came from env or a profile.
- */
 export const OXIDE_VERSION_ALLOWLIST: readonly string[] = ["v4", "v5"]
 
 // Mainnet a1 values the app supplies itself — prod.json leaves them zero/empty by

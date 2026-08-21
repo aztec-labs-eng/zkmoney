@@ -5,8 +5,6 @@
  * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's
  * own `sponsorFPC` — seeded from the committed staging profile document's
  * live version — so the test account does NOT need pre-funded fee juice.
- * We deliberately do NOT use the upstream Aztec `SponsoredFPC` — that's a
- * separate FPC with its own balance/allowlist semantics.
  *
  * Default behavior:
  *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`.

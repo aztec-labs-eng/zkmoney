@@ -85,8 +85,6 @@ export async function buildConfig(
 }
 
 /**
- * A fresh Commander instance per invocation.
- *
  * Commander keeps parsed option values on the instance and `parseOptions` does not clear them,
  * so a shared program leaks one caller's flags into the next — which in a test suite means a case
  * can pass off the previous case's argv.
@@ -252,15 +250,12 @@ export function createProgram(): Command {
   return program
 }
 
-// Only when run directly — importing this module must neither parse argv nor touch process.env.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   installOutputScrubber()
   loadDotenvFiles()
   createProgram()
     .parseAsync()
     .catch((err: unknown) => {
-      // viem embeds the transport URL in RPC errors, and #978 supports operators supplying their
-      // own keyed endpoint.
       const message = err instanceof Error ? err.message : String(err)
       log.error(scrubUrls(message))
       process.exitCode = 1

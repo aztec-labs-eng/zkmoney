@@ -2,17 +2,10 @@
  * ContractService oxide overlay — unit tests.
  *
  * Proves the read-time overlay invariants:
- *   - applied tuple → getL1Addresses returns manifest token/portal with the snapshot's factory;
- *     getContractAddress and getContractAddresses substitute tuple.l2Token for assertedToken
  *   - storage keeps RAW ledger values while reads return overlaid ones
  *     (read-time derivation, nothing persisted)
  *   - getRegistry* pre-overlay accessors expose the comparison anchors
  *   - sandbox (no profile) → no client constructed, reads byte-identical
- *   - source and overlay are independent: local-ledger + oxideEnvProfile null → overlay off,
- *     local-ledger + an explicit profile → overlay on
- *   - whole-source fallback: manifest down + no cache → raw source values
- *     (mainnet excepted: a profile-mode NAME LOOKUP of assertedToken with no tuple throws;
- *     enumeration, reverse lookup and every other network stay soft)
  *   - resetInstance() disposes the client; a fresh instance overlays again
  */
 
@@ -52,12 +45,10 @@ const MANIFEST_URL = "https://manifest.invalid/dev.json"
 
 const PROFILE: OxideEnvProfile = { manifestUrl: MANIFEST_URL, version: "v4" }
 
-// Raw source values (ledger writes / snapshot rows) the overlay must diverge from.
 const RAW_ASSERTED = "0x0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const RAW_SPONSOR = "0x0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 const FACTORY = "0x0000000000000000000000000000000000000fac"
 
-/** Serves the manifest URL only — any other fetch is a test failure. */
 const manifestOnlyFetch =
   (manifestBody: unknown | Error): FetchFunction =>
   async (url) => {
@@ -106,7 +97,6 @@ function makeService(opts: {
   return { service, storage }
 }
 
-/** Ledger-mode service with the raw assertedToken/sponsorFPC rows already written. */
 async function makeSeededLedgerService(opts: {
   manifest?: unknown | Error
   oxideEnvProfile?: OxideEnvProfile | null
@@ -184,7 +174,6 @@ describe("ContractService oxide overlay", () => {
   })
 
   it("sandbox (no profile): oxide client never constructed, reads are raw ledger values", async () => {
-    // Register an address locally — exactly what the sandbox deploy flow does.
     const { service, storage } = makeService({ network: Network.SANDBOX, source: "local-ledger" })
     expect(service.getOxideClient()).toBeNull()
 

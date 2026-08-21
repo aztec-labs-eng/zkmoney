@@ -13,11 +13,8 @@ const HEX_L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const classId = z.string().regex(HEX_FIELD, "must be a 32-byte hex field")
 const l2Address = z.string().regex(HEX_FIELD, "must be a 32-byte hex address")
 
-/** Instance entries carry address + classId (claimFpc additionally carries `meta`). */
 const instanceEntry = z.looseObject({ address: l2Address, classId })
-/** paylinkDirect / paylinkEmail / alphaAccount are pinned by class alone. */
 const classOnlyEntry = z.strictObject({ classId })
-/** accountFactory is the one L1 entry — 20-byte address, no class. */
 const l1Entry = z.strictObject({
   address: z.string().regex(HEX_L1_ADDRESS, "must be a 20-byte hex address"),
 })
@@ -53,7 +50,6 @@ export const manifestEnvelopeSchema = z.strictObject({
 export type ManifestEnvelope = z.infer<typeof manifestEnvelopeSchema>
 export type ManifestEnvelopeEntry = z.infer<typeof envelopeEntry>
 
-/** Parse-or-throw with the issues readable in a terminal — never a bare type assertion. */
 export function parseManifestEnvelope(value: unknown): ManifestEnvelope {
   const result = manifestEnvelopeSchema.safeParse(value)
   if (!result.success) {

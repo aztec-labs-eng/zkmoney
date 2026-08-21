@@ -1,14 +1,4 @@
 /**
- * ContractServiceProvider × profile mode — provider-MOUNTED tests.
- *
- * Two jobs:
- *   1. Pin the version-bump dispositions the other context tests leave open — the major/minor
- *      catalog and storage-clear paths, and the first-tuple anchor with nothing stored.
- *   2. Cover every profile-mode disposition: the cross-boot
- *      reconciliation and the record it writes, the confirm path that must not call
- *      removeContract, the adopted-instance carve-out, and the boot failure that must reach the
- *      error boundary instead of becoming an unhandled rejection.
- *
  * Hermetic: ContractService, its oxide client, the storages and the aztec/storage contexts are
  * fakes. The fetch function throws, so any registry read fails the test that provokes it.
  */
@@ -102,7 +92,6 @@ const {
   const env = {
     network: "testnet" as string,
     storedVersion: CANONICAL,
-    /** null = no manifest pointer for this environment. */
     client: null as any,
     /** Registry mode's persisted address map, and profile mode's registry-era baseline. */
     registryMap: new Map<string, string>(),
@@ -131,10 +120,8 @@ const {
       setVersion: setVersionMock,
       getL1Addresses: getL1AddressesMock,
       registerContractWithName: registerContractMock,
-      // Profile mode identifies a deployment by classId, so registry artifact hashes are absent.
       getArtifactHashForContract: async (contract: string) =>
         profile ? undefined : env.registryArtifactHashes[contract],
-      // Pre-overlay: the snapshot row in profile mode, the stored row in registry mode.
       getRegistryContractAddress: async (contract: string) => {
         const address = raw(contract)
         return address ? refs.toAddress!(address) : undefined
@@ -281,7 +268,6 @@ const profileOptions = (
       Object.entries(contracts).map(([name, address]) => [name, { address, classId: "0x01" }]),
     ),
     l1: { factory: "0xfac" },
-    // Mirrors env.client: the pointer is what gives the service a manifest client.
     oxide: env.client ? { manifestUrl: "https://oxide.invalid/env.json", version: "v4" } : null,
   },
   ...overrides,
@@ -295,7 +281,6 @@ const snapshotContracts = (overrides: Record<string, string> = {}) => ({
   ...overrides,
 })
 
-/** The same snapshot with one address moved — the change every diff test drives. */
 const movedPaylinkOptions = () =>
   profileOptions(snapshotContracts({ [DEFAULT_CONTRACTS.paylinkDirect]: ADDR.movedPaylinkDirect }))
 
@@ -490,7 +475,6 @@ describe("profile-boot reconciliation", () => {
     expect(probe.current.resetConfirmation.contractsChanged).toEqual([
       DEFAULT_CONTRACTS.paylinkDirect,
     ])
-    // Nothing is recorded until the reset is accepted.
     expect(recordWrites()).toHaveLength(0)
   })
 
@@ -589,7 +573,6 @@ describe("profile-boot reconciliation", () => {
 
     await waitFor(() => expect(probe.current.contractService).not.toBeNull())
     await settle()
-    // initFPC only — no construction, no reconciliation, no record.
     expect(registerContractMock).toHaveBeenCalledWith(DEFAULT_CONTRACTS.sponsorFPC)
     expect(env.constructionArgs).toHaveLength(0)
     expect(recordReads()).toHaveLength(0)

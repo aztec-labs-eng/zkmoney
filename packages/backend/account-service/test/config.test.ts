@@ -29,7 +29,6 @@ function clearAccountEnv() {
   }
 }
 
-// The values the profile supplies, per scenario: a live-dev (Sepolia) shape by default.
 function profileFixture(overrides: Partial<ProfileSuppliedConfig> = {}): ProfileSuppliedConfig {
   return {
     chainId: 11155111n,
@@ -194,7 +193,6 @@ describe("loadConfig — live-dev a1 stack", () => {
     expect(loadConfig(profileFixture()).l1RpcUrl).toBe("https://keyed.example/rpc")
     expect(loadConfig(profileFixture()).l1RpcSource).toBe("env")
 
-    // Whitespace around real content is trimmed off, not treated as unset.
     process.env.OXIDE_ACCOUNT_L1_RPC_URL = "  https://keyed.example/rpc  "
     expect(loadConfig(profileFixture()).l1RpcUrl).toBe("https://keyed.example/rpc")
   })

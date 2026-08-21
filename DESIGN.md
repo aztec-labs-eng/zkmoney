@@ -1222,7 +1222,7 @@ Two blocks carry the values:
   same non-zero check guards the `ContractService` no-tuple fallback and the account-service
   operator config. A partial or wrong-sha mainnet manifest is fatal at the parser (the shared
   chokepoint every consumer routes through), not a mid-flow surprise after boot. Mainnet supplies
-  its oxide pointer via env (`EXPO_PUBLIC_OXIDE_*_MAINNET`, Design B — §3.4);
+  its oxide pointer via env (`EXPO_PUBLIC_OXIDE_*_MAINNET` — §3.4);
   `resolverProofVerifier` stays excluded (no live consumer). See §5.7.
 
 Consumers of the canonical parser:
@@ -1738,7 +1738,7 @@ leave the rest on another stack. An explicitly chosen `EXPO_PUBLIC_OXIDE_ENV`/`_
 over the served version. `dev.json` and local
 `sandbox.json` are blocked from a release binary unless the local-smoke escape hatch
 `EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true` is set (§5.4). On **mainnet** the profile is
-env-supplied rather than defaulted (Design B):
+env-supplied rather than defaulted:
 `EXPO_PUBLIC_OXIDE_{MANIFEST_URL,VERSION,EXPECTED_GIT_SHA}_MAINNET` feed the same override arm, and
 the manifest is validated against the strict prod schema with a fatal same-sha `gitSha` (§3.2.1) — a
 wrong/partial mainnet manifest fails closed at boot rather than degrading to empty rows with real
@@ -4240,7 +4240,7 @@ onboarding (§5.3).
 The hard-required build-baked pointers are covered by a Release non-empty assertion at config load
 so a forgotten var fails the build rather than shipping misconfigured.
 
-**Oxide profile — Design B.** Mainnet does not bundle a manifest URL; it is env-supplied
+**Oxide profile.** Mainnet does not bundle a manifest URL; it is env-supplied
 (`EXPO_PUBLIC_OXIDE_*_MAINNET` on mobile, `VITE_OXIDE_*` on web — web additionally REQUIRES the
 expectedGitSha on mainnet, since the fatal same-sha gate needs a sha to compare). The launch is
 **v5-only** (decided 2026-08-19; the earlier v4-same-sha plan is retired): the mainnet profile pins

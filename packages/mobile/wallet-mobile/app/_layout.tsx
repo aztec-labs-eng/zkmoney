@@ -123,13 +123,8 @@ providePendingRegistrationAdapter(asyncStorageAdapter)
 void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
-// Shared by the profile options below and the v4-restore boot args (`createV4BootWallet`, whose
-// frozen service carries its own defaults for anything absent here).
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
-  // The oxide pointer selected by EXPO_PUBLIC_OXIDE_ENV (config.ts); `undefined` for
-  // staging/unset, where the profile's version supplies it at boot. Same exported value the
-  // config.ts release guards inspect, so guard and runtime fetch can never diverge.
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
   // classes are the v4 compilation, so registration uses the vendored v4 set.
@@ -137,11 +132,6 @@ const contractServiceOptions = {
   onL1AddressesLoaded: setL1Addresses,
 }
 
-/**
- * Profile mode swaps the address source for the profile's snapshot and pins the same oxide pointer
- * `getOxideEnvProfile()` now serves, so ContractService and every other oxide consumer read one
- * manifest. Everything else — the artifact seam, the L1-address callback — is unchanged.
- */
 function profileContractServiceOptions(boot: MobileProfileBoot): ContractServiceOptions {
   return {
     ...contractServiceOptions,
@@ -168,8 +158,6 @@ function ProfileBootGate({ children }: { children: (boot: MobileProfileBoot) => 
   useEffect(() => {
     let cancelled = false
     setError(null)
-    // One request per attempt, mirroring web's boot gate: a doubled mount joins the in-flight
-    // promise instead of fetching twice and letting whichever settles first decide.
     bootAttempt ??= resolveProfileBoot()
     bootAttempt
       .then((next) => {
@@ -197,7 +185,6 @@ function ProfileBootGate({ children }: { children: (boot: MobileProfileBoot) => 
         loadingStage={error ? "" : "Loading configuration…"}
         unlockErrorMessage={error ?? ""}
         onRetryUnlock={() => {
-          // A retry is a fresh request, not a re-await of the one that just failed.
           bootAttempt = undefined
           setAttempt((n) => n + 1)
         }}
@@ -938,9 +925,6 @@ export default function RootLayout() {
             <ObsidionCoreProvider
               networkConfig={{
                 activeNetwork: NETWORK,
-                // A hand-set env var wins, then the version, then the baked default — the precedence
-                // every other override has. `NODE_URL` alone cannot express it: the default is
-                // folded in, so it is always truthy on testnet and sandbox.
                 nodeUrl: (NODE_URL_EXPLICIT ? NODE_URL : boot.nodeUrl) || undefined,
                 nodeApiKey: NODE_API_KEY,
                 l1RpcUrl: L1_RPC_URL || undefined,

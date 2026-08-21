@@ -1,6 +1,4 @@
 /**
- * Routing tests for computeFlags.
- *
  * Run: node --test .github/scripts/detect-domains.test.mjs
  *
  * A routing rule that never fires looks identical to a passing suite, so the rules that gate a
@@ -39,12 +37,10 @@ test("xmtp-bot and web-bench route to the sandbox job that has the sdk chain", (
 })
 
 test("front-core routes to profile-consumers, which typechecks xmtp-bot against it", () => {
-  // The job builds front-core's dist for xmtp-bot; a breaking export must reach that typecheck.
   assert.equal(computeFlags(["packages/front-core/src/index.ts"]).sbx_profile_consumers, true)
 })
 
 test("xmtp-bot and web-bench no longer book the whole unit matrix", () => {
-  // Their ci-unit rows moved to ci-sandbox, so `app` would start unrelated suites for nothing.
   assert.equal(computeFlags(["packages/cli/xmtp-bot/src/config.ts"]).app, false)
   assert.equal(computeFlags(["packages/web-bench/src/bootConfig.ts"]).app, false)
 })
