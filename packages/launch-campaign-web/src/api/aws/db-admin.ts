@@ -1,7 +1,7 @@
 // Operator migration task, run inside the VPC where the private RDS is reachable: invoked
 // directly with `aws lambda invoke`, never via API Gateway. Applies the checked-in Postgres
-// migrations with the app's own DATABASE_URL from the campaign secret. Role bootstrap and ad-hoc
-// psql go through the SSM bastion instead (iac/launch-campaign/rds.tf).
+// migrations with the campaign secret's database URL. Role bootstrap and ad-hoc psql go through
+// the SSM bastion instead (iac/launch-campaign/rds.tf).
 
 import { closeDb, createDb } from "../db"
 import { migrate } from "../migrate"
@@ -19,7 +19,9 @@ export async function runDbAdminTask(_event: DbAdminInvokeEvent): Promise<unknow
   const arn = process.env.CAMPAIGN_SECRETS_ARN?.trim()
   if (!arn) throw new Error("CAMPAIGN_SECRETS_ARN is not set on the function")
   await loadSecretsIntoEnv(arn)
-  const databaseUrl = process.env.DATABASE_URL?.trim()
+  // Direct (unpooled) URL first, like migrate-cli: the runner's session advisory lock needs one
+  // backend for the whole run, which the RDS Proxy's multiplexing can't promise.
+  const databaseUrl = process.env.DATABASE_URL_UNPOOLED?.trim() || process.env.DATABASE_URL?.trim()
   if (!databaseUrl) throw new Error("DATABASE_URL missing from the campaign secret")
   const db = await createDb({ databaseUrl, sqlitePath: "" })
   try {
