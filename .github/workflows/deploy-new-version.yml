@@ -268,6 +268,11 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
@@ -347,6 +352,11 @@ jobs:
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
+
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
 
       - name: Build @obsidion deps
         run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
