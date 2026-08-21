@@ -120,8 +120,8 @@ export async function forwardPaylinkEvents(
         const day = new Date(row.ts_hour)
         day.setUTCHours(0, 0, 0, 0)
         const delta = row.claim_delta_s === null ? null : Number(row.claim_delta_s)
-        // Same server-owned mapping as /events: the ingest route's looser token grammar admits
-        // hex-address shapes, which must never reach PostHog untruncated.
+        // Same server-owned allowlist as /events: ingest admits arbitrary version strings
+        // (hex-address shapes included); anything outside the allowlist drops entirely.
         const appVersion = forwardedAppVersion(row.app_version ?? undefined)
         // Atomic admission: the room pre-check is only a sizing hint (captures from /events can
         // land mid-query), so the queue's own verdict decides — the cursor advances exactly over

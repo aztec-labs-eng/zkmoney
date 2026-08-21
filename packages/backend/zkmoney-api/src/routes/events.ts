@@ -256,8 +256,8 @@ export function sanitizeForwardedProps(
 }
 
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
-// address, which is hex too) forwards as "anonymous". The app version is the baked commit SHA,
-// "dev", or a short numeric version; platform is the closed client set.
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
+// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
 const FORWARDED_DISTINCT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set(["web", "paylink-web", "ios", "android"])

@@ -13,4 +13,7 @@ ON CONFLICT (id) DO NOTHING;
 
 -- The forward job's time-to-claim lookup fetches the earliest 'created' row per pid; the table's
 -- (stage, ts_hour) index doesn't serve a pid-keyed probe.
+-- The build blocks inserts for its duration (the runner wraps each file in one transaction, so
+-- CONCURRENTLY can't run here). If the table has grown enough for that to hurt, pre-create the
+-- index CONCURRENTLY by hand before deploying — IF NOT EXISTS then makes this a no-op.
 CREATE INDEX IF NOT EXISTS paylink_events_pid_stage_idx ON paylink_events (paylink_pid, stage);
