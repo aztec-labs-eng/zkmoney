@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Roll a target's backend services. Every image tag is verified present in ECR before ECS is
 # touched, so a partial build fails before it can produce a partial roll. Each service is rolled by
-# ecs-roll.sh, which waits for stability.
+# ecs-roll.sh, which waits for stability; the services roll concurrently, so one failing service
+# no longer stops the others from rolling.
 #
 # Usage: backend-roll.sh <target> <full-source-commit> [csv-services]
 
@@ -38,7 +39,26 @@ for svc in ${SERVICES}; do
     { echo "image ${REPO_NAME}:${svc}-${SHA} not found — build it first (backend deploy --build-only, or CI)" >&2; exit 1; }
 done
 
+# Concurrent: the services are independent, and serially each one costs a full stability wait
+# (ecs-roll.sh caps at 10 min). Output is buffered per service so the logs stay readable.
+log_dir="$(mktemp -d)"
+trap 'rm -rf "${log_dir}"' EXIT
+pids=() rolled=()
+
 for svc in ${SERVICES}; do
   kind="$(jq -r --arg s "${svc}" '.[$s].kind // "service"' packages/backend/images.json)"
-  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}"
+  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" \
+    >"${log_dir}/${svc}.log" 2>&1 &
+  pids+=("$!")
+  rolled+=("${svc}")
 done
+
+failed=""
+for i in "${!pids[@]}"; do
+  rc=0
+  wait "${pids[$i]}" || rc=$?
+  cat "${log_dir}/${rolled[$i]}.log"
+  [ "${rc}" -eq 0 ] || failed="${failed} ${rolled[$i]}"
+done
+
+[ -z "${failed}" ] || { echo "::error::roll failed for:${failed}" >&2; exit 1; }
