@@ -39,10 +39,10 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   app.use(express.json({ limit: "16kb" }))
 
   const pool = createPool()
-  // Ingest lives under /metrics — the service's namespace on the shared api.<domain> host.
-  app.use("/metrics/events", ingestGate, createEventsRouter(pool))
-  app.use("/metrics/error-reports", ingestGate, createErrorReportsRouter(pool))
-  app.use("/metrics/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
+  // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
+  app.use("/v1/usage/events", ingestGate, createEventsRouter(pool))
+  app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
+  app.use("/v1/usage/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

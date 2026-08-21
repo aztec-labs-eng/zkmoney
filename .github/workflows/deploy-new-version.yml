@@ -349,7 +349,7 @@ jobs:
         run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
-      # /svc/metrics is the same-origin zkmoney-api path the CDN serves.
+      # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
@@ -359,7 +359,7 @@ jobs:
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          VITE_ZKMONEY_API_URL: /svc/metrics
+          VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
