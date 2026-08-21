@@ -195,7 +195,8 @@ fi
 
 # ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
 # 5090, not SERVICE_PORTS.zkmoneyApi (5070): resolver-service owns 5070 in this
-# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090.
+# stack. Wallet side: VITE_ZKMONEY_API_URL=http://localhost:5090/metrics — direct posts must carry
+# x-metrics-key (the all-zeros dev key below); the vite /svc/metrics proxy stamps it for you.
 # Query events: psql postgresql://postgres:postgres@localhost:5434/zkmoney_api -c 'table events'
 ZKM_DIR="$BACKEND_DIR/zkmoney-api"
 ZKM_DB_URL="postgresql://postgres:postgres@localhost:5434/zkmoney_api"
@@ -214,8 +215,11 @@ else
   done
   # ANALYTICS_PEPPER is required at boot (paylink funnel join key) and must be 32+ chars; a fixed
   # sandbox value keeps pids stable across restarts. Never use this off a local machine.
+  # METRICS_KEY is likewise required at boot; the all-zeros dev value matches zkmoney-api's
+  # .env.example and the vite /svc/metrics proxy default.
   (cd "$ZKM_DIR" && PORT=5090 DATABASE_URL="$ZKM_DB_URL" \
     ANALYTICS_PEPPER="sandbox-pepper-0000000000000000000000000000000000" \
+    METRICS_KEY="0000000000000000000000000000000000000000000000000000000000000000" \
     nohup pnpm start > "$LOG_DIR/zkmoney-api.log" 2>&1 &)
   wait_http http://localhost:5090/health 15 1 || { echo "zkmoney-api did not come up:"; tail -40 "$LOG_DIR/zkmoney-api.log"; exit 1; }
 fi
