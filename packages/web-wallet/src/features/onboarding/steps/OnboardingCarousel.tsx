@@ -1,12 +1,26 @@
 import { useState } from "react"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { PrimaryGradientButton } from "@obsidion/web-ds"
+import slide1 from "../../../assets/onboarding/slide-1.webp"
+import slide2 from "../../../assets/onboarding/slide-2.webp"
+import slide3 from "../../../assets/onboarding/slide-3.webp"
 
-// Slides 2 and 3 repeat slide 1 on purpose — their final copy is pending from design (ULT-667).
-const slideCopy = (handle: string) => ({
-  title: "Your @tag is public, but your money is not",
-  body: `Anyone can send to @${handle}.zk.money, but no one can see the amount, or who sent it.`,
-})
-const SLIDE_COUNT = 3
+const slides = (handle: string) => [
+  {
+    img: slide1,
+    title: `You're ${handle}.zk.money`,
+    body: "Anyone can send to your @tag, but no one can see the amount, or who sent it.",
+  },
+  {
+    img: slide2,
+    title: "Only you can move your money",
+    body: "No one can spend, move, or freeze your funds. Your passkey already syncs across your devices, so recovery is handled.",
+  },
+  {
+    img: slide3,
+    title: "Early access means priority access to new features",
+    body: "Help us shape zk.money and payments private by default",
+  },
+]
 
 /**
  * Post-signup onboarding carousel (ULT-667): three full-bleed slides advancing
@@ -14,17 +28,16 @@ const SLIDE_COUNT = 3
  */
 export function OnboardingCarousel({ handle, onDone }: { handle: string; onDone: () => void }) {
   const [index, setIndex] = useState(0)
-  const { title, body } = slideCopy(handle)
-  const last = index === SLIDE_COUNT - 1
+  const all = slides(handle)
+  const { img, title, body } = all[index]
+  const last = index === all.length - 1
   return (
     <div className="ww-carousel" data-testid={`onboarding-slide-${index + 1}`}>
-      <div className="ww-carousel__art" aria-hidden>
-        <Icon name="lock-shield" size={72} color="#fff" />
-      </div>
+      <img className="ww-carousel__art" src={img} alt="" />
       <h1 className="ww-carousel__title">{title}</h1>
       <p className="ww-carousel__body">{body}</p>
       <div className="ww-carousel__dots" data-testid="carousel-dots">
-        {Array.from({ length: SLIDE_COUNT }, (_, i) => (
+        {all.map((_, i) => (
           <span
             key={i}
             className={["ww-carousel__dot", i === index ? "ww-carousel__dot--active" : ""]
@@ -36,7 +49,7 @@ export function OnboardingCarousel({ handle, onDone }: { handle: string; onDone:
       </div>
       <PrimaryGradientButton
         title={last ? "Let's go!" : "Next →"}
-        style={{ width: 280 }}
+        style={{ width: 354, maxWidth: "100%" }}
         onClick={() => (last ? onDone() : setIndex(index + 1))}
       />
     </div>
