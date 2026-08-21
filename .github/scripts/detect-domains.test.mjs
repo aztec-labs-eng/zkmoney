@@ -45,6 +45,17 @@ test("xmtp-bot and web-bench no longer book the whole unit matrix", () => {
   assert.equal(computeFlags(["packages/web-bench/src/bootConfig.ts"]).app, false)
 })
 
+test("the config-client leaf reaches every suite that consumes it", () => {
+  // Four rules carry the leaf's path; a renamed rule that stops firing would look like a pass.
+  const flags = computeFlags(["packages/config-client/src/client.ts"])
+
+  assert.equal(flags.app, true)
+  assert.equal(flags.backend, true)
+  assert.equal(flags.sbx_profile_consumers, true)
+  assert.equal(flags.sbx_web_wallet, true)
+  assert.equal(flags.sbx_e2e, true)
+})
+
 test("a docs-only change sets neither app nor backend", () => {
   const flags = computeFlags(["DESIGN.md", "docs/mobile/README.md"])
 

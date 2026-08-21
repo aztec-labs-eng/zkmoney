@@ -141,14 +141,14 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 ```
 packages/
   core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
-  config-service/    — Config-profile contract (@obsidion/config-service): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-service leaf sits" below.
+  config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Backend services and sandbox runners
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
-    config-service/   — Host for the @obsidion/config-service leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
+    config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
     mock-oxide-tee/   — Sandbox-only mock Oxide TEE and proxy
     oidc-jwk-cron/    — Scheduled OIDC JWK/AUD updater; no HTTP service
     oxide-relayer/    — Sandbox-only SIPA deposit sweeper + L2->L1 withdrawal finalizer (production is oxide-hosted; out-of-tree; run.sh; not a pnpm workspace member)
@@ -218,9 +218,9 @@ runtime adapters (AsyncStorage, App Attest, secure keys, native fee providers); 
 is React/TS app surface that composes front-core services with platform adapters and the SwiftUI
 views in `modules/native-ui/`. Top of the stack — nothing imports from here.
 
-### Where the config-service leaf sits
+### Where the config-client leaf sits
 
-`@obsidion/config-service` is **beside** the chain above, not a rung in it: it sits directly on
+`@obsidion/config-client` is **beside** the chain above, not a rung in it: it sits directly on
 `core` (plus zod) and nothing in the chain imports it. Contracts, sdk, and front-core must stay
 ignorant of the profile vocabulary — `ContractService` takes a plain `ContractServiceConfig`
 snapshot that `@obsidion/core/types` declares, and the leaf's `toContractServiceConfig` is the one
@@ -237,7 +237,7 @@ wallet still belongs in `front-core` (gotcha #3).
 ```
 new code is a pure type alias, enum, or constant with no runtime logic
   beyond @aztec/* type imports                              → core
-new code parses, fetches, or maps a config profile          → config-service
+new code parses, fetches, or maps a config profile          → config-client
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk

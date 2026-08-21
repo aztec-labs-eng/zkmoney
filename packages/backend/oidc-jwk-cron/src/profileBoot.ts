@@ -7,7 +7,7 @@ import {
   isL2ContractEntry,
   resolveVersion,
   toContractServiceConfig,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 

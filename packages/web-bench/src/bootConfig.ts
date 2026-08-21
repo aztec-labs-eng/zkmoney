@@ -2,7 +2,7 @@
  * Sandbox profile resolution for the bench.
  */
 
-import { fetchConfigProfile, resolveVersion, toContractServiceConfig } from "@obsidion/config-service"
+import { fetchConfigProfile, resolveVersion, toContractServiceConfig } from "@obsidion/config-client"
 import type { ContractServiceConfig } from "@obsidion/core/types"
 
 export const DEFAULT_PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"

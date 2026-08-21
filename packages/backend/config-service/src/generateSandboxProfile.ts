@@ -10,7 +10,7 @@ import {
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
   parseConfigProfile,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import { parseManifestEnvelope } from "./manifestSliceSchema.js"
 
 /**

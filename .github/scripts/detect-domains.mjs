@@ -81,7 +81,7 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
-        "packages/config-service/",
+        "packages/config-client/",
         "packages/core/",
         "packages/sdk/",
         "packages/contracts/",
@@ -170,7 +170,7 @@ export function computeFlags(rawFiles) {
       all ||
       any(
         "packages/backend/",
-        "packages/config-service/",
+        "packages/config-client/",
         "packages/core/src/constants/",
         "packages/front-core/src/oxide/",
       ),
@@ -202,13 +202,13 @@ function sandboxFlags(all, any, exact) {
     "packages/proving-progress/",
     "vendor/oxide",
   )
-  // The config-service leaf is a runtime dependency of the web wallet: it resolves the profile the
+  // The config-client leaf is a runtime dependency of the web wallet: it resolves the profile the
   // e2e suite boots from, so a leaf-only change has to reach the jobs that exercise that boot.
   const web = any(
     "packages/front-core/",
     "packages/web-wallet/",
     "packages/design-system/",
-    "packages/config-service/",
+    "packages/config-client/",
   )
 
   return {
@@ -239,7 +239,7 @@ function sandboxFlags(all, any, exact) {
       any(
         "packages/cli/xmtp-bot/",
         "packages/web-bench/",
-        "packages/config-service/",
+        "packages/config-client/",
         // xmtp-bot imports front-core's built dist, and this job builds it for that reason — a
         // breaking export there must run the typecheck that catches it.
         "packages/front-core/",

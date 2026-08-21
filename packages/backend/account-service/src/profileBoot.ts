@@ -11,7 +11,7 @@ import {
   resolveVersion,
   type ConfigProfile,
   type ConfigVersion,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"

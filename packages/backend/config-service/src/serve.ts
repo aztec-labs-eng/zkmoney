@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "fs"
 import { join, resolve } from "path"
 import { fileURLToPath } from "url"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
-import { isSupportedVersion } from "@obsidion/config-service"
+import { isSupportedVersion } from "@obsidion/config-client"
 import { DEFAULT_PROFILES_DIR, loadProfileFile, loadProfilesDir } from "./profiles.ts"
 import { isEntryTimestampSentinel } from "./oxideEntryPin.ts"
 

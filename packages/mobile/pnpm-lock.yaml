@@ -629,9 +629,9 @@ importers:
       '@obsidion/aztec-sqlite-store':
         specifier: workspace:*
         version: link:../obsidion/aztec-sqlite-store
-      '@obsidion/config-service':
-        specifier: link:../../../packages/config-service
-        version: link:../../config-service
+      '@obsidion/config-client':
+        specifier: link:../../../packages/config-client
+        version: link:../../config-client
       '@obsidion/core':
         specifier: link:../../../packages/core
         version: link:../../core

@@ -52,7 +52,7 @@ export default defineConfig({
       // Same missing-dist story: CI never builds the config-profile leaf, whose package entry is
       // `dist/`. profileBoot's tests run the real helper (only `fetch` is injected), so this
       // resolves to source rather than being mocked away.
-      "@obsidion/config-service": path.resolve(__dirname, "../../config-service/src/index.ts"),
+      "@obsidion/config-client": path.resolve(__dirname, "../../config-client/src/index.ts"),
       // Same missing-dist story: these ship only ./dest entries, which the
       // mobile CI runner never builds. Resolve to source TS.
       "@obsidion/aztec-react-native-prover": path.resolve(

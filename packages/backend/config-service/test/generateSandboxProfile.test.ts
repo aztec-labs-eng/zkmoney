@@ -9,7 +9,7 @@ import {
   isL2ContractEntry,
   isSupportedVersion,
   parseConfigProfile,
-} from "@obsidion/config-service"
+} from "@obsidion/config-client"
 import {
   type SandboxEndpoints,
   SANDBOX_VERSION_ID,

@@ -1,5 +1,5 @@
 import { Network } from "@obsidion/sdk"
-import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-service"
+import { resolveWalletProfile, type WalletProfileBoot } from "@obsidion/config-client"
 import {
   DEFAULT_FPC_REFUEL_THRESHOLD,
   l1ChainIdForNetwork,
