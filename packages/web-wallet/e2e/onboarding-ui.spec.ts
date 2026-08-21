@@ -27,11 +27,21 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
   await expect(page.getByText("Start interacting with zk.money")).toBeVisible()
 })
 
-test("Log in routes a returning user to passkey sign-in", async ({ page }) => {
+test("Log in opens the passkey prompt on /enter; cancelling returns to /claim", async ({
+  page,
+}) => {
+  // Pin the native prompt open: headless Chromium has no authenticator, so an unstubbed
+  // credentials.get() rejects at once and /enter would bounce back before it could be observed.
+  await page.addInitScript(() => {
+    navigator.credentials.get = () => new Promise(() => {})
+  })
   await page.goto("/claim")
   await page.getByRole("button", { name: "No thanks" }).click()
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
+  await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 360_000 })
+  await page.getByRole("button", { name: "Cancel sign-in" }).click()
+  await expect(page).toHaveURL(/\/claim$/)
 })
 
 test("a browser without passkey support is detected and explained", async ({ page }) => {
