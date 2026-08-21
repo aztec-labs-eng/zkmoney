@@ -343,7 +343,7 @@ describe("config.ts release-mode assertion", () => {
     expect(config.OXIDE_ENV_OVERRIDE?.expectedGitSha).toBe(MAINNET_SHA)
   })
 
-  it("THROWS: mainnet build with no oxide manifest pointer (Design B fail-closed)", async () => {
+  it("THROWS: mainnet build with no oxide manifest pointer (fail-closed)", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
     process.env.EXPO_PUBLIC_NETWORK = "mainnet"
     process.env.EXPO_PUBLIC_NODE_URL_MAINNET = "https://mainnet-node.example"
