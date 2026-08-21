@@ -21,6 +21,7 @@ import {
   GlassCircleButton,
   GlassRowCard,
   GradientInitialAvatar,
+  GradientSpinner,
   GradientText,
   GradientToggle,
   HomeQuickActionsRow,
@@ -403,6 +404,9 @@ export const AllComponents: Story = {
             <Spinner size={20} color="#A000FF" />
             <Spinner />
           </div>
+        </Specimen>
+        <Specimen name="GradientSpinner">
+          <GradientSpinner />
         </Specimen>
         <Specimen name="DoubleCheckIcon">
           <div

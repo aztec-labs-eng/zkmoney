@@ -280,11 +280,6 @@
   top: 32px;
   left: 64px;
 }
-.ww-onboard__feature {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
 
 .ww-onboard__pane {
   position: relative;
@@ -339,4 +334,514 @@
     max-height: none;
     min-height: calc(100dvh - 32px);
   }
+}
+
+/* ── Invitation page + signup modals (ULT-667) ─────────────────────────────── */
+
+.ww-invite {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-body);
+}
+
+.ww-invite__topbar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 32px;
+}
+
+.ww-invite__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.ww-invite__pill-open {
+  color: var(--accent-green);
+}
+
+.ww-invite__center {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.ww-invite__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(440px, 100%);
+  text-align: center;
+}
+
+.ww-invite__title {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.ww-invite__subtitle {
+  margin: 0 0 28px;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+/* Joined handle input + unlock button in one capsule. */
+.ww-invite__inputrow {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 6px 6px 20px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.ww-invite__inputrow:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.ww-invite__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 15px;
+  outline: none;
+}
+.ww-invite__input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-invite__check {
+  display: inline-flex;
+  margin: 0 10px;
+}
+.ww-invite__unlock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 148px;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a000ff, #6a5cff);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ww-invite__unlock:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ww-invite__error {
+  margin: 12px 0 0;
+  color: var(--accent-pink);
+  font-size: 13px;
+}
+
+.ww-invite__footer {
+  margin: 28px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.ww-invite__link {
+  color: var(--text-primary);
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ww-invite-cancel {
+  margin-top: 12px;
+  padding: 10px 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* Educational header bleeding to the modal edges above a spinner. */
+.ww-invite-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 74px;
+  margin: calc(-1 * var(--modal-pad-y, 24px)) calc(-1 * var(--modal-pad-x, 24px)) 24px;
+  padding: 10px 66px;
+  box-sizing: border-box;
+  background: #29312d;
+  color: var(--accent-green);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.ww-invite-banner svg {
+  flex: none;
+}
+@media (max-width: 560px) {
+  .ww-invite-banner {
+    padding: 10px 24px;
+  }
+}
+
+.ww-invite-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding: 16px 8px 0;
+}
+.ww-invite-spinner__label {
+  max-width: 180px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+}
+.zkm-btn-reset.ww-invite-pill {
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.ww-modal__close {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+.ww-modal--create {
+  position: relative;
+}
+.ww-modal--create .ww-modal__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  margin: 0;
+}
+.ww-modal--narrow {
+  width: min(320px, calc(100vw - 32px));
+}
+.ww-modal--create {
+  --modal-pad-y: 40px;
+  --modal-pad-x: 64px;
+  width: min(500px, calc(100vw - 32px));
+  padding: var(--modal-pad-y) var(--modal-pad-x);
+  overflow: hidden;
+  border: 1px solid #303030;
+  border-radius: 24px;
+  box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
+}
+@media (max-width: 560px) {
+  .ww-modal--create {
+    --modal-pad-y: 32px;
+    --modal-pad-x: 24px;
+  }
+}
+.ww-invite-modal-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-invite-modal-title--lg {
+  font-size: 24px;
+  line-height: 1.3;
+  letter-spacing: 0.3px;
+  background: var(--gradient-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.ww-invite-facts {
+  list-style: none;
+  margin: 24px 0;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-invite-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.ww-invite-facts li svg {
+  flex: none;
+}
+.ww-invite-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 24px 0;
+}
+.ww-invite-field__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.ww-invite-field__input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.ww-invite-field__input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+.ww-invite-field__input input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-invite-modal-foot {
+  margin: 16px 0 0;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+.ww-invite-modal-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.ww-invite-modal-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+}
+.ww-invite-modal-body {
+  margin: 0 0 20px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ww-invite-modal-error {
+  margin: 0 0 16px;
+  color: var(--accent-pink);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+}
+
+/* ── Onboarding carousel ───────────────────────────────────────────────────── */
+
+.ww-carousel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(467px, 100%);
+  text-align: center;
+}
+.ww-carousel__art {
+  width: 268px;
+  height: 262px;
+  margin-bottom: 12px;
+  object-fit: contain;
+}
+.ww-carousel__title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.3px;
+  background: var(--gradient-title);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.ww-carousel__body {
+  margin: 0 0 24px;
+  padding: 4px 12px;
+  color: #c2bfbf;
+  font-size: 18px;
+  line-height: normal;
+}
+.ww-carousel__dots {
+  display: flex;
+  gap: 16px;
+  width: 168px;
+  margin-bottom: 24px;
+}
+.ww-carousel__dot {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(253, 253, 253, 0.25);
+}
+.ww-carousel__dot--active::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 23px;
+  border-radius: 999px;
+  background: #fdfdfd;
+}
+
+@media (max-width: 640px) {
+  .ww-invite__topbar {
+    padding: 20px 16px;
+  }
+  .ww-invite__title {
+    font-size: 34px;
+  }
+  .ww-invite__inputrow {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px;
+    border-radius: var(--radius-24, 24px);
+  }
+  .ww-invite__input {
+    width: 100%;
+    flex: 1 1 100%;
+    padding: 8px 12px;
+  }
+  .ww-invite__unlock {
+    flex: 1 1 auto;
+  }
+}
+
+/* ============================================================
+   Activity modal
+   ============================================================ */
+
+.ww-activity-modal {
+  width: min(480px, calc(100vw - 32px));
+  height: min(640px, 86dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* the list scrolls, the header + tab switcher stay fixed */
+}
+.ww-activity-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.ww-activity-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  margin-bottom: 16px;
+}
+.ww-activity-tab {
+  flex: 1 1 0;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-tab-inactive);
+}
+.ww-activity-tab--active {
+  background: var(--gradient-brand);
+  color: #fff;
+}
+.ww-activity-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding-bottom: var(--space-8);
+}
+.ww-activity-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.ww-activity-group__label {
+  font-family: var(--font-body);
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 4px 2px 0;
+}
+.ww-activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 48px 24px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
+.ww-activity-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-12);
+  background: var(--surface-pink);
+  color: var(--text-primary);
+}
+.ww-activity-error__retry {
+  color: var(--accent-pink);
+  font-weight: 600;
 }
