@@ -4,6 +4,7 @@ import { dirname, resolve } from "path"
 import { fileURLToPath } from "url"
 import { parseArgs } from "util"
 import { extractSharedAddresses, L1_ADDRESS, type SharedAddresses } from "./sharedAddresses.js"
+import { accountServiceSandboxEnv, envFile } from "./sandboxEnvFiles.js"
 import { getSchnorrAccountContractAddress } from "@aztec/accounts/schnorr"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NO_FROM } from "@aztec/aztec.js/account"
@@ -18,7 +19,7 @@ import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
 } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS, SERVICE_PORTS } from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -68,8 +69,7 @@ import { SIPABroadcasterContract } from "../../../vendor/oxide/yarn-project/noir
 
 const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
-const DEFAULT_REGISTRY_PATH = "address-registry/deployed-contracts.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
@@ -175,6 +175,7 @@ type OxideSandboxOutputs = {
   subsidyManager: string
   withdrawalSubsidyManager: string
   operationExecutor: string
+  fpcFunder: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -834,6 +835,11 @@ async function deployLocalOxideSandbox(params: {
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
+    // The portal is deployed with a zero funder and a zero cut (see the deploy args above), so the
+    // manifest states that rather than an address the chain does not carry. The relayer's manifest
+    // parse hard-requires the field — unlike the subsidy managers, it has no absent-means-zero
+    // default — so omitting it kills the relayer at boot.
+    fpcFunder: ZERO_L1,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -865,63 +871,21 @@ function atomicWrite(path: string, content: string): void {
   }
 }
 
-function mergeRegistryFallback(params: {
-  registryPath: string
-  network: string
-  contractVersion: string
-  token: string
-  portal: string
-  l2Token: string
-}): void {
-  let registry: Record<string, any> = {}
-  if (existsSync(params.registryPath)) {
-    registry = JSON.parse(readFileSync(params.registryPath, "utf8"))
-  }
-  // Versioned so v4/v5 L1 addresses coexist: registry[contractVersion].l1Addresses[network].
-  const versionBlock = (registry[params.contractVersion] = registry[params.contractVersion] || {})
-  versionBlock.l1Addresses = versionBlock.l1Addresses || {}
-  versionBlock.l1Addresses[params.network] = {
-    ...(versionBlock.l1Addresses[params.network] || {}),
-    token: params.token,
-    portal: params.portal,
-  }
-  registry[params.contractVersion] = registry[params.contractVersion] || {}
-  registry[params.contractVersion].assertedToken = registry[params.contractVersion]
-    .assertedToken || {
-    address: { testnet: "", mainnet: "", sandbox: "" },
-  }
-  registry[params.contractVersion].assertedToken.address = {
-    ...(registry[params.contractVersion].assertedToken.address || {}),
-    [params.network]: params.l2Token,
-  }
-  atomicWrite(params.registryPath, `${JSON.stringify(registry, null, 2)}\n`)
-}
-
-function envFile(entries: Record<string, string | undefined>): string {
-  return (
-    Object.entries(entries)
-      .filter((entry): entry is [string, string] => Boolean(entry[1]))
-      .map(([key, value]) => `${key}=${value}`)
-      .join("\n") + "\n"
-  )
-}
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       manifestPath: { type: "string", default: DEFAULT_MANIFEST_PATH },
-      registryPath: { type: "string", default: DEFAULT_REGISTRY_PATH },
       version: { type: "string", default: DEFAULT_VERSION },
       hostUrl: { type: "string" },
       writeEnv: { type: "boolean", default: true },
-      patchRegistry: { type: "boolean", default: true },
       help: { type: "boolean", short: "h", default: false },
     },
   })
 
   if (values.help) {
     console.log(`Usage:
-  pnpm oxide:sandbox:deploy --manifestPath address-registry/sandbox.json
+  pnpm oxide:sandbox:deploy --manifestPath config-service/generated/oxide/sandbox.json
 
 This command deploys/configures the local oxide sandbox stack and writes the schema-v2
 sandbox manifest. If every OXIDE_SANDBOX_* output env var is already set, it skips
@@ -941,7 +905,6 @@ deployment and only writes config from those supplied addresses.`)
   const aztecNodeUrl = env("AZTEC_NODE_URL", DEFAULT_AZTEC_NODE_URL)
   const chainId = env("OXIDE_SANDBOX_CHAIN_ID", DEFAULT_CHAIN_ID)
   const manifestPath = resolve(String(values.manifestPath))
-  const registryPath = resolve(String(values.registryPath))
   // Partial adoption: point the v5 band at the v4 band's manifest to reuse its shared L1
   // contracts (token/registry/factories) and deploy only the per-generation set. Both bands then
   // share one token, so the migration's exited v4 token IS the v5 portal's underlying.
@@ -968,7 +931,7 @@ deployment and only writes config from those supplied addresses.`)
   })
   await ensureResolverL2AccountDeployed(aztecNodeUrl)
 
-  // Single source of truth for the TEE PCR0: the mock enclave (env, U11) and the registration
+  // Single source of truth for the TEE PCR0: the mock enclave (env) and the registration
   // script (manifest, read at registration time) must agree on the exact same hex value.
   const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
 
@@ -1003,6 +966,7 @@ deployment and only writes config from those supplied addresses.`)
           depositSubsidyManager: outputs.subsidyManager,
           withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
           operationExecutor: outputs.operationExecutor,
+          fpcFunder: outputs.fpcFunder,
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
@@ -1025,42 +989,26 @@ deployment and only writes config from those supplied addresses.`)
   extractOxideEnvTuple(manifest, version)
   atomicWrite(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
 
-  if (values.patchRegistry) {
-    mergeRegistryFallback({
-      registryPath,
-      network: "sandbox",
-      contractVersion: CONTRACT_SERVICE_VERSION,
-      token: outputs.token,
-      portal: outputs.portal,
-      l2Token: outputs.l2Token,
-    })
-  }
-
   if (values.writeEnv) {
     atomicWrite(
       resolve("account-service/.env.sandbox"),
-      envFile({
-        ENABLED_SERVICES: "domain,paymaster,bundler",
-        IS_TEST_MODE: "true",
-        PORT: port(5060),
-        OXIDE_ACCOUNT_CHAIN_ID: chainId,
-        OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
-        OXIDE_ACCOUNT_REGISTRY: outputs.registry,
-        OXIDE_ACCOUNT_FACTORY: outputs.accountFactory,
-        OXIDE_ACCOUNT_PAYMASTER: outputs.paymaster,
-        OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
-          DEFAULT_DOMAIN_OWNER_KEY,
-        ),
-        OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-          DEFAULT_PAYMASTER_SIGNER_KEY,
-        ),
-        OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY",
-          DEFAULT_BUNDLER_KEY,
-        ),
-      }),
+      envFile(
+        accountServiceSandboxEnv({
+          port: port(5060),
+          configServiceBaseUrl: `${hostUrl}:${SERVICE_PORTS.configService}`,
+          l1RpcUrl,
+          paymaster: outputs.paymaster,
+          domainOwnerPrivateKey: env(
+            "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
+            DEFAULT_DOMAIN_OWNER_KEY,
+          ),
+          paymasterSignerPrivateKey: env(
+            "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
+            DEFAULT_PAYMASTER_SIGNER_KEY,
+          ),
+          bundlerPrivateKey: env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY),
+        }),
+      ),
     )
     atomicWrite(
       resolve("oxide-relayer/.env.sandbox"),
@@ -1068,7 +1016,10 @@ deployment and only writes config from those supplied addresses.`)
         NETWORK: "sandbox",
         AZTEC_NODE_URL: aztecNodeUrl,
         L1_RPC_URL: l1RpcUrl,
-        OXIDE_ENV_REGISTRY_URL: `${hostUrl}:${port(8082)}/oxide/sandbox.json`,
+        OXIDE_ENV_REGISTRY_URL: env(
+          "OXIDE_ENV_REGISTRY_URL",
+          `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+        ),
         OXIDE_VERSION: version,
         // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
         // reads the subsidy-manager live from this same manifest (as --deposit-subsidy-manager, plus
@@ -1108,6 +1059,10 @@ deployment and only writes config from those supplied addresses.`)
         OXIDE_RESOLVER_PRIVATE_KEY: env("OXIDE_RESOLVER_PRIVATE_KEY", DEFAULT_RESOLVER_PRIVATE_KEY),
         OXIDE_RESOLVER_SPONSORED_FPC_ADDRESS: sponsoredFpcAddress,
         OXIDE_RESOLVER_DEPOSIT_TOKENS: outputs.token,
+        // The gateway's rate limit is fleet-wide by design, so the resolver refuses to start in any
+        // mode but `watcher` without a shared store. One local Redis satisfies it; the launcher
+        // runs the container.
+        OXIDE_RESOLVER_REDIS_URL: env("OXIDE_RESOLVER_REDIS_URL", "redis://localhost:6379"),
       }),
     )
     atomicWrite(
@@ -1128,7 +1083,10 @@ deployment and only writes config from those supplied addresses.`)
   }
 
   console.log(`Wrote oxide sandbox manifest: ${manifestPath}`)
-  console.log(`Manifest URL: ${hostUrl}:${port(8082)}/oxide/sandbox.json`)
+  console.log(
+    `Manifest URL (once config-service serves it): ` +
+      `${hostUrl}:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+  )
   console.log(`Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local`)
 }
 
