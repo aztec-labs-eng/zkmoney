@@ -87,7 +87,6 @@ function makeService(
   const storage =
     opts.storage ?? new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
   const service = ContractService.getInstance(storage, undefined, opts.pxe, config.network, {
-    useHardcodedArtifact: true,
     fetchFunction: opts.fetchFunction ?? noFetch,
     source: "profile",
     config,
@@ -163,22 +162,19 @@ describe("ContractService profile mode — reads", () => {
     const config = makeConfig()
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
     const service = ContractService.getInstance(storage, undefined, recordingPxe, config.network, {
-      useHardcodedArtifact: false,
       fetchFunction: noFetch,
       source: "profile",
       config,
     })
 
     const callerAddress = AztecAddress.fromStringUnsafe(l2(0xcafe))
-    await expect(
-      service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, callerAddress),
-    ).rejects.toThrow(/Cannot resolve artifact/)
+    await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, callerAddress)
 
     expect(probed).toEqual([callerAddress.toString()])
   })
 
-  // With bundled artifacts enabled (the production config), the anchor must still engage: the
-  // instance's artifact outranks the bundle, which mid-transition is already the incoming class.
+  // The anchor must still engage where the bundle could have answered: the instance's artifact
+  // outranks the bundle, which mid-transition is already the incoming class.
   it("an anchored fetch prefers the PXE instance's artifact over the bundle", async () => {
     const artifactAt = (addr: string) => ({ name: `artifact-at-${addr}` })
     const pxe = {
@@ -190,7 +186,6 @@ describe("ContractService profile mode — reads", () => {
     const config = makeConfig()
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
     const service = ContractService.getInstance(storage, undefined, pxe, config.network, {
-      useHardcodedArtifact: true,
       fetchFunction: noFetch,
       source: "profile",
       config,
@@ -226,7 +221,6 @@ describe("ContractService profile mode — reads", () => {
     const config = makeConfig()
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
     const service = ContractService.getInstance(storage, undefined, pxe, config.network, {
-      useHardcodedArtifact: false,
       fetchFunction: noFetch,
       source: "profile",
       config,
@@ -241,8 +235,8 @@ describe("ContractService profile mode — reads", () => {
       }),
     )
 
+    // Name-only reads answer from the bundle; the anchored read in between must leave that alone.
     const fresh = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-    expect(fresh.name).toBe(`artifact-at-${MOVED}`)
 
     const stale = await service.getArtifactForContract(
       DEFAULT_CONTRACTS.sponsorFPC,
@@ -251,7 +245,8 @@ describe("ContractService profile mode — reads", () => {
     expect(stale.name).toBe(`artifact-at-${SPONSOR}`)
 
     const freshAgain = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-    expect(freshAgain.name).toBe(`artifact-at-${MOVED}`)
+    expect(freshAgain.name).toBe(fresh.name)
+    expect(freshAgain.name).not.toBe(`artifact-at-${SPONSOR}`)
   })
 
 })
@@ -314,7 +309,6 @@ describe("ContractService.getConfiguredClassId", () => {
   it("states nothing in local-ledger mode, where no document states a class", () => {
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
-      useHardcodedArtifact: true,
       fetchFunction: noFetch,
       source: "local-ledger",
     })
@@ -331,7 +325,7 @@ describe("ContractService profile mode — construction guards", () => {
         undefined,
         undefined,
         Network.TESTNET,
-        { useHardcodedArtifact: true, source: "profile" },
+        { source: "profile" },
       ),
     ).toThrow(/requires a config snapshot/)
   })
@@ -344,7 +338,6 @@ describe("ContractService profile mode — construction guards", () => {
         undefined,
         Network.TESTNET,
         {
-          useHardcodedArtifact: true,
           source: "profile",
           config: makeConfig({ network: Network.MAINNET }),
         },
@@ -360,7 +353,7 @@ describe("ContractService profile mode — construction guards", () => {
         undefined,
         undefined,
         Network.TESTNET,
-        { useHardcodedArtifact: true } as never,
+        {} as never,
       ),
     ).toThrow(/"profile".*"local-ledger"/s)
   })
@@ -368,7 +361,6 @@ describe("ContractService profile mode — construction guards", () => {
   it("answers a local-ledger address miss with undefined and no fetch", async () => {
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
-      useHardcodedArtifact: true,
       fetchFunction: noFetch,
       source: "local-ledger",
       oxideEnvProfile: null,

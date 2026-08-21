@@ -473,7 +473,6 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     ContractService.resetInstance()
     const provingStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
     ContractService.getInstance(provingStorage, node, provingWallet.pxe, Network.SANDBOX, {
-      useHardcodedArtifact: true,
       // The test owns its address store and writes the addresses it needs.
       source: "local-ledger",
       oxideEnvProfile: null,

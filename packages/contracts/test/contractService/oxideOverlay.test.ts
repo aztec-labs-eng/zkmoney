@@ -87,7 +87,6 @@ function makeService(opts: {
     undefined,
     opts.network ?? Network.TESTNET,
     {
-      useHardcodedArtifact: true,
       fetchFunction: manifestOnlyFetch(opts.manifest ?? rolledManifest),
       source: opts.source ?? "local-ledger",
       ...(opts.config !== undefined ? { config: opts.config } : {}),

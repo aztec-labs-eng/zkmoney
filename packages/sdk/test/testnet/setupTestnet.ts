@@ -192,16 +192,14 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
       await storage.setContractAddress(name, AztecAddress.fromStringUnsafe(address))
     }
   }
-  // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
-  // (a TEST-only artifact) which the deployed slots do not describe. Use the
-  // bundled local artifact instead.
+  // local-ledger: ObsidionWalletTest pulls ObsidionAccountAlphaTest (a TEST-only
+  // artifact) which the deployed slots do not describe.
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,
     wallet.pxe,
     Network.TESTNET,
     {
-      useHardcodedArtifact: true,
       source: "local-ledger",
       oxideEnvProfile: {
         manifestUrl: oxideManifestUrl,

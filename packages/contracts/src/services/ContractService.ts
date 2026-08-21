@@ -113,7 +113,6 @@ export class ContractService {
    * // Local-ledger mode (deploy tooling, test harnesses)
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   source: "local-ledger",
-   *   useHardcodedArtifact: true,
    * })
    */
   public static getInstance(
@@ -746,9 +745,9 @@ export class ContractService {
 
   /**
    * Core artifact resolution - handles both name-based and address-based lookups.
-   * Priority: overrides, then — with an explicit address — the PXE probe at that address before
-   * the bundled artifact; name-only resolution keeps bundle-first. Resolution is local only;
-   * exhausting every source is a hard failure.
+   * Priority: overrides, then — with an explicit address — the PXE probe at that address, then the
+   * bundled artifact for the resolved name. An address that maps to no contract name has only the
+   * PXE probe, so a miss there is fatal.
    */
   private async fetchArtifact(options: {
     contractName?: ContractName
@@ -783,32 +782,13 @@ export class ContractService {
       if (pxeArtifact) return pxeArtifact
     }
 
-    // 4. Hardcoded artifacts (requires contract name)
-    if (this.options.useHardcodedArtifact && resolvedName) {
-      const artifact = await getHardcodedArtifact(resolvedName, this.options)
-      if (artifact) return artifact
-    }
-
-    // 5. PXE by the name-derived address (the explicit-address case was probed above)
-    const resolvedAddress = resolvedName ? await this.getContractAddress(resolvedName) : undefined
-    if (!address && resolvedAddress) {
-      const pxeArtifact = await this.tryGetArtifactFromPXE(resolvedAddress)
-      if (pxeArtifact) return pxeArtifact
-    }
-
-    // Both local sources are exhausted. The actionable lever depends on whether a
-    // name was resolved, not on how the caller entered: an address can acquire a
-    // name via the reverse lookup above, and the hardcoded path needs one.
+    // 4. The bundled artifact, which every name resolves against — throws when none is bundled.
     if (resolvedName) {
-      throw new Error(
-        `Cannot resolve artifact for "${resolvedName}": not bundled (useHardcodedArtifact is ` +
-          `${this.options.useHardcodedArtifact}) and not in the PXE cache. Enable ` +
-          `useHardcodedArtifact, or register the contract in PXE first.`,
-      )
+      return getHardcodedArtifact(resolvedName, this.options)
     }
 
     throw new Error(
-      `Cannot resolve artifact for address ${(address ?? resolvedAddress)?.toString() ?? "(none provided)"}: ` +
+      `Cannot resolve artifact for address ${address?.toString() ?? "(none provided)"}: ` +
         `it maps to no known contract name, so no bundled artifact applies, and it is not in the ` +
         `PXE cache. Pass a contract name, or register the contract first.`,
     )

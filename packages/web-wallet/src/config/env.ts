@@ -417,7 +417,6 @@ export async function resolveBootConfig(
   return seed({
     config: merged,
     contractServiceOptions: {
-      useHardcodedArtifact: true,
       source: "profile",
       config: boot.snapshot,
       // The same pointer `getConfig()` now serves, so ContractService and every other oxide

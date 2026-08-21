@@ -130,9 +130,9 @@ tsconfig.json
 
 ## Troubleshooting
 
-- **`Cannot resolve artifact for …`** — artifacts resolve from the bundled set or the PXE
-  cache, and both came up empty. Fix: `useHardcodedArtifact: true` in `bench.ts` (already
-  set — this note is for when you re-fork).
+- **`Cannot resolve artifact for …`** — the address maps to no known contract name, so no
+  bundled artifact applies, and the PXE cache came up empty. Fix: register the contract in
+  PXE first, or look the artifact up by contract name.
 - **`Contract instance not found` during boot** — the sandbox profile carries stale addresses.
   Rerun `pnpm run:deploy -n sandbox` (and `pnpm oxide:sandbox:deploy` first if the oxide
   token/portal stack is gone too), then regenerate the profile with `pnpm generate:sandbox` in

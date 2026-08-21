@@ -60,7 +60,7 @@ export async function createFreshAccount(wallet: ObsidionWalletTest): Promise<{
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true, source: "local-ledger", oxideEnvProfile: null },
+    { source: "local-ledger", oxideEnvProfile: null },
   )
 
   const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()

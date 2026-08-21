@@ -8,8 +8,8 @@
  *   1. Answer address/metadata/artifact-hash reads from its source — a config snapshot
  *      (`source: "profile"`, covered in configMode.test.ts) or caller-written storage
  *      (`source: "local-ledger"`, covered here).
- *   2. Resolve contract artifacts from bundled JSON when `useHardcodedArtifact: true`,
- *      or from the PXE cache. Resolution is local only; exhausting both throws
+ *   2. Resolve contract artifacts from the bundled JSON, or from the PXE cache when only an
+ *      address is known. Resolution is local only; exhausting both throws
  *      (`getArtifactForContract`, `getArtifactForAddress`).
  *
  * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
@@ -23,7 +23,7 @@
  *     undefined, nothing ever fetches (every service takes an exploding fetchFunction).
  *   - artifact hashes read the caller-seeded cache only.
  *   - metadata and L1 addresses: a local ledger states none (undefined / throw).
- *   - hardcoded-artifact resolution is network-free.
+ *   - bundled-artifact resolution is network-free, and a name carrying none throws.
  *   - the mainnet L1 fail-closed guard, and that a valid oxide tuple satisfies it.
  *
  * Runs in ~tens of milliseconds. Belongs in every CI run, not just ci-sandbox.
@@ -50,7 +50,6 @@ const SPONSOR_HASH = "0x00" + "aa".repeat(31)
 function buildService(opts: {
   version?: string
   network?: Network
-  useHardcodedArtifact?: boolean
   pxe?: unknown
 }) {
   const storage = new NodeContractServiceStorage(
@@ -63,7 +62,6 @@ function buildService(opts: {
     opts.pxe as never,
     opts.network ?? Network.TESTNET,
     {
-      useHardcodedArtifact: opts.useHardcodedArtifact ?? true,
       fetchFunction: explodingFetch,
       source: "local-ledger",
       oxideEnvProfile: null,
@@ -191,7 +189,6 @@ describe("ContractService", () => {
     }
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.MAINNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.MAINNET, {
-      useHardcodedArtifact: true,
       fetchFunction: manifestFetch,
       source: "profile",
       config,
@@ -204,30 +201,21 @@ describe("ContractService", () => {
   })
 
   describe("local resolution is exhaustive — there is no remote fallback", () => {
-    it("names useHardcodedArtifact when the contract name resolved but nothing local had it", async () => {
-      // No address is seeded, so the PXE step is skipped — this lands on the
-      // named-contract branch.
-      const { service } = buildService({
-        network: Network.SANDBOX,
-        useHardcodedArtifact: false,
-      })
+    it("names the contract when the name resolved but no artifact is bundled for it", async () => {
+      const { service } = buildService({ network: Network.SANDBOX })
 
-      await expect(service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).rejects.toThrow(
-        /useHardcodedArtifact/,
+      await expect(service.getArtifactForContract(DEFAULT_CONTRACTS.fpcContract)).rejects.toThrow(
+        /No hardcoded artifact for contract "fpcContract"/,
       )
     })
 
-    it("does NOT name useHardcodedArtifact when no contract name could be resolved", async () => {
-      // That lever cannot work without a name — the hardcoded branch requires one.
+    it("reports the address when it maps to no contract name", async () => {
+      // Nothing to bundle without a name, so the PXE probe is the only source.
       const pxe = { getContractInstance: async () => undefined }
       const { service } = buildService({ pxe })
 
-      const unknown = await AztecAddress.random()
-      await expect(service.getArtifactForAddress(unknown)).rejects.toThrow(
+      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
         /maps to no known contract name/,
-      )
-      await expect(service.getArtifactForAddress(unknown)).rejects.not.toThrow(
-        /useHardcodedArtifact/,
       )
     })
 

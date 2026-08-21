@@ -83,7 +83,6 @@ import {
   IS_TEST_ACCOUNT,
   NETWORK,
   ENABLE_MAINNET,
-  USE_HARDCODED_ARTIFACT,
   NODE_URL,
   NODE_URL_EXPLICIT,
   NODE_API_KEY,
@@ -124,7 +123,6 @@ void pendingRegistrationStore().load()
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
-  useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
   oxideEnvProfile: OXIDE_ENV_OVERRIDE,
   // Hardcoded-artifact generation seam: on a v4-canonical device the on-chain
   // classes are the v4 compilation, so registration uses the vendored v4 set.

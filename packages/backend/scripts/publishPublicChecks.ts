@@ -113,7 +113,6 @@ async function main() {
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(version, network)
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
-    useHardcodedArtifact: true,
     source: "local-ledger",
     oxideEnvProfile: null,
   })

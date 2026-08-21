@@ -161,7 +161,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     backend.pxe,
     networkType,
     {
-      useHardcodedArtifact: true,
       source: "profile",
       config: opts.snapshot,
       oxideEnvProfile: {

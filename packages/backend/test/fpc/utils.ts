@@ -78,7 +78,6 @@ export async function setupFeesTestHarness(
     throw new Error("Expected at least two initial Aztec test accounts")
   }
 
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   ContractService.resetInstance()
@@ -87,10 +86,7 @@ export async function setupFeesTestHarness(
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    {
-      source: "local-ledger",
-      useHardcodedArtifact: isLocalArtifact,
-    },
+    { source: "local-ledger" },
   )
 
   const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend, contractService)

@@ -110,7 +110,7 @@ async function main() {
     wallet.node,
     wallet.pxe,
     NETWORK as Network,
-    { useHardcodedArtifact: true, source: "profile", config: snapshot },
+    { source: "profile", config: snapshot },
   )
 
   // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.

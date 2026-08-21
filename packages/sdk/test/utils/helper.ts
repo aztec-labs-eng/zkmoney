@@ -89,12 +89,6 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  // Sandbox tests have no artifact server running, so remote artifact
-  // fetches just emit noisy `ECONNREFUSED` stderr before falling back to local
-  // artifacts. Default to local artifacts here (testnet's setup does the same
-  // — see test/testnet/setupTestnet.ts:130-131). Honor `USE_LOCAL_ARTIFACT`
-  // for compatibility with anyone explicitly opting out.
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT !== "false"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   // clear the contract service instance if exits
@@ -106,7 +100,6 @@ export const setupTest = async (): Promise<TestSetupResult> => {
     wallet.pxe,
     Network.SANDBOX,
     {
-      useHardcodedArtifact: isLocalArtifact,
       // The addresses this file writes into storage are the whole truth.
       source: "local-ledger",
       oxideEnvProfile: null,
