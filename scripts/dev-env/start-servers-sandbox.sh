@@ -28,8 +28,8 @@ for arg in "$@"; do
 done
 
 # Contract version slot. Defaulted below once node is resolved, to CONTRACT_SERVICE_VERSION — the
-# key address-registry serves at /addresses/latest.json and every ContractService stamps locally, so a
-# slot deployed under anything else is invisible to the wallet. Override for a one-off.
+# version slot every ContractService stamps locally, so a slot deployed under anything else is
+# invisible to the wallet. Override for a one-off.
 CONTRACT_VERSION="${CONTRACT_VERSION:-}"
 
 # Dual-rollup harness modes (packages/sdk/test/migration/harness). This tree's Aztec pin can't speak to
@@ -133,6 +133,14 @@ if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
   echo ""
 fi
 
+# The profile generator and config-service import the compiled @obsidion/config-client leaf.
+CONFIG_LEAF_DIST="$REPO_ROOT/packages/config-client/dist/index.js"
+if [ ! -f "$CONFIG_LEAF_DIST" ]; then
+  echo "Building @obsidion/config-client (missing compiled leaf dist)..."
+  (cd "$BACKEND_DIR" && "${PNPM[@]}" build:config-client)
+  echo ""
+fi
+
 # 0a. Verify the committed resolver_circuit pin (the verifier regenerated from the pinned vk still
 # matches PinnedResolverVerifier.sol) before starting services, so a drifted pin fails loudly here
 # instead of reverting every on-chain resolve. Idempotent: no-op while the vendor sha matches the
@@ -144,7 +152,7 @@ echo "Verifying resolver_circuit pin..."
 # missing or zero shared.nitroValidator predates resolver-service/oxide-relayer/mock-tee support,
 # so the generated .env.sandbox files this launcher now depends on are missing too), or
 # --force-deploy.
-MANIFEST_PATH="$BACKEND_DIR/address-registry/sandbox.json"
+MANIFEST_PATH="$BACKEND_DIR/config-service/generated/oxide/sandbox.json"
 NEEDS_DEPLOY=0
 if [ ! -f "$MANIFEST_PATH" ] || [ "$FORCE_DEPLOY" = "1" ]; then
   NEEDS_DEPLOY=1
@@ -193,28 +201,30 @@ fi
 # of the oxide stack — deploy.ts requires that order (oxide first: ClaimFPC's config binds the oxide
 # manifest). One run:deploy covers the whole graph, funding included; it is idempotent against the
 # CHAIN (deterministic addresses + on-chain inventory), so a rerun self-heals partial deploys and a
-# fresh chain redeploys everything without any force flag. `sponsorFPC` is the gate because the
-# deploy PERSISTS it; paylink addresses never reach the registry file, so gating on one of those
-# re-ran the whole deploy on every warm launch.
+# fresh chain redeploys everything without any force flag. The gate is the deploy's persisted
+# envelope: its slot must match this checkout's version and carry a deployed sponsorFPC.
 OBSIDION_VERSION="${OBSIDION_CONTRACTS_VERSION:-$CONTRACT_VERSION}"
-REGISTRY_PATH="$BACKEND_DIR/address-registry/deployed-contracts.json"
+ENVELOPE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json"
 NEEDS_OBSIDION="$NEEDS_DEPLOY"
-if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$REGISTRY_PATH" ]; then
+if [ "$FORCE_DEPLOY" = "1" ] || [ ! -f "$ENVELOPE_PATH" ]; then
   NEEDS_OBSIDION=1
 elif [ "$NEEDS_OBSIDION" = "0" ] && \
-   ! node -e "process.exit(require('$REGISTRY_PATH')['$OBSIDION_VERSION']?.sponsorFPC?.address?.sandbox ? 0 : 1)" 2>/dev/null; then
+   ! node -e "const e=require('$ENVELOPE_PATH');process.exit(e?.slot==='$OBSIDION_VERSION'&&e?.contracts?.sponsorFPC?.address ? 0 : 1)" 2>/dev/null; then
   NEEDS_OBSIDION=1
 fi
 if [ "$NEEDS_OBSIDION" = "1" ]; then
   echo "Deploying Obsidion contracts (version $OBSIDION_VERSION)..."
   (cd "$BACKEND_DIR" && \
     export GOOGLE_CLIENT_ID_SANDBOX="${GOOGLE_CLIENT_ID_SANDBOX:-local-sandbox-google-client-id}" && \
+    export MANIFEST_SLICE_PATH="$BACKEND_DIR/.deploy-state/sandbox/manifest-slice.json" && \
+    export DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" && \
     pnpm run:deploy -n sandbox --version "$OBSIDION_VERSION")
   echo ""
 fi
 
-# 1. Start PostgreSQL
-echo "Starting PostgreSQL..."
+# 1. Start the shared datastores (postgres for account-service, redis for the resolver's
+# fleet-wide rate limit — it refuses to boot without one).
+echo "Starting PostgreSQL + Redis..."
 (cd "$BACKEND_DIR" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
@@ -228,9 +238,11 @@ sleep 2
 
 # Per-generation port offset (frozen/non-canonical uses +100; canonical/base uses 0). Must match
 # GENERATIONS[<gen>].services (@obsidion/core) — the URLs the app routes each generation to.
+# config-service is deliberately UNOFFSET: one document server on the base band, serving the
+# profile and oxide manifest this tree just generated (each band lives in its own tree).
 PORT_OFFSET="${PORT_OFFSET:-0}"
 ACCOUNT_PORT=$((5060 + PORT_OFFSET))
-ADDR_PORT=$((8082 + PORT_OFFSET))
+CONFIG_PORT=8083
 RESOLVER_PORT=$((5070 + PORT_OFFSET))
 ENCLAVE_HTTP_PORT=$((5071 + PORT_OFFSET))
 ENCLAVE_TCP_PORT=$((5001 + PORT_OFFSET))
@@ -249,7 +261,7 @@ done
 
 echo ""
 echo "Starting services (PORT_OFFSET=$PORT_OFFSET)..."
-echo "  Address Registry    → localhost:$ADDR_PORT"
+echo "  Config Service      → localhost:$CONFIG_PORT"
 echo "  Account Service     → localhost:$ACCOUNT_PORT"
 echo "  Resolver Service    → localhost:$RESOLVER_PORT"
 if [ "$WITH_ENCLAVE" = "1" ]; then
@@ -259,25 +271,50 @@ echo ""
 
 # Kill any existing processes on these ports (5071/5001 are idempotent even without --with-enclave —
 # harmless if nothing is listening, and cleans up a prior --with-enclave run's leftovers)
-for port in $ACCOUNT_PORT $ADDR_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
+for port in $ACCOUNT_PORT $CONFIG_PORT $RESOLVER_PORT $ENCLAVE_HTTP_PORT $ENCLAVE_TCP_PORT; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
 sleep 1
 
-# 3. Start address registry first — other services fetch L1 addresses from it
-(cd "$BACKEND_DIR/address-registry" && \
-  PORT=$ADDR_PORT \
-  ADDRESS_REGISTRY_LATEST_VERSION="$CONTRACT_VERSION" \
-  OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-sandbox.json}" \
-  "${PNPM[@]}" exec tsx serve.ts) &
-PID_ADDR=$!
-sleep 2
+# 3. Sandbox config profile + config-service first — the document server profile-mode clients boot
+# from, and the manifest authority. It must be serving /oxide/sandbox.json before any manifest
+# consumer starts: the relayer's run.sh fetches it once with no retry.
+CONFIG_DIR="$BACKEND_DIR/config-service"
+PROFILE_DIR="$CONFIG_DIR/generated"
+echo "Generating sandbox config profile..."
+(cd "$CONFIG_DIR" && "${PNPM[@]}" generate:sandbox)
+(cd "$CONFIG_DIR" && \
+  PORT=$CONFIG_PORT \
+  CONFIG_SERVICE_PROFILES_DIR="$PROFILE_DIR" \
+  OXIDE_SANDBOX_MANIFEST_PATH="${OXIDE_SANDBOX_MANIFEST_PATH:-$MANIFEST_PATH}" \
+  "${PNPM[@]}" start) &
+PID_CONFIG=$!
+config_service_ready() {
+  curl -sf "http://localhost:$CONFIG_PORT/profiles/sandbox.json" >/dev/null 2>&1 \
+    && curl -sf "http://localhost:$CONFIG_PORT/oxide/sandbox.json" >/dev/null 2>&1
+}
+for _ in $(seq 1 30); do
+  config_service_ready && break
+  kill -0 $PID_CONFIG 2>/dev/null || break
+  sleep 1
+done
+if ! config_service_ready; then
+  echo "config-service is not serving BOTH /profiles/sandbox.json and /oxide/sandbox.json on :$CONFIG_PORT"
+  kill $PID_CONFIG 2>/dev/null || true
+  exit 1
+fi
 
 # 4. Start all other services in background
+# The profile triple is passed explicitly, like PORT: the values are static, and a warm sandbox's
+# generated .env.sandbox can predate profile-only boot — sourcing it must not decide whether the
+# service can boot at all.
 (cd "$BACKEND_DIR/account-service" && \
   if [ -f .env.sandbox ]; then set -a; . ./.env.sandbox; set +a; fi; \
   PORT="$ACCOUNT_PORT" \
+  CONFIG_PROFILE_URL="http://localhost:$CONFIG_PORT/profiles/sandbox.json" \
+  CONFIG_EXPECTED_PROFILE_ID="sandbox" \
+  NETWORK="sandbox" \
   OXIDE_ACCOUNT_L1_RPC_URL="${OXIDE_ACCOUNT_L1_RPC_URL:-http://localhost:8545}" \
   "${PNPM[@]}" exec tsx app.ts) &
 PID_ACCOUNT=$!
@@ -312,7 +349,7 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
   PID_ENCLAVE=$!
   wait_enclave || {
-    kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+    kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
     exit 1
   }
 
@@ -328,12 +365,12 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
     (cd "$BACKEND_DIR/mock-oxide-tee" && ./run.sh) &
     PID_ENCLAVE=$!
     wait_enclave || {
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     }
     if ! (cd "$BACKEND_DIR" && "${PNPM[@]}" exec tsx scripts/registerSandboxEnclave.ts); then
       echo "Registration failed twice — exiting. Re-run the launcher to try again."
-      kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
+      kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE 2>/dev/null || true
       exit 1
     fi
   fi
@@ -349,7 +386,7 @@ PID_RELAYER=$!
 
 echo ""
 echo "All services started ($NETWORK)"
-echo "  Address Registry  PID: $PID_ADDR"
+echo "  Config Service    PID: $PID_CONFIG"
 echo "  Account Service   PID: $PID_ACCOUNT"
 echo "  Resolver Service  PID: $PID_RESOLVER"
 if [ -n "$PID_ENCLAVE" ]; then
@@ -361,5 +398,5 @@ echo "Mobile env: EXPO_PUBLIC_NETWORK=sandbox EXPO_PUBLIC_OXIDE_ENV=local"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_ADDR $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_CONFIG $PID_ACCOUNT $PID_RESOLVER $PID_ENCLAVE $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

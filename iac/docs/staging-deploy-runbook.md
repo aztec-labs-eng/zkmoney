@@ -8,9 +8,8 @@ successfully — i.e. the per-service images are built and pushed to ECR, but th
 rest of the stack isn't standing yet. For the bring-up that precedes this point
 (Steps 0–4), see the recap below; the detailed work starts at **Step 5**.
 
-> Region is `eu-west-2` everywhere **except** `deploy-contracts-staging`, which
-> runs its OIDC session in `us-east-1` (see the gotcha in Step 6). KMS signing
-> keys, RDS, ECS, SSM all live in `eu-west-2`.
+> Region is `eu-west-2` everywhere. KMS signing keys, RDS, ECS, SSM all live in
+> `eu-west-2`.
 
 > **Decommissioned services.** `ens-gateway`, `bridge-relayer`, `fees`, and the
 > serverless `paylink` storage stack have been removed from the staging tier
@@ -25,7 +24,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | ---- | ----------- | --- |
 | 0 | tfstate bucket + `staging.zk.money` hosted zone exist; `staging` GitHub Environment created (required reviewers; OIDC trust keys on `environment:staging`). | manual / `bootstrap-tfstate.sh` |
 | 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
-| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings; `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` come from `sync-oxide-pins.sh`, not the seeder). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
+| 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
 | 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
@@ -71,7 +70,7 @@ TF_DATA_DIR=.terraform-staging terraform apply -var environment=staging \
 This brings up VPC, RDS, ECS cluster + services, ALB, SQS, and the bastion.
 
 > **Services will crashloop here, and that's expected.** DB-backed services have
-> no `DATABASE_URL` yet (5b) and the address registry isn't published until
+> no `DATABASE_URL` yet (5b) and the config profile isn't published until
 > Step 6. Each ECS service has a `deployment_circuit_breaker`, so failed
 > deployments auto-roll-back rather than wedge. You stabilize everything with the
 > re-roll in 5c.
@@ -116,50 +115,37 @@ aws ecs wait services-stable --region eu-west-2 \
 
 ---
 
-## Step 6 — Deploy contracts (`deploy-contracts-staging`)
+## Step 6 — Deploy contracts (`Deploy new version`)
 
-Trigger from the GitHub Actions UI (`workflow_dispatch`):
+Contracts deploy through the one-button lane: dispatch **Deploy new version** with
+`target: staging` (optionally `skip_infra`/`skip_backend` for a contracts-focused run), or run
+`scripts/deployctl contracts deploy --target staging [--slot <version>] [--dry-run]` from a
+workstation.
 
-- `version`: registry slot override — leave empty to deploy the checkout's
-  compiled-in `CONTRACT_SERVICE_VERSION` (**`0.0.3`** on v5), the slot clients
-  read; any other value deploys fine and is then invisible to them (DESIGN.md
-  §3.1). Not a release number. Re-run the same slot to add or replace a
-  contract. There is no per-contract scoping: the run always walks the full
-  contract graph, and the on-chain inventory decides what actually deploys.
-- `dry_run`: false
+- `slot`: leave empty to deploy the checkout's compiled-in `CONTRACT_SERVICE_VERSION`
+  (**`0.0.3`** on v5), the slot clients read; any other value deploys fine and is then invisible
+  to them (DESIGN.md §3.1). Not a release number. Re-run the same slot to add or replace a
+  contract. There is no per-contract scoping: the run always walks the full contract graph, and
+  the on-chain inventory decides what actually deploys.
 
-The workflow installs Aztec + Foundry, compiles Noir, builds the SDK + vendored
-oxide L1 artifacts, then runs `scripts/deployctl contracts deploy --target
-staging [--slot <version>] [--dry-run]` — the same command a workstation runs.
-That one call loads the deploy secrets from SSM (the
-`/obsidion/staging/deploy/CLAIM_FPC_PASSWORD` param is required on every deploy —
-the graph always includes ClaimFPC; the domain-owner pubkey is fetched from the
-KMS key named by the `services/account-service/domain-owner-key-arn` fact),
-restores the slot object and bridge-claim resume state from the registry bucket,
-deploys, then uploads `addresses/<version>.json` + `addresses/latest.json` back
-to it. The deployer pays L1 gas from
-`/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
+The deploy loads its secrets from SSM (the `/obsidion/staging/deploy/CLAIM_FPC_PASSWORD` param is
+required on every deploy — the graph always includes ClaimFPC; the domain-owner pubkey is fetched
+from the KMS key named by the `services/account-service/domain-owner-key-arn` fact), restores the
+bridge-claim resume state from S3, deploys, and emits the manifest-slice envelope the profile
+publish composes; `all deploy`'s finalize is the single store write. The deployer pays L1 gas
+from `/obsidion/staging/deploy/L1_PRIVATE_KEY` (funded in Step 2).
 
-> **Region gotcha.** Unlike every other staging workflow, this one configures
-> its OIDC session in `us-east-1` (`aws-region: us-east-1`), then reads SSM
-> params and writes the S3 registry under that session. Confirm the staging SSM
-> params and the `OBSIDION_REGISTRY_BUCKET` are reachable from `us-east-1`, or
-> the `Fetch deploy parameters` step fails with an empty-parameter error. (If
-> you hit this, it's a workflow-region mismatch, not a missing secret.)
+> **Pin watching.** `AZTEC_VERSION` in the workflow YAML must match the `@aztec/*` deps in
+> `pnpm-lock.yaml`. Bumping requires a coordinated change across both.
 
-> **Pin watching.** `AZTEC_VERSION` in the workflow YAML (`5.1.0`) must match the
-> `@aztec/*` deps in `pnpm-lock.yaml`. Bumping requires a coordinated change
-> across both.
-
-Smoke-verify the registry published:
+Smoke-verify the profile published:
 
 ```sh
 ZONE=staging.zk.money
-curl -fsS https://addresses.$ZONE/addresses/latest.json          # {"version":"0.0.3"}
-curl -fsS https://addresses.$ZONE/addresses/0.0.3.json | jq 'keys'
+curl -fsS https://cdn.$ZONE/profiles/staging-v5.json | jq '.current, .versions[.current].gitSha'
 ```
 
-Once the registry is live, any registry-reading service goes healthy. Re-roll
+Once the profile is live, any profile-reading service goes healthy. Re-roll
 one that is still crashlooping from Step 5a:
 
 ```sh
@@ -173,7 +159,7 @@ aws ecs update-service --region eu-west-2 \
 Re-run the same slot. Idempotency is on-chain — addresses are deterministic in
 (artifact, config, slot), so contracts that already deployed no-op and the run
 picks up where it crashed. Bridge-claim resume state
-(`packages/backend/address-registry/.deploy-state/<network>/state.json`,
+(`packages/backend/.deploy-state/<network>/state.json`,
 gitignored) is round-tripped through the registry S3 bucket, so an interrupted
 fee-juice bridge resumes instead of double-spending. No manual registry
 reconstruction is needed.
@@ -261,7 +247,7 @@ are created — the operator signers come in as raw secrets in AS-3.
 
 ### AS-3 — Seed the OXIDE_ACCOUNT_* secrets IMMEDIATELY (unblocks the whole tier)
 
-The apply created `/obsidion/staging/account-service/*` `REPLACE` shells —
+Seed `/obsidion/staging/account-service/*` —
 the L1-wiring values plus the Pimlico credentials. The domainOwner needs no
 seeding: it signs from the tier's KMS key (the apply created it; wire-up is
 Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
@@ -269,11 +255,20 @@ Terraform's). **Until the shells are seeded, `validate-secrets.sh` fails the
 so seed them in the same window. Read secret values from the staging key
 store into the shell, never paste them inline or into a shared log.
 
+> **The Registry and factory are not SSM values** — the service resolves those, the chain id and
+> the ENS domain from its config profile and the oxide manifest that profile points at, on every
+> tier. Pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters may still exist in SSM; they
+> are unread, and deleting them is optional hygiene gated on no pre-profile image ever rolling
+> back.
+>
+> **`OXIDE_ACCOUNT_L1_RPC_URL` keeps working and still wins.** A keyed endpoint is a credential and
+> the profile is served publicly, so the document can only carry a public node — seed the paid
+> endpoint here and profile mode will not displace it. Leave it unset only if the public node in the
+> profile is genuinely what you want.
+
 ```sh
-# addresses + RPC
+# RPC
 for kv in \
-  OXIDE_ACCOUNT_REGISTRY=0x... \
-  OXIDE_ACCOUNT_FACTORY=0x... \
   OXIDE_ACCOUNT_L1_RPC_URL=https://sepolia.example/rpc ; do
   aws ssm put-parameter --region eu-west-2 --overwrite --type SecureString \
     --name "/obsidion/staging/account-service/${kv%%=*}" --value "${kv#*=}"
@@ -629,3 +624,36 @@ new material, new Ethereum address — so it's a short ceremony, in this order:
   (domainOwner) is an AWS-managed KMS key — created by the apply, no import
   ceremony, no raw key to seed. Sponsorship gas is Pimlico's — nothing
   on-chain to fund.
+
+## Account-service configuration resolution
+
+Account-service is profile-fed on every tier: the Registry, factory, chain id and ENS domain come
+from its config profile and the oxide manifest that profile points at, resolved once at boot —
+re-roll the service after an oxide stack move or a profile cutover (resolution is never refreshed
+in place). Verifying a roll:
+
+1. Check the `account-service.config.resolved` boot event against **both** sources, which are not
+   interchangeable:
+   - against the fetched profile: `profileId`, `versionId`, `network`
+   - `l1Rpc` is logged as host + digest, never the URL — the endpoint is a keyed credential. Check the
+     host is the paid provider, and compare the digest across deployments to spot a silent change
+   - against the selected manifest: `registry`, `factory`, `ensDomain`, `manifestGitSha`
+   - `chainId` against both — that cross-source check is the one worth re-reading by hand
+
+   ```sh
+   aws logs tail /ecs/obsidion-staging-account-service --since 10m --region eu-west-2 \
+     --filter-pattern '"account-service.config.resolved"'
+   ```
+2. Exercise **both** dependent surfaces. `config.registry` feeds the op allowlist *and* the EIP-712
+   `verifyingContract`, so sponsorship passing does not prove signing does:
+   - one real `userSignup` through `/paymaster/sponsor`
+   - one `/domain/sign` NameClaim accepted on-chain
+
+The task definition may still carry legacy identity variables (`OXIDE_ACCOUNT_{CHAIN_ID,ENS_DOMAIN}`
+and friends) until an iac change removes them — unread. **`OXIDE_ACCOUNT_L1_RPC_URL` stays.** It is
+the one value the env deliberately wins on: the profile is served publicly so its `l1RpcUrl` can
+only be a public node, and removing the secret would move a funded operator onto that shared node
+on the next boot.
+
+Rolling before publishing is a crash loop by design — the boot is fatal on a missing or mismatched
+document. The bridge removes every silent failure mode and leaves the loud one.

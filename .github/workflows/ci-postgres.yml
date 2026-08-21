@@ -67,6 +67,10 @@ jobs:
       - name: Build @obsidion/core
         run: pnpm --filter @obsidion/core build
 
+      # account-service resolves its boot config through the leaf, which publishes only dist/.
+      - name: Build @obsidion/config-client
+        run: pnpm --filter @obsidion/config-client build
+
       - name: Typecheck
         run: pnpm --filter @obsidion/account-service typecheck
 
