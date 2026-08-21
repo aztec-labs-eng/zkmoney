@@ -126,14 +126,14 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // Exit depends on who observed the close: the wizard's own tick writes the identity and lands
   // home; a close observed by the background loop routes fail-closed to /enter (no identity is
   // fabricated), where the passkey re-entry finishes. Both end at home with the settled tag.
-  const home = page.getByText("Total private balance")
+  const home = page.getByText("Balance", { exact: true })
   const accountFound = page.getByRole("textbox", { name: "Your tag" })
   await expect(home.or(accountFound).first()).toBeVisible({ timeout: 600_000 })
   if (await accountFound.isVisible()) {
     await accountFound.fill(handle)
     await page.getByRole("button", { name: "Login" }).click()
   }
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 600_000 })
   expect(await hasSettledIdentity(page)).toBe(true)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })
