@@ -1,12 +1,8 @@
 /**
- * The app tree's boot: fetch the config profile, verify identity, and derive the runtime values
- * this device dials.
- *
- * Two jobs only this layer can do. `toDeviceUrl` has to reach the node and manifest URLs the
- * version carries, not just the profile URL — a phone that rewrites only the pointer it was handed
- * then dials its own ports 8080/8083. And the release guards in config.ts run at module load, where
- * a version that arrives over HTTP is invisible, so the same invariants are re-checked here against
- * the pointer the app will actually use.
+ * The app tree's boot: fetch the profile, verify identity, derive the runtime values this device
+ * dials. `toDeviceUrl` must reach the URLs the VERSION carries, not just the profile URL; and the
+ * release guards re-run here because config.ts's module-load guards cannot see a version arriving
+ * over HTTP.
  */
 
 import {
@@ -56,10 +52,8 @@ function isDevBuild(): boolean {
 }
 
 /**
- * The rollup this binary's runtime speaks, where the compiled generation describes the target.
- * `GENERATIONS` is testnet-shaped, so it cannot answer for mainnet, whose rollup differs; the
- * version goes ungated there rather than checked against the wrong number, until generations become
- * network-scoped. Anywhere it can answer, a missing entry is a build defect.
+ * The rollup this binary speaks. `GENERATIONS` is testnet-shaped and cannot answer for mainnet,
+ * so the version goes ungated there rather than checked against the wrong number.
  */
 function compiledRollupVersion(): string | undefined {
   if (NETWORK === Network.MAINNET) return undefined
@@ -81,9 +75,8 @@ function versionOxidePointer(boot: WalletProfileBoot): OxideEnvProfile {
 }
 
 /**
- * The release-guard invariants, re-run against the resolved pointer: a parity-verified stream, no
- * dev/sandbox manifest in a released binary, and a same-sha pin on mainnet. The identity pair alone
- * would admit a document pointing at a stream this build's class ids do not describe.
+ * Release-guard invariants against the resolved pointer: parity-verified stream, no dev/sandbox
+ * manifest in release, same-sha pin on mainnet.
  */
 function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
   if (!OXIDE_VERSION_ALLOWLIST.includes(oxide.version)) {
@@ -110,9 +103,8 @@ function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
         "deploy cut.",
     )
   }
-  // A document that named both the manifest and the sha that manifest reports would make the
-  // same-sha gate confirm itself. On mainnet the operator's baked pair is the independent side, so
-  // the version has to agree with it rather than replace it.
+  // A document naming both the manifest and its sha would make the same-sha gate confirm itself;
+  // the baked pair is the independent side, so the version must agree with it, not replace it.
   if (NETWORK === Network.MAINNET && OXIDE_ENV_OVERRIDE) {
     const baked = OXIDE_ENV_OVERRIDE
     if (oxide.manifestUrl !== baked.manifestUrl || oxide.expectedGitSha !== baked.expectedGitSha) {
@@ -126,13 +118,9 @@ function assertPointerUsable(oxide: OxideEnvProfile, isDev: boolean): void {
 }
 
 /**
- * The profile the app tree boots from. Every failure throws — no profile URL, a profile
- * describing another network, a torn-down or wrong-identity document — and the boot gate renders
- * the error with a retry rather than mounting a wallet on values nobody chose.
- *
- * Pure with respect to the oxide accessor: the caller seeds it with `oxideProfile` once it has
- * decided this result is the one it will mount, so an attempt the gate abandoned cannot leave its
- * pointer installed behind the winner's.
+ * The profile the app tree boots from; every failure throws and the boot gate renders a retry.
+ * Pure w.r.t. the oxide accessor — the caller seeds it once this result is the one it mounts, so
+ * an abandoned attempt cannot leave its pointer installed behind the winner's.
  */
 export async function resolveProfileBoot(
   input: ResolveProfileBootInput = {},
@@ -164,20 +152,15 @@ export async function resolveProfileBoot(
     )
   }
 
-  // A hand-picked selector still wins, like every other EXPO_PUBLIC_ override; otherwise the
-  // version decides. Either way ONE object reaches the accessor, the snapshot and the service
-  // option. Mainnet always takes the version's pointer, then proves it against the operator's baked
-  // pair below. Letting an env selector install the baked one instead would make that check compare
-  // the override with itself, and the baked mainnet stream defaults to the FROZEN generation —
-  // which would put the frozen oxide stack under the canonical contracts the wallet just booted.
+  // A hand-picked selector wins; otherwise the version decides — either way ONE object reaches
+  // the accessor, the snapshot and the service option. Mainnet always takes the version's pointer
+  // and proves it against the baked pair; installing the baked one would compare it with itself.
   const oxideProfile =
     NETWORK !== Network.MAINNET && OXIDE_ENV_EXPLICIT && OXIDE_ENV_OVERRIDE
       ? OXIDE_ENV_OVERRIDE
       : versionOxidePointer(boot)
   assertPointerUsable(oxideProfile, isDev)
-  // An env-pinned stream that is not the version's resolves the token from one generation while
-  // every contract address comes from another. Deliberate when someone pinned it; worth saying out
-  // loud.
+  // An env-pinned foreign stream splits token and contract addresses across generations — say so.
   if (boot.snapshot.oxide && oxideProfile.version !== boot.snapshot.oxide.version) {
     logger.warn(
       `[profileBoot] oxide stream "${oxideProfile.version}" is pinned by env while version ` +

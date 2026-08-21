@@ -28,7 +28,6 @@ export interface EffectiveOxidePointer {
 
 export interface ResolvedConfig {
   ensGatewayUrl: string
-  /** Addresses + class ids from the config profile. */
   snapshot: ContractServiceConfig
   oxidePointer: EffectiveOxidePointer
   aztecNodeUrl: string
@@ -50,7 +49,6 @@ export interface ConfigOverrides {
   rollupId?: string
   network?: string
   home?: string
-  /** Injectable for tests. */
   fetchImpl?: typeof fetch
 }
 
@@ -63,7 +61,6 @@ function firstEnv(...keys: string[]): string | undefined {
 }
 
 const DEFAULTS = {
-  // Resolution needs an explicit DEPLOYED legacy gateway URL (registration is retired entirely).
   ensGatewayUrl: "",
   // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
@@ -110,8 +107,6 @@ const xmtpEnvSchema = z.enum(XMTP_ENVS)
 const networkSchema = z.enum(NETWORKS)
 
 /**
- * Fetch the profile and reduce it to the fields resolveConfig would otherwise default.
- *
  * `versionId` is resolved ONCE and handed to both the version lookup and the snapshot translator —
  * the translator falls back to the version `current` names when its second argument is omitted,
  * which would take the scalars from an overridden version and the contract addresses from a
@@ -177,8 +172,6 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
     throw new Error(`Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`)
   }
 
-  // Explicitly set and disagreeing with the document is fatal; unset, the document's network
-  // applies rather than a default the operator never chose.
   const explicitNetwork = overrides.network ?? process.env.NETWORK
   if (explicitNetwork && explicitNetwork !== layer.network) {
     throw new Error(
@@ -211,11 +204,8 @@ export async function resolveConfig(overrides: ConfigOverrides = {}): Promise<Re
       DEFAULTS.ensGatewayUrl,
     snapshot: layer.snapshot,
     oxidePointer,
-    // An RPC endpoint is infrastructure, not identity — wanting your own key or a local anvil is
-    // legitimate, so this one keeps its override.
     l1RpcUrl:
       overrides.l1RpcUrl ?? firstEnv("L1_RPC_URL", "VITE_L1_RPC_URL") ?? layer.l1RpcUrl,
-    // Identity, like the oxide pointer: pinned to the network the profile declares.
     l1ChainId: layer.l1ChainId,
     aztecNodeUrl:
       overrides.aztecNodeUrl ??

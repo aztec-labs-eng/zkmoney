@@ -40,8 +40,6 @@ import {
 import type { ContractServiceConfig, FetchFunction } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-// Fetcher that throws if anyone invokes it — proves local-ledger reads and
-// hardcoded-artifact resolution are offline.
 const explodingFetch: FetchFunction = async (url) => {
   throw new Error(`Unexpected network call (${url}): test expected zero HTTP traffic`)
 }

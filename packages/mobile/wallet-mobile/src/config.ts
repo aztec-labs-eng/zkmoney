@@ -119,9 +119,8 @@ export const toDeviceUrl = (url: string) =>
   !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
 
 // ─── Config profile ─────────────────────────────────────────────────────────
-// The document the app boots from — its only address source. Static EXPO_PUBLIC_ reads, so Metro
-// inlines them and the release guards below can inspect the same values boot will use. A release
-// build without the URL throws at module load. Boot itself lives in src/boot/profileBoot.ts.
+// The document the app boots from — its only address source; a release build without the URL
+// throws at module load. Boot lives in src/boot/profileBoot.ts.
 export const CONFIG_PROFILE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_CONFIG_PROFILE_URL ?? "")
 export const CONFIG_EXPECTED_PROFILE_ID = process.env.EXPO_PUBLIC_CONFIG_EXPECTED_PROFILE_ID ?? ""
 export const PROFILE_MODE = CONFIG_PROFILE_URL !== ""
@@ -207,9 +206,8 @@ export const NODE_API_KEY = NODE_API_KEY_BY_NETWORK[NETWORK] || undefined
 export const L1_RPC_URL = toDeviceUrl(L1_RPC_URL_BY_NETWORK[NETWORK])
 
 /**
- * Whether this network's node URL was set by hand. `NODE_URL` folds the baked default in, so it
- * cannot carry the difference — and a profile version may only supply the node URL where nobody chose
- * one, the same precedence every other override has.
+ * Whether this network's node URL was set by hand — `NODE_URL` folds the default in and cannot
+ * carry the difference; a profile version supplies the node URL only where nobody chose one.
  */
 export const NODE_URL_EXPLICIT = !!{
   [Network.SANDBOX]: process.env.EXPO_PUBLIC_NODE_URL_SANDBOX,
@@ -248,14 +246,9 @@ if (!__DEV__ && !PROFILE_MODE) {
 // / vtest) would resolve bytecode the app's class IDs don't match.
 const OXIDE_ENV_SELECTOR = process.env.EXPO_PUBLIC_OXIDE_ENV ?? "staging"
 /**
- * Whether the pointer was picked by hand. `OXIDE_ENV_OVERRIDE` is always concrete, so it cannot
- * carry the difference — and profile mode needs it: the version's pointer applies only where nothing
- * was chosen deliberately.
- *
- * The mainnet pointer vars deliberately do NOT count. They are required on mainnet for the frozen
- * exit, and treating that as a deliberate canonical choice would install the frozen stream over the
- * version the wallet actually booted. The version still cannot supply its own same-sha pin — the boot
- * gate holds it to the baked pair instead.
+ * Whether the pointer was picked by hand; the version's pointer applies only where nothing was.
+ * The mainnet vars do NOT count — they are required for the frozen exit, and counting them would
+ * install the frozen stream over the version the wallet booted.
  */
 export const OXIDE_ENV_EXPLICIT = !!(
   process.env.EXPO_PUBLIC_OXIDE_ENV || process.env.EXPO_PUBLIC_OXIDE_VERSION
@@ -276,12 +269,8 @@ const localOxideManifestUrl = toDeviceUrl(
   process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL ||
     `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
 )
-// An env-selected pointer is the exception; the config profile's version supplies
-// one at boot wherever nothing was chosen by hand. `dev` selects an env-supplied
-// dev.json URL; `local`/`sandbox` selects the local manifest URL above; mainnet
-// carries its own baked pair (Design B) because the frozen exit reads it.
-// `staging`/unset yields `undefined` here and the boot gate seeds the version's
-// pointer before the app tree mounts.
+// An env-selected pointer is the exception; the profile's version supplies one wherever nothing
+// was chosen by hand. `staging`/unset yields `undefined` and the boot gate seeds the version's.
 function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
   if (OXIDE_ENV_SELECTOR === "dev") {
     const devManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL
@@ -307,18 +296,13 @@ function resolveRequiredOxideEnvProfile(): OxideEnvProfile | undefined {
     }
   }
   if (NETWORK === Network.MAINNET) {
-    // Design B: the mainnet pointer is env-supplied via static EXPO_PUBLIC reads
-    // (so Metro inlines them). Version defaults to the same-sha "v4" cut (already
-    // allowlisted). A mainnet build with no manifest pointer must fail here rather
-    // than boot pointer-less; manifest-incompatible is made fatal downstream
-    // (OxideEnvRegistryClient prod-schema gate).
+    // The mainnet pointer is env-supplied; a build with no pointer must fail here rather than
+    // boot pointer-less (manifest-incompatible is made fatal downstream).
     const mainnetManifestUrl = process.env.EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET
     if (!mainnetManifestUrl) {
-      // Required in profile mode too, and the frozen v4 exit is why: `frozenManifestUrl` reads this
-      // baked pointer, no version can ever supply it (a profile moves its `current` version alone), and
-      // its absence does not fail loudly — the exit falls back to the frozen generation's
-      // `services.addressRegistry`, a staging host, and would resolve some other deployment's
-      // enclave on a funds-recovery path.
+      // Required in profile mode too — the frozen v4 exit reads this baked pointer, no version
+      // can supply it, and absent it would resolve another deployment's enclave on a
+      // funds-recovery path.
       throw new Error(
         "EXPO_PUBLIC_NETWORK=mainnet requires EXPO_PUBLIC_OXIDE_MANIFEST_URL_MAINNET " +
           "(plus _EXPECTED_GIT_SHA_MAINNET). A mainnet build must not boot without an oxide " +
@@ -371,10 +355,9 @@ if (OXIDE_ENV_OVERRIDE && !OXIDE_VERSION_ALLOWLIST.includes(OXIDE_ENV_OVERRIDE.v
 let activeOxideEnvProfile = OXIDE_ENV_OVERRIDE
 
 /**
- * The one oxide manifest authority: ContractService's address overlay, the manifest-tuple loader,
- * Registry tag resolution, a1 onboarding and the migration's canonical side all read it here, so a
- * profile can never move one of them and leave the rest on another stack. Registry mode serves the
- * env-selected pointer; profile mode's boot gate seeds the version's before the app tree mounts.
+ * The one oxide manifest authority — every consumer reads it here, so a profile can never move
+ * one of them and leave the rest on another stack. Seeded by the boot gate (which on mainnet
+ * proves the version's pointer against the baked pair) or served from an env selector.
  */
 export function getOxideEnvProfile(): OxideEnvProfile {
   if (!activeOxideEnvProfile) {
@@ -451,9 +434,7 @@ if (!__DEV__) {
     NODE_URL,
     L1_RPC_URL,
     OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
-    // The profile pointer earns its place here most of all: in profile mode it supplies every
-    // address, the node URL and the oxide manifest, so plaintext hands the whole configuration to
-    // anyone on the path.
+    // The profile pointer supplies every address and endpoint — plaintext hands it all over.
     CONFIG_PROFILE_URL,
   }
   const insecure = Object.entries(nonEnclaveOutbound)
@@ -478,8 +459,7 @@ if (!__DEV__) {
   // oxide manifest URL and same-sha gitSha are enforced (thrown on empty) by the
   // profile resolver above; version defaults to the allowlisted v4.
   if (NETWORK === Network.MAINNET) {
-    // NODE_URL is not in the set: the version supplies it, and the schema already forces https
-    // on every document off sandbox. These two stay env-fed here, so they stay required.
+    // NODE_URL is absent: the version supplies it and the schema already forces https off sandbox.
     const required = { L1_RPC_URL, ACCOUNT_SERVICE_URL }
     const missing = Object.entries(required)
       .filter(([, url]) => url === "")

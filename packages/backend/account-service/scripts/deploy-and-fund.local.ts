@@ -61,7 +61,6 @@ import { OperatorSigner } from "../src/signers/OperatorSigner.js"
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 loadEnv({ path: resolve(SCRIPT_DIR, "../.env") })
 
-/** Network label for the printed handoff block. */
 const NETWORK_FOR_CHAIN: Record<string, string> = {
   "31337": "sandbox",
   "11155111": "testnet",

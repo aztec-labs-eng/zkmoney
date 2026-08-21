@@ -99,7 +99,6 @@ describe("resolveBenchConfig", () => {
     doc.current = "0.0.2"
 
     const boot = await resolveBenchConfig(DEFAULT_PROFILE_URL, serving(doc), "0.0.1")
-    // One version answers both questions — a pinned bench must not mix deployments.
     expect(boot.nodeUrl).toBe("http://localhost:9999")
     expect(boot.snapshot.contracts.sponsorFPC?.classId).toBe(L2("b"))
   })

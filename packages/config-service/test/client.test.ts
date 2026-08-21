@@ -10,7 +10,6 @@ import { stagingDoc, withVersions } from "./fixture.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
 
-/** Stub fetch serving one JSON document — the fetchImpl seam exists for exactly this. */
 function fetchDoc(doc: unknown): typeof fetch {
   return async () =>
     new Response(JSON.stringify(doc), { status: 200, headers: { "content-type": "application/json" } })
@@ -33,7 +32,6 @@ describe("fetchConfigProfile", () => {
     expect(profile.network).toBe("testnet")
 
     expect(resolveVersion(profile).versionId).toBe("0.0.2")
-    // A pin holds while the document grows underneath it — the point of the override.
     expect(resolveVersion(profile, "0.0.1").versionId).toBe("0.0.1")
     expect(() => resolveVersion(profile, "0.0.9")).toThrow(ConfigProfileError)
     // An override must not reach the prototype chain and hand back `Object` as a version.
@@ -44,16 +42,11 @@ describe("fetchConfigProfile", () => {
     const doc = withVersions("0.0.2", "0.1.0", "0.0.9")
     doc.current = "0.0.2"
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(doc) })
-    // An ordering rule would serve 0.1.0 here. A rollback onto 0.0.2, or a 0.1.0 published ahead of
-    // its cutover, both look exactly like this — and neither is expressible by picking a maximum.
     expect(resolveVersion(profile).versionId).toBe("0.0.2")
-    // The versions it did not name stay reachable, but only on purpose.
     expect(resolveVersion(profile, "0.1.0").versionId).toBe("0.1.0")
   })
 
   it("guards the default path against a hand-built object with a dangling current", () => {
-    // Parse-time validation makes this unreachable for a fetched document; the resolver's own
-    // guard covers callers that assemble the object themselves.
     const doc = withVersions("0.0.2")
     doc.current = "9.9.9"
     expect(() => resolveVersion(doc)).toThrow(ConfigProfileError)
@@ -78,13 +71,6 @@ describe("fetchConfigProfile", () => {
   })
 })
 
-/**
- * Documents are fetched by binaries that cannot be updated on demand, so a published field a build
- * predates must not stop it booting. The tolerance covers keys zod reports as `unrecognized_keys` —
- * top-level, `shared`, version and `oxide` additions. A field added inside a contract ENTRY parses
- * through the L1/L2 union and stays fatal: entries extend through `meta`, never new keys.
- * `parseConfigProfile` stays strict — the authoring gates are where new keys get caught.
- */
 describe("fetch tolerates keys a build predates", () => {
   it("ignores an unknown key at any depth, keeping the rest of the document", async () => {
     const doc = stagingDoc()
@@ -127,8 +113,6 @@ describe("fetch tolerates keys a build predates", () => {
   })
 
   it("a document missing required fields is fatal — pruning tolerates additions, not omissions", async () => {
-    // A document predating `current`/`deployedAt` fails as INVALID_PROFILE rather than resolving
-    // with an invented default, and unknown keys alongside must not mask the omission.
     const doc = stagingDoc()
     delete doc.current
     for (const version of Object.values<any>(doc.versions)) delete version.deployedAt
@@ -283,8 +267,6 @@ describe("checkOxideEntryPin — every consumer's free advisory", () => {
 
 describe("fetchConfigProfile timeout", () => {
   it("gives up on a connection that is accepted and never answered", async () => {
-    // The failure the caller must never see is no failure at all: every boot gate renders a
-    // loading state until this settles, and only surfaces retry once it rejects.
     const hangs: typeof fetch = (_url, init) =>
       new Promise((_resolve, reject) => {
         init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))
@@ -330,8 +312,6 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("keeps a pinned older entry resolvable after current moves past this build", async () => {
-    // The reason the marker is per entry: the map is append-only, so a consumer pinned to the
-    // entry it shipped against must keep booting while newer entries speak a newer shape.
     const profile = await fetchConfigProfile(PROFILE_URL, { fetchImpl: fetchDoc(withFutureCurrent()) })
     const pinned = resolveVersion(profile, "0.0.2")
     expect(pinned.versionId).toBe("0.0.2")
@@ -354,8 +334,6 @@ describe("an entry schema this build does not speak", () => {
   })
 
   it("classifies a present-but-junk slot as invalid, not missing", () => {
-    // NOT_FOUND means the key is absent; a slot a hand-built profile filled with junk is present
-    // and invalid, and the guard itself must absorb it rather than crash.
     for (const junk of [null, undefined, 0, "", false]) {
       const doc = withVersions("0.0.2")
       doc.versions["0.0.2"] = junk

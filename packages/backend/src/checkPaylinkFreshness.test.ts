@@ -129,7 +129,6 @@ describe("resolveStagingOxidePointer (Check E pointer source)", () => {
   it("raises DriftError on a malformed profile, never an incidental TypeError", () => {
     expect(() => resolveStagingOxidePointer({})).toThrow(DriftError)
     expect(() => resolveStagingOxidePointer({ current: "0.0.1", versions: {} })).toThrow(DriftError)
-    // No current, and a current naming a version the document does not carry.
     expect(() =>
       resolveStagingOxidePointer({
         versions: { "0.0.1": { schemaVersion: "1", oxide: { manifestUrl: "https://x.test/m.json", stack: "v5" } } },
@@ -252,7 +251,6 @@ describe("checkOxideEntryTimestamp (Check E)", () => {
     expect(drifts[0].check).toBe("E")
     expect(drifts[0].message).toContain("published since")
     expect(drifts[0].message).toContain("0.0.3")
-    // The fix text carries the triage: a stamp cannot say whether the publish changed anything.
     expect(drifts[0].fix).toContain("republish")
   })
 

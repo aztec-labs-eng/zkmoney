@@ -1,9 +1,5 @@
 // Boot config from the config profile: fetch, verify identity, resolve the version `current` names
 // (or the one CONFIG_VERSION pins).
-//
-// Leaf + core imports only, env and fetch injected; the one side effect is the leaf's advisory
-// oxide-pin probe (identity-gated, bounded, swallowed, warn-only). The cron's heavy composition
-// (wallet, PXE, secrets) stays in jwk-cron.ts so this logic is testable without it.
 
 import {
   ConfigProfileError,
@@ -18,15 +14,10 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 export interface ProfileBootEnv {
   CONFIG_PROFILE_URL?: string
   CONFIG_EXPECTED_PROFILE_ID?: string
-  /** Pins a version instead of following `current` — for a cron that must not move mid-incident. */
   CONFIG_VERSION?: string
   NETWORK?: string
 }
 
-/**
- * The env keys this boot reads, gathered in one place so a composition root cannot forward some
- * and silently drop the rest. Roots pass their own NETWORK, which they resolve with a default.
- */
 export function profileBootEnv(env: NodeJS.ProcessEnv, network: string): ProfileBootEnv {
   return {
     CONFIG_PROFILE_URL: env.CONFIG_PROFILE_URL,
@@ -65,9 +56,6 @@ export async function resolveProfileBoot(
     ...(env.NETWORK === undefined ? {} : { expectedNetwork: env.NETWORK }),
   })
 
-  // Two mixup axes, two checks: `network` catches the wrong chain, `profileId` catches the wrong
-  // profile on the right chain. The URL is untrusted config and cannot vouch for itself; the
-  // expected id comes from the task definition, which can.
   if (profile.network !== env.NETWORK) {
     throw new Error(
       `oidc-jwk-cron: profile "${profile.profileId}" is for network "${profile.network}" but ` +

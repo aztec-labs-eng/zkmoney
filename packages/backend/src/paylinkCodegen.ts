@@ -292,8 +292,6 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
  *      committed vk. Not baked into bytecode, but the email deposit sources
  *      its vkey_hash from the constant, so it must stay fresh (Check D).
  *   2. compilePaylinks(allPaylinks) — compile and read back class ids.
- * The class ids themselves are published in the config profile, not committed
- * to core, so nothing is written back for them.
  */
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)

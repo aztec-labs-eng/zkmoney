@@ -150,7 +150,6 @@ describe("version-bump dispatch", () => {
   it("patch: an adopted instance skips reconciliation — no dialog, no eviction, no bump", async () => {
     getVersionMock.mockResolvedValue("2.5.4") // patch (index 2 differs)
     const { probe } = mount()
-    // give the effects a tick to settle
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0))
     })

@@ -81,7 +81,6 @@ describe("resolveProfileConfig — refusals", () => {
   })
 
   it("refuses a mainnet manifest off the profile's pinned sha", async () => {
-    // Mainnet's one fatal manifest gate: the profile's expectedGitSha against the live gitSha.
     const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
     const manifest = oxideManifest({
       shared: { chainId: "1" },
@@ -120,8 +119,6 @@ describe("resolveProfileConfig — refusals", () => {
     ["a zero accountFactory", { accountFactory: `0x${"0".repeat(40)}` }, /accountFactory/],
     ["ensDomain", { ensDomain: undefined }, /ensDomain/],
   ])("refuses a manifest missing %s, naming the field", async (_label, shared, pattern) => {
-    // Asserting the field name, not just that something threw — a bare rejection would also pass
-    // for a schema failure or a mis-wired fixture, which is the failure mode these guard.
     await expect(
       resolveProfileConfig(env(), {
         fetchImpl: bothDocuments(configProfile(), oxideManifest({ shared })),

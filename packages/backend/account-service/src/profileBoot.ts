@@ -1,16 +1,8 @@
 /**
- * Boot config from the config profile: fetch, verify identity, resolve the version `current` names
- * (or the one CONFIG_VERSION pins), then follow its oxide pointer for the a1 L1 surface.
- *
- * Leaf + core imports only, env and fetch injected — so the whole thing is testable without the
- * service's database, signers or Express app. The one side effect is the leaf's advisory oxide-pin
- * probe: identity-gated, bounded, swallowed, and warn-only.
- *
- * Resolution happens ONCE, at boot. Every consumer copies these values at construction (the L1
- * client, DomainService, the op allowlist, XAuth's boot-fixed ensDomain), so a value that changed
- * later would be read by nobody. The consequence is stated rather than engineered around: an oxide
- * roll or a version cutover strands onboarding until the service restarts, and the boot log is
- * what makes that a one-line diagnosis instead of a silent one.
+ * Boot config from the profile: fetch, verify identity, resolve the version, follow its oxide
+ * pointer for the a1 L1 surface. Env and fetch injected — testable without the database, signers
+ * or Express app. Resolution happens ONCE, at boot: an oxide roll or version cutover strands
+ * onboarding until the service restarts, and the boot log makes that a one-line diagnosis.
  */
 
 import {
@@ -63,15 +55,10 @@ function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
 }
 
 /**
- * Which factory a deploying op's initCode must target, by network.
- *
- * Mirrors the client's own rule: off mainnet oxide ships the factory in its manifest and the wallet
- * predicts against that one, while on mainnet oxide ships none and the address comes from our own
- * deployment via the profile. Enforcing the profile's value everywhere would put this service on a
- * different factory than the wallet on every non-mainnet tier, which the op allowlist then rejects.
- *
- * Exported so the rule is testable directly — a resolver flag to reach it would be a production
- * bypass waiting to be set.
+ * Which factory a deploying op's initCode must target, mirroring the client's rule: off mainnet
+ * the wallet predicts against oxide's manifest factory, on mainnet against the profile's — using
+ * the profile's value everywhere would put this service on a different factory than the wallet,
+ * which the op allowlist then rejects on every signup. Exported so the rule is testable directly.
  */
 export function selectAccountFactory(args: {
   network: Network
@@ -116,10 +103,8 @@ export async function resolveProfileConfig(
   const network = required(env, "NETWORK") as Network
 
   const fetchImpl = createRetryingFetch({ fetchImpl: deps.fetchImpl })
-  // The leaf's advisory pin probe is gated on the same identity this boot enforces fatally below;
-  // it also rides the retrying fetch, so the manifest is probed once more than loadOxideManifest's
-  // own load — accepted: the probe is bounded and swallowed, and sharing the wrapper keeps one
-  // fetch seam.
+  // The advisory probe rides the retrying fetch — one probe more than loadOxideManifest's own
+  // load, accepted for one fetch seam.
   const profile = await fetchConfigProfile(profileUrl, {
     fetchImpl,
     expectedProfileId: env.CONFIG_EXPECTED_PROFILE_ID,
@@ -137,9 +122,8 @@ export async function resolveProfileConfig(
     fetchImpl,
   })
 
-  // The profile carries a number and the manifest a decimal string; both are normalized to bigint
-  // upstream so this comparison means what it looks like. Without it a testnet profile pointing at a
-  // mainnet manifest boots clean.
+  // Both sides are normalized to bigint upstream; without this check a testnet profile pointing
+  // at a mainnet manifest boots clean.
   const profileChainId = BigInt(profile.shared.l1ChainId)
   if (profileChainId !== manifestChainId) {
     throw new Error(
@@ -148,8 +132,7 @@ export async function resolveProfileConfig(
     )
   }
 
-  // These three are optional on the tuple and nothing upstream requires them, so a missing one would
-  // otherwise surface as an undefined address deep in a signing path.
+  // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
   const factory = selectAccountFactory({ network, tuple, version })
   const ensDomain = tuple.ensDomain

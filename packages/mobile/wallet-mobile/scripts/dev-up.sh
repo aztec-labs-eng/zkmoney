@@ -204,12 +204,6 @@ wait_for_metro() {
   return 1
 }
 
-# Backend readiness = config-service serves the SELECTED network's profile
-# document (a raw port check would adopt a listener serving the wrong
-# directory — the sandbox and testnet launchers both bind 8083). On sandbox
-# the profile is generated only after the launcher finishes any first-run
-# deploys, and the oxide manifest route must answer too, so this doubles as
-# the deploys-finished signal.
 backend_ready() {
   if [[ "$NETWORK" == "sandbox" ]]; then
     curl -sf -m 2 http://localhost:8083/profiles/sandbox.json >/dev/null 2>&1 || return 1
@@ -395,10 +389,6 @@ if [[ "$NETWORK" == "sandbox" ]]; then
 fi
 
 # ── 3. Backend servers ───────────────────────────────────────────────────────
-# The reuse signal is the SELECTED network's profile document answering on 8083 —
-# not a raw port check, which would adopt the other launcher's config-service
-# serving the wrong directory. For a clean restart the user can close the
-# existing backend window manually.
 SERVERS_CMD="$SERVERS_SCRIPT"
 if [[ "$NETWORK" == "sandbox" ]]; then
   [[ "$WITH_ENCLAVE" == "1" ]] && SERVERS_CMD+=" --with-enclave"
@@ -417,9 +407,6 @@ else
   spawn_terminal "[obsidion] backend ($NETWORK)" "$WALLET_MOBILE_DIR" "$SERVERS_CMD"
 fi
 
-# Wait until the profile document answers before building the app, so it doesn't
-# boot against a half-deployed backend. On sandbox the first run deploys the
-# oxide stack + Obsidion contracts (Noir compiles + proving — several minutes cold).
 if ! backend_ready; then
   log "Waiting for backend readiness (the $NETWORK profile on 8083; a first sandbox run deploys contracts, up to 30min)..."
   if wait_for_backend 1800; then

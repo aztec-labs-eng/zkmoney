@@ -5,17 +5,11 @@
  *   D. ZKJWT_VKEY_HASH constant matches the Poseidon2 hash of the committed
  *      zkJWT verification key (the email deposit binds vkey_hash from this
  *      constant). Both sides are committed, so D runs in a clean checkout.
- *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp
- *      the pinned version recorded as `oxide.expectedEntryTimestamp` — the
- *      redeploy-under-the-same-stack change a git sha cannot see. A mismatch
- *      means "published since pinned"; whether that publish was a no-op
- *      republish or a new deployment is the operator's comparison to make.
- *      The epoch sentinel (no producer has recorded one) is informational.
- *      The manifest pointer (URL + stack key) is resolved from the committed
- *      staging profile's live version — the one its `current` names. Oxide's
- *      addresses are deliberately never compared field-by-field: they are
- *      manifest-owned with no copy in this repo, and any change to the entry
- *      moves the publish-stamp E pins.
+ *   E. (--oxide-manifest) The live oxide entry still carries the publish-stamp the pinned
+ *      version recorded as `oxide.expectedEntryTimestamp` — the redeploy-under-the-same-stack
+ *      change a git sha cannot see. The pointer resolves from the committed staging profile's
+ *      live version; oxide addresses are never compared field-by-field, since any entry change
+ *      moves the stamp E pins.
  *
  * No paylink address is baked into bytecode — the token, OIDC key registry,
  * and zkJWT vkey hash are all per-deposit note bindings read at claim — so a
@@ -48,8 +42,7 @@ export class DriftError extends Error {}
 const VERSION_ID = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 /** Mirrors the schema's pin grammar: zone-explicit (a zoneless string parses differently per
- *  machine timezone — the sentinel must not depend on where CI runs) and at most millisecond
- *  precision, which is all the instant comparison can distinguish. */
+ *  machine timezone) and at most millisecond precision. */
 const ISO_INSTANT_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/
 
 const ENTRY_PIN_FIX =
@@ -59,9 +52,8 @@ const ENTRY_PIN_FIX =
 
 /** Reject malformed values BEFORE any comparison — a malformed value is its
  *  own loud failure, never a comparison input. Strict 64-nibble form, matching
- *  the L2_ADDRESS validation in OxideEnvRegistryClient:
- *  every producer in this pipeline (the deploy tooling, Fr.toString class
- *  ids, the oxide manifest) emits full-width addresses, so anything
+ *  the L2_ADDRESS validation in OxideEnvRegistryClient: every producer in this
+ *  pipeline emits full-width addresses, so anything
  *  shorter is malformed input, not a candidate for comparison. */
 export function assertHexAddress(value: unknown, label: string): string {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
@@ -88,12 +80,10 @@ interface Drift {
 }
 
 /** Check D: ZKJWT_VKEY_HASH constant vs the Poseidon2 hash of the committed
- *  zkJWT verification key. The vkey hash is a per-deposit note binding
- *  sourced from this constant (never baked into paylink bytecode), so a
- *  zkJWT circuit change that regenerates the vk without refreshing the
- *  constant strands every email-paylink deposit on a stale key (claim
- *  fails). Both the constant and circuits/zkJWT/target/vk/vk are committed,
- *  so this runs in a clean CI checkout.
+ *  zkJWT verification key. The vkey hash is a per-deposit note binding sourced from this
+ *  constant (never baked into bytecode), so a circuit change that regenerates the vk without
+ *  refreshing the constant strands every email-paylink deposit on a stale key. Both sides are
+ *  committed, so this runs in a clean CI checkout.
  *
  *  Mirrors deploy.ts `refreshZkJwtVkeyHash`: the vk file is the raw
  *  concatenation of 32-byte big-endian field elements (the same array bb
@@ -147,13 +137,9 @@ export async function checkVkeyHash(args: {
   return drifts
 }
 
-/** Check E's manifest pointer: the live version's `oxide` block in the committed
- *  staging profile. Read as plain JSON (this script does not depend on
- *  @obsidion/config-service), so both the live-version rule and the shape are
- *  reimplemented here — a malformed committed profile is a loud DriftError, not
- *  an incidental TypeError. The document names its live version in `current`;
- *  every id is still grammar-checked, because a malformed id reaching a
- *  comparison silently is what this guard exists to prevent. */
+/** Check E's manifest pointer, read as plain JSON (no @obsidion/config-service dependency): a
+ *  malformed committed profile must be a loud DriftError, never an incidental TypeError — a
+ *  malformed value silently reaching a comparison is what this guard exists to prevent. */
 export function resolveStagingOxidePointer(profileDoc: any): {
   liveId: string
   manifestUrl: string
@@ -186,9 +172,8 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   if (!version || typeof version !== "object") {
     throw new DriftError(`staging profile versions["${liveId}"] is not an object`)
   }
-  // The entry's own schema marker, restating the leaf's supported "1" like the id grammar above.
-  // An entry shape this checker cannot read must fail loud — half-reading old-looking fields out
-  // of it is exactly the false-green this guard exists to prevent.
+  // A shape this checker cannot read must fail loud — half-reading old-looking fields is exactly
+  // the false-green E must prevent.
   if (version.schemaVersion !== "1") {
     throw new DriftError(
       `staging profile versions["${liveId}"] is entry schema "${String(version.schemaVersion)}" ` +
@@ -212,11 +197,9 @@ export function resolveStagingOxidePointer(profileDoc: any): {
   }
 }
 
-/** Check E: the live oxide entry's publish-stamp vs the one the pinned version recorded. Stamps
- *  are unique per publish and entries are immutable, so a mismatch means oxide has published under
- *  this stack since the pin — a new deployment or a content-identical republish, which the fix
- *  text tells the operator to distinguish. The epoch sentinel means no producer has recorded one;
- *  the live stamp is printed for an operator to adopt rather than turned into a red. */
+/** Check E: the live entry's publish-stamp vs the pinned one — a mismatch means oxide has
+ *  published under this stack since the pin. The epoch sentinel means unrecorded; the live stamp
+ *  is printed for an operator to adopt rather than turned into a red. */
 export function checkOxideEntryTimestamp(args: {
   manifest: any
   stream: string
@@ -310,9 +293,8 @@ async function main(): Promise<void> {
   const oxideManifestMode = process.argv.includes("--oxide-manifest")
 
   if (oxideManifestMode) {
-    // A rollup migration is a NEW document (staging-v6.json), not a new version inside this one,
-    // so the caller names the current one. No default: a stale default is exactly the failure
-    // this guards against — it would sit green against a retired deployment forever.
+    // A rollup migration is a NEW document, so the caller names the current one. No default — a
+    // stale default would sit green against a retired deployment forever.
     const profileId = process.env.STAGING_PROFILE_ID
     if (!profileId) {
       throw new DriftError(

@@ -109,7 +109,6 @@ describe("resolveProfileBoot", () => {
       { ...ENV, CONFIG_VERSION: "0.0.1" },
       serving(doc) as never,
     )
-    // One version answers both questions — a pinned boot must not mix versions.
     expect(boot.nodeUrl).toBe(NODE_URL)
     expect(boot.snapshot.contracts.oidcKeyRegistry?.address).toBe(F32(3))
   })

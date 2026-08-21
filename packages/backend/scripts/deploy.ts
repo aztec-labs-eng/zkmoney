@@ -47,7 +47,6 @@ import { runResolve } from "./resolveMainnetFactory.js"
 import { Network } from "@obsidion/sdk"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
-
 const { values } = parseArgs({
   options: {
     network: { type: "string", short: "n", default: Network.SANDBOX },

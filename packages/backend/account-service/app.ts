@@ -321,14 +321,6 @@ export async function loadTierSecrets(): Promise<void> {
 }
 
 /**
- * The record of what config this process is actually running on.
- *
- * Config is resolved once at boot and never refreshed, so this line is the standing answer to
- * "which Registry is it enforcing" — the question that took days to answer the last time a tier was
- * pointed at the wrong deployment. Shape is fixed so it can be alerted on and diffed between two
- * deployments; `chainId` is a bigint, which JSON.stringify throws on rather than serializing.
- */
-/**
  * Host plus a short digest of the whole URL.
  *
  * Keyed providers carry the API key in the path or query, and on a deployed tier this URL comes
@@ -356,8 +348,6 @@ export function configResolvedEvent(
     ...provenance,
     chainId: config.chainId.toString(),
     l1Rpc: redactRpcUrl(config.l1RpcUrl),
-    // A funded operator's keyed endpoint arrives via env; the profile's is a public node. A wiped
-    // env value silently lands on "profile", so the boot log has to say which side won.
     l1RpcSource: config.l1RpcSource,
     registry: config.registry,
     factory: config.factory,
@@ -365,10 +355,6 @@ export function configResolvedEvent(
   }
 }
 
-/**
- * The profile is the only boot source: CONFIG_PROFILE_URL names the document — the same switch
- * both wallets require — and a boot without one refuses rather than falling back to anything.
- */
 export async function resolveBootConfig(
   env: NodeJS.ProcessEnv = process.env,
   deps: { fetchImpl?: typeof fetch } = {},

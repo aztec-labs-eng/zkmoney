@@ -10,8 +10,6 @@ describe("getConfig", () => {
   })
 })
 
-// loadConfig resolves the env half only; the oxide pointer comes from the profile version in
-// mergeProfileConfig (see profileBootConfig.test.ts).
 const sandboxEnv = {}
 const testnetEnv = { VITE_NETWORK: "testnet" }
 

@@ -1,7 +1,4 @@
 /**
- * A staging-shaped config profile: `versions` keyed x.y.z with `current` naming the live one,
- * `shared` = `{l1ChainId, xmtpEnv, rollupVersion}`, contract entries an L1/L2 union.
- *
  * `accountFactory` here is deliberately NOT the manifest's — the two really are different addresses
  * on staging, and the tests that matter most turn on which one gets picked.
  */
@@ -57,7 +54,6 @@ export function configProfile(
   }
 }
 
-/** Routes the profile URL and the manifest URL to different bodies. */
 export function routedFetch(byUrl: Record<string, unknown>): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = String(input)

@@ -17,7 +17,6 @@ const PROFILE_ENV = {
 
 const F32 = (n: number) => "0x" + n.toString(16).padStart(64, "0")
 
-/** What `sandbox-up.sh` generates: expiring, localhost endpoints, one version. */
 function sandboxProfile() {
   return {
     profileId: "sandbox",
@@ -55,7 +54,6 @@ function sandboxProfile() {
   }
 }
 
-/** A mainnet document: every endpoint https, no expiry. */
 function mainnetProfile() {
   const profile = sandboxProfile() as Record<string, any>
   profile.profileId = "mainnet"
@@ -79,7 +77,6 @@ function mainnetProfile() {
 /** Mainnet refuses to build without screening; the oxide pointer comes from the document alone. */
 const MAINNET_ENV = {
   VITE_NETWORK: "mainnet",
-  // Required on mainnet and supplied by no document — see loadConfig.
   VITE_PASSKEY_RP_ID: "zk.money",
   VITE_PREDICATE_API_KEY: "key",
   VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
@@ -225,9 +222,6 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
   })
 
   it("any rollupVersion boots — the profile id is what binds a build to a document", async () => {
-    // A rollup migration publishes a new document and each build bakes the id it accepts, so the
-    // identity check already refuses a foreign-rollup document. Nothing baked can answer for a
-    // locally deployed chain, whose rollup is a property of that deployment.
     for (const rollupVersion of ["3685977955", "1821665230", "999999999"]) {
       const doc = sandboxProfile() as Record<string, any>
       doc.shared.rollupVersion = rollupVersion
@@ -260,8 +254,6 @@ describe("boot failures are fatal — never a silent registry fallback", () => {
 /**
  * `vercel-build-deploy.sh` writes every allow-listed key into `.env.production` whether or not the
  * operator set it, so a deployed bundle sees `""` where a test would naturally pass `undefined`.
- * That is the only shape production ever has, and it is the one that silently discarded the
- * profile's endpoints while every suite stayed green.
  */
 describe("a deployed bundle's empty-string env", () => {
   const DEPLOYED = {

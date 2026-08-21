@@ -1,7 +1,6 @@
 /**
- * An RPC endpoint can carry an API key in its path, query or userinfo, and this CLI supports
- * operators supplying their own. Host plus a short digest keeps the diagnostic value — which
- * provider, and whether two runs used the same endpoint — without printing the credential.
+ * An RPC endpoint can carry an API key in its path, query or userinfo. Host plus a short digest
+ * keeps the diagnostic value without printing the credential.
  */
 
 import { createHash } from "node:crypto"
@@ -18,42 +17,28 @@ export function redactUrl(url: string | undefined): string {
 }
 
 /**
- * Scrub URLs out of text whose shape we do not control — chiefly library errors.
- *
- * Biased toward confidentiality over fidelity: the run stops only at whitespace, a double quote or a backtick, so a
- * trailing `)` or `,` is absorbed into the match rather than ending it. Ending on punctuation is
- * what leaves `b?key=SECRET` behind when a URL contains a paren or sits inside brackets, and a
- * mangled diagnostic is a far cheaper mistake than a leaked key. `ws`/`wss` are included because a
- * keyed websocket endpoint is the same credential.
+ * Scrub URLs out of text whose shape we do not control. Biased toward confidentiality over
+ * fidelity: the match stops only at whitespace/quote/backtick, absorbing trailing punctuation —
+ * stopping on punctuation is what leaves `b?key=SECRET` behind. A mangled diagnostic is far
+ * cheaper than a leaked key; `ws`/`wss` count too.
  */
 export function scrubUrls(text: string): string {
   return text.replace(/\b(?:https?|wss?):\/\/[^\s"`]+/gi, (url) => redactUrl(url.replace(/['").,;\]}]+$/, "")))
 }
 
 /**
- * Scrub every string leaf, then serialize.
- *
- * Scrubbing the SERIALIZED form corrupts it: the matcher runs past JSON's escaped `\"`, consuming
- * the backslash before stopping at the quote, and leaves an unescaped quote that `JSON.parse`
- * rejects. Sanitizing leaves first means `JSON.stringify` re-escapes whatever the scrubber produced.
+ * Scrub every string leaf, THEN serialize — scrubbing the serialized form runs past JSON's
+ * escaped `\"` and leaves an unescaped quote `JSON.parse` rejects.
  */
 export function stringifyScrubbed(value: unknown): string {
   return JSON.stringify(value, (_k, v) => (typeof v === "string" ? scrubUrls(v) : v))
 }
 
 /**
- * Route this process's own output through the scrubber.
- *
- * Covers `console.*`, direct writes and any library logging on the main thread — a sink-level guard
- * in `log.ts` sees none of those. Installed on the direct-entry path only, so importing the CLI
- * leaves global state alone.
- *
- * It does NOT cover a worker-thread transport. Aztec's logger runs Pino in a worker writing
- * straight to fd 2, which no main-thread patch can reach, so a keyed AZTEC NODE url still reaches
- * the terminal through `foundation:retry`. That is pre-existing — the CLI has always handed that URL
- * to `createAztecNodeClient` — and closing it means configuring Aztec's logger or refusing a keyed
- * node URL outright, neither of which belongs in a config-profile change. Keep keys out of
- * `AZTEC_NODE_URL`; the L1 RPC, which is the endpoint this stack made env-preferred, is unaffected.
+ * Route this process's own output through the scrubber — covers `console.*` and main-thread
+ * library logging, which a sink-level guard in `log.ts` never sees. Installed on the direct-entry
+ * path only. NOT covered: Aztec's Pino worker writes straight to fd 2, so a keyed AZTEC_NODE_URL
+ * still hits the terminal — keep keys out of `AZTEC_NODE_URL`.
  */
 export function installOutputScrubber(): void {
   for (const stream of [process.stdout, process.stderr] as const) {

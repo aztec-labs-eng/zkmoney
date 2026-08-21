@@ -17,17 +17,11 @@ import {
   sandboxEndpoints,
 } from "../src/generateSandboxProfile.ts"
 
-/** The generator emits only entries this build's schema speaks; narrow once for the assertions. */
 function liveVersion(profile: ConfigProfile): ConfigVersion {
   const entry = profile.versions[SANDBOX_VERSION_ID]
   if (!entry || !isSupportedVersion(entry)) throw new Error("expected a supported sandbox version")
   return entry
 }
-
-/**
- * Inputs are injected — the deploy envelope and the oxide manifest — so the suite never needs a
- * deployed sandbox or a built artifact tree.
- */
 
 const L2 = (nibble: string) => `0x${nibble.repeat(64)}`
 const SPONSOR_FPC = L2("1")
@@ -181,8 +175,6 @@ describe("sandbox profile document", () => {
   })
 
   it("stamps deployedAt from the injected clock, not wall time", async () => {
-    // A regenerated sandbox was deployed moments before it was described, so the two coincide here
-    // and nowhere else — asserting the injected value is what keeps that deliberate rather than luck.
     const profile = await build()
     expect(liveVersion(profile).deployedAt).toBe("2026-08-12T09:00:00.000Z")
   })
@@ -283,7 +275,6 @@ describe("contract entries", () => {
     const email = contracts.paylinkEmail
     expect(direct && isL2ContractEntry(direct) && direct.classId).toBe(classIdOf("paylinkDirect"))
     expect(email && isL2ContractEntry(email) && email.classId).toBe(classIdOf("paylinkEmail"))
-    // Deployed per link, so class-only by design.
     expect(direct?.address).toBeUndefined()
     expect(email?.address).toBeUndefined()
   })

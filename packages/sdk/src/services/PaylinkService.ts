@@ -713,7 +713,6 @@ export class PaylinkService extends ServiceBase {
    * binary compiles. `getConfiguredClassId` throws when the document omits the entry — a profile
    * cannot skip the check by leaving it out; only a local-ledger service (the deploy tooling,
    * which states no class ids) skips.
-   *
    * Every path that derives an escrow instance to fund must call this. A creation path that skips
    * it can fund a counterfactual address of the old class after the deployment rolls, and the link
    * carries no class id — so a recipient on a current build reconstructs a different address and
@@ -723,7 +722,6 @@ export class PaylinkService extends ServiceBase {
     const servedClassId = this.contractService.getConfiguredClassId(escrowtype)
     if (!servedClassId) return
     const actualClassId = instance.currentContractClassId.toString()
-    // The profile schema accepts mixed-case hex, so the served id is compared canonically.
     assert(
       actualClassId.toLowerCase() === servedClassId.toLowerCase(),
       `Unexpected class ID for ${escrowtype}: got ${actualClassId}, expected ${servedClassId}`,

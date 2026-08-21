@@ -1,8 +1,4 @@
 /**
- * The mobile side of profile-mode boot: which documents a build accepts, how a version's URLs are
- * localized for a physical device, and that ONE oxide pointer reaches the accessor, the snapshot
- * and the provider option.
- *
  * `config.ts` reads its `EXPO_PUBLIC_*` vars at module scope, so every case sets env, resets the
  * module registry and re-imports — the same shape as config.releaseMode.test.ts.
  */
@@ -27,7 +23,6 @@ const PROFILE_URL = "http://localhost:8083/profiles/sandbox.json"
 const CLASS_ID = `0x${"11".repeat(32)}`
 const FACTORY = `0x${"ab".repeat(20)}`
 const GIT_SHA = "3e22bc848458039c94b406de93075581e00177e5"
-/** A document scoped to any other rollup is refused — this build's runtime could not speak it. */
 const CANONICAL_ROLLUP = String(GENERATIONS.find((g) => g.status === "canonical")!.version)
 
 type Json = Record<string, unknown>
@@ -72,7 +67,6 @@ function sandboxProfile(overrides: Json = {}): Json {
   }
 }
 
-/** A staging-shaped testnet document; `version` patches the live version. */
 function testnetProfile(version: Json = {}, overrides: Json = {}): Json {
   return {
     profileId: "staging-v5",
@@ -138,7 +132,6 @@ const PROFILE_ENV_KEYS = [
 
 const ORIGINAL: Record<string, string | undefined> = {}
 
-/** Import config + the boot helper together — both must see the same module instance. */
 async function loadBoot() {
   const config = await import("../src/config")
   const boot = await import("../src/boot/profileBoot")
@@ -150,7 +143,6 @@ describe("mobile profile boot", () => {
     vi.resetModules()
     for (const key of PROFILE_ENV_KEYS) ORIGINAL[key] = process.env[key]
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
-    // Unset unless a case opts in: the version is the pointer authority by default.
     delete process.env.EXPO_PUBLIC_OXIDE_ENV
     delete process.env.EXPO_PUBLIC_OXIDE_VERSION
     setDev(true)
@@ -201,7 +193,6 @@ describe("mobile profile boot", () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toBe("http://192.168.1.50:8083/profiles/sandbox.json")
     expect(boot!.nodeUrl).toBe("http://192.168.1.50:8080")
     expect(boot!.oxideProfile.manifestUrl).toBe("http://192.168.1.50:8083/oxide/sandbox.json")
-    // Localization derives; it never writes back into the document.
     expect(boot!.profile.versions["0.0.1"]!.nodeUrl).toBe("http://localhost:8080")
     expect(boot!.profile.versions["0.0.1"]!.oxide.manifestUrl).toBe(
       "http://localhost:8083/oxide/sandbox.json",
@@ -283,7 +274,6 @@ describe("mobile profile boot", () => {
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(testnetDoc), isDev: true }),
     ).rejects.toThrow(/is for network "testnet" but this build is on "sandbox"/)
-    // The refused document never reaches the accessor.
     expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
   })
 
@@ -357,7 +347,6 @@ describe("mobile profile boot", () => {
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(doc), isDev: false }),
     ).rejects.toThrow(/not a parity-verified oxide stream/)
-    // The refused pointer never reaches the accessor.
     expect(() => config.getOxideEnvProfile()).toThrow(/No oxide manifest pointer is resolved/)
   })
 
@@ -389,8 +378,6 @@ describe("mobile profile boot", () => {
       },
     )
 
-    // The version names a manifest the build does not pin, so it cannot be the independent side of
-    // its own same-sha check. Refused rather than silently preferring either one.
     await expect(
       resolveProfileBoot({ fetchImpl: fetchServing(mainnet), isDev: false }),
     ).rejects.toThrow(/must name the manifest this build pins/)
@@ -410,7 +397,6 @@ describe("mobile profile boot", () => {
     const { resolveProfileBoot, config } = await loadBoot()
     const mainnet = testnetProfile(
       {
-        // Agrees with the build's pinned pair, which mainnet requires.
         oxide: {
           manifestUrl: "https://oxide.example/frozen.json",
           stack: "v5",
@@ -425,9 +411,6 @@ describe("mobile profile boot", () => {
       },
     )
 
-    // No EXPO_PUBLIC_NODE_URL_MAINNET: the version supplies it, so that demand stands down. The oxide
-    // pointer does not — it is the operator's on mainnet, for the frozen exit and for the same-sha
-    // pin both.
     expect(config.OXIDE_ENV_OVERRIDE?.manifestUrl).toBe("https://oxide.example/frozen.json")
     const boot = await resolveProfileBoot({ fetchImpl: fetchServing(mainnet), isDev: false })
 

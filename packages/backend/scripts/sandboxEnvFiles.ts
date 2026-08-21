@@ -13,13 +13,6 @@ export function envFile(entries: Record<string, string | undefined>): string {
   )
 }
 
-/**
- * account-service boots from the profile the local config-service host serves: the CONFIG_* triple
- * is its whole address source (chain id, registry, factory, ensDomain come from the document plus
- * the manifest it points at). What stays env is what a public document cannot carry — keys and the
- * self-mode paymaster — plus the L1 RPC override. config-service serves the base band only;
- * offset-band runs override CONFIG_PROFILE_URL explicitly, like the relayer's manifest URL.
- */
 export function accountServiceSandboxEnv(values: {
   port: string
   configServiceBaseUrl: string

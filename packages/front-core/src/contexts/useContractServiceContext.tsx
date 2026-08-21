@@ -63,9 +63,8 @@ export const ContractServiceProvider = ({
   })
   // Mainnet-only hard boot error surfaced from the oxide manifest gate below.
   const [fatalError, setFatalError] = useState<Error | null>(null)
-  // The profile-mode service THIS provider constructed. Every profile-mode behaviour keys on that
-  // identity rather than on props: the v4 exit path adopts the frozen generation's own service,
-  // which the props do not describe, and an adopted instance keeps that treatment whatever they say.
+  // The profile-mode service THIS provider constructed — profile behaviour keys on this
+  // identity, not props (the v4 exit path adopts the frozen generation's own service).
   const profileService = useRef<ContractService | null>(null)
   // One reconciliation in flight per service — StrictMode's double invocation and a tuple
   // arriving mid-run join the run already going rather than starting a second one.
@@ -236,8 +235,7 @@ export const ContractServiceProvider = ({
             openEnvRedeployReset()
             return
           }
-          // Accepting this reset records the map the new tuple produces, so the change settles
-          // here instead of re-prompting on the next boot.
+          // Accepting records the new tuple's map, settling here instead of re-prompting.
           void (async () => {
             const acceptedAddresses = await readEffectiveAddresses(contractService)
             if (!cancelled) openEnvRedeployReset(acceptedAddresses)
@@ -289,19 +287,12 @@ export const ContractServiceProvider = ({
   }, [contractService, storageAdapter])
 
   /**
-   * Profile mode's cross-boot address-change detection: what this boot resolves, against what the
-   * last accepted boot recorded. Registry mode's anchors are absent here — no persisted address
-   * map, no tuple cache — so the record is the anchor, and it is written only once the addresses
-   * are accepted (nothing changed, or the user confirmed the reset). It runs on every profile
-   * boot: a profile can move an address with no app release, which no version bump would announce.
-   *
-   * Web multi-tab: the record is a plain get/set with no compare-and-swap, so two tabs are
-   * last-writer-wins and one tab's confirmation suppresses the other's re-prompt on its next boot.
-   * Accepted — the confirmation triggers cache cleanup, it does not arbitrate between tabs.
+   * Cross-boot address-change detection: what this boot resolves vs what the last accepted boot
+   * recorded (DESIGN.md §5.3). Written only once addresses are accepted; runs every profile boot
+   * because a profile can move an address with no app release.
    */
   const reconcileProfileAddresses = (service: ContractService): Promise<void> => {
-    // No adapter, no run to join: the record is the whole point, and a run created without one
-    // would be memoised and re-joined by the render that finally has it.
+    // No adapter, no run: one created without it would be memoised and re-joined later.
     if (!storageAdapter) return Promise.resolve()
     const inFlight = reconciliation.current
     if (inFlight?.service === service) return inFlight.run
@@ -317,24 +308,21 @@ export const ContractServiceProvider = ({
       const client = service.getOxideClient()
       if (client) {
         await client.initialize()
-        // initialize() also resolves after a failed fetch (the client retries), and the snapshot
-        // leaves assertedToken to the manifest — recording a map without it would accept an
-        // address the wallet never resolved. Stay pending; the first tuple re-enters here.
+        // initialize() resolves even after a failed fetch; a map without the manifest's
+        // assertedToken would accept an address never resolved — stay pending.
         if (!client.getCurrentTuple()) return
       }
 
       const network = service.getNetwork()
       const candidate = await readEffectiveAddresses(service)
       // A missing record is not "nothing changed": the first profile boot of an upgraded install
-      // is the boot whose registry-era caches are at stake, so it compares against the map the
-      // registry left behind. A fresh install has none and simply records what it resolved.
+      // compares against the registry-era map; a fresh install just records.
       const baseline =
         (await readLastSeenAddresses(adapter, network)) ?? (await registryEraAddresses(storage))
       const contractsChanged = changedContracts(baseline, candidate)
 
       if (contractsChanged.length === 0) {
-        // A run that outlived the provider must not record what it resolved: the addresses it read
-        // belong to a service the app no longer uses.
+        // A run that outlived the provider must not record what it resolved.
         if (mounted.current) await writeLastSeenAddresses(adapter, network, candidate)
         return
       }
@@ -357,18 +345,14 @@ export const ContractServiceProvider = ({
   }
 
   /**
-   * One writer for the confirmation slot, ordered by how much the reset clears. Two triggers can
-   * coincide — a version bump and a manifest roll — and either direction of plain first- or
-   * last-writer-wins loses something: dropping a larger reset skips a clear that confirming the
-   * smaller one then marks as done via `setVersion`, while dropping the profile reset loses the
-   * addresses it would have recorded.
+   * One writer for the confirmation slot, ordered by how much the reset clears — plain first- or
+   * last-writer-wins loses a clear or the recorded addresses when triggers coincide.
    */
   const openReset = (next: ResetConfirmationState) => {
     setResetConfirmation((prev) => {
       if (!prev.isOpen) return next
       if (RESET_RANK[next.type ?? "patch"] <= RESET_RANK[prev.type ?? "patch"]) return prev
-      // A wider reset supersedes a narrower one, carrying its accepted addresses so confirming the
-      // survivor still records what the profile reconciliation resolved.
+      // A wider reset supersedes, carrying the narrower one's accepted addresses.
       return { ...next, acceptedAddresses: next.acceptedAddresses ?? prev.acceptedAddresses }
     })
   }
@@ -411,9 +395,8 @@ export const ContractServiceProvider = ({
         return
       }
       if (versionToBump === "patch") {
-        // The profile diff runs on every boot and owns any reset it opens. An adopted instance
-        // (the v4-restore boot installs the frozen generation's service) reads immutable
-        // version-pinned documents, so a patch bump has nothing to reconcile there.
+        // The profile diff runs every boot and owns any reset it opens; an adopted instance
+        // reads immutable pinned documents — nothing to reconcile.
         if (profileService.current === contractService) {
           await reconcileProfileAddresses(contractService)
           return
@@ -440,10 +423,8 @@ export const ContractServiceProvider = ({
   }
 
   /**
-   * Confirming is not transactional: it clears caches, records the version and writes the accepted
-   * addresses across several awaits, and a reset that opens mid-flight is not tracked through them.
-   * Unreachable today — nothing in either app renders this dialog or calls these handlers — so the
-   * fix belongs with whatever finally does, which needs a commit token the state alone cannot carry.
+   * Not transactional (several awaits; a reset opening mid-flight is untracked). Unreachable
+   * today — nothing renders this dialog; the fix belongs with whatever finally does.
    */
   const handleResetConfirm = async () => {
     if (
@@ -473,9 +454,7 @@ export const ContractServiceProvider = ({
       }
     }
 
-    // Accepting the reset is what makes these addresses the recorded ones. Declining leaves the
-    // record alone so the next boot re-prompts — in profile mode that is all declining defers,
-    // since the snapshot serves the new addresses either way.
+    // Accepting is what records these addresses; declining re-prompts next boot.
     const { acceptedAddresses, contractService: acceptedOn } = resetConfirmation
     if (acceptedAddresses && acceptedOn && storageAdapter) {
       await writeLastSeenAddresses(storageAdapter, acceptedOn.getNetwork(), acceptedAddresses)
@@ -533,10 +512,7 @@ export const useContractServiceContext = (): ContractServiceContextProps => {
   return context
 }
 
-/**
- * Where a profile boot records the addresses it accepted. Per network, so switching networks never
- * compares one network's addresses against another's.
- */
+/** Per-network record of the addresses a profile boot accepted — networks never cross-compare. */
 const lastSeenAddressesKey = (network: Network) =>
   `@obsidion/profile-addresses/last-seen/${network}`
 
@@ -548,9 +524,8 @@ const readLastSeenAddresses = async (
   if (!raw) return null
   try {
     const parsed: unknown = JSON.parse(raw)
-    // Shape-checked, not just parseable. `[]` parses fine and would read as a baseline where every
-    // contract is absent — which compares equal to anything and records a moved address without
-    // ever prompting. Anything unrecognized is treated as absent instead.
+    // Shape-checked, not just parseable: `[]` parses fine yet compares equal to anything and
+    // would record a moved address without ever prompting.
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error(`expected an object, got ${Array.isArray(parsed) ? "an array" : typeof parsed}`)
     }
@@ -560,8 +535,7 @@ const readLastSeenAddresses = async (
     }
     return Object.fromEntries(entries) as EffectiveAddresses
   } catch (error) {
-    // Unreadable counts as absent: the comparison then seeds from the registry-era map and
-    // re-prompts, rather than silently accepting whatever the snapshot now says.
+    // Unreadable counts as absent — seed from the registry-era map and re-prompt.
     logger.warn("[ContractServiceProvider] discarding unreadable last-seen addresses:", error)
     return null
   }
@@ -596,10 +570,7 @@ const registryEraAddresses = async (
   return addresses
 }
 
-/**
- * Contracts whose address moved. Only one both sides carry counts: a contract the candidate does
- * not govern has nowhere to have moved to, and one the baseline never had has no stale cache.
- */
+/** Only contracts BOTH sides carry count — otherwise nothing moved, or no stale cache exists. */
 const changedContracts = (
   baseline: EffectiveAddresses,
   candidate: EffectiveAddresses,

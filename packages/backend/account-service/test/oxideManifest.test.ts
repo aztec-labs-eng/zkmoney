@@ -1,10 +1,3 @@
-/**
- * The backend manifest loader, plus the parity fence against front-core's.
- *
- * The two implementations exist separately because this service cannot take front-core's `@aztec/*`
- * weight; the last describe block is what stops them drifting apart.
- */
-
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import { OxideManifestValidationError } from "@obsidion/core/oxide"

@@ -1,10 +1,3 @@
-/**
- * The profile-only boot entry and the resolved-config event.
- *
- * Extracted from main() so the boot path is reachable without standing up the process, a database
- * or a listener.
- */
-
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { configResolvedEvent, resolveBootConfig } from "../app.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
@@ -73,7 +66,6 @@ describe("resolveBootConfig", () => {
     }
     const fetchImpl = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch
 
-    // Degrading here would be the silent-wrong-config failure profile-only boot exists to remove.
     await expect(resolveBootConfig(env, { fetchImpl })).rejects.toThrow()
   })
 })
@@ -107,7 +99,6 @@ describe("configResolvedEvent", () => {
       // Host + digest, never the URL: a keyed provider carries its API key in the path or query,
       // and on a deployed tier this value comes from SSM.
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
-      // No env override in this run, so the profile's endpoint is what booted.
       l1RpcSource: "profile",
       registry: MANIFEST_SHARED.accountRegistry,
       factory: MANIFEST_SHARED.accountFactory,
@@ -137,7 +128,6 @@ describe("scrubUrls", () => {
     ["a websocket endpoint", "wss://rpc.example/v2/SECRETKEY"],
     ["a trailing comma", "tried https://rpc.example/v2/SECRETKEY, then gave up"],
   ])("scrubs %s", async (_label, text) => {
-    // Each of these left a suffix behind under a punctuation-terminated matcher.
     const { scrubUrls } = await import("../app.js")
 
     expect(scrubUrls(text)).not.toContain("SECRETKEY")

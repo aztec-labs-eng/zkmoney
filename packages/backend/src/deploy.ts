@@ -103,7 +103,6 @@ dotenv.config()
 
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const BACKEND_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
-/** The generated sandbox oxide manifest — written by deploySandboxOxide, served by config-service. */
 const SANDBOX_OXIDE_MANIFEST_PATH = resolvePath(
   BACKEND_ROOT,
   "config-service/generated/oxide/sandbox.json",

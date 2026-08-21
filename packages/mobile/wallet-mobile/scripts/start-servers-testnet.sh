@@ -84,16 +84,12 @@ sleep 1
 
 # 3. Config service — serves the committed profiles/staging-v5.json, so a device
 # build can boot in profile mode against the same document staging publishes.
-# The leaf's package entry points at gitignored dist/, so build before serving: a clean checkout
-# has none, and after a leaf edit the server would otherwise run code the checkout no longer has.
 (cd "$BACKEND_DIR" && pnpm build:config-service) || {
   echo "@obsidion/config-service build failed"
   exit 1; }
 (cd "$BACKEND_DIR/config-service" && \
   PORT=8083 pnpm exec tsx src/serve.ts) &
 PID_CONFIG=$!
-# Probe the document itself, not just the port: a server that exits during boot would otherwise
-# leave the launcher reporting every service started.
 for _ in $(seq 1 20); do
   curl -sf -m 3 "$CONFIG_PROFILE_URL" >/dev/null 2>&1 && break
   sleep 1

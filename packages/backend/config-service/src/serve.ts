@@ -16,7 +16,6 @@ import { isEntryTimestampSentinel } from "./oxideEntryPin.ts"
 
 export interface ConfigServiceOptions {
   profilesDir?: string
-  /** Path to the generated sandbox oxide manifest, served verbatim at `/oxide/sandbox.json`. */
   oxideSandboxManifestPath?: string
 }
 

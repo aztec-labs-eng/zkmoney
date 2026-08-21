@@ -35,7 +35,6 @@ import dotenv from "dotenv"
 dotenv.config()
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-/** Per-network default: the committed staging document, or the generated sandbox one. */
 const DEFAULT_PROFILES: Partial<Record<string, string>> = {
   [Network.TESTNET]: resolve(__dirname, "../config-service/profiles/staging-v5.json"),
   [Network.SANDBOX]: resolve(__dirname, "../config-service/generated/sandbox.json"),
@@ -113,8 +112,6 @@ async function main() {
 
   ContractService.resetInstance()
   const storage = new NodeContractServiceStorage(version, network)
-  // The sponsorFPC address below is the only one this script uses, so it writes its own ledger
-  // rather than reaching for a registry, and takes no oxide overlay with it.
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
     useHardcodedArtifact: true,
     source: "local-ledger",

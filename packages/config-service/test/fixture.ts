@@ -42,7 +42,6 @@ export function stagingDoc(): any {
         },
         vkeys: { zkJwtVkeyHash: F32(210) },
       },
-      // The live deployment: `current` names it.
       "0.0.2": {
         schemaVersion: "1",
         gitSha: "a".repeat(40),
@@ -80,11 +79,6 @@ export function stagingDoc(): any {
   }
 }
 
-/**
- * The live version's body under caller-chosen ids, for rules about how versions relate. `current`
- * follows the first id so the document stays internally valid; pass `current` explicitly to test the
- * pointer itself.
- */
 export function withVersions(...ids: string[]): any {
   const doc = stagingDoc()
   const seed = doc.versions["0.0.2"]

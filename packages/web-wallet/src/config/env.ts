@@ -224,10 +224,7 @@ export function resolveNetwork(env: Record<string, string | undefined>): Network
   return network
 }
 
-/**
- * The env-resolved half of the config. The oxide pointer is deliberately absent: only the profile
- * version supplies one, so `mergeProfileConfig` is what produces a complete `WebWalletConfig`.
- */
+/** Env-resolved half; the oxide pointer only ever comes from the profile version, so `mergeProfileConfig` completes it. */
 export type BaseWebWalletConfig = Omit<WebWalletConfig, "oxideProfile">
 
 export function loadConfig(
@@ -272,8 +269,7 @@ let cached: WebWalletConfig | undefined
 
 /**
  * The process-wide config, seeded by `resolveBootConfig` once the profile has supplied the oxide
- * pointer. Reading it earlier is a boot-order bug — no complete config exists yet — so this throws
- * rather than handing out one the profile never filled.
+ * pointer. Reading it earlier is a boot-order bug and throws — no complete config exists yet.
  */
 export function getConfig(): WebWalletConfig {
   if (!cached) {
@@ -303,11 +299,9 @@ export interface WebBootConfig {
 }
 
 /**
- * Profile values fill the fields whose `VITE_*` override is unset: an explicitly-set var still
- * wins, the profile serves the normal case, and the built-in localhost defaults sit below both.
- * The analytics endpoint is deliberately not here — it is read from `import.meta.env` at module
- * scope, so a profile value could never reach it and merging one would only disagree with what
- * the bundle actually posts to.
+ * Profile values fill the fields whose `VITE_*` override is unset; localhost defaults sit below
+ * both. The analytics endpoint is deliberately absent — read at module scope, a profile value
+ * could never reach what the bundle actually posts to.
  */
 function mergeProfileConfig(
   env: Record<string, string | undefined>,
@@ -315,8 +309,7 @@ function mergeProfileConfig(
   boot: WalletProfileBoot,
   runtime: RuntimeEndpoints,
 ): WebWalletConfig {
-  // No pointer means no token, portal or tag resolution. The leaf maps one from every version, so
-  // refuse rather than boot a wallet whose oxide side has no source at all.
+  // No pointer means no token, portal or tag resolution — refuse rather than boot without one.
   const oxide = boot.snapshot.oxide
   if (!oxide) {
     const { profileId } = boot.profile
@@ -333,9 +326,8 @@ function mergeProfileConfig(
     // when the operator left it unset, so an omitted var arrives as "" rather than undefined.
     nodeUrl: runtime.nodeUrl || env.VITE_NODE_URL || boot.nodeUrl,
     l1RpcUrl: runtime.l1RpcUrl || env.VITE_L1_RPC_URL || boot.version.l1RpcUrl,
-    // The account service listens on a browser-restricted port in sandbox, which a document cannot
-    // express: the schema demands an absolute URL and only the same-origin proxy is reachable. A
-    // loopback origin therefore keeps whatever `loadConfig` resolved.
+    // A loopback origin keeps `loadConfig`'s value — sandbox's browser-restricted port needs the
+    // same-origin proxy, which a document (absolute URLs only) cannot express.
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL || accountServiceFrom(boot, base),
     xmtpEnv: env.VITE_XMTP_ENV ? base.xmtpEnv : boot.profile.shared.xmtpEnv,
     oxideProfile,
@@ -352,11 +344,8 @@ function accountServiceFrom(boot: WalletProfileBoot, base: BaseWebWalletConfig):
 }
 
 /**
- * The version's pointer decides which oxide deployment every consumer reads, so it is held to
- * release-guard invariants: a parity-verified stream, no dev/sandbox manifest on a durable
- * network, and a mainnet pointer that pins oxide's cut. Mobile applies the same set in its boot
- * gate. The leaf schema already refuses a sha-less mainnet document, so the missing-sha branch
- * here is defense in depth against a schema regression.
+ * The version's pointer is held to the release-guard invariants mobile also applies: a
+ * parity-verified stream, no dev/sandbox manifest on a durable network, a pinned mainnet cut.
  */
 function assertPointerUsable(
   oxide: OxideEnvProfile,
@@ -387,13 +376,8 @@ function assertPointerUsable(
 }
 
 /**
- * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the config profile that supplies the
- * endpoints and the contract snapshot, and a build without it does not boot.
- * `VITE_CONFIG_EXPECTED_PROFILE_ID` is inert alone, but a URL without it is a fatal
- * misconfiguration rather than a fallback.
- *
- * Seeds `getConfig()` before returning: onboarding, the L1 clients and XMTP all read it
- * synchronously and no provider option reaches them.
+ * The app's one boot path: `VITE_CONFIG_PROFILE_URL` names the profile; a build without it does
+ * not boot. Seeds `getConfig()` before returning — consumers read it synchronously.
  */
 export async function resolveBootConfig(
   input: ResolveBootConfigInput = {},

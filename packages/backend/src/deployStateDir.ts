@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url"
 
 const BACKEND_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
 export const DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, ".deploy-state")
-/** Pre-relocation home of the resume state — migrated, never read in place. */
 export const LEGACY_DEPLOY_STATE_ROOT = resolvePath(BACKEND_ROOT, "address-registry/.deploy-state")
 
 /**
