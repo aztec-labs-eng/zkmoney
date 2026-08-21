@@ -32,6 +32,11 @@ test("home boots the PXE against the local stack with no console errors", async 
       localStorage.setItem(key, JSON.stringify(value))
     }
   }, SEEDED_STORAGE)
+  // Pin the passkey prompt open — headless Chromium has no authenticator, and an instant
+  // rejection would bounce /enter back to /claim before the boot could be observed.
+  await page.addInitScript(() => {
+    navigator.credentials.get = () => new Promise(() => {})
+  })
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
