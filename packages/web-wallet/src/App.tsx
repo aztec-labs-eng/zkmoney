@@ -264,9 +264,7 @@ export function App() {
                   {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
                       wizard is full-bleed (it carries its own invitation chrome). */}
                   <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                  <Route element={<OnboardingLayout />}>
-                    <Route path="enter" element={<EnterAppScreen />} />
-                  </Route>
+                  <Route path="enter" element={<EnterAppScreen />} />
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                   <Route
                     element={

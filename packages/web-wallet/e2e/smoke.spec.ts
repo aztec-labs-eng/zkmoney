@@ -35,9 +35,7 @@ test("home boots the PXE against the local stack with no console errors", async 
   await page.goto("/")
   // A seeded identity with no recoverable account lands on /enter, which only
   // renders once the PXE is up (AccountGate) — the boot is what's asserted.
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible({
-    timeout: 360_000,
-  })
+  await expect(page.getByTestId("enter-passkey")).toBeVisible({ timeout: 360_000 })
   await expect(page).toHaveURL(/\/enter$/)
   expect(errors).toEqual([])
 })

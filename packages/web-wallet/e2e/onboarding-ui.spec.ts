@@ -32,9 +32,6 @@ test("Log in routes a returning user to passkey sign-in", async ({ page }) => {
   await page.getByRole("button", { name: "No thanks" }).click()
   await page.getByRole("button", { name: "Log in" }).click()
   await expect(page).toHaveURL(/\/enter$/)
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible({
-    timeout: 360_000,
-  })
 })
 
 test("a browser without passkey support is detected and explained", async ({ page }) => {

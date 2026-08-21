@@ -59,11 +59,9 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await page.getByRole("button", { name: /Unlock access/ }).click()
   await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real passkey ceremony + PXE boot, then the claim modal.
+  // Real passkey ceremony + PXE boot, then the claim chains automatically.
   await page.getByRole("button", { name: "Create account" }).click()
-  await expect(page.getByText("You're almost in")).toBeVisible({ timeout: FLOW_TIMEOUT })
   // The claim fails against the blocked route, but the durable record is stamped first.
-  await page.getByRole("button", { name: "Claim @tag" }).click()
   await expect
     .poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT })
     .toBe("claiming")
@@ -129,15 +127,11 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // home; a close observed by the background loop routes fail-closed to /enter (no identity is
   // fabricated), where the passkey re-entry finishes. Both end at home with the settled tag.
   const home = page.getByText("Total private balance")
-  const enterPasskey = page.getByRole("button", { name: "Continue with passkey" })
-  await expect(home.or(enterPasskey).first()).toBeVisible({ timeout: 600_000 })
-  if (await enterPasskey.isVisible()) {
-    await enterPasskey.click()
-    await expect(page.getByRole("heading", { name: "Account found" })).toBeVisible({
-      timeout: 600_000,
-    })
-    await page.getByRole("textbox", { name: "Your @tag" }).fill(handle)
-    await page.getByRole("button", { name: "Confirm" }).click()
+  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  await expect(home.or(accountFound).first()).toBeVisible({ timeout: 600_000 })
+  if (await accountFound.isVisible()) {
+    await accountFound.fill(handle)
+    await page.getByRole("button", { name: "Login" }).click()
   }
   await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
   expect(await hasSettledIdentity(page)).toBe(true)

@@ -24,7 +24,7 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   // re-derives the MSK (fresh-browser path: pubkey recovered from two
   // assertions) and the claim is reverse-looked-up on the L1 Registry from the
   // predicted account. With no local session to name it, the recovered account
-  // lands on the "Account found" confirm step, where the tag is typed to finish
+  // lands on the "Confirm by typing your @tag" modal, which names the claim
   // (the chain stores only its hash).
   await wipeBrowserData(context, page)
   // The identity is gone, so the wallet route bounces to /claim — a redirect the guard only reaches
@@ -38,19 +38,15 @@ test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ cont
   }
   await expect(page).toHaveURL(/\/claim$/)
   await page.goto("/enter")
-  const passkey = page.getByRole("button", { name: "Continue with passkey" })
-  // A clean store boots first time; the Retry lane stays for the ordinary flakes (a slow node, a
-  // sequencer hiccup) that the app surfaces the same way.
-  for (let i = 0; i < 5 && !(await passkey.isVisible()); i++) {
-    await expect(passkey.or(retry)).toBeVisible({ timeout: 120_000 })
+  // /enter fires the passkey prompt itself. A clean store boots first time; the Retry lane stays
+  // for the ordinary flakes (a slow node, a sequencer hiccup) that the app surfaces the same way.
+  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  for (let i = 0; i < 5 && !(await accountFound.isVisible()); i++) {
+    await expect(accountFound.or(retry)).toBeVisible({ timeout: 600_000 })
     if (await retry.isVisible()) await retry.click({ timeout: 5_000 }).catch(() => {})
   }
-  await passkey.click()
-  await expect(page.getByRole("heading", { name: "Account found" })).toBeVisible({
-    timeout: 600_000,
-  })
-  await page.getByRole("textbox", { name: "Your @tag" }).fill(handle)
-  await page.getByRole("button", { name: "Confirm" }).click()
+  await accountFound.fill(handle)
+  await page.getByRole("button", { name: "Login" }).click()
   await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

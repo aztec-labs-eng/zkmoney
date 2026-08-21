@@ -22,7 +22,8 @@ export function InvitationStep({
   /** Sign-in failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
   onUnlock: (handle: string) => void
-  onLogIn: () => void
+  /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
+  onLogIn?: () => void
   /** Abandons an in-flight X sign-in popup. */
   onCancelSignIn: () => void
 }) {
@@ -71,11 +72,17 @@ export function InvitationStep({
       )}
       {notice?.kind === "taken" && (
         <p className="ww-invite__error" role="alert">
-          @{notice.handle} has already been claimed. If it's yours,{" "}
-          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-            log in with your passkey
-          </button>
-          .
+          @{notice.handle} has already been claimed.
+          {onLogIn && (
+            <>
+              {" "}
+              If it's yours,{" "}
+              <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+                log in with your passkey
+              </button>
+              .
+            </>
+          )}
         </p>
       )}
       {busy && (
@@ -87,12 +94,14 @@ export function InvitationStep({
           Cancel sign-in
         </button>
       )}
-      <p className="ww-invite__footer">
-        I already have an account{" "}
-        <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
-          Log in
-        </button>
-      </p>
+      {onLogIn && (
+        <p className="ww-invite__footer">
+          I already have an account{" "}
+          <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+            Log in
+          </button>
+        </p>
+      )}
     </div>
   )
 }
