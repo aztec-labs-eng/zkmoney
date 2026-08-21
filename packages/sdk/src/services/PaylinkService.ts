@@ -1020,7 +1020,8 @@ export class PaylinkService extends ServiceBase {
       artifact,
       keyMaterial: paylinkKeys,
     })
-    // Oxide-token notes are discovered only via sender tags; the deposit tags them sender = escrow.
+    // Oxide-token notes are discovered only via sender tags, and the escrow's own keys make it a
+    // local PXE account -- so (escrow -> escrow) tags resolve for the creator and any link holder.
     await this.wallet.registerSender(instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
@@ -1085,7 +1086,12 @@ export class PaylinkService extends ServiceBase {
 
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
-      sendMessagesAs: user,
+      // Self-tag every note in this tx (paylink -> *): the escrow is the only sender a cold
+      // claimer can derive a tag from, and its token note is unspendable -- "Balance too low"
+      // inside the token -- to anyone who cannot find it. The creator's own notes here (funding
+      // change, refreshed ClaimFPC SubscriptionNote) resolve under the same tag because the
+      // escrow is one of their PXE's accounts.
+      sendMessagesAs: instance.address,
       additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,

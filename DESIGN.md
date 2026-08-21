@@ -278,7 +278,7 @@ SDK-side, `packages/sdk/src/feePaymentMethod/claimSponsoredCall.ts` builds the `
 `FunctionCall` structs with `HashedValues` preimages on `extraHashedArgs`, the intents-only
 signature hash, the `CAPSULE_SLOT` intent capsule). It parses the public manifest, rebuilds all 64 leaves and the root, precomputes the six-sibling witnesses, selects the matching `ByAddress` / `ByClass` / `BySelf` leaf for each call, and rejects an unknown call before simulation; the contract remains the authority and rejects a forged entry, fee, index, or path. Binding usage requirement: `NO_FROM` sends carry
 EMPTY PXE note scopes by default and the note store returns zero notes for an empty scope set —
-callers must pass `additionalScopes` naming every address that OWNS notes the batch reads, or every note read in the tx silently sees nothing. For a ClaimFPC batch that is the user alone (`[user]`, and `sendMessagesAs: user` already implies it) plus any note-owning contract whose keys PXE holds: a paylink instance escrows the token note and tags it `with_sender(self.address)`, so paylink batches scope the instance too. The FPC address is never one of them — users own the `SubscriptionNote`s, delivery is unconstrained with the user as tag sender, and PXE holds no FPC keys, so scoping it only buys one `sync_state` brillig run per contract per anchor block that finds nothing. `refuel` reads no notes and sends with no scopes at all. `NO_FROM` is a first-class sender in `ObsidionWallet.sendTx`: it rides the SAME single-sim
+callers must pass `additionalScopes` naming every address that OWNS notes the batch reads, or every note read in the tx silently sees nothing. For a ClaimFPC batch that is the user alone (`[user]`, and `sendMessagesAs: user` already implies it) plus any note-owning contract whose keys PXE holds: a paylink instance owns both its `PaylinkNote` (which the contract itself tags `with_sender(self.address)`) and the escrowed token note (tagged by the tx-level `sendMessagesAs`, which paylink creates point at the instance — see the self-tagged deposit notes below), so paylink batches scope the instance too. The FPC address is never one of them — users own the `SubscriptionNote`s, delivery is unconstrained under the tx-level tag sender, and PXE holds no FPC keys, so scoping it only buys one `sync_state` brillig run per contract per anchor block that finds nothing. `refuel` reads no notes and sends with no scopes at all. `NO_FROM` is a first-class sender in `ObsidionWallet.sendTx`: it rides the SAME single-sim
 pipeline as account sends (`simulateTxAssumingSynced` and `buildSendRequest` dispatch to upstream's
 `DefaultEntrypoint`; staged `finalize`, gas-delta enforcement, and the parked-prove machinery apply
 uniformly; pending-record persistence is skipped — no user fee leg to bump on a sponsored batch).
@@ -592,16 +592,23 @@ note before claim or refund. Returns a display-ready `PaylinkNoteView`: raw on-c
 `amount`, `claimableFrom`/`claimableUntil`, `validUntil` (ISO), `expiresAt`, and claim-window flags
 (`isInGracePeriod`, `isClaimable`, `isExpired`, `status`).
 
-**Self-tagged deposit notes (cold claim):** the create deposit is dispatched with
-`sendMessagesAs = paylink` (`createPaylinkContract`), so the balance note is tagged
-`(paylink → paylink)` rather than `(creator → paylink)`. PXE note discovery scans
-`getSenders() ∪ keyStore.getAccounts()`, and reconstructing the paylink installs it as a keystore
-account — so a cold claimer discovers the note from the link alone, with no
-`registerSender(creator)`. The same tx-level tag sender also flips the creator's change note to
-`(paylink → creator)`; its discovery then depends on the creator's paylink registration being live
-at the next balance sync (refund reconstructs the paylink first, so it is unaffected). Speed-up of a
-pending create would re-tag `(creator → paylink)` — currently UI-unreachable, so left as a guarded
-TODO rather than threaded through `PendingTxRecord`.
+**Self-tagged deposit notes (cold claim):** both create paths — account-paid
+(`createPaylinkContract`) and ClaimFPC-sponsored (`createSponsoredPaylink`) — dispatch the deposit
+with `sendMessagesAs = paylink`, so the escrowed balance note is tagged `(paylink → paylink)` rather
+than `(creator → paylink)`. This is load-bearing, not an optimization: the oxide token delivers that
+note under the tx-level tag sender (only the paylink's OWN `PaylinkNote` carries a contract-side
+`with_sender`), PXE note discovery scans `getSenders() ∪ keyStore.getAccounts()`, and a claimer
+holding the link knows exactly one of those senders — the reconstructed paylink, which the keystore
+patch installs as an account. Tagged from the creator instead, the escrow balance is visible to no
+PXE but the creator's, and a claim reverts inside the token with "Balance too low" while the
+`PaylinkNote` read still passes (that note carries the contract-side sender). The same tx-level tag
+sender also flips the creator's own notes in that tx — the funding change note, and on the sponsored
+path the refreshed ClaimFPC `SubscriptionNote` — to `(paylink → creator)`; their discovery then
+depends on the creator's paylink registration being live at the next sync (refund and the
+`scanPaylinkEscrows` recovery grid both reconstruct the paylink first, so both are unaffected).
+Claim and refund keep `sendMessagesAs = user`: their payout note is the user's own, and the escrow
+is spent, not funded. Speed-up of a pending create would re-tag `(creator → paylink)` — currently
+UI-unreachable, so left as a guarded TODO rather than threaded through `PendingTxRecord`.
 
 **Refunds:** the deposit calldata includes `from_claimable` and `until_claimable` timestamps. If the
 recipient never claims, the depositor can claim back. Refund is depositor-only and rebuilds the
