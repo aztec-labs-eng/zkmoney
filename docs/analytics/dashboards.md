@@ -67,7 +67,7 @@ Five dashboards, one per funnel. Panels are Trends/Funnel insights over the name
 | Landing page views | Trends, breakdown by `path` (`/claim` vs `/request`) | `paylink_landing_view` |
 | Claim failures | Trends, breakdown by `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:reclaim`) | `action_failed` |
 
-Precision counterpart: exact weekly open→claim conversion lives in Postgres (`paylink_open_to_claim_weekly`, k=5, `zkmoney_reporting` only). The PostHog panel trends the shape; the view carries the number.
+Precision counterpart: weekly open→claim conversion lives in Postgres (`paylink_open_to_claim_weekly`, k=5 floors, `zkmoney_reporting` only). The PostHog panel trends the shape; the view carries the number.
 
 ### Cross-cutting (pinned to every dashboard)
 
@@ -108,7 +108,7 @@ Precision counterpart: exact weekly open→claim conversion lives in Postgres (`
 All in `packages/backend/zkmoney-api/src/db/migrations/` — weekly ISO aggregation, groups under five distinct pids suppressed, readable only by `zkmoney_reporting`:
 
 - `paylink_funnel_weekly` — pids per week × stage × amount bucket. `link_opened` is deliberately excluded: an exact opened cell beside an exact claimed cell would reveal a sub-k complement by subtraction; open→claim numbers come only from the jointly-suppressed view below.
-- `paylink_open_to_claim_weekly` — opened pids and opened→claimed pids per week × flavor. `claimed` is exact when both the claimed and the complementary unclaimed cohort are empty or ≥5; when 1–4 links are unclaimed (the near-100% regime) it reports the **lower bound** `opened − 5` with `claimed_is_floor = true`, so the implied remainder is always ≥5 and no sub-k count is published — consumers must treat floored rows as "≥", never exact; when `claimed` itself is 1–4 the value stays NULL. Ordering has hour resolution (`ts_hour` is all the table stores): a claim in an earlier hour than the open is excluded, and a same-hour claim counts as after — the same ±1h semantics as `paylink_time_to_claim_weekly`'s `same_hour` bucket.
+- `paylink_open_to_claim_weekly` — opened pids and opened→claimed pids per week × flavor. Both counts are **k=5 floors**: rounded down to a multiple of 5, so a published value `v` means "the true count is in [v, v+4]" — consumers must treat every value as "≥", never exact, and rates computed from them as lower bounds. Flooring is unconditional (not per-regime suppression) because exact counts here would recombine with the exact claimed cells other views publish and reveal a sub-5 unclaimed complement by subtraction; a floor makes that certification impossible while the near-100% regime stays readable (20 opened / 19 claimed reads 20 / 15, never NULL). Ordering has hour resolution (`ts_hour` is all the table stores): a claim in an earlier hour than the open is excluded, and a same-hour claim counts as after — the same ±1h semantics as `paylink_time_to_claim_weekly`'s `same_hour` bucket.
 - `paylink_time_to_claim_weekly` — create→claim delta buckets.
 - `paylink_expired_weekly` — created, 30 days old, no claim/refund sibling.
 - `paylink_orphan_claims_weekly` — claims whose creator never consented.
