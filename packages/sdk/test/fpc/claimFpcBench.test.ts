@@ -21,7 +21,6 @@ import type { ExecutionPayload, TxHash } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
   type ClaimFpcMeasuredTx,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -35,6 +34,7 @@ import {
   type ClaimFPCFixture,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
@@ -80,14 +80,8 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([
-        {
-          kind: KIND_BY_ADDRESS,
-          target: token.address.toField(),
-          selector: (await token.methods.noop.selector()).toField(),
-          max_fee: 10n ** 21n,
-        },
-      ]),
+      // Production-shaped open policy: the noop batches all dispatch through the one entry.
+      await makeTestClaimFpcConfig([byAnyEntry()]),
     )
   }, TIMEOUT)
 
@@ -124,7 +118,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   })
 
   // Padded limits: capture reports actual simulated gas, so headroom never distorts the
-  // measurement, and the whitelist budget (1e21 per matched call) dwarfs the declared fee.
+  // measurement, and the `ByAny` entry's per-batch budget dwarfs the declared fee.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {

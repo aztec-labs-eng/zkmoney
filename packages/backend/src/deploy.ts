@@ -80,11 +80,13 @@ import type { ContractName } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
+  CLAIM_FPC_POLICY_MODE,
   buildClaimFpcConfig,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
-  resolveClaimFpcSipaPins,
+  resolveClaimFpcPerCallPins,
   resolveDomainOwnerPubKey,
+  type ClaimFpcPolicySpec,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
@@ -354,8 +356,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     getAppAttestRootCaHash(),
   ])
 
-  // ClaimFPC: policy bound to the live oxide deployment, immutable once configured. The password
-  // gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
+  // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
+  // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
   const registryDir = dirname(env.registryPath)
   const claimFpcPassword =
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
@@ -366,7 +368,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
-  const { registry: oxideRegistry, l2Token } = oxideTuple
+  const { registry: oxideRegistry } = oxideTuple
   // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
   // placeholder — so mainnet's factory is ours to deploy. `Deploy account factory (mainnet)` is
   // what deploys it and seeds this parameter; every other network reads the oxide tuple.
@@ -384,15 +386,31 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       )
     }
   }
-  if (!oxideRegistry || !accountFactory || !l2Token) {
+  if (!oxideRegistry || !accountFactory) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory / l2Token — ClaimFPC cannot bind its " +
-        "eligibility constants without them",
+      "oxide manifest lacks registry / accountFactory — ClaimFPC cannot bind its eligibility " +
+        "constants without them",
     )
   }
+  // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
+  // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
+  const claimFpcPolicy: ClaimFpcPolicySpec =
+    CLAIM_FPC_POLICY_MODE === "open"
+      ? { mode: "open" }
+      : {
+          mode: "per-call",
+          ...resolveClaimFpcPerCallPins(oxideTuple),
+          artifacts: {
+            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
+            paylinkDirect: paylinkDirectArtifact,
+            paylinkEmail: paylinkEmailArtifact,
+            account: alphaAccountArtifact,
+            sipaBroadcaster: await getSipaBroadcasterArtifact(),
+          },
+        }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
-      sipa: resolveClaimFpcSipaPins(oxideTuple),
+      policy: claimFpcPolicy,
       l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
       registry: oxideRegistry as Hex,
       factory: accountFactory as Hex,
@@ -401,14 +419,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
         envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
       }),
-      token: AztecAddress.fromStringUnsafe(l2Token),
-      artifacts: {
-        token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
-        paylinkDirect: paylinkDirectArtifact,
-        paylinkEmail: paylinkEmailArtifact,
-        account: alphaAccountArtifact,
-        sipaBroadcaster: await getSipaBroadcasterArtifact(),
-      },
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)

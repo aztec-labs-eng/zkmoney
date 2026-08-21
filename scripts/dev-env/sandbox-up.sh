@@ -52,6 +52,18 @@ for arg in "$@"; do
   esac
 done
 
+# ── 0. CI only: free runner disk ────────────────────────────────────────────
+# The e2e stack (vendored-oxide build, sandbox chain data, per-spec PXE LMDB stores, Playwright
+# browsers, the prod app build) exhausts the stock GitHub image mid-run — LMDB commits fail with
+# `mdb_txn_commit: 5`/ENOSPC. Drop the preinstalled toolchains this stack never touches (~25GB).
+if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+  say "CI: freeing runner disk"
+  sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+    /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/powershell 2>/dev/null || true
+  sudo docker image prune --all --force >/dev/null 2>&1 || true
+  df -h / || true
+fi
+
 # ── 1. Anvil (P256 precompile at 0x100) ─────────────────────────────────────
 P256_PROBE_INPUT=0x0b92600a3fc4f95111f4db01f5fff1d12fe27e40eb0d5ed003eca1746f890f9b881b0bf21e93b9d34dad9aa4258ebec86511cd417a77436689005006fef395db57e868579b1a3910ed9c8749f92948479afb2ff15c4904be4528ac00f3262a02946ae9bb523d43b8fbbe919389395edcacc95308085c450db20e3c0149a6b415a13929f9cf60c8b9f706c77cbca623dd430029547228f6315345f706c1b35709
 

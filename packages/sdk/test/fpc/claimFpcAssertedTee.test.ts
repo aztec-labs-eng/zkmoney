@@ -16,23 +16,19 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
-import {
-  getContractClassFromArtifact,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec/stdlib/contract"
+import { type ContractArtifact } from "@aztec/stdlib/abi"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
   type ClassWitnessInput,
   buildClaimSubscribePayload,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/sponsoredTeeOperation.js"
+import type { Operation } from "../../src/oxide/index.js"
 import { buildOperationCall } from "../../src/services/paylink/paylinkClaimSubmit.js"
 import { makePaylinkSpendMetadataResolver } from "../../src/services/paylink/paylinkSpendMetadata.js"
 import {
@@ -66,13 +62,13 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
 import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
-const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-tee")))
 
@@ -84,9 +80,7 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
   let accountArtifact: ContractArtifact
   let accountContract: Contract
   let paylinkArtifact: ContractArtifact
-  let paylinkClassId: Fr
   let emailArtifact: ContractArtifact
-  let emailClassId: Fr
   let accountWitness: ClassWitnessInput
   let userSpendResolver: SpendMetadataResolver
 
@@ -112,93 +106,11 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
     accountWitness = await classWitnessFor(await user.getContractInstance())
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
-    paylinkClassId = (await getContractClassFromArtifact(paylinkArtifact)).id
     emailArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
-    emailClassId = (await getContractClassFromArtifact(emailArtifact)).id
 
-    const tokenField = sandbox.tokenContract.address.toField()
-    const tokenSelector = async (name: string) => {
-      const abi = (sandbox.tokenContract.artifact ?? paylinkArtifact).functions.find(
-        (f) => f.name === name,
-      )
-      if (!abi) throw new Error(`token artifact has no ${name}`)
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-    const artifactSelector = async (artifact: ContractArtifact, name: string) => {
-      const abi = artifact.functions.find((f) => f.name === name)!
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-
-    const config = await makeTestClaimFpcConfig(
-      [
-        {
-          kind: KIND_BY_ADDRESS,
-          target: tokenField,
-          selector: await tokenSelector("publish_da"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: tokenField,
-          selector: await tokenSelector("transfer"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: tokenField,
-          selector: await tokenSelector("withdraw"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: paylinkClassId,
-          selector: await artifactSelector(paylinkArtifact, "deposit"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: paylinkClassId,
-          selector: await artifactSelector(paylinkArtifact, "claim"),
-          max_fee: MAX_FEE,
-        },
-        {
-          // Email flavor: deposit, the recipient-authorized claim, and the post-expiry
-          // sender-authorized refund (the grace refund is fee-paying only — web links
-          // have no grace window).
-          kind: KIND_BY_CLASS,
-          target: emailClassId,
-          selector: await artifactSelector(emailArtifact, "deposit"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: emailClassId,
-          selector: await artifactSelector(emailArtifact, "claim"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: emailClassId,
-          selector: await artifactSelector(emailArtifact, "refund_post_claim"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "entrypoint_setup_intents_only"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "authorize_intents"),
-          max_fee: MAX_FEE,
-        },
-      ],
-      // Allowance: subscribe + direct create/claim + email create/claim +
-      // short-window create/refund + transfer + withdraw = 9 sponsored batches.
-      { maxDailyTx: 10 },
-    )
+    // Production-shaped open policy. Allowance: subscribe + direct create/claim + email
+    // create/claim + short-window create/refund + transfer + withdraw = 9 sponsored batches.
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,
@@ -237,13 +149,14 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
         ),
         claim: witness,
       })
+      const subscribeFlavor = "subscribe[account_setup]"
       await wallet.sendTx(
         subscribePayload,
-        withClaimFpcGasRecord("subscribe[account_setup]", subscribePayload, {
+        withClaimFpcGasRecord(subscribeFlavor, subscribePayload, {
           from: NO_FROM,
           sendMessagesAs: userAddr,
           additionalScopes: [userAddr],
-          fee: sponsoredFeeFor("subscribe[account_setup]"),
+          fee: sponsoredFeeFor(fpc.policy, subscribeFlavor),
         }),
       )
 
