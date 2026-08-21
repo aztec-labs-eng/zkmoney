@@ -39,7 +39,7 @@ import {
   L1_RPC_URL as CORE_L1_RPC_URL,
 } from "@obsidion/core/constants"
 import {
-  KIND_OPEN_BATCH,
+  KIND_BY_ANY,
   type ClaimFpcConfig,
   type ClaimFpcPolicy,
   type ClaimFpcWhitelistEntry,
@@ -67,12 +67,12 @@ const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f46
 export const TEST_MAX_FEE_PER_GAS = 10n ** 15n
 
 /**
- * The production-shaped policy entry: one OPEN_BATCH leaf whose per-batch budget is the shared
- * cap constants at `maxFeePerGas` — any private, non-FPC call dispatches under it.
+ * The production-shaped policy entry: one `ByAny` leaf whose per-batch budget is the shared cap
+ * constants at `maxFeePerGas` — any private, non-FPC call dispatches under it.
  */
-export function openBatchEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFpcWhitelistEntry {
+export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFpcWhitelistEntry {
   return {
-    kind: KIND_OPEN_BATCH,
+    kind: KIND_BY_ANY,
     target: Fr.ZERO,
     selector: Fr.ZERO,
     max_fee:
@@ -218,7 +218,7 @@ export interface TestClaimFpcConfig {
   policy: ClaimFpcPolicy
 }
 
-/** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
+/** The deploy-time config for tests: synthetic L1 constants + the given policy entries. */
 
 export async function makeTestClaimFpcConfig(
   entries: ClaimFpcWhitelistEntry[],

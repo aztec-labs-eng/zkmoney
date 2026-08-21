@@ -198,15 +198,19 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 
 /**
- * ClaimFPC flat per-batch gas caps, per dimension. The deploy prices them (at its fee-per-gas
- * knob) into the OPEN_BATCH policy entry's per-batch `max_fee`, and a sponsored tx declares
- * exactly these as its gas limits — the circuit bounds declared gas x declared fee-per-gas
- * against that budget, so the two sides must share one number.
+ * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
+ * The deploy prices them (at its fee-per-gas knob) into the `ByAny` policy entry's per-batch
+ * `max_fee`, and a sponsored tx under such a policy declares exactly these as its gas limits — the
+ * circuit bounds declared gas x declared fee-per-gas against that budget, so the two sides must
+ * share one number. (A per-call policy budgets each committed call instead, and its clients declare
+ * the per-call inventory: sdk `claimFpcBatchGas.ts`.)
  *
- * Sized to roughly 2x the most expensive real product flow with the fee-payer public-data write
- * and publish_da's DA logs included (worst measured sponsored batches before the caps landed:
- * paylink deposit ~da 8.4k, email paylink claim ~l2 973k). Worst case per sponsored tx is
- * caps x the config's fee-per-gas ceilings.
+ * Sized to roughly 2x the most expensive measured product flow, fee-payer public-data write and
+ * publish_da DA logs included (worst shapes in the sdk's measured gas table: paylink deposit
+ * ~da 8.4k, email paylink claim ~l2 973k). `claimFpcGasInventory.test.ts` asserts they dominate
+ * every measured shape and every per-call inventory sum, so a re-measurement that outgrows them
+ * fails there instead of in a sponsored send. Worst case per sponsored tx is caps x the config's
+ * fee-per-gas ceilings.
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
@@ -225,12 +229,12 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x29d7eb211366a662043c3a9a64045da7589001c9fc1c8992317b672704de0ba4",
+    address: "0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x2ba4723562af691f80edf9eff1c1b43bf11bebea13536a1ef263d328674b3413",
+    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
   },
   // Mainnet deliberately reuses the staging password: the address preimage carries no chain id
   // (same artifact + salt + hash → same address on every network), so oxide's skim pool targets
@@ -238,7 +242,7 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   // CLAIM_FPC_PASSWORD, or the pin guard refuses the divergent counterfactual.
   [Network.MAINNET]: {
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x2ba4723562af691f80edf9eff1c1b43bf11bebea13536a1ef263d328674b3413",
+    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
   },
 }
 

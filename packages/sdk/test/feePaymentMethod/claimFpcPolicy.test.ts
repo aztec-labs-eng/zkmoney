@@ -10,14 +10,16 @@ import {
   KIND_BY_ADDRESS,
   KIND_BY_CLASS,
   KIND_BY_SELF,
-  KIND_OPEN_BATCH,
+  KIND_BY_ANY,
   buildClaimFpcPolicy,
   claimFpcPolicyMerkleProofsForCalls,
+  claimFpcPolicySponsorsAnyCall,
   claimFpcPolicyMerkleRoot,
   parseClaimFpcPolicyManifest,
   serializeClaimFpcPolicy,
 } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 import { loadClaimFpcPolicy } from "../../src/services/claimSponsor.js"
+import { buildSponsoredCallBatch } from "../../src/feePaymentMethod/sponsoredCall.js"
 
 const entries = [
   { kind: KIND_BY_ADDRESS, target: new Fr(0x101n), selector: new Fr(0x201n), max_fee: 11n },
@@ -25,12 +27,12 @@ const entries = [
   { kind: KIND_BY_SELF, target: Fr.ZERO, selector: new Fr(0x203n), max_fee: 13n },
 ]
 
-function call(to: Fr, selector: Fr): FunctionCall {
+function call(to: Fr, selector: Fr, type = FunctionType.PRIVATE): FunctionCall {
   return FunctionCall.from({
     name: "test",
     to: AztecAddress.fromFieldUnsafe(to),
     selector: FunctionSelector.fromField(selector),
-    type: FunctionType.PRIVATE,
+    type,
     isStatic: false,
     hideMsgSender: false,
     args: [],
@@ -205,30 +207,30 @@ describe("ClaimFPC Merkle policy", () => {
     await expect(buildClaimFpcPolicy([entries[0]!, entries[0]!])).rejects.toThrow("duplicate")
 
     await expect(
-      buildClaimFpcPolicy([
-        { kind: KIND_OPEN_BATCH, target: Fr.ONE, selector: Fr.ZERO, max_fee: 1n },
-      ]),
+      buildClaimFpcPolicy([{ kind: KIND_BY_ANY, target: Fr.ONE, selector: Fr.ZERO, max_fee: 1n }]),
     ).rejects.toThrow("zero target and selector")
   })
 
-  it("falls back to an OPEN_BATCH leaf for any non-FPC call, never for the FPC itself", async () => {
-    const open = { kind: KIND_OPEN_BATCH, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }
-    const policy = await buildClaimFpcPolicy([entries[0]!, open])
+  it("routes every non-FPC call through a ByAny leaf, and the FPC's own calls through BySelf", async () => {
+    const byAny = { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }
+    const policy = await buildClaimFpcPolicy([entries[0]!, entries[2]!, byAny])
     const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
 
     const witnesses = claimFpcPolicyMerkleProofsForCalls(
       policy,
       [
-        // A specific entry outranks OPEN (its max_fee is per call, not per batch)...
+        // A ByAny leaf DISABLES per-call matching: even a call a committed entry would match rides
+        // it, because that is what the circuit budgets the batch by...
         call(entries[0]!.target, entries[0]!.selector),
-        // ...and anything else rides the OPEN leaf, no class witness needed.
         call(new Fr(0x999n), new Fr(0x888n)),
+        // ...but never a call into the FPC, which needs its own BySelf leaf.
+        call(fpcAddress.toField(), entries[2]!.selector),
       ],
       [],
       fpcAddress,
     )
-    expect(witnesses[0]!.entry.kind).toBe(KIND_BY_ADDRESS)
-    expect(witnesses[1]!.entry.kind).toBe(KIND_OPEN_BATCH)
+    expect(witnesses.slice(0, 2).map((w) => w.entry.kind)).toEqual([KIND_BY_ANY, KIND_BY_ANY])
+    expect(witnesses[2]!.entry.kind).toBe(KIND_BY_SELF)
 
     expect(() =>
       claimFpcPolicyMerkleProofsForCalls(
@@ -238,5 +240,52 @@ describe("ClaimFPC Merkle policy", () => {
         fpcAddress,
       ),
     ).toThrow("no entry")
+  })
+
+  it("matches per-call entries when the policy commits no ByAny leaf", async () => {
+    const policy = await buildClaimFpcPolicy(entries)
+    const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
+    const witnesses = claimFpcPolicyMerkleProofsForCalls(
+      policy,
+      [call(entries[0]!.target, entries[0]!.selector)],
+      [],
+      fpcAddress,
+    )
+    expect(witnesses[0]!.entry).toEqual(entries[0])
+  })
+
+  it("matches a public call the same way as a private one", async () => {
+    // Public legs are ordinary policy matches: the selector IS the function they run. The circuit
+    // does not take this field's word for it — it re-derives the selector from the calldata the
+    // batch dispatches (`bound_selector`, config.nr) — but an honest client's two agree.
+    const fpcAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0cn))
+    const publicCall = call(entries[0]!.target, entries[0]!.selector, FunctionType.PUBLIC)
+
+    const perCall = await buildClaimFpcPolicy(entries)
+    expect(
+      claimFpcPolicyMerkleProofsForCalls(perCall, [publicCall], [], fpcAddress)[0]!.entry,
+    ).toEqual(entries[0])
+
+    const open = await buildClaimFpcPolicy([
+      { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n },
+    ])
+    expect(
+      claimFpcPolicyMerkleProofsForCalls(open, [publicCall], [], fpcAddress)[0]!.entry.kind,
+    ).toBe(KIND_BY_ANY)
+
+    // A public leg's calldata is bounded: the FPC holds the whole preimage to bind the selector.
+    const oversized = FunctionCall.from({
+      ...publicCall,
+      args: Array.from({ length: 16 }, () => Fr.ZERO),
+    })
+    await expect(buildSponsoredCallBatch([oversized])).rejects.toThrow(/calldata fields/)
+  })
+
+  it("reports whether a policy sponsors any call, which is what picks the declared gas", async () => {
+    const byAny = { kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }
+    expect(claimFpcPolicySponsorsAnyCall(await buildClaimFpcPolicy(entries))).toBe(false)
+    expect(claimFpcPolicySponsorsAnyCall(await buildClaimFpcPolicy([entries[0]!, byAny]))).toBe(
+      true,
+    )
   })
 })

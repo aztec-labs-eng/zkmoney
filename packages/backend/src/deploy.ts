@@ -65,6 +65,7 @@ import {
   CLAIM_FPC_SALT,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
+  getSipaBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL,
@@ -79,10 +80,13 @@ import type { ContractName } from "@obsidion/core/types"
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
+  CLAIM_FPC_POLICY_MODE,
   buildClaimFpcConfig,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
+  resolveClaimFpcPerCallPins,
   resolveDomainOwnerPubKey,
+  type ClaimFpcPolicySpec,
 } from "./claimFpcConfig.js"
 import type { DeployOptions } from "./deploy.types.js"
 import {
@@ -337,6 +341,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const passwordFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.passwordFPC]
   const claimFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.claimFpc]
   const oidcKeyRegistryArtifact = artifactByContract[DEFAULT_CONTRACTS.oidcKeyRegistry]
+  const paylinkDirectArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkDirect]
+  const paylinkEmailArtifact = artifactByContract[DEFAULT_CONTRACTS.paylinkEmail]
+  const alphaAccountArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionAccountAlpha]
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
 
@@ -381,8 +388,25 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         "constants without them",
     )
   }
+  // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
+  // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
+  const claimFpcPolicy: ClaimFpcPolicySpec =
+    CLAIM_FPC_POLICY_MODE === "open"
+      ? { mode: "open" }
+      : {
+          mode: "per-call",
+          ...resolveClaimFpcPerCallPins(oxideTuple),
+          artifacts: {
+            token: await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken),
+            paylinkDirect: paylinkDirectArtifact,
+            paylinkEmail: paylinkEmailArtifact,
+            account: alphaAccountArtifact,
+            sipaBroadcaster: await getSipaBroadcasterArtifact(),
+          },
+        }
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
+      policy: claimFpcPolicy,
       l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
       registry: oxideRegistry as Hex,
       factory: accountFactory as Hex,

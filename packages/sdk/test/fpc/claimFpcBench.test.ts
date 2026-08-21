@@ -21,10 +21,10 @@ import type { ExecutionPayload, TxHash } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { TestTokenContract, claimFpcOverheadGas } from "@obsidion/contracts"
 import {
+  type ClaimFpcMeasuredTx,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../../src/feePaymentMethod/index.js"
-import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
@@ -34,9 +34,10 @@ import {
   type ClaimFPCFixture,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  openBatchEntry,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
+import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
 import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
 
@@ -79,8 +80,8 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
       wallet,
       admin,
       sponsoredFeePaymentMethod,
-      // Production-shaped OPEN policy: the noop batches all dispatch through the one entry.
-      await makeTestClaimFpcConfig([openBatchEntry()]),
+      // Production-shaped open policy: the noop batches all dispatch through the one entry.
+      await makeTestClaimFpcConfig([byAnyEntry()]),
     )
   }, TIMEOUT)
 
@@ -117,7 +118,7 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
   })
 
   // Padded limits: capture reports actual simulated gas, so headroom never distorts the
-  // measurement, and the OPEN entry's per-batch budget dwarfs the declared fee.
+  // measurement, and the `ByAny` entry's per-batch budget dwarfs the declared fee.
   const paddedFee = () => {
     const overhead = claimFpcOverheadGas()
     return {
@@ -140,17 +141,15 @@ describe("ClaimFPC: Merkle-policy benchmark", () => {
     }))
     expect(profileSteps.length).toBeGreaterThan(0)
 
-    let measured: { daGas: number; l2Gas: number } | undefined
-    const capture: PayloadFinalizer = async (simResult) => {
-      const total = simResult.gasUsed.totalGas.add(simResult.gasUsed.teardownGas)
-      measured = { daGas: total.daGas, l2Gas: total.l2Gas }
-      return { payload }
-    }
-    const sent = await wallet.sendTx(payload, {
-      ...sendOptsBase(),
-      fee: paddedFee(),
-      finalize: capture,
-    })
+    let measured: ClaimFpcMeasuredTx | undefined
+    const sent = await wallet.sendTx(
+      payload,
+      withClaimFpcGasCapture(
+        payload,
+        { ...sendOptsBase(), fee: paddedFee() },
+        (gas) => (measured = gas),
+      ),
+    )
     expect(measured).toBeDefined()
 
     const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash

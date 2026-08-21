@@ -521,7 +521,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       policy,
       user,
       innerCalls: [...(batch ? [batch.call] : []), broadcastCall],
-      // The broadcast matches by address or the OPEN entry — no class witness; only the account
+      // The broadcast matches by address or the `ByAny` entry — no class witness; only the account
       // call needs one, and it leads the batch when present.
       classWitnesses: batch ? [batch.classWitness] : [],
       combinedAuthWitness: batch?.authWitness,
@@ -537,7 +537,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       from: NO_FROM,
       sendMessagesAs: user,
       additionalScopes: [user],
-      fee: claimFpcSponsoredFee(),
+      fee: claimFpcSponsoredFee(policy, common.innerCalls),
     })
     if (subscribe) noteSubscribed(keys.account, fpcAddress)
     maybeRefuelFpc({ wallet, contractService })

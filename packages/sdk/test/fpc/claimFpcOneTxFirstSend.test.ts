@@ -39,7 +39,7 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  openBatchEntry,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
@@ -91,7 +91,7 @@ describe("ClaimFPC one-tx first send (subscribe + setup + TEE op folded)", () =>
 
     paylinkArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkDirect)
 
-    const config = await makeTestClaimFpcConfig([openBatchEntry()], { maxDailyTx: 5 })
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 5 })
     fpc = await setupClaimFPC(
       wallet,
       sandbox.accounts[0]!,

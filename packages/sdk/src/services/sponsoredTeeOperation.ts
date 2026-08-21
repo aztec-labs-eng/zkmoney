@@ -7,7 +7,7 @@
  * Shape parity with the account-entrypoint variant, with two differences the
  * sponsored batch imposes:
  *   - calls are `FunctionCall` structs dispatched by the FPC, matched against
- *     its policy (the shipped single OPEN entry matches them all; class
+ *     its policy (the shipped single `ByAny` entry matches them all; class
  *     witnesses are still supplied so a per-call ByClass policy also matches),
  *     not an account `BatchCall`;
  *   - capsules ride the ExecutionPayload tx-globally (`extraCapsules`) —
@@ -104,7 +104,8 @@ export interface SponsoredTeeOperationResult {
   sendOpts: {
     additionalScopes: AztecAddress[]
     finalize: PayloadFinalizer
-    /** The shared batch-cap constants, declared as the tx's limits — see `claimFpcSponsoredFee`. */
+    /** What the policy budgets this batch at, declared as the tx's limits — see
+     * `claimFpcSponsoredFee`. */
     fee: ReturnType<typeof claimFpcSponsoredFee>
   }
 }
@@ -207,7 +208,7 @@ export async function buildSponsoredTeeOperation(
   // Simulation shape: [auth?, ...ops] with only the seed capsule — the wallet's
   // single internal sim is both the gas source and the effects feed the TEE
   // attests over.
-  const { payload } = await assembleSponsored([seedCapsule], [], [seedCapsule])
+  const { payload, innerCalls } = await assembleSponsored([seedCapsule], [], [seedCapsule])
 
   const finalize: PayloadFinalizer = async (simResult): Promise<FinalizedPayload> => {
     const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
@@ -367,9 +368,10 @@ export async function buildSponsoredTeeOperation(
     return { payload: finalizedPayload, gasDelta }
   }
 
-  // Flat declaration: the shared batch-cap constants cover the finalized batch (publish_da
-  // appended) the same as the simulated one.
-  const fee = claimFpcSponsoredFee()
+  // The finalized batch appends `publish_da`, which the flat caps cover and whose inventory
+  // marginal is zero (the operation entries budget their own DA leg), so the simulated calls
+  // price the whole tx under either policy shape.
+  const fee = claimFpcSponsoredFee(args.policy, innerCalls)
 
   return { payload, sendOpts: { additionalScopes, finalize, fee } }
 }

@@ -7,6 +7,7 @@ import {
   PUBLIC_DATA_WRITE_LENGTH,
   TX_DA_GAS_OVERHEAD,
 } from "@aztec/constants"
+import type { ClaimFpcMeasuredTx } from "./claimFpcGasTable.js"
 
 /**
  * Prices the ClaimFPC entrypoint's contribution to a sponsored tx through the kernel's metering
@@ -16,16 +17,21 @@ import {
  * tx-request nullifier, the fee-payer public-data write, TX_DA_GAS_OVERHEAD).
  *
  * The circuit charges the contract's own `CLAIM_FPC_OVERHEAD_GAS` global (`claimFpcOverheadGas()`)
- * once per batch, on top of the matched policy entries' budgets. `claimFpcGasInventory.test.ts`
- * asserts the global equals this derivation, so a metering constant that moves under an aztec bump
- * fails loudly instead of silently mispricing every batch.
+ * once per batch, and `deriveClaimFpcGasBudgets` asserts the two agree — and that both match the
+ * measured gas table — so a metering constant that moves under an aztec bump fails loudly instead
+ * of silently mispricing every batch.
+ *
+ * Valid for the PRIVATE-ONLY pricing regime. A batched flavor that enqueues a public call reprices
+ * the whole tx (PUBLIC_TX_L2_GAS_OVERHEAD + AVM per-side-effect rates, cf. aztec-kit's
+ * fpc-gas-constants PRIVATE/PUBLIC split) — that regime is modeled per flavor in
+ * claimFpcGasModel.ts, not here.
  */
 
 /** Emitted length (in fields) of the SubscriptionNote delivery log. Asserted against a real
  * sponsored tx's effects in the sdk's ClaimFPC overhead test. */
 export const SUBSCRIPTION_NOTE_LOG_EMITTED_LENGTH = 16
 
-export function meterClaimFpcOverheadGas(): { daGas: number; l2Gas: number } {
+export function meterClaimFpcOverheadGas(): ClaimFpcMeasuredTx {
   // Tx-request nullifier + the FPC's own nullifier + the SubscriptionNote hash.
   const nullifiers = 2
   const noteHashes = 1

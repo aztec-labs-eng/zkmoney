@@ -35,7 +35,10 @@ use aztec::macros::aztec;
 /// consume such a message, and the claimed juice pays for its own claim.
 #[aztec]
 pub contract ClaimFPC {
-    use crate::config::{assert_call_whitelisted, ClassWitness, Config, PolicyMerkleProof};
+    use crate::config::{
+        add_entry_budget, assert_call_whitelisted, bound_selector, ClassWitness, Config,
+        MAX_PUBLIC_CALLDATA_FIELDS, PolicyMerkleProof,
+    };
     use crate::eligibility::{
         binding_digest, derive_oxide_account, eth_address_from_pubkey, eth_address_to_field,
         field_to_eth_address, fields_to_bytes32, name_claim_digest,
@@ -136,6 +139,8 @@ pub contract ClaimFPC {
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
+        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
+        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
         user: AztecAddress,
         name_hash: [u8; 32],
         nonce: [u8; 32],
@@ -145,8 +150,13 @@ pub contract ClaimFPC {
         bootstrap_pub_key_y: [u8; 32],
         binding_sig: [u8; 64],
     ) {
-        let (config, batch_max_fee) =
-            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
+        let (config, batch_max_fee) = self.internal._entrypoint_preamble(
+            calls,
+            class_witnesses,
+            policy_witnesses,
+            public_calldata,
+            public_calldata_lens,
+        );
 
         // 1. Bootstrap key -> OxideAccount (CREATE2). The account is the claimed L1 identity.
         let bootstrap_addr = eth_address_from_pubkey(bootstrap_pub_key_x, bootstrap_pub_key_y);
@@ -240,10 +250,17 @@ pub contract ClaimFPC {
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
+        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
+        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
         user: AztecAddress,
     ) {
-        let (config, batch_max_fee) =
-            self.internal._entrypoint_preamble(calls, class_witnesses, policy_witnesses);
+        let (config, batch_max_fee) = self.internal._entrypoint_preamble(
+            calls,
+            class_witnesses,
+            policy_witnesses,
+            public_calldata,
+            public_calldata_lens,
+        );
 
         let anchor_ts = self.context.get_anchor_block_header().timestamp();
         self.internal._consume_subscription(
@@ -327,17 +344,21 @@ pub contract ClaimFPC {
         );
     }
 
-    /// Shared entrypoint gate: top-of-stack, every non-empty call whitelisted (including legs back
-    /// into this contract). Returns the config (one historical read) and the batch fee cap: this
+    /// Shared entrypoint gate: top-of-stack, every non-empty call matched against the policy by the
+    /// selector it actually runs (`bound_selector` -- a public call's comes from its calldata, whose
+    /// preimage the caller supplies and the circuit binds to the dispatched hash), including legs
+    /// back into this contract. Returns the config (one historical read) and the batch fee cap: this
     /// contract's own `CLAIM_FPC_OVERHEAD_GAS` priced at the config's sponsored fee-per-gas (once,
     /// whatever the batch shape) plus the SUM of the matched entries' marginal max_fees -- each call
-    /// brings its own budget and batches compose. An OPEN_BATCH entry's max_fee is a per-batch
-    /// budget instead: counted AT MOST ONCE however many calls match through it (config.nr).
+    /// brings its own budget and batches compose. A BY_ANY entry's max_fee is a per-batch budget
+    /// instead: counted AT MOST ONCE however many calls match through it (config.nr).
     #[internal("private")]
     fn _entrypoint_preamble(
         calls: [FunctionCall; MAX_SPONSORED_CALLS],
         class_witnesses: [ClassWitness; MAX_SPONSORED_CALLS],
         policy_witnesses: [PolicyMerkleProof; MAX_SPONSORED_CALLS],
+        public_calldata: [[Field; MAX_PUBLIC_CALLDATA_FIELDS]; MAX_SPONSORED_CALLS],
+        public_calldata_lens: [u32; MAX_SPONSORED_CALLS],
     ) -> (Config, u128) {
         assert(
             self.context.maybe_msg_sender() == Option::none(),
@@ -351,51 +372,68 @@ pub contract ClaimFPC {
             config.max_fee_per_da_gas,
             config.max_fee_per_l2_gas,
         );
-        let mut open_budget_counted = false;
+        let mut any_budget_counted = false;
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                let (entry_max_fee, matched_open) = assert_call_whitelisted(
+                let (entry_max_fee, matched_by_any) = assert_call_whitelisted(
                     call.target_address,
-                    call.function_selector.to_field(),
-                    call.is_public,
+                    bound_selector(
+                        call.function_selector.to_field(),
+                        call.is_public,
+                        public_calldata[i],
+                        public_calldata_lens[i],
+                        call.args_hash,
+                    ),
                     class_witnesses[i],
                     policy_witnesses[i],
                     self.context.this_address(),
                     config,
                 );
-                if matched_open {
-                    if !open_budget_counted {
-                        batch_max_fee += entry_max_fee;
-                        open_budget_counted = true;
-                    }
-                } else {
-                    batch_max_fee += entry_max_fee;
-                }
+                let (total, counted) = add_entry_budget(
+                    batch_max_fee,
+                    entry_max_fee,
+                    matched_by_any,
+                    any_budget_counted,
+                );
+                batch_max_fee = total;
+                any_budget_counted = counted;
             }
         }
         (config, batch_max_fee)
     }
 
-    /// Dispatch the whitelisted batch, in order. Nothing is special-cased: the account's
+    /// Dispatch the matched batch, in order. Nothing is special-cased: the account's
     /// `authorize_intents` / `entrypoint_setup_intents_only`, token spends, and the
-    /// SIPABroadcaster's `broadcast_sipa` all ride it as whitelisted calls, built client-side.
+    /// SIPABroadcaster's `broadcast_sipa` all ride it as policy-matched calls, built client-side.
+    ///
+    /// Private legs are called with their args hash; public ones are ENQUEUED with their calldata
+    /// hash (`FunctionCall.args_hash` IS the calldata hash when `is_public`) -- the same hash the
+    /// preamble bound the matched selector to, so what the policy matched is what runs. Either way
+    /// the preimage rides the tx's hashed args, so the PXE resolves it.
     #[internal("private")]
     fn _dispatch_calls(calls: [FunctionCall; MAX_SPONSORED_CALLS]) {
         for i in 0..MAX_SPONSORED_CALLS {
             let call = calls[i];
             if !call.target_address.is_zero() {
-                // No public dispatch: a public call runs the function in its args_hash, which
-                // the whitelist can't bind (the preamble already rejects public). hide_msg_sender
-                // is public-only, so it must be off.
-                assert(!call.is_public, "sponsored calls must be private");
-                assert(!call.hide_msg_sender, "hide_msg_sender is only available for public calls");
-                let _result = self.context.call_private_function_with_args_hash(
-                    call.target_address,
-                    call.function_selector,
-                    call.args_hash,
-                    call.is_static,
-                );
+                // msg_sender stays the FPC so a dispatched call's consumers can verify the authwits
+                // the user signed against it.
+                assert(!call.hide_msg_sender, "sponsored calls must not hide msg_sender");
+                if call.is_public {
+                    self.context.call_public_function_with_calldata_hash(
+                        call.target_address,
+                        call.args_hash,
+                        call.is_static,
+                        false,
+                    );
+                } else {
+                    let _result = self.context.call_private_function_with_args_hash(
+                        call.target_address,
+                        call.function_selector,
+                        call.args_hash,
+                        call.is_static,
+                    );
+                }
             }
         }
     }

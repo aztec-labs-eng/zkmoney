@@ -51,7 +51,6 @@ import {
 import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
   type ClassWitnessInput,
@@ -67,12 +66,14 @@ import {
   type AssertedTokenSandbox,
 } from "../utils/assertedTokenOxideSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
+import { withClaimFpcGasRecord } from "../utils/claimFpcGasRecorder.js"
+import { sponsoredFeeFor } from "../utils/claimFpcShapes.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
-  openBatchEntry,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 
@@ -110,7 +111,7 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   let secondResolution: Awaited<ReturnType<SipaSelfResolver["resolve"]>>
 
   /** The broadcast as a batched call, for whichever entrypoint carries it — a plain typed call
-   * to the broadcaster contract, whitelisted BY_ADDRESS. */
+   * to the broadcaster contract, matched by the policy's `ByAny` entry. */
   async function broadcastCall(res: Awaited<ReturnType<SipaSelfResolver["resolve"]>>) {
     const interaction = broadcaster.methods.broadcast_sipa!(
       user.getAddress(),
@@ -134,13 +135,18 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     })
   }
 
-  function sendBroadcast(payload: ExecutionPayload) {
-    return sandbox.wallet.sendTx(payload, {
+  const LONE_BROADCAST = "sponsor[sipa_broadcaster.broadcast_sipa]"
+
+  function sendBroadcast(payload: ExecutionPayload, gasFlavor = LONE_BROADCAST) {
+    // The flavor names the batch shape, so it both keys the measurement and (under a per-call
+    // policy) sizes the declared limits; every send here without one carries the lone broadcast.
+    const opts = {
       from: NO_FROM,
       sendMessagesAs: user.getAddress(),
       additionalScopes: [user.getAddress()],
-      fee: claimFpcSponsoredFee(),
-    })
+      fee: sponsoredFeeFor(fpc.policy, gasFlavor),
+    }
+    return sandbox.wallet.sendTx(payload, withClaimFpcGasRecord(gasFlavor, payload, opts))
   }
 
   function subscriptionUses() {
@@ -209,8 +215,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
     resolution = await resolver.resolve(user.getAddress(), day, NONCE)
     secondResolution = await resolver.resolve(user.getAddress(), day, NONCE + 1)
 
-    // Production-shaped OPEN policy: the setup call and the broadcast both dispatch under it.
-    const config = await makeTestClaimFpcConfig([openBatchEntry()], { maxDailyTx: 10 })
+    // Production-shaped open policy: the setup call and the broadcast both dispatch under it.
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sponsoredFeePaymentMethod, config)
     fpcContract = Contract.at(fpc.fpcAddress, fpc.fpcArtifact, wallet)
 
@@ -239,11 +245,12 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
           policy: fpc.policy,
           user: user.getAddress(),
           innerCalls: [setupCall, await broadcastCall(resolution)],
-          // Only the account call carries one; the broadcast matches the OPEN entry, no witness.
+          // Only the account call carries one; the broadcast matches the `ByAny` entry, no witness.
           classWitnesses: [accountWitness],
           combinedAuthWitness: setupAuthWit,
           claim: claimWitness,
         }),
+        "subscribe[account_setup,sipa_broadcaster.broadcast_sipa]",
       )
 
       expect(await user.getIsInitialized()).toBe(true)
