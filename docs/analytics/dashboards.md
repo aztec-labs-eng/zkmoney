@@ -107,7 +107,7 @@ Precision counterpart: exact weekly open→claim conversion lives in Postgres (`
 
 All in `packages/backend/zkmoney-api/src/db/migrations/` — weekly ISO aggregation, groups under five distinct pids suppressed, readable only by `zkmoney_reporting`:
 
-- `paylink_funnel_weekly` — pids per week × stage × amount bucket (now including `link_opened`).
+- `paylink_funnel_weekly` — pids per week × stage × amount bucket. `link_opened` is deliberately excluded: an exact opened cell beside an exact claimed cell would reveal a sub-k complement by subtraction; open→claim numbers come only from the jointly-suppressed view below.
 - `paylink_open_to_claim_weekly` — opened pids and opened→claimed pids per week × flavor. `claimed` is exact when both the claimed and the complementary unclaimed cohort are empty or ≥5; when 1–4 links are unclaimed (the near-100% regime) it reports the **lower bound** `opened − 5` with `claimed_is_floor = true`, so the implied remainder is always ≥5 and no sub-k count is published — consumers must treat floored rows as "≥", never exact; when `claimed` itself is 1–4 the value stays NULL. Ordering has hour resolution (`ts_hour` is all the table stores): a claim in an earlier hour than the open is excluded, and a same-hour claim counts as after — the same ±1h semantics as `paylink_time_to_claim_weekly`'s `same_hour` bucket.
 - `paylink_time_to_claim_weekly` — create→claim delta buckets.
 - `paylink_expired_weekly` — created, 30 days old, no claim/refund sibling.

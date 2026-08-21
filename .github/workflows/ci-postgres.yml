@@ -91,3 +91,38 @@ jobs:
           pnpm --filter @obsidion/account-service test:e2e 2>&1 | tee e2e-output.log
           grep -q "e2e-anvil.test.ts" e2e-output.log \
             || { echo "::error::account-service e2e did not execute"; exit 1; }
+
+  # Pins the paylink reporting views' privacy algorithm (k=5 floors, link_opened exclusion,
+  # grant surface) on a throwaway Docker Postgres via the package's vitest globalSetup.
+  # Node-only — no Aztec, Foundry or oxide submodule.
+  zkmoney-api-views:
+    name: zkmoney-api (Postgres views)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup pnpm store
+        run: .github/scripts/setup-pnpm.sh
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run zkmoney-api view tests
+        run: pnpm --filter @obsidion/zkmoney-api test:pg
