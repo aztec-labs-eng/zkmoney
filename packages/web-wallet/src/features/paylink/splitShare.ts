@@ -79,7 +79,7 @@ export async function sendPotInvites(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Shared pot invite — ${memberCount} members`,
+          note: `Shared pot invite (${memberCount} members)`,
           invite: "split-pot",
         })
         return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
@@ -109,7 +109,7 @@ export async function sharePotWithMembers(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Shared pot — ${memberCount} members`,
+          note: `Shared pot (${memberCount} members)`,
           link: potUrl,
         })
         return { tag: target.tag, name: target.name, delivered: result.status === "sent" }

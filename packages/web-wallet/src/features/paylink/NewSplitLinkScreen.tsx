@@ -48,7 +48,7 @@ type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
 const STAGES: { key: CreateStage; label: string }[] = [
   { key: "building", label: "Building the pot" },
-  { key: "proving", label: "Proving — this can take a minute" },
+  { key: "proving", label: "Proving. This can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
@@ -292,8 +292,8 @@ export function NewSplitLinkScreen() {
                 </div>
               </div>
               <div style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 12 }}>
-                You, plus contacts you pick. Everyone gets an invitation — the pot is created once
-                all of them join.
+                You plus contacts you pick. Each gets an invite. The pot is created when everyone
+                joins.
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={memberRowStyle}>
@@ -339,8 +339,7 @@ export function NewSplitLinkScreen() {
                 contactOptions.length === 0 &&
                 selected.length === 0 && (
                   <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 12 }}>
-                    Members come from your contacts. Add someone under Contacts first — once they're
-                    there, you can pick them here.
+                    Members come from your contacts. Add them under Contacts first.
                   </div>
                 )
               )}
@@ -358,7 +357,7 @@ export function NewSplitLinkScreen() {
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>Signatures to pay out</div>
                   <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-                    Members who must sign the same payout amounts
+                    Members who must sign the payout
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -395,15 +394,14 @@ export function NewSplitLinkScreen() {
               onChange={setSeedAmount}
               error={
                 overspent
-                  ? `Not enough funds — your balance is $${walletBalance}`
+                  ? `Not enough funds. Balance $${walletBalance}`
                   : seedAmount.trim() !== "" && !validSeed
                   ? "Enter a valid amount"
                   : undefined
               }
             />
             <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              Invitations go out over messaging. Nothing exists on-chain until everyone joins and
-              you create the pot.
+              Invites go out in chat. The pot is created only after everyone joins.
             </div>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
@@ -421,7 +419,7 @@ export function NewSplitLinkScreen() {
           <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
             <div style={{ fontSize: 22, fontWeight: 700 }}>Waiting for members</div>
             <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-              The pot is created once everyone joins. You can still change the roster and terms.
+              The pot is created when everyone joins. You can still edit it.
             </div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
@@ -563,9 +561,8 @@ export function NewSplitLinkScreen() {
           </Card>
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>
             <div style={{ fontSize: 13, lineHeight: 1.45 }}>
-              Everyone has joined. Creating the pot deploys it and sends it to each member's chat.
-              Members then add any amount, whenever they like; it pays out once, when the required
-              signatures agree on the same amounts.
+              Everyone joined. Creating sends the pot to each member's chat. Members add funds any
+              time. One payout, when enough members sign the same amounts.
             </div>
           </Card>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
@@ -625,7 +622,7 @@ export function NewSplitLinkScreen() {
           </Card>
           {shareOutcomes?.some((o) => !o.delivered) && (
             <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
-              Some members couldn't be reached over messaging — send them the link below instead.
+              Some members couldn't be reached. Send them the link below.
             </div>
           )}
           <div style={{ marginTop: 12 }}>

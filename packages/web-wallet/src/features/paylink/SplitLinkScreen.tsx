@@ -85,7 +85,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
     return (
       <Shell title="Shared pot" onBack={back}>
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
-          This is a shared pot, which isn't enabled in this build.
+          Shared pots aren't enabled in this build.
         </div>
       </Shell>
     )
@@ -206,7 +206,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
             <DoubleCheckIcon size={40} />
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Pot paid out</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              A shared pot pays out once — this one is closed.
+              A pot pays out once. This one is closed.
             </div>
           </div>
           {status.pendingPayouts.length > 0 && (
@@ -247,9 +247,9 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
       ) : expired ? (
         <>
           <div style={{ textAlign: "center", padding: "32px 0 16px" }}>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Link expired</h1>
+            <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Pot expired</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              The pot never paid out — members reclaim what they put in.
+              No payout happened. Each member takes back what they put in.
             </div>
           </div>
           <Card radius={16} padding={16}>
@@ -360,12 +360,11 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
               >
                 <span>Total</span>
                 <span>
-                  {payoutSum !== undefined ? fmt(payoutSum) : "—"} of {fmt(status.potTotal)}
+                  {payoutSum !== undefined ? fmt(payoutSum) : "…"} of {fmt(status.potTotal)}
                 </span>
               </div>
               <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
-                Amounts must add up to the full pot. If the pot changes before enough members sign,
-                signatures reset against the new total.
+                Amounts must equal the pot. If the pot changes, signatures reset.
               </div>
               {proposalHash && (
                 <div style={{ marginTop: 12 }}>
@@ -383,7 +382,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                       : iSigned
                       ? signatures.length >= status.threshold
                         ? "Execute payout"
-                        : "Signed — waiting for others"
+                        : "Signed. Waiting for others"
                       : executesPayout
                       ? `Sign & pay out ${fmt(status.potTotal)}`
                       : "Sign these amounts"

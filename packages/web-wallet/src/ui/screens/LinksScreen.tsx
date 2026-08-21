@@ -64,7 +64,7 @@ export function LinksScreen() {
               Shared pot draft · {draft.members.length + 1} members
             </div>
             <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-              Waiting for members to join — created once everyone accepts.
+              Waiting for members to join.
             </div>
           </button>
         </Card>
@@ -72,8 +72,8 @@ export function LinksScreen() {
 
       {records.length === 0 && !draft ? (
         <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-          Links you create or open show up here. The link itself is the only key to its funds — this
-          list is stored in this browser, so keep a copy of any link you can't afford to lose.
+          Links you create or open show up here. The link is the only key to its funds. This list is
+          stored in this browser.
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
