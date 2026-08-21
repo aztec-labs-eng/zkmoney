@@ -12,7 +12,7 @@
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
-#       $NODE_URL/$L1_RPC_URL (SSM fallback); $PAYLINK_DOMAIN
+#       $NODE_URL (SSM fallback); targets/<tier>.json's public l1RpcUrl; $PAYLINK_DOMAIN
 #   publish-manifest.sh contracts <target> <full-sha> [slot] contracts+vkeys from the envelope the
 #       deploy wrote at $MANIFEST_SLICE_PATH; oxide block from $OXIDE_MANIFEST_URL/$OXIDE_STACK,
 #       asserted against the envelope's own provenance so the recorded stack and the emitted
@@ -185,7 +185,11 @@ fi
 case "${ACTION}" in
   infra)
     NODE_URL_VAL="$(env_or_ssm NODE_URL common/AZTEC_NODE_URL)"
-    L1_RPC_URL_VAL="$(env_or_ssm L1_RPC_URL common/L1_RPC_URL)"
+    # The profile is served from a public CDN path, so the L1 endpoint it advertises is the tier's
+    # PUBLIC one from targets/<tier>.json — common/L1_RPC_URL is paid and carries its key in the URL.
+    L1_RPC_URL_VAL="$(jq -r '.l1RpcUrl // empty' "${TARGET_FILE}")"
+    [ -n "${L1_RPC_URL_VAL}" ] ||
+      { echo "no l1RpcUrl in ${TARGET_FILE} — the published endpoint must be a public one" >&2; exit 1; }
     PAYLINK_VAL="${PAYLINK_DOMAIN:?PAYLINK_DOMAIN unset — cannot publish}"
     { read -r ACCOUNT_URL; read -r ZKMONEY_URL; } < <(
       "${READ_SSM_FACTS}" "${TARGET}" \
