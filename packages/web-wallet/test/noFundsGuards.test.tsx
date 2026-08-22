@@ -187,7 +187,7 @@ describe.each([
     render: () => (
       <MemoryRouter initialEntries={["/contacts/alice/send"]}>
         <Routes>
-          <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen mode="send" />} />
+          <Route path="/contacts/:idOrTag/send" element={<ContactPayScreen />} />
         </Routes>
       </MemoryRouter>
     ),

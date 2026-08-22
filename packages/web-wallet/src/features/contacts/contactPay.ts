@@ -146,7 +146,7 @@ export async function sendToContact(
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
   deps: Pick<ContactPayDeps, "tokenService">,
-  args: { tag: string; requesterTag: string; amountDisplay: string },
+  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
@@ -164,6 +164,7 @@ export async function requestFromContact(
     amountAtomic,
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
     networkId: networkId(),
+    note: args.note,
   })
   if (status.status !== "sent") {
     throw new Error(
@@ -182,6 +183,7 @@ export async function requestFromContact(
     status: "pending",
     createdAt: Date.now(),
     kind: "contact",
+    note: args.note,
     tokenAddress: token.address,
     amountAtomic,
     tokenDecimals: token.decimals,

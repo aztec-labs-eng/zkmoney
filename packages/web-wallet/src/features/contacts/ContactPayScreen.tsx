@@ -20,12 +20,11 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack } from "../../ui/hooks"
 import { usd } from "../../ui/format"
-import { requestFromContact, sendToContact, type PayStage } from "./contactPay"
+import { sendToContact, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { resolveTagForCommit } from "./registryResolution"
 import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
@@ -56,15 +55,11 @@ const SEND_STAGES: { key: PayStage; label: string }[] = [
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const REQUEST_STAGES: { key: PayStage; label: string }[] = [
-  { key: "submitting", label: "Delivering your request" },
-]
-
-/** Send to / request from a saved contact: amount → confirm → progress → done. A fulfilling send
- *  (activity-row Send on an incoming request) also works for an unsaved requester tag — the send
- *  rail registry-resolves the tag itself — starts on confirm with the requested amount, and on
+/** Send to a saved contact: amount → confirm → progress → done. A fulfilling send (activity-row
+ *  Send on an incoming request) also works for an unsaved requester tag — the send rail
+ *  registry-resolves the tag itself — starts on confirm with the requested amount, and on
  *  success fulfills the request and saves the requester as a contact (mobile parity). */
-export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
+export function ContactPayScreen() {
   const navigate = useNavigate()
   const { idOrTag } = useParams()
   const routerState = useLocation().state as PayScreenState | null
@@ -89,13 +84,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
-  const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = isSend && assetsLoaded && parsed > (walletAsset?.balance ?? 0)
-  const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  const ready = isSend
-    ? !!(obsidionWallet && obsidionAccount && tokenService && contractService)
-    : !!tokenService
+  const overspent = assetsLoaded && parsed > (walletAsset?.balance ?? 0)
+  const targetTag = entry?.tag ?? request?.tag
+  const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   // Abandoning the flow: pop history so the arrow returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/activity")
   // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
@@ -112,57 +104,45 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
       const senderTag = loadWalletIdentity()?.handle
       if (!tag || !senderTag) throw new Error("Contact or wallet identity unavailable")
-      if (isSend) {
-        // The confirm CTA gates on `ready`, so the four context values are present here.
-        const { txHash } = await sendToContact(
-          {
-            wallet: obsidionWallet!,
-            account: obsidionAccount!,
-            tokenService: tokenService!,
-            contractService: contractService!,
-          },
-          { tag, senderTag, amountDisplay: amount, expectedL2Address: request?.requesterAddress },
-          setStage,
-        )
-        // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
-        // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
-        fireEvent("send_submitted", {
-          duration_ms: elapsed(),
-          amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-        })
-        if (request) {
-          // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
-          // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
-          // Link requests have no local row on the payer's device, so the link variant signals
-          // with the packet's tag instead of requiring a stored row.
-          if (request.source === "link") {
-            void fulfillLinkRequestById(request.id, txHash, tag).catch(console.warn)
-          } else {
-            void fulfillRequestById(request.id, txHash).catch(console.warn)
-          }
-          if (!entry) {
-            void resolveTagForCommit(tag)
-              .then(async (r) => {
-                if (r.status === "resolved")
-                  await addContact(tag, r.l2Address, undefined, true, tag)
-              })
-              .catch(console.warn)
-          }
+      // The confirm CTA gates on `ready`, so the four context values are present here.
+      const { txHash } = await sendToContact(
+        {
+          wallet: obsidionWallet!,
+          account: obsidionAccount!,
+          tokenService: tokenService!,
+          contractService: contractService!,
+        },
+        { tag, senderTag, amountDisplay: amount, expectedL2Address: request?.requesterAddress },
+        setStage,
+      )
+      // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
+      // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
+      fireEvent("send_submitted", {
+        duration_ms: elapsed(),
+        amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+      })
+      if (request) {
+        // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
+        // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
+        // Link requests have no local row on the payer's device, so the link variant signals
+        // with the packet's tag instead of requiring a stored row.
+        if (request.source === "link") {
+          void fulfillLinkRequestById(request.id, txHash, tag).catch(console.warn)
+        } else {
+          void fulfillRequestById(request.id, txHash).catch(console.warn)
         }
-      } else {
-        setStage("submitting")
-        await requestFromContact(
-          { tokenService: tokenService! },
-          { tag, requesterTag: senderTag, amountDisplay: amount },
-        )
+        if (!entry) {
+          void resolveTagForCommit(tag)
+            .then(async (r) => {
+              if (r.status === "resolved") await addContact(tag, r.l2Address, undefined, true, tag)
+            })
+            .catch(console.warn)
+        }
       }
       setPhase("success")
     } catch (e) {
-      fireEvent("action_failed", {
-        action: isSend ? "contact:send" : "contact:request",
-        code: failureCode(e),
-      })
-      showReportableError(e, isSend ? "contact:send" : "contact:request")
+      fireEvent("action_failed", { action: "contact:send", code: failureCode(e) })
+      showReportableError(e, "contact:send")
       setPhase("confirm")
     }
   }
@@ -172,11 +152,10 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   // Exactly one of the not-found card and the phase branches renders.
   const notFound = entry === null && !request
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
-  const title = isSend ? "Send" : "Request"
   return (
     <div className="ww-flow">
       <ScreenNavBar
-        title={`${title} — @${handle}`}
+        title={`Send — @${handle}`}
         leadingIcon={phase === "success" ? "close" : "back"}
         onLeading={() => {
           if (phase === "amount") back()
@@ -184,8 +163,6 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           else if (phase === "confirm") setPhase("amount")
         }}
       />
-      {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
-      {!isSend && <MessagingBanner />}
 
       {notFound && (
         <Card style={{ marginTop: 24 }}>
@@ -228,14 +205,14 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         <>
           <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
             <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              {isSend ? `Send to @${handle}.zk.money` : `Request from @${handle}.zk.money`}
+              Send to @{handle}.zk.money
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>{usd(parsed)}</div>
           </div>
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
             <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
             {request?.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
-            {isSend && <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />}
+            <ConfirmationSheetDetailRow label="Network fee" value="Free — sponsored" />
           </Card>
           {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
           {overspent && (
@@ -245,7 +222,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           )}
           <div style={{ marginTop: "auto", padding: "24px 0" }}>
             <PrimaryGradientButton
-              title={ready ? (isSend ? "Send" : "Request") : "Connecting…"}
+              title={ready ? "Send" : "Connecting…"}
               isDisabled={!ready || overspent}
               onClick={submit}
             />
@@ -255,7 +232,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 
       {!notFound && phase === "working" && (
         <div style={{ marginTop: 32 }}>
-          <StageProgress stages={isSend ? SEND_STAGES : REQUEST_STAGES} activeKey={stage} />
+          <StageProgress stages={SEND_STAGES} activeKey={stage} />
         </div>
       )}
 
@@ -263,13 +240,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         <>
           <div style={{ textAlign: "center", padding: "40px 0 24px" }}>
             <DoubleCheckIcon size={40} />
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>
-              {isSend ? "Sent" : "Requested"}
-            </h1>
+            <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>Sent</h1>
             <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              {isSend
-                ? `${usd(parsed)} sent to @${handle}`
-                : `${usd(parsed)} requested from @${handle}`}
+              {usd(parsed)} sent to @{handle}
             </div>
           </div>
           <div style={{ marginTop: "auto", padding: "24px 0" }}>

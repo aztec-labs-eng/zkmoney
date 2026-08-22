@@ -1519,6 +1519,10 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.ww-request-contact__handle {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .ww-share-modal__buttons {
   display: flex;
   gap: 8px;

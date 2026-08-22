@@ -1,9 +1,14 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useContactsDirectory, type MintedRequestLink } from "@obsidion/front-core"
+import {
+  useContactsDirectory,
+  type ContactRow as ContactRowData,
+  type MintedRequestLink,
+} from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
+import { RequestContactModal } from "./RequestContactModal"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
 
@@ -18,6 +23,7 @@ export function ReceiveScreen() {
   const recent = recentContacts(contacts)
   const [paylinkOpen, setPaylinkOpen] = useState(false)
   const [minted, setMinted] = useState<MintedRequestLink>()
+  const [requesting, setRequesting] = useState<ContactRowData>()
 
   return (
     <div className="ww-receive-page">
@@ -57,7 +63,7 @@ export function ReceiveScreen() {
                   tag={c.tag}
                   name={c.name}
                   colors={avatarColors(c.tag)}
-                  onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}/request`)}
+                  onClick={() => setRequesting(c)}
                 />
               ))}
             </div>
@@ -91,6 +97,13 @@ export function ReceiveScreen() {
           request={minted.row}
           requesterTag={identity.handle}
           onClose={() => setMinted(undefined)}
+        />
+      )}
+      {requesting && (
+        <RequestContactModal
+          tag={requesting.tag}
+          onClose={() => setRequesting(undefined)}
+          onRequested={() => navigate(`/contacts/${encodeURIComponent(requesting.id)}`)}
         />
       )}
     </div>
