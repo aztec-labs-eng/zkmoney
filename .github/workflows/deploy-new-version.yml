@@ -3,8 +3,9 @@
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
 # the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
 # config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
-# wallet — is a tick-what-you-ship input, all on by default; when no slice layer (infra or
-# contracts) is ticked, finalize skips the promote and the store is untouched. The composed
+# wallet — is a tick-what-you-ship input, all on by default; the store write happens ONLY when
+# both slice layers (infra and contracts) are ticked, so a version is never published
+# half-composed — every other selection leaves the profile document untouched. The composed
 # profile document travels between jobs as a workflow artifact, so a failed layer still cannot
 # leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
 # additionally behind required reviewers — expect up to three approval waves: prepare, the
@@ -430,23 +431,19 @@ jobs:
         if: inputs.web_wallet
         run: scripts/deployctl web deploy --target "${{ inputs.target }}"
 
-      # The most-composed profile document this run produced: contracts' (which contains the
-      # infra slice) when the contracts stage ran, prepare's otherwise.
+      # The contracts artifact, which carries the infra slice too — the contracts job composes on
+      # top of prepare's document.
       - uses: actions/download-artifact@v4
-        if: inputs.contracts
+        if: ${{ inputs.infra && inputs.contracts }}
         with:
           name: profile-contracts
           path: packages/backend/config-service/profiles
-      - uses: actions/download-artifact@v4
-        if: ${{ !inputs.contracts && inputs.infra }}
-        with:
-          name: profile-infra
-          path: packages/backend/config-service/profiles
 
-      # Only slice layers write the store; a backend- or wallet-only run leaves the profile
-      # document untouched.
+      # Only a run carrying BOTH slice layers writes the store, so the entry is complete by
+      # construction and the publish never has to refuse a partial one. This job's own `if` already
+      # requires each ticked layer to have succeeded, so ticked here means ticked and green.
       - name: Promote — the single store write
-        if: ${{ inputs.infra || inputs.contracts }}
+        if: ${{ inputs.infra && inputs.contracts }}
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
