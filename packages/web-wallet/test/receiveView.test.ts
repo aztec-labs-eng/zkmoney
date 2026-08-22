@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ContactRow } from "@obsidion/front-core"
-import { recentContacts } from "../src/features/receive/receiveView"
+import { parseRequestAmount, recentContacts } from "../src/features/receive/receiveView"
 
 const row = (tag: string, addressKind: ContactRow["addressKind"] = "aztec-l2"): ContactRow => ({
   id: tag,
@@ -24,5 +24,22 @@ describe("recentContacts", () => {
 
   it("returns empty for an all-L1 directory", () => {
     expect(recentContacts([row("x", "ethereum-l1")])).toEqual([])
+  })
+})
+
+describe("parseRequestAmount", () => {
+  it("accepts positive amounts, with or without a $ prefix", () => {
+    expect(parseRequestAmount("10")).toBe(10)
+    expect(parseRequestAmount("$10.50")).toBe(10.5)
+    expect(parseRequestAmount(" $3 ")).toBe(3)
+  })
+
+  it("rejects empty, zero, negative, and non-numeric input", () => {
+    expect(parseRequestAmount("")).toBeNull()
+    expect(parseRequestAmount("   ")).toBeNull()
+    expect(parseRequestAmount("0")).toBeNull()
+    expect(parseRequestAmount("-4")).toBeNull()
+    expect(parseRequestAmount("ten")).toBeNull()
+    expect(parseRequestAmount("$")).toBeNull()
   })
 })

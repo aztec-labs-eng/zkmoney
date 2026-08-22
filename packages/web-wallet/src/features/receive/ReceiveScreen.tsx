@@ -1,6 +1,10 @@
+import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useContactsDirectory } from "@obsidion/front-core"
+import { useContactsDirectory, type MintedRequestLink } from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+import { RequestLinkDetailModal } from "../requests/RequestLinkDetailModal"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
 
 /**
@@ -9,8 +13,11 @@ import { recentContacts } from "./receiveView"
  */
 export function ReceiveScreen() {
   const navigate = useNavigate()
+  const identity = loadWalletIdentity()
   const { contacts } = useContactsDirectory()
   const recent = recentContacts(contacts)
+  const [paylinkOpen, setPaylinkOpen] = useState(false)
+  const [minted, setMinted] = useState<MintedRequestLink>()
 
   return (
     <div className="ww-receive-page">
@@ -24,7 +31,7 @@ export function ReceiveScreen() {
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-receive-paylink"
-          onClick={() => navigate("/requests/new")}
+          onClick={() => setPaylinkOpen(true)}
         >
           <span className="ww-receive-paylink__icon">
             <Icon name="link" size={24} color="#fff" />
@@ -69,6 +76,24 @@ export function ReceiveScreen() {
           View all contacts
         </button>
       </section>
+
+      {paylinkOpen && (
+        <RequestPaylinkModal
+          onClose={() => setPaylinkOpen(false)}
+          onCreated={(m) => {
+            setPaylinkOpen(false)
+            setMinted(m)
+          }}
+        />
+      )}
+      {/* Interim share step until the flow's Share modal lands. */}
+      {minted && identity && (
+        <RequestLinkDetailModal
+          request={minted.row}
+          requesterTag={identity.handle}
+          onClose={() => setMinted(undefined)}
+        />
+      )}
     </div>
   )
 }
