@@ -1,12 +1,13 @@
 /**
- * DomainService — signs the EIP-712 `NameClaim` that authorizes an L1 account
- * to claim a Registry name (plan §3.3 / §4.6). The single most sensitive
- * signature this service produces; every sign is mediated by the durable
- * two-phase claim ledger so retries/crashes can't mint a second live grant or
- * strand a device behind a dead authorization.
+ * DomainService — signs the EIP-712 `NameClaim` that authorizes an L1 account to claim a Registry
+ * name, plus (C6) the campaign fee waiver issued beside it. The single most sensitive signature
+ * this service produces; every sign is mediated by the durable two-phase claim ledger so
+ * retries/crashes can't mint a second live grant or strand a device behind a dead authorization.
  *
- * Standalone (a2): depends only on the Registry address, the domainOwner
- * signer, and oxide's `buildNameClaimTypedData` — no bundler/paymaster.
+ * Every claim is gated by the name-policy store FIRST: blocked names are refused outright, and a
+ * name already reserved by a different subject is refused until its reservation lapses
+ * (registration-fee.md Campaign). Depends only on the Registry address, the domainOwner signer,
+ * and oxide's `buildNameClaimTypedData` — no bundler/paymaster.
  */
 
 import { randomBytes } from "crypto"
@@ -16,7 +17,9 @@ import type { Address, Hex } from "viem"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
+import type { PgNamePolicyStore, ReservationOutcome } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
+import { buildFeeWaiverTypedData } from "./feeWaiver.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
 const RETRY_AFTER_CLOCK_SEC = 15
@@ -33,6 +36,8 @@ export interface SignNameOutput {
   signature: Hex
   nonce: string
   deadline: string
+  /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
+  waiver?: { signature: Hex; deadline: string }
 }
 
 export class DomainService {
@@ -48,6 +53,7 @@ export class DomainService {
     private readonly config: DomainConfig,
     private readonly signer: OperatorSigner,
     private readonly claims: PgClaimStore,
+    private readonly policy: PgNamePolicyStore,
     private readonly chainNow?: () => Promise<number>,
   ) {}
 
@@ -97,6 +103,31 @@ export class DomainService {
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
     const nowSeconds = await this.nowSeconds()
+
+    // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
+    // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
+    // produced. The reservation deadline mirrors what a fresh claim would get — see
+    // PgNamePolicyStore.checkAndReserve for why that is safe even on a replay/redrive.
+    let availability: ReservationOutcome
+    try {
+      availability = await this.policy.checkAndReserve(
+        input.nameHash,
+        input.keyId,
+        BigInt(nowSeconds + this.config.validityWindowSeconds),
+        nowSeconds,
+      )
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
+    if (availability === "blocked") {
+      throw new HttpError(403, "this name is not available", { details: { reason: "name_blocked" } })
+    }
+    if (availability === "held-by-other") {
+      throw new HttpError(409, "this name is reserved by another user", {
+        details: { reason: "name_reserved" },
+      })
+    }
+
     const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
 
     // Only the store calls are wrapped for 503; the HttpErrors below are thrown
@@ -117,66 +148,92 @@ export class DomainService {
       throw new HttpError(503, "claim ledger unavailable")
     }
 
+    let claim: { signature: Hex; nonce: bigint; deadline: bigint }
     if (reservation.kind === "issued") {
-      return {
-        signature: reservation.signature,
-        nonce: reservation.nonce.toString(),
-        deadline: reservation.deadline.toString(),
-      }
-    }
-    // The three 409 classes carry machine-readable reasons: all are wait-and-retry states on the
-    // caller's own device+name, and without the reason a client can only render "may be taken".
-    if (reservation.kind === "conflict") {
+      claim = reservation
+    } else if (reservation.kind === "conflict") {
+      // The three 409 classes carry machine-readable reasons: all are wait-and-retry states on the
+      // caller's own device+name, and without the reason a client can only render "may be taken".
       throw new HttpError(409, "a still-live NameClaim binds this device/name to another address", {
         details: { reason: "claim_conflict" },
       })
-    }
-    if (reservation.kind === "inflight") {
+    } else if (reservation.kind === "inflight") {
       throw new HttpError(409, "a NameClaim for this device/name is already in flight", {
         details: { reason: "claim_inflight" },
       })
-    }
-    if (reservation.kind === "exhausted") {
+    } else if (reservation.kind === "exhausted") {
       // The reason distinguishes this from the route limiter's 429: only THIS class may
       // terminal-fail a client-side registration; a rate-limit 429 must only back off.
       throw new HttpError(429, "too many NameClaim attempts for this device/name", {
         details: { reason: "claim_attempts_exhausted" },
       })
-    }
-
-    // reservation.kind === "reserved": sign under the held reservation, then finalize.
-    const typedData = buildNameClaimTypedData({
-      chainId: this.config.chainId,
-      accountRegistry: this.config.registry,
-      nameHash: input.nameHash,
-      userAddress: input.userAddress,
-      nonce: reservation.nonce,
-      deadline: reservation.deadline,
-    })
-    const signature = await this.signer.signTypedData(typedData)
-
-    let finalizeResult
-    try {
-      finalizeResult = await this.claims.finalize(
-        input.keyId,
-        input.nameHash,
-        reservation.nonce,
-        reservation.deadline,
-        signature,
-      )
-    } catch {
-      throw new HttpError(503, "claim ledger unavailable")
-    }
-    if (finalizeResult.kind === "superseded") {
-      throw new HttpError(409, "reservation superseded, please retry", {
-        details: { reason: "claim_superseded" },
+    } else {
+      // reservation.kind === "reserved": sign under the held reservation, then finalize.
+      const typedData = buildNameClaimTypedData({
+        chainId: this.config.chainId,
+        accountRegistry: this.config.registry,
+        nameHash: input.nameHash,
+        userAddress: input.userAddress,
+        nonce: reservation.nonce,
+        deadline: reservation.deadline,
       })
+      const signature = await this.signer.signTypedData(typedData)
+
+      let finalizeResult
+      try {
+        finalizeResult = await this.claims.finalize(
+          input.keyId,
+          input.nameHash,
+          reservation.nonce,
+          reservation.deadline,
+          signature,
+        )
+      } catch {
+        throw new HttpError(503, "claim ledger unavailable")
+      }
+      if (finalizeResult.kind === "superseded") {
+        throw new HttpError(409, "reservation superseded, please retry", {
+          details: { reason: "claim_superseded" },
+        })
+      }
+      claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
+    const waiver = await this.maybeIssueWaiver(input.nameHash, input.userAddress, claim.deadline)
     return {
-      signature,
-      nonce: reservation.nonce.toString(),
-      deadline: reservation.deadline.toString(),
+      signature: claim.signature,
+      nonce: claim.nonce.toString(),
+      deadline: claim.deadline.toString(),
+      ...(waiver ? { waiver } : {}),
+    }
+  }
+
+  /**
+   * Grants a free-registration waiver when the campaign cap allows it. Degrades to "no waiver"
+   * rather than failing the whole sign — the NameClaim above is the essential grant, the waiver is
+   * a bonus the caller can be missing without being blocked from registering (at the standard fee).
+   */
+  private async maybeIssueWaiver(
+    nameHash: Hex,
+    owner: Address,
+    deadline: bigint,
+  ): Promise<{ signature: Hex; deadline: string } | undefined> {
+    if (this.config.freeWaiverMax <= 0) return undefined
+    try {
+      const grant = await this.policy.tryGrantWaiver(nameHash, this.config.freeWaiverMax)
+      if (grant === "cap-reached") return undefined
+      const typedData = buildFeeWaiverTypedData({
+        chainId: this.config.chainId,
+        accountRegistry: this.config.registry,
+        nameHash,
+        owner,
+        deadline,
+      })
+      const signature = await this.signer.signTypedData(typedData)
+      return { signature, deadline: deadline.toString() }
+    } catch (err) {
+      console.error("[domain] waiver issuance failed, continuing without one:", err)
+      return undefined
     }
   }
 }

@@ -221,11 +221,11 @@ describe("PgClaimStore", () => {
   })
 
   it("credential-kind prefixes keep the same declared key apart", async () => {
-    const a = await store.reserve(params({ keyId: "app-attest:K", freshNonce: 600n }))
+    const a = await store.reserve(params({ keyId: "bootstrap-key:K", freshNonce: 600n }))
     expect(a.kind).toBe("reserved")
     // Same declared key, different kind, different address: a distinct row, not a conflict.
     const b = await store.reserve(
-      params({ keyId: "x-session:K", freshNonce: 601n, userAddress: ADDR_B }),
+      params({ keyId: "test:K", freshNonce: 601n, userAddress: ADDR_B }),
     )
     expect(b.kind).toBe("reserved")
     const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
@@ -329,6 +329,23 @@ describe("migration 008 predicate", () => {
     "utf-8",
   )
 
+  // migration 008 also purges sponsorship_quota, dropped since (migration 011). A missing table
+  // fails the WHOLE multi-statement batch (Postgres rolls the batch back), so — mirroring
+  // migrate.ts's own per-file tolerance for a "does not exist" re-run — run each statement on its
+  // own and tolerate that one independently; the domain_claims purge this test pins is unaffected.
+  const runMigration008 = async () => {
+    const withoutComments = sql
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("--"))
+      .join("\n")
+    for (const statement of withoutComments.split(";").map((s) => s.trim()).filter(Boolean)) {
+      await pool.query(statement).catch((err: unknown) => {
+        if (err instanceof Error && err.message.includes("does not exist")) return
+        throw err
+      })
+    }
+  }
+
   it("deletes 20-byte plaintext rows and never touches 32-byte digests, so re-runs are no-ops", async () => {
     const now = Math.floor(Date.now() / 1000)
     const insert = (key: string, address: Buffer) =>
@@ -341,11 +358,11 @@ describe("migration 008 predicate", () => {
     await insert("plaintext", buf(ADDR_A))
     await insert("hashed", digest(ADDR_A))
 
-    await pool.query(sql)
+    await runMigration008()
     const first = await pool.query("SELECT key_id FROM domain_claims")
     expect(first.rows.map((r) => r.key_id)).toEqual(["hashed"])
 
-    await pool.query(sql)
+    await runMigration008()
     const second = await pool.query("SELECT key_id FROM domain_claims")
     expect(second.rows.map((r) => r.key_id)).toEqual(["hashed"])
   })
