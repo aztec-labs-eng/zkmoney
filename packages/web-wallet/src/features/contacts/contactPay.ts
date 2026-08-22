@@ -68,7 +68,13 @@ async function resolveContact(tag: string) {
  */
 export async function sendToContact(
   deps: ContactPayDeps,
-  args: { tag: string; senderTag: string; amountDisplay: string; expectedL2Address?: string },
+  args: {
+    tag: string
+    senderTag: string
+    amountDisplay: string
+    expectedL2Address?: string
+    note?: string
+  },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
@@ -117,6 +123,7 @@ export async function sendToContact(
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         amountAtomic: result.amount.toString(),
         networkId: networkId(),
+        memo: args.note,
         txHash,
       })
       .then((status) => {
@@ -139,6 +146,9 @@ export async function sendToContact(
     "success",
     txHash,
     resolved.l2Address,
+    undefined,
+    undefined,
+    args.note,
   )
   return { txHash }
 }
