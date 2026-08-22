@@ -277,6 +277,28 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
+// ── Registration by deposit ──────────────────────────────────────────
+// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
+// (feat/registration-core-types) — reconcile with it on merge.
+
+/**
+ * Client-quote defaults for the registration floor + fee, in the fee token's base units. These are
+ * on-chain IMMUTABLES (`AccountRegistry.REGISTRATION_MIN` / `REGISTRATION_FEE`) set per deployment,
+ * so the AUTHORITATIVE value is the on-chain read (sdk `readRegistrationParams`); these constants
+ * are only the fallback the deposit-quote UI shows before that read resolves. The sandbox deploy
+ * sets both to 0 (registration is never floor-blocked there); mainnet carries real DAI amounts.
+ */
+export const REGISTRATION_MIN = 0n
+export const REGISTRATION_FEE = 0n
+
+/**
+ * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
+ * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
+ * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
+ * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
+ */
+export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one

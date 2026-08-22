@@ -7,7 +7,7 @@
  * inputs.
  *
  * At the pinned vendor/oxide commit each SIPA is an ERC-1167 clone of a shared
- * `implementation`, with the six per-SIPA values embedded as immutable args in the
+ * `implementation`, with the seven per-SIPA values embedded as immutable args in the
  * proxy bytecode (they were constructor args before the clone rework). The address
  * therefore commits to `keccak256(cloneInitCode)` where `cloneInitCode` is the OZ
  * 5.6.1 proxy template wrapping `implementation` and the `args` blob — not the full
@@ -43,9 +43,16 @@ export interface SipaAddressInputs {
   depositFeeStore: EthAddress
   /** Whether the SIPA may be swept more than once; part of the CREATE2 commitment. */
   resweepable: boolean
+  /**
+   * `keccak256(registrationData)` committing this SIPA to a name registration, or zero (the
+   * default) for a plain deposit. A full 32-byte hash — it can exceed the BN254 field, so it is a
+   * raw `Buffer`, never an `Fr`. Part of the CREATE2 commitment (the seventh `SIPA.Args` word).
+   */
+  registration?: Buffer
 }
 
 const ZERO_SALT = Buffer.alloc(32)
+const ZERO_REGISTRATION = Buffer.alloc(32)
 
 /** An address as one 32-byte abi.encode word (left-padded). */
 function addressWord(address: EthAddress): Buffer {
@@ -53,6 +60,10 @@ function addressWord(address: EthAddress): Buffer {
 }
 
 export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
+  const registration = inputs.registration ?? ZERO_REGISTRATION
+  if (registration.length !== 32) {
+    throw new Error(`computeSIPAAddress: registration must be 32 bytes, got ${registration.length}`)
+  }
   // abi.encode(SIPA.Args{...}) — a static tuple, so each field is one 32-byte word in order.
   const args = Buffer.concat([
     inputs.recipientCommitment.toBuffer(),
@@ -61,6 +72,7 @@ export function computeSIPAAddress(inputs: SipaAddressInputs): EthAddress {
     addressWord(inputs.depositPool),
     addressWord(inputs.depositFeeStore),
     toBufferBE(inputs.resweepable ? 1n : 0n, 32),
+    registration,
   ])
 
   // OZ 5.6.1 clone-with-immutable-args init code:

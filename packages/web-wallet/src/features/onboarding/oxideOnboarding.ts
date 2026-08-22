@@ -20,14 +20,19 @@ import {
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
+  createRegistrationSipaDeriver,
   deriveBootstrapKey,
   pubkeyToR1KeyArg,
   resolveOxideAccountFactory,
   startOxideRegistrationSession,
+  type BootstrapKeyProvider,
   type NameClaimResponse,
+  type OxideRegistrationSessionDeps,
   type OxideRegistrationStage,
   type OxideSignDeps,
+  type RegistrationBroadcaster,
 } from "@obsidion/front-core"
+import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { getPendingStore } from "./webRegistration"
 import {
   ContractService,
@@ -73,18 +78,6 @@ export interface OnboardingKeys {
   authProvider: AlphaAuthProvider
   /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
   pubkeyHex: string
-}
-
-const KEY_ID_STORAGE = "webwallet.attest-key-id"
-
-/** Stable synthetic attest keyId — accepted only by a test-mode account-service. */
-function ensureKeyId(): string {
-  let id = localStorage.getItem(KEY_ID_STORAGE)
-  if (!id) {
-    id = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex")
-    localStorage.setItem(KEY_ID_STORAGE, id)
-  }
-  return id
 }
 
 function bigintTo32(value: bigint): Uint8Array {
@@ -205,32 +198,82 @@ export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   | { kind: "pending"; oxideAccount: string }
 
+/**
+ * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
+ * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
+ */
+function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
+  const bootstrap = deriveBootstrapKey(masterSecret)
+  return {
+    subject: bootstrap.address.toLowerCase(),
+    signClientDataHash: (hash) =>
+      bootstrap.sign({ hash: `0x${Buffer.from(hash).toString("hex")}` as Hex }),
+  }
+}
+
+function accountServiceFor(config: WebWalletConfig, keys: OnboardingKeys): AccountServiceClient {
+  return new AccountServiceClient(
+    config.accountServiceUrl,
+    config.accountServiceTestMode
+      ? { testMode: true }
+      : { bootstrapProvider: bootstrapProviderFor(keys.secretKey) },
+  )
+}
+
+/**
+ * D3a / E-track seam. The registration SIPA + payload must reach relayers so one calls the 7-arg
+ * sweep. The plain `broadcast_sipa` L2 note carries only the 6 SIPA fields; conveying
+ * `registrationData` + `consentSig` + `domainAuth` + `feeWaiver` needs the (oxide-owned)
+ * SIPABroadcaster note/log extended AND the oxide-hosted relayer taught to call the registration
+ * sweep — out of this repo's editable reach. Until that lands this is a no-op stub: the deposit
+ * address is valid (funds wait at the counterfactual address), the session returns
+ * `awaiting_deposit`, and the E-track deposit screen wires the real broadcast over `sipaGateway`.
+ */
+const registrationBroadcastSeam: RegistrationBroadcaster = async (payload) => {
+  console.warn(
+    "[oxideOnboarding] registration broadcast not yet wired (D3a) — SIPA",
+    payload.sipaAddress,
+    "will not be swept until the relayer rail carries the registration payload",
+  )
+}
+
+/** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
+async function registrationSessionDeps(
+  handle: string,
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  onStage?: (stage: OxideRegistrationStage) => void,
+): Promise<OxideRegistrationSessionDeps> {
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
+  return {
+    tag: handle,
+    env,
+    masterSecret: keys.secretKey,
+    l2Address: keys.account.getAddress().toString() as Hex,
+    accountService: accountServiceFor(config, keys),
+    beneficiaryId: Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
+    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
+    l1: createOxideL1Reader(publicClient),
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      network: config.network,
+    }),
+    broadcast: registrationBroadcastSeam,
+    pendingStore: getPendingStore(),
+    onStage,
+  }
+}
+
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
-  const { env, publicClient } = await oxideEnvFor(config)
-  const deps = {
-    tag: handle,
-    env,
-    masterSecret: keys.secretKey,
-    l2Address: keys.account.getAddress().toString() as Hex,
-    // TODO(registration-fee-plan Track C/D3): outside test mode this needs a credential provider
-    // (`assertionProvider`/`sessionProvider`) wired in, or every gated call below throws at
-    // construction — nothing produces one today; bootstrap-key auth lands with the
-    // deposit-gated registration rewrite.
-    accountService: new AccountServiceClient(config.accountServiceUrl, {
-      testMode: config.accountServiceTestMode,
-    }),
-    attest: { ensureRegisteredKey: async () => ensureKeyId() },
-    r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
-    l1: createOxideL1Reader(publicClient),
-    onStage,
-  }
-
-  const result = await startOxideRegistrationSession({ ...deps, pendingStore: getPendingStore() })
+  const deps = await registrationSessionDeps(handle, keys, config, onStage)
+  const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
       throw new Error(`@${handle} is already taken`)
@@ -242,33 +285,36 @@ export async function claimTag(
       )
     case "registered":
       return { kind: "custody", confirmed: true, oxideAccount: result.oxideAccount }
-    case "submitted":
-      return { kind: "custody", confirmed: false, oxideAccount: result.oxideAccount }
-    case "pending_ambiguous":
-    case "needs_credentials":
+    // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
+    // it before the name registers. Presented as pending — the E-track deposit screen (next) drives
+    // funding + broadcast, and the detection loop confirms once the relayer sweeps.
+    case "awaiting_deposit":
       return { kind: "pending", oxideAccount: result.oxideAccount }
   }
 }
 
 /**
- * Sign half of the pending step's forced resume tick — the same account-service client and attest
- * shim `claimTag` builds. The machine invokes it only when a tick reaches the re-sign branch (e.g.
- * a reverted op from an expired NameClaim deadline, requesting a fresh one), so a stuck claim can
- * still self-heal. Armed only against a test-mode account-service: outside test mode there is no
- * credential provider to satisfy the gate (see `claimTag`'s TODO), so a production retry stays
- * detection-only until Track C's bootstrap-key auth lands.
+ * Sign half of the pending step's forced resume tick — the collaborators the machine's re-broadcast
+ * branch needs (re-derive the SIPA, re-request the claim, re-publish). The bootstrap key now gates
+ * `/domain/sign` directly, so this arms on any deployment with an unlocked wallet, not just test
+ * mode. The broadcast leg is still the D3a seam until the relayer rail carries the payload.
  */
-export function buildRetrySignDeps(
+export async function buildRetrySignDeps(
   keys: OnboardingKeys,
   config: WebWalletConfig,
-): OxideSignDeps | null {
-  if (!config.accountServiceTestMode) return null
+): Promise<OxideSignDeps> {
+  const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
     masterSecret: keys.secretKey,
-    accountService: new AccountServiceClient(config.accountServiceUrl, {
-      testMode: config.accountServiceTestMode,
+    accountService: accountServiceFor(config, keys),
+    beneficiaryId: Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      network: config.network,
     }),
-    attest: { ensureRegisteredKey: async () => ensureKeyId() },
+    broadcast: registrationBroadcastSeam,
   }
 }
 

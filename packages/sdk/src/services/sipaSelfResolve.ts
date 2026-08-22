@@ -88,6 +88,17 @@ export class SipaSelfResolver {
     depositPool: Address
     depositFeeStore: Address
     rollupVersion: bigint
+    /**
+     * `keccak256(registrationData)` when this is a registration SIPA (registration-fee.md §SIPA),
+     * left undefined (zero) for a plain deposit. The value is opaque here — front-core owns the
+     * record encoding; this only threads it into the seventh `SIPA.Args` word.
+     */
+    registration?: Hex
+    /**
+     * Overrides {@link SELF_BROADCAST_RESWEEPABLE}. A registration SIPA is one-shot, so it derives
+     * non-resweepable (`false`); a plain self-broadcast stays resweepable.
+     */
+    resweepable?: boolean
   }): Promise<SelfResolvedSipa> {
     const resolution = await this.resolve(args.user, args.day, args.nonce)
     const sipaArgs: SipaDeployArgs = {
@@ -96,7 +107,8 @@ export class SipaSelfResolver {
       rollupVersion: args.rollupVersion,
       depositPool: args.depositPool,
       depositFeeStore: args.depositFeeStore,
-      resweepable: SELF_BROADCAST_RESWEEPABLE,
+      resweepable: args.resweepable ?? SELF_BROADCAST_RESWEEPABLE,
+      registration: args.registration,
     }
     const sipaAddress = await predictSIPA(
       args.publicClient,
@@ -107,6 +119,7 @@ export class SipaSelfResolver {
       sipaArgs.depositPool,
       sipaArgs.depositFeeStore,
       sipaArgs.resweepable,
+      sipaArgs.registration,
     )
     return { sipaAddress, sipaArgs, resolution }
   }

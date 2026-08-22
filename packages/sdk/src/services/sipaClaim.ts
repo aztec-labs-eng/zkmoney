@@ -20,6 +20,7 @@ import {
   OxidePortalEventsAbi,
   encodeDeploySIPAContract,
   encodeSweep,
+  type DomainAuthArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
@@ -342,13 +343,89 @@ export function buildSipaSweepCall(params: {
 }
 
 /**
+ * A `DomainAuth` / `FeeWaiver` calldata struct — nonce, deadline, and a secp256k1 signature. An
+ * empty `signature` on a `FeeWaiver` means "no waiver" (the registration pays the fee).
+ */
+export type SweepSigStruct = DomainAuthArg
+
+/** The empty `FeeWaiver` — an empty signature the registry reads as "no waiver". */
+export const EMPTY_FEE_WAIVER: SweepSigStruct = { nonce: 0n, deadline: 0n, signature: "0x" }
+
+/**
+ * Inputs for the 6-arg-plus-waiver registration sweep overload
+ * `SIPA.sweep(token, relayer, subsidyManager, registrationData, consentSig, domainAuth, feeWaiver)`
+ * (registration-fee.md §SIPA). A relayer (or the self-custody router) passes these from the
+ * broadcast payload; the registry re-verifies every field, so a bad broadcast only wastes gas.
+ */
+export interface RegistrationSweepArgs extends SweepArgs {
+  /** ABI-encoded `RegistrationRecord`; must hash to the SIPA's `registration` arg. */
+  registrationData: Hex
+  /** Owner bootstrap-key signature over the consent digest. */
+  consentSig: Hex
+  /** The NameClaim the domain owner signed. */
+  domainAuth: SweepSigStruct
+  /** Optional operator fee waiver; {@link EMPTY_FEE_WAIVER} for a paid registration. */
+  feeWaiver?: SweepSigStruct
+}
+
+/** `SIPA.sweep(...)` registration-overload calldata: registers the name and forwards the remainder. */
+export function encodeRegistrationSweep(args: RegistrationSweepArgs): Hex {
+  return encodeFunctionData({
+    abi: SIPAAbi,
+    functionName: "sweep",
+    args: [
+      args.token,
+      args.relayer,
+      args.subsidyManager,
+      args.registrationData,
+      args.consentSig,
+      args.domainAuth,
+      args.feeWaiver ?? EMPTY_FEE_WAIVER,
+    ],
+  } as never)
+}
+
+/**
+ * The permissionless deploy-and-registration-sweep transaction, the registration analogue of
+ * {@link buildSipaSweepCall}: an undeployed registration SIPA is deployed (with its nonzero
+ * `registration`) and swept through the 7-arg overload atomically via Multicall3; a deployed one is
+ * swept directly. Used by the self-custody / relayer-sim path — the production sweep is submitted by
+ * oxide-hosted relayers off the broadcast (D3a).
+ */
+export function buildRegistrationSweepCall(params: {
+  deployed: boolean
+  registry: Address
+  sipa: Address
+  deployArgs: SipaDeployArgs
+  sweepArgs: RegistrationSweepArgs
+  multicall3?: Address
+}): SipaSweepCall {
+  const sweepData = encodeRegistrationSweep(params.sweepArgs)
+  if (params.deployed) {
+    return { to: params.sipa, data: sweepData }
+  }
+  const calls = [
+    {
+      target: params.registry,
+      allowFailure: false,
+      callData: encodeDeploySIPAContract(params.deployArgs),
+    },
+    { target: params.sipa, allowFailure: false, callData: sweepData },
+  ]
+  return {
+    to: params.multicall3 ?? MULTICALL3_ADDRESS,
+    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+  }
+}
+
+/**
  * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
  * re-exported so callers outside this workspace (the web wallet) name the
  * vendored types directly instead of re-deriving them from the builder's
  * signature.
  */
 export { encodeSweep } from "@oxide/l1-contracts"
-export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+export type { SipaDeployArgs, SweepArgs, DomainAuthArg } from "@oxide/l1-contracts"
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

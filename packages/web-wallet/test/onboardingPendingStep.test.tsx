@@ -9,7 +9,6 @@ import type { Hex } from "viem"
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const NAME_HASH = `0x${"77".repeat(32)}` as Hex
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
-const HASH = `0x${"ab".repeat(32)}` as Hex
 
 const h = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -224,6 +223,31 @@ vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => 
   reusePasskeyAccount: h.reusePasskeyAccount,
   buildRetrySignDeps: h.buildRetrySignDeps,
 }))
+// The real buildRetrySignDeps (below) fetches the registration env; stub it so the unit test needs
+// no L1. The tuple carries pool/depositFeeStore/token so the SIPA deriver constructs offline.
+vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
+  oxideEnvFor: vi.fn(async () => ({
+    tuple: {
+      pool: "0x00000000000000000000000000000000000000e1",
+      depositFeeStore: "0x00000000000000000000000000000000000000e2",
+      token: "0x00000000000000000000000000000000000000e3",
+      registry: "0x00000000000000000000000000000000000000e4",
+      rollupVersion: "3",
+      ensDomain: "zk.money",
+    },
+    env: {
+      registry: "0x00000000000000000000000000000000000000e4",
+      factory: "0x00000000000000000000000000000000000000e5",
+      ensDomain: "zk.money",
+      resolver: "0x00000000000000000000000000000000000000e6",
+      rollupVersion: 3n,
+      l1ChainId: 11155111,
+      feeToken: "0x00000000000000000000000000000000000000e3",
+    },
+    publicClient: {},
+  })),
+}))
 
 const { OnboardingScreen } = await import("../src/features/onboarding/OnboardingScreen")
 const { LostRegistrationNoticeCard } = await import(
@@ -263,7 +287,11 @@ function baseRecord(
     nameHash: NAME_HASH,
     l2Address: L2_ADDRESS,
     l1ChainId: 11155111,
-    phase: "submitted",
+    sipaAddress: "0x00000000000000000000000000000000000000c3",
+    beneficiaryId: 1,
+    depositToken: "0x00000000000000000000000000000000000000d4",
+    broadcast: true,
+    phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
     ...over,
@@ -351,26 +379,26 @@ describe("pending step — retry with keys in memory", () => {
     expect(await deps.getSignDeps()).toEqual({ sign: true })
     expect(h.buildRetrySignDeps).toHaveBeenCalledWith(fakeKeys, h.config)
     // Feedback, not a dead CTA: pending renders the persistent status line.
-    expect(container.textContent).toContain("still waiting")
+    expect(container.textContent).toContain("waiting for your deposit")
     expect(h.createAccount).toHaveBeenCalledTimes(1) // the walk only — never the pending step
   })
 
-  it("a freshly promoted hash renders as submitted-confirming, not a no-op", async () => {
+  it("a freshly seen deposit renders as deposit-confirming, not a no-op", async () => {
     await walkToPendingWithKeys()
     h.runDetectionTick.mockImplementation(async () => {
-      await getPendingStore().upsert(ACCOUNT, { userOpHash: HASH, submittedAt: Date.now() })
+      await getPendingStore().upsert(ACCOUNT, { fundedAt: Date.now() })
       return "pending"
     })
     await click("Retry claiming @taga")
-    expect(container.textContent).toContain("submitted — confirming…")
+    expect(container.textContent).toContain("deposit seen — confirming…")
   })
 
-  it("the receipt-confirming window renders its own copy", async () => {
+  it("the sweep-confirming window renders its own copy", async () => {
     await walkToPendingWithKeys()
     h.runDetectionTick.mockImplementation(async () => {
       await getPendingStore().upsert(ACCOUNT, {
-        userOpHash: HASH,
-        receiptConfirmedAt: Date.now(),
+        fundedAt: Date.now(),
+        sweptAt: Date.now(),
       })
       return "pending"
     })
@@ -492,18 +520,16 @@ describe("pending step — escape, custody, and background closes", () => {
     await render()
     expect(button("Start over")).toBeTruthy()
 
-    // Stamping an attempt hides the escape without a remount and shows the honest passive line.
+    // A landed deposit hides the escape without a remount and shows the honest passive line.
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, {
-        attempt: { userOpHash: HASH, attemptedAt: Date.now() },
-      })
+      await getPendingStore().upsert(ACCOUNT, { fundedAt: Date.now() })
     })
     expect(button("Start over")).toBeUndefined()
     expect(container.textContent).toContain("Start over isn't available")
   })
 
   it("a custody-holding record never offers the escape", async () => {
-    await seedRecord({ userOpHash: HASH })
+    await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(button("Start over")).toBeUndefined()
     expect(container.textContent).toContain(
@@ -609,7 +635,7 @@ describe("pending step — escape, custody, and background closes", () => {
 
 describe("pending step — retry prominence is keyed on record state", () => {
   it("a healthy custody-held record leads with the status check, not a dead retry", async () => {
-    await seedRecord({ userOpHash: HASH })
+    await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(button("Use your passkey to finish")).toBeUndefined()
     expect(container.textContent).not.toContain("Retry claiming")
@@ -628,20 +654,20 @@ describe("pending step — retry prominence is keyed on record state", () => {
   })
 
   it("escalation warrants the retry lead", async () => {
-    await seedRecord({ userOpHash: HASH, retries: 3 })
+    await seedRecord({ fundedAt: Date.now(), retries: 3 })
     await render()
     expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
-  it("a failed receipt warrants the retry lead", async () => {
-    await seedRecord({ userOpHash: HASH, receiptFailedHash: HASH })
+  it("a record with no deposit yet warrants the retry lead", async () => {
+    await seedRecord({ broadcast: false })
     await render()
     expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
   it("expiry-scale age promotes the retry via the clock, without a remount", async () => {
     vi.useFakeTimers()
-    await seedRecord({ userOpHash: HASH, startTime: Date.now() - 4.5 * 60_000 })
+    await seedRecord({ fundedAt: Date.now(), startTime: Date.now() - 4.5 * 60_000 })
     await render()
     expect(button("Use your passkey to finish")).toBeUndefined()
     await act(async () => {
@@ -650,12 +676,12 @@ describe("pending step — retry prominence is keyed on record state", () => {
     expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
-  it("a live receipt-failure write promotes the retry without a remount", async () => {
-    await seedRecord({ userOpHash: HASH })
+  it("a live escalation write promotes the retry without a remount", async () => {
+    await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(button("Use your passkey to finish")).toBeUndefined()
     await act(async () => {
-      await getPendingStore().upsert(ACCOUNT, { receiptFailedHash: HASH })
+      await getPendingStore().upsert(ACCOUNT, { retries: 3 })
     })
     expect(button("Use your passkey to finish")).toBeTruthy()
   })
@@ -693,7 +719,7 @@ describe("pending step — urgency and wrong-chain states", () => {
 describe("check status — ordering fix and custody heuristic", () => {
   it("consults the terminal phase before the stored-hash success heuristic", async () => {
     // A promoted hash on a record a background tick closed failed must not read as success.
-    await seedRecord({ userOpHash: HASH })
+    await seedRecord({ fundedAt: Date.now() })
     await render()
     h.runDetectionTick.mockImplementation(async () => {
       await getPendingStore().close(ACCOUNT, "failed_taken")
@@ -707,7 +733,7 @@ describe("check status — ordering fix and custody heuristic", () => {
   })
 
   it("custody on a reloaded tab enters on the record's identity, marked pending", async () => {
-    await seedRecord({ userOpHash: HASH })
+    await seedRecord({ fundedAt: Date.now() })
     await render()
     await click("Check status")
 
@@ -902,20 +928,20 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
   })
 })
 
-describe("buildRetrySignDeps — test-mode-only gate", () => {
-  it("returns null outside test mode — no credential provider exists to arm a retry", () => {
-    expect(realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, h.config as never)).toBeNull()
+describe("buildRetrySignDeps — re-broadcast half", () => {
+  it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
+    const deps = await realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, h.config as never)
+    expect(typeof deps.deriveRegistrationSipa).toBe("function")
+    expect(typeof deps.broadcast).toBe("function")
+    expect(deps.accountService).toBeDefined()
+    expect(deps.beneficiaryId).toBe(1)
   })
 
-  it("builds the sign half against a test-mode account-service", () => {
-    expect(
-      realOxideOnboarding.buildRetrySignDeps(
-        fakeKeys as never,
-        {
-          ...h.config,
-          accountServiceTestMode: true,
-        } as never,
-      ),
-    ).not.toBeNull()
+  it("builds against a test-mode account-service too", async () => {
+    const deps = await realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, {
+      ...h.config,
+      accountServiceTestMode: true,
+    } as never)
+    expect(deps.accountService).toBeDefined()
   })
 })

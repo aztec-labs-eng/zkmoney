@@ -61,11 +61,10 @@ const BUSY_LABELS = {
 
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
-/** A fresh op could help: no custody bookmark, escalation, a failed receipt, or expiry-scale age. */
+/** A re-broadcast could help: no deposit landed yet, escalation, or expiry-scale age. */
 const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boolean =>
   !hasCustody(record) ||
   isRegistrationEscalated(record, nowMs) ||
-  record.receiptFailedHash !== undefined ||
   nowMs - record.startTime > PENDING_URGENCY_MS
 
 const passkeyErrorMessage = (err: unknown): string => {
@@ -511,8 +510,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       })
       if (routeSettledOutcome(outcome, rec)) return
       const latest = getPendingStore().get(rec.account)
-      // Custody proven: the wizard can end — a reloaded tab enters on the record's identity.
-      if (latest?.userOpHash !== undefined) {
+      // Deposit landed: the wizard can end — a reloaded tab enters on the record's identity.
+      if (latest && hasCustody(latest)) {
         if (keysRef.current && !recoveredRef.current) {
           completeSignup()
           return
@@ -582,7 +581,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const pendingTag = record?.tag ?? handle
   const wrongChain = record !== null && record.l1ChainId !== config.l1ChainId
   const openPending =
-    record !== null && (record.phase === "submitted" || record.phase === "claiming")
+    record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
   const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
@@ -601,11 +600,11 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (lastCheckedAt === undefined || record === null) return null
     const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)
     const rel = minutes < 1 ? "just now" : `${minutes}m ago`
-    if (record.receiptConfirmedAt !== undefined) {
-      return `Checked ${rel} — your claim is being confirmed on-chain`
+    if (record.sweptAt !== undefined) {
+      return `Checked ${rel} — your deposit is being confirmed on-chain`
     }
-    if (record.userOpHash !== undefined) return `Checked ${rel} — submitted — confirming…`
-    return `Checked ${rel} — still waiting`
+    if (record.fundedAt !== undefined) return `Checked ${rel} — deposit seen — confirming…`
+    return `Checked ${rel} — waiting for your deposit`
   })()
   const retryTitle = (() => {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
