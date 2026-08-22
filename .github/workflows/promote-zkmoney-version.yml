@@ -1,0 +1,97 @@
+# Moves a tier profile's `current` pointer onto a version the store already holds — the cutover
+# a patch run deliberately does not perform, and the way back to a known-good entry without
+# redeploying anything. The profile document is <target>-$MANIFEST_AZTEC_VERSION.json, resolved
+# from the environment's own var: a client picks its profile at build time, so promoting inside
+# another document would move a pointer nothing reads.
+#
+# This is a CONFIG rollback, not a deploy rollback. Clients resolve the older addresses and urls
+# while the rolled services keep running whatever code they were rolled to; only reach for it when
+# those two are compatible.
+#
+# The store object is read and written directly (never the CDN), so a promote is immediate and
+# there is nothing to wait for after the invalidation.
+name: Promote zkMoney Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Tier whose profile to promote in
+        type: choice
+        options: [staging, prod]
+        default: staging
+      version:
+        description:
+          "Version to promote — an explicit vx.y.z, or 'latest' for the highest the profile holds.
+          Prod requires an explicit one."
+        required: false
+        type: string
+        default: latest
+
+env:
+  AWS_REGION: eu-west-2
+
+permissions:
+  id-token: write
+  contents: read
+
+# The tier-wide deploy mutex: a promote is a read-modify-write of the same object a deploy's
+# finalize writes, so the two must never overlap.
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  # Ungated and credential-free, so every refusal lands BEFORE anyone approves the environment.
+  guard:
+    name: Guard (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the version argument
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${VERSION}" = latest ]; then
+            # `latest` is whatever landed most recently, which on prod may be an unvetted patch.
+            [ "${{ inputs.target }}" != prod ] ||
+              { echo "::error::prod promotes need an explicit vx.y.z, not 'latest'"; exit 1; }
+          elif ! [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be 'latest' or vx.y.z, got '${VERSION}'"
+            exit 1
+          fi
+
+      # Same tip-of-main rule as the deploy workflows: the production environment's branch policy
+      # admits main AND v*-named refs, so the policy alone is not the invariant. The ref decides
+      # which copy of the scripts runs, not which version is promoted.
+      - name: Refuse any prod ref but main's tip
+        if: inputs.target == 'prod'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever runs from main's tip.`)
+            }
+
+  promote:
+    name: Promote (${{ inputs.target }})
+    needs: guard
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Move current
+        env:
+          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
+        run: .github/scripts/publish-manifest.sh promote "${{ inputs.target }}" "${{ inputs.version }}"

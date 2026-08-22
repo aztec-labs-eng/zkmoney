@@ -7,8 +7,10 @@
 # continues in place; else the S3 object; else a fresh skeleton — a skeleton is only possible
 # while the store is empty or disabled, so history is never overwritten from scratch. An entry
 # whose gitSha matches updates in place; a new sha minor-bumps past the HIGHEST existing version.
-# `current` moves only in finalize with PROMOTE=true, and only onto an entry carrying every
-# layer's slice — a half-published version is unpromotable, not just unpromoted.
+# Version ids are STRICTLY vx.y.z.
+# `current` moves only onto an entry carrying every layer's slice, either in a full deploy's
+# finalize (PROMOTE=true) or through the `promote` action — a half-published version is
+# unpromotable, not just unpromoted.
 #
 #   publish-manifest.sh preflight <target> <layer>...        env-only, no mutation
 #   publish-manifest.sh infra     <target> <full-sha>        urls from the facts bus;
@@ -18,13 +20,16 @@
 #       asserted against the envelope's own provenance so the recorded stack and the emitted
 #       accountFactory can only come from the read the deploy bound itself to
 #   [PROMOTE=true] publish-manifest.sh finalize <target> <full-sha>
+#   publish-manifest.sh promote  <target> [version]         move `current` onto an already-stored
+#       version, reading and writing the store directly; 'version' defaults to 'latest', the
+#       highest key present. A full deploy's finalize is the same move with PROMOTE=true.
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "${HERE}/../.."
 
-ACTION="${1:?action required (preflight|infra|contracts|finalize)}"
+ACTION="${1:?action required (preflight|infra|contracts|finalize|promote)}"
 TARGET="${2:?target required}"
 
 TARGET_FILE="targets/${TARGET}.json"
@@ -58,10 +63,14 @@ if [ "${ACTION}" = preflight ]; then
   exit 0
 fi
 
-[ "${ACTION}" = infra ] || [ "${ACTION}" = contracts ] || [ "${ACTION}" = finalize ] ||
-  { echo "unknown action '${ACTION}' (preflight|infra|contracts|finalize)" >&2; exit 1; }
-SHA="${3:?full commit sha required}"
-SLOT_ARG="${4:-}"
+case "${ACTION}" in
+  infra|contracts|finalize)
+    SHA="${3:?full commit sha required}"
+    SLOT_ARG="${4:-}"
+    ;;
+  promote) VERSION_ARG="${3:-latest}" ;;
+  *) echo "unknown action '${ACTION}' (preflight|infra|contracts|finalize|promote)" >&2; exit 1 ;;
+esac
 
 READ_SSM_FACTS="${READ_SSM_FACTS_BIN:-${HERE}/read-ssm-facts.sh}"
 
@@ -84,6 +93,28 @@ fetch_store() {
   rm -f "${err}"; return 1
 }
 
+# Highest version key in the doc on stdin, over the whole profile or within one vx.y lineage.
+# A version id is STRICTLY vx.y.z; ordering is numeric per component past the v, so v0.2.10 beats
+# v0.2.9 and v0.10.0 beats v0.2.10. Anything else present is skipped rather than ordered — the
+# schema's id rule is looser than ours (it admits `v5`, which the committed staging profile still
+# uses), and tonumber would abort the whole run on one of them.
+max_ver() {
+  jq -r --arg mv "${1:-}" '.versions | keys
+    | map(select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+    | (if $mv == "" then . else map(select(startswith($mv + "."))) end)
+    | if length == 0 then empty
+      else max_by(ltrimstr("v") | split(".") | map(tonumber)) end'
+}
+
+# `current` may only ever name a whole entry: a client resolving a half-composed version would
+# get a config with no addresses or no urls, and treats that as fatal.
+assert_complete() { # $1 = doc, $2 = version
+  echo "$1" | jq -e --arg ver "$2" '.versions[$ver]
+    | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and .zkmoneyApiUrl and .paylinkDomain
+       and .contracts and .oxide)' >/dev/null ||
+    { echo "entry $2 is missing a layer's slice — refusing to promote" >&2; return 1; }
+}
+
 sha_ver() { # version key carrying $SHA in the doc on stdin, or empty
   jq -r --arg sha "${SHA}" \
     '.versions | to_entries | map(select(.value.gitSha == $sha)) | (first // empty) | .key // empty'
@@ -99,6 +130,47 @@ env_or_ssm() {
   fi
   echo "${val}"
 }
+
+# ── promote ──────────────────────────────────────────────────────────────────
+# Moves `current` onto a version the store already holds. Reads and writes the store object
+# directly, never the CDN, so there is nothing to wait for after an invalidation.
+if [ "${ACTION}" = promote ]; then
+  [ "${CS_BUCKET}" != NONE ] ||
+    { echo "config-service is disabled for ${TARGET} — there is no store to promote in" >&2; exit 1; }
+
+  store="$(mktemp)"
+  trap 'rm -f "${store}"' EXIT
+  fetch_store "${store}" ||
+    { echo "no ${PROFILE_ID}.json in the store — deploy before promoting" >&2; exit 1; }
+  doc="$(cat "${store}")"
+
+  ver="${VERSION_ARG}"
+  if [ "${ver}" = latest ]; then
+    ver="$(echo "${doc}" | max_ver)"
+    [ -n "${ver}" ] || { echo "${PROFILE_ID} holds no vx.y.z version to resolve 'latest' against — name one explicitly" >&2; exit 1; }
+  fi
+  echo "${doc}" | jq -e --arg ver "${ver}" '.versions | has($ver)' >/dev/null ||
+    { echo "version ${ver} is not in ${PROFILE_ID} (have: $(echo "${doc}" | jq -r '.versions | keys | join(", ")'))" >&2; exit 1; }
+  assert_complete "${doc}" "${ver}" || exit 1
+
+  from="$(echo "${doc}" | jq -r '.current // ""')"
+  ver_sha="$(echo "${doc}" | jq -r --arg ver "${ver}" '.versions[$ver].gitSha // "unknown"')"
+  if [ "${from}" = "${ver}" ]; then
+    echo "${PROFILE_ID}: current is already ${ver} (${ver_sha:0:8}) — nothing to do"
+    exit 0
+  fi
+
+  doc="$(echo "${doc}" | jq --arg ver "${ver}" --arg now "${NOW}" '.current = $ver | .publishedAt = $now')"
+  out="$(mktemp)"
+  echo "${doc}" | jq . > "${out}"
+  aws s3 cp "${out}" "s3://${CS_BUCKET}/profiles/${PROFILE_ID}.json" \
+    --content-type application/json --cache-control "max-age=60, must-revalidate"
+  rm -f "${out}"
+  aws cloudfront create-invalidation --distribution-id "${CS_DISTRIBUTION}" \
+    --paths "/profiles/${PROFILE_ID}.json" >/dev/null
+  echo "promoted ${PROFILE_ID}: current ${from:-(none)} → ${ver} (${ver_sha:0:8})"
+  exit 0
+fi
 
 if [ "${ACTION}" = finalize ]; then
   [ -f "${OUT_FILE}" ] || { echo "nothing composed — no ${OUT_FILE}" >&2; exit 1; }
@@ -119,10 +191,7 @@ if [ "${ACTION}" = finalize ]; then
   fi
 
   if [ "${PROMOTE:-false}" = true ]; then
-    echo "${doc}" | jq -e --arg ver "${ver}" '.versions[$ver]
-      | (.nodeUrl and .l1RpcUrl and .accountServiceUrl and .zkmoneyApiUrl and .paylinkDomain
-         and .contracts and .oxide)' >/dev/null ||
-      { echo "entry ${ver} is missing a layer's slice — refusing to promote (did a --skip-* omit its publish?)" >&2; exit 1; }
+    assert_complete "${doc}" "${ver}" || exit 1
     doc="$(echo "${doc}" | jq --arg ver "${ver}" '.current = $ver')"
     echo "promoted: current → ${ver}"
   fi
@@ -169,13 +238,13 @@ ver="$(echo "${doc}" | sha_ver)"
 if [ -n "${ver}" ]; then
   echo "entry: ${ver} already carries ${SHA:0:8} — updating in place"
 else
-  last="$(echo "${doc}" | jq -r \
-    '.versions | keys | if length == 0 then empty else max_by(split(".") | map(tonumber)) end')"
+  last="$(echo "${doc}" | max_ver)"
   if [ -n "${last}" ]; then
+    # `major` still carries the v, so the bump keeps the prefix.
     IFS=. read -r major minor _ <<< "${last}"
     ver="${major}.$((minor + 1)).0"
   else
-    ver="0.1.0"
+    ver="v0.1.0"
   fi
   echo "entry: new version ${ver} for ${SHA:0:8}"
   doc="$(echo "${doc}" | jq --arg ver "${ver}" --arg sha "${SHA}" --arg now "${NOW}" \

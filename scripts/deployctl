@@ -34,6 +34,10 @@ Usage: scripts/deployctl <layer> <action> --target <target>
                     publishes them — --promote points `current` at this deployment's entry there.
                     --web additionally publishes packages/web-wallet/dist (opt-in for now; build
                     the bundle first)
+  profile promote   --target staging|prod [--version <vx.y.z>]
+                    move the tier profile's `current` onto a version the store already holds
+                    (default: the highest). The cutover a partial deploy leaves undone, and the
+                    way back to a known-good entry without redeploying — config only, not code.
 
 Targets are defined in targets/<target>.json.
 EOF
@@ -45,7 +49,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1"; }
 [ $# -ge 2 ] || { usage >&2; exit 1; }
 layer="$1" action="$2"; shift 2
 
-target="" pr="" dry_run=false services="" slot="" build_only=false roll_only=false
+target="" pr="" dry_run=false services="" slot="" version="" build_only=false roll_only=false
 skip_infra=false skip_contracts=false skip_backend=false promote=false web=false
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,6 +58,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry_run=true; shift ;;
     --services) services="${2:?--services needs a value}"; shift 2 ;;
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
+    --version) version="${2:?--version needs a value}"; shift 2 ;;
     --build-only) build_only=true; shift ;;
     --roll-only) roll_only=true; shift ;;
     --skip-infra) skip_infra=true; shift ;;
@@ -105,7 +110,7 @@ case "${layer} ${action}" in
       [ "${dry_run}" = false ] || die "'infra plan' does not take --dry-run"
       [ -z "${pr}" ] || [[ "${pr}" =~ ^[1-9][0-9]*$ ]] || die "--pr must be a positive integer"
     fi
-    [ -z "${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+    [ -z "${services}${slot}${version}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
       [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'infra ${action}' takes only ${allowed_args}"
     need terraform
@@ -120,7 +125,7 @@ case "${layer} ${action}" in
     exec .github/scripts/tf-apply.sh "${target}"
     ;;
   "backend deploy")
-    [ -z "${pr}${slot}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
+    [ -z "${pr}${slot}${version}" ] && [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'backend deploy' takes only --target, --services, --build-only, and --roll-only"
     [ "${build_only}${roll_only}" != truetrue ] ||
       die "--build-only and --roll-only are mutually exclusive"
@@ -136,7 +141,7 @@ case "${layer} ${action}" in
     fi
     ;;
   "contracts deploy")
-    [ -z "${pr}${services}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+    [ -z "${pr}${services}${version}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
       [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'contracts deploy' takes only --target, --slot, and --dry-run"
     need pnpm
@@ -148,7 +153,7 @@ case "${layer} ${action}" in
     exec .github/scripts/contracts-deploy.sh "${args[@]}"
     ;;
   "web deploy")
-    [ -z "${pr}${services}${slot}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+    [ -z "${pr}${services}${slot}${version}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
       [ "${dry_run}" = false ] && [ "${skips}" = falsefalsefalsefalsefalse ] ||
       die "'web deploy' takes only --target"
     check_aws_account
@@ -156,7 +161,7 @@ case "${layer} ${action}" in
     exec .github/scripts/web-wallet-publish.sh "${target}"
     ;;
   "all deploy")
-    [ -z "${pr}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
+    [ -z "${pr}${version}" ] && [ "${build_only}${roll_only}" = falsefalse ] ||
       die "'all deploy' takes only --target, --services, --slot, --dry-run, --promote, and --skip-*"
     [ "${skip_infra}${skip_contracts}${skip_backend}" != truetruetrue ] ||
       die "every layer skipped — nothing to deploy"
@@ -279,6 +284,16 @@ case "${layer} ${action}" in
     fi
 
     phase "done — ${target} at ${commit:0:8}"
+    ;;
+  "profile promote")
+    [ -z "${services}${slot}${pr}" ] && [ "${build_only}${roll_only}" = falsefalse ] &&
+      [ "${skips}" = falsefalsefalsefalsefalse ] && [ "${dry_run}" = false ] ||
+      die "'profile promote' takes only --target and --version"
+    [ -z "${version}" ] || [[ "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+      die "--version must be vx.y.z"
+    need jq
+    check_aws_account
+    .github/scripts/publish-manifest.sh promote "${target}" "${version:-latest}"
     ;;
   *)
     usage >&2

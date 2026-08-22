@@ -181,7 +181,7 @@ describe("contracts publish: composition", () => {
     const { status, stderr } = runPublish()
     expect(status, stderr).toBe(0)
 
-    const version = composed().versions["0.1.0"]
+    const version = composed().versions["v0.1.0"]
     expect(version.contracts).toEqual(envelope().contracts)
     expect(version.vkeys).toEqual(envelope().vkeys)
     expect(version.oxide).toEqual({
@@ -195,7 +195,7 @@ describe("contracts publish: composition", () => {
     write(envelope())
     expect(runPublish().status).toBe(0)
 
-    const version = composed().versions["0.1.0"]
+    const version = composed().versions["v0.1.0"]
     expect(version).not.toHaveProperty("network")
     expect(version).not.toHaveProperty("slot")
     expect(Object.keys(version).sort()).toEqual([
