@@ -434,6 +434,13 @@ jobs:
           VITE_CAMPAIGN_URL: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
         run: pnpm --filter @obsidion/web-wallet build
 
+      - name: Assert baked config reached the bundle
+        env:
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+        run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
+
       - name: Assert the campaign origin reached the bridge page
         env:
           V_CAMPAIGN: ${{ inputs.target != 'prod' && vars.WEB_WALLET_CAMPAIGN_URL || '' }}
