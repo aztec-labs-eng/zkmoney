@@ -3,11 +3,16 @@
 Keeps the on-chain `OidcKeyRegistry` contract stocked with Google's and Apple's current JWKS so
 email-paylink zkJWT proofs keep verifying. One worker, two modes:
 
-- **Deployed (`ONE_SHOT=true`)** — EventBridge Scheduler fires a fresh ECS task hourly; the process
-  runs a single sync and exits. Holds `ADMIN_SECRET_KEY` (registry operator) and pays sync txs via
-  the PasswordFPC.
-- **Local dev** — `pnpm start` runs a long-lived node-cron process (initial sync at boot, then
-  hourly). `NETWORK=sandbox` exits immediately: sandbox deploys seed the registry via `deploy.ts`.
+- **Deployed (`lambda.ts`)** — EventBridge Scheduler invokes a container-image Lambda hourly; one
+  boot, one sync, then the execution environment freezes, so nothing may be left scheduled behind
+  the return. Holds `ADMIN_SECRET_KEY` (registry operator) and pays sync txs via the PasswordFPC.
+  A failed sync rejects, which marks the invocation failed and leaves the change-gate fingerprint
+  stale so the next hour retries.
+- **Local dev (`jwk-cron.ts`)** — `pnpm start` runs a long-lived node-cron process (initial sync at
+  boot, then hourly). `NETWORK=sandbox` exits immediately: sandbox deploys seed the registry via
+  `deploy.ts`.
+
+Both entries boot through `src/bootSync.ts`, which returns the closure that performs one sync.
 
 Operator scripts for manual registry maintenance:
 

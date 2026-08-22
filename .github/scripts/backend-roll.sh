@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Roll a target's backend services. Every image tag is verified present in ECR before ECS is
+# Roll a target's backend services. Every image tag is verified present in ECR before anything is
 # touched, so a partial build fails before it can produce a partial roll. Each service is rolled by
-# ecs-roll.sh, which waits for stability; the services roll concurrently, so one failing service
-# no longer stops the others from rolling.
+# ecs-roll.sh or lambda-roll.sh per its kind in images.json; the services roll concurrently, so one
+# failing service no longer stops the others from rolling.
 #
 # Usage: backend-roll.sh <target> <full-source-commit> [csv-services]
 
@@ -45,10 +45,18 @@ log_dir="$(mktemp -d)"
 trap 'rm -rf "${log_dir}"' EXIT
 pids=() rolled=()
 
+roll_one() {
+  local svc="$1" kind="$2"
+  if [ "${kind}" = lambda ]; then
+    "${HERE}/lambda-roll.sh" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}"
+  else
+    "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}"
+  fi
+}
+
 for svc in ${SERVICES}; do
   kind="$(jq -r --arg s "${svc}" '.[$s].kind // "service"' packages/backend/images.json)"
-  "${HERE}/ecs-roll.sh" "${CLUSTER}" "${NAME_PREFIX}-${svc}" "${ECR_URL}:${svc}-${SHA}" "${kind}" \
-    >"${log_dir}/${svc}.log" 2>&1 &
+  roll_one "${svc}" "${kind}" >"${log_dir}/${svc}.log" 2>&1 &
   pids+=("$!")
   rolled+=("${svc}")
 done

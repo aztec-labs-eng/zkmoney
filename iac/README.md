@@ -52,7 +52,7 @@ iac/
         config-service/       #   S3 + CloudFront for profiles/<profileId>.json
     lib/                      # generic single-concern primitives — the reusable vocabulary;
                               # any root or module may consume them, composition happens above:
-                              #   ecs-service, eventbridge-cron-task, lambda-function,
+                              #   ecs-service, lambda-function,
                               #   cloudfront-origin, ecr-repo, service-secret,
                               #   waf-managed, kms-signing-key, bastion, github-oidc-role
   accounts/                   # account setup — one root per AWS account (Production /

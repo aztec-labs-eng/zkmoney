@@ -41,6 +41,12 @@ variable "timeout_seconds" {
   default = 10
 }
 
+variable "ephemeral_storage_mb" {
+  description = "Size of /tmp. Raise it for a function that writes there — an on-disk cache or store."
+  type        = number
+  default     = 512
+}
+
 variable "env" {
   type    = map(string)
   default = {}

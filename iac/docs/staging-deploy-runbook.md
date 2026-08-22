@@ -27,7 +27,7 @@ rest of the stack isn't standing yet. For the bring-up that precedes this point
 | 1 | OIDC role. `terraform output oidc_role_arn` → GH secret `AWS_DEPLOY_ROLE_STAGING`; registry bucket → GH var `OBSIDION_REGISTRY_BUCKET`. (Terraform creates no secret parameters — the seeder owns every value.) | `terraform apply -target=module.oidc` |
 | 2 | Seeded every `/obsidion/staging/*` secret (fresh admin Fr key + L1 EOAs, per-tier strings; `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` come from `sync-oxide-pins.sh`, not the seeder). Funded `L1_PRIVATE_KEY` (≥0.5 Sepolia ETH). | `iac/scripts/seed-secrets.sh staging` |
 | 3 | Created the ECR repo without instantiating any ECS service that would try to pull from it. | `terraform apply -target=module.ecr` |
-| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the ECS-roll jobs skip with warnings because the services don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
+| 4 | Built + pushed the `oidc-jwk-cron` + `account-service` images as `<service>-<sha>` (ECR is **IMMUTABLE**). On a fresh tier the roll jobs skip with warnings because the service and the function don't exist yet — that's still a green run. | `deploy-backend-staging` workflow |
 
 **Note the `<sha>` from the Step 4 run summary** (the 8-char short commit) — you
 need it in Step 5a. It's printed under "Built images (sha …)".
@@ -205,10 +205,10 @@ done
 
 ### Seed initial state
 
-- **JWK rotation.** `oidc-jwk-cron` (EventBridge-scheduled one-shot task)
+- **JWK rotation.** `oidc-jwk-cron` (EventBridge-scheduled Lambda)
   pushes the current Google/Apple JWK sets into the OidcKeyRegistry contract
   hourly. The first fire publishes the initial set; if paylink claims fail
-  with "JWK not found," check the cron task's CloudWatch logs
+  with "JWK not found," check the function's CloudWatch logs
   (`output oidc_jwk_cron_log_group`).
 
 ---

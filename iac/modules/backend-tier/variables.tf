@@ -103,7 +103,7 @@ variable "enable_oidc_jwk_cron" {
 }
 
 variable "oidc_jwk_cron_image_tag" {
-  description = "Container tag for the oidc-jwk-cron image. Bootstrap-only once track_deployed_image is on."
+  description = "Container tag for the oidc-jwk-cron Lambda image. Bring-up only — CI roll jobs own the image after the first apply, which the lambda-function module enforces by ignoring image_uri."
   type        = string
   default     = "latest"
 }
@@ -113,11 +113,6 @@ variable "oidc_jwk_cron_image_tag" {
 variable "account_service_image_tag" {
   description = "Container tag for account-service. CI sets this to the commit SHA; used on bring-up while track_deployed_image is false."
   type        = string
-}
-
-variable "oidc_jwk_cron_track_deployed_image" {
-  description = "Reuse the live task-def image (true, steady state — CI roll jobs own the image) vs pin oidc_jwk_cron_image_tag (false). A cold bring-up MUST use false for the first apply — the track data source errors when the task-def family doesn't exist yet."
-  type        = bool
 }
 
 variable "account_service_track_deployed_image" {

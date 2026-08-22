@@ -75,10 +75,9 @@ module "backend_tier" {
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
 
+  # Bring-up only: the cron is a Lambda, and its module ignores image_uri after create, so CI's
+  # update-function-code owns the image from the first roll onward.
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
-  # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
-  # tiers until the first CI roll registers a revision; an operator can then opt into tracking.
-  oidc_jwk_cron_track_deployed_image = coalesce(var.oidc_jwk_cron_track_deployed_image, false)
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image

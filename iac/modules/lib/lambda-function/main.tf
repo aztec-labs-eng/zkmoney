@@ -87,6 +87,10 @@ resource "aws_lambda_function" "this" {
   memory_size = var.memory_mb
   timeout     = var.timeout_seconds
 
+  ephemeral_storage {
+    size = var.ephemeral_storage_mb
+  }
+
   environment {
     variables = var.env
   }
@@ -105,10 +109,11 @@ resource "aws_lambda_function" "this" {
     mode = "Active"
   }
 
-  # CI roll jobs own the code (update-function-code); Terraform owns the rest. Ignoring the zip
-  # attrs means applies never regress to a stale zip — the first apply still ships var.zip_path.
+  # CI roll jobs own the code (update-function-code); Terraform owns the rest. Ignoring the source
+  # attrs means applies never regress to a stale artifact — the first apply still ships var.zip_path
+  # / var.image_uri, so both must point at something that already exists on a bring-up apply.
   lifecycle {
-    ignore_changes = [filename, source_code_hash]
+    ignore_changes = [filename, source_code_hash, image_uri]
   }
 
   depends_on = [

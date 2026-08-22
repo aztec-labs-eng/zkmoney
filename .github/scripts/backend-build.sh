@@ -37,6 +37,12 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
   [ -n "${dir}" ] && [ -n "${entry}" ] ||
     { echo "no build recipe for '${svc}' in packages/backend/images.json" >&2; exit 1; }
 
+  # Two alternative final stages, so --target is never left implicit — without it a Lambda service
+  # would ship the ECS image and vice versa, depending only on stage order in the Dockerfile.
+  kind="$(jq -r --arg s "${svc}" '.[$s].kind // "service"' packages/backend/images.json)"
+  target=runtime
+  [ "${kind}" = lambda ] && target=lambda
+
   cache_args=()
   if [ "${BUILDCACHE}" != NONE ]; then
     cache_args=(
@@ -49,6 +55,7 @@ for svc in $("${HERE}/backend-services.sh" "${TARGET}" "${REQUESTED}"); do
     --file packages/backend/Dockerfile.service \
     --platform linux/amd64 \
     --provenance=false \
+    --target "${target}" \
     --build-arg "SERVICE_DIR=${dir}" \
     --build-arg "ENTRY=${entry}" \
     --tag "${ECR_URL}:${svc}-${SHA}" \

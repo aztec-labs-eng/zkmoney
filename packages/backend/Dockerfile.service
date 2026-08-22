@@ -3,7 +3,8 @@
 #   docker build -f packages/backend/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
 #
-# Four stages, each cached on a different cache key:
+# Five stages, each cached on a different cache key. `runtime` and `lambda` are
+# alternative final stages — one image per service, selected by --target:
 #   0. `manifests` — extract lockfile + every package.json from the context.
 #                   Re-runs on any context change, but is cheap; its OUTPUT is
 #                   content-addressed, which is what the deps cache keys on.
@@ -19,12 +20,14 @@
 #   3. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
 #                   when any source under packages/{core,contracts,sdk,
 #                   front-core,proving-progress} changes.
-#   4. `runtime`  — minimal final image. tsx executes the service entry
-#                   point directly; no transpile step at container boot.
+#   4. `runtime`  — minimal final image for an ECS service. tsx executes the
+#                   service entry point directly; no transpile step at boot.
+#   5. `lambda`   — same tree on the AWS Lambda base image, for services
+#                   deployed as container-image Lambdas.
 #
-# Base: node:22-trixie-slim. Trixie ships GLIBCXX_3.4.32 (required by bb.js's
-# nodejs_module.node); Node 22 ships Set.prototype.intersection (required by
-# @aztec/pxe). Alpine is out — musl can't load the glibc-linked .node binary.
+# Base: node:22-trixie-slim. Node 22 ships Set.prototype.intersection (required
+# by @aztec/pxe). Alpine is out — musl can't load bb.js's glibc-linked
+# nodejs_module.node, which needs up to GLIBC_2.34.
 #
 # Requires BuildKit (default in Docker 20.10+).
 
@@ -226,3 +229,39 @@ RUN pnpm install --frozen-lockfile --offline --ignore-scripts --reporter=silent
 WORKDIR /repo/${SERVICE_DIR}
 
 CMD ["sh", "-c", "node --import tsx ${ENTRY}"]
+
+# ── Stage 5: lambda ──────────────────────────────────────────────────────────
+# Alternative final stage for services deployed as container-image Lambdas
+# (build with --target lambda). The zip package limit is 250MB unzipped, an
+# order of magnitude under this workspace, so an image is the only option.
+#
+# Base is the AWS image because it carries the Runtime Interface Client as its
+# entrypoint. That is safe for the SDK chain: bb.js's amd64-linux prebuild links
+# libc.so.6 alone and needs at most GLIBC_2.34, which AL2023 provides, and it
+# statically links libstdc++.
+#
+# The tree lives at /var/task so LAMBDA_TASK_ROOT keeps its default and the
+# handler path resolves naturally.
+FROM public.ecr.aws/lambda/nodejs:22 AS lambda
+
+ARG SERVICE_DIR
+ARG ENTRY=lambda.ts
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /var/task
+
+COPY --from=build /repo/node_modules ./node_modules
+COPY --from=build /repo/packages ./packages
+COPY --from=build /repo/vendor ./vendor
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY patches patches
+
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts --reporter=silent
+
+# packages/backend/lambda-entry.mjs bridges the RIC to the TypeScript handler this names, and
+# registers tsx itself.
+ENV LAMBDA_ENTRY=/var/task/${SERVICE_DIR}/${ENTRY}
+CMD ["packages/backend/lambda-entry.handler"]

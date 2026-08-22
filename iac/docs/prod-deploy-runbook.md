@@ -179,20 +179,22 @@ Once the mainnet contracts and the Phase-1 key addresses are known:
 launch (2026-07-14)** — only `account-service` ships first. It is gated off behind a tier flag, so
 re-enabling is one flag flip and re-running the relevant phases. `account-service`
 and all shared infra (VPC/ALB/RDS/ECR/WAF/CloudFront/bastion) are unaffected. The cron has no
-HTTP surface, no DNS record, and no database — it is a scheduled ECS task only.
+HTTP surface, no DNS record, and no database — it is a scheduled Lambda only.
 
 Reverse the deferral in this order:
 
 1. **Terraform** — in `iac/deployment/environment.tf`, flip `enable_oidc_jwk_cron`'s
    prod branch to `true`.
-   The backend-tier module then declares the EventBridge-scheduled task and the `oidc-jwk-cron`
+   The backend-tier module then declares the function, its schedule and the `oidc-jwk-cron`
    secret bundle (the same definitions staging runs). The cron reads `ADMIN_SECRET_KEY` +
    `FPC_PASSWORD` from `/obsidion/prod/common/` — both already seeded in Phase 3.
 2. **CI workflow** — nothing to edit: the deployed service set resolves from the tier's facts,
    so the flipped flag adds `oidc-jwk-cron` on the next deploy.
-3. **Apply + roll** — `terraform apply` (creates the scheduled task + log group), then a
-   `deploy-new-version.yml` (target: prod) dispatch builds + rolls it (register-only for
-   scheduled tasks).
+3. **Build first, then apply, then roll** — the function is created from
+   `oidc_jwk_cron_image_tag`, so that tag must already exist in ECR: run a build
+   (`deployctl backend deploy --target prod --build-only`) and pass the resulting `<sha>` to
+   `terraform apply`, then a `deploy-new-version.yml` (target: prod) dispatch rolls it via
+   `update-function-code`.
 
 Sanity check before applying: `TF_DATA_DIR=.terraform-prod terraform -chdir=iac/deployment
 state list | grep -i jwk` shows what will be created.

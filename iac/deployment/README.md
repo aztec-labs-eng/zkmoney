@@ -13,9 +13,8 @@ flag vs credentials/backend dies before planning: `environment.tf` postcondition
 account against the flagged environment's account id.
 
 Operator knobs (image tags, `track_deployed_image` flips, `publish_dns`, Lambda zip paths)
-stay variables in `variables.tf`. The two whose *default* differs per tier
-(`account_service_enabled_services`, `oidc_jwk_cron_track_deployed_image`) default to `null`
-and coalesce against a per-tier ternary.
+stay variables in `variables.tf`. One whose *default* differs per tier
+(`account_service_enabled_services`) defaults to `null` and coalesces against a per-tier ternary.
 
 ## Invocation
 
