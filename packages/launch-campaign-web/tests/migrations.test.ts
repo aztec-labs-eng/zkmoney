@@ -4,8 +4,9 @@ import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { authSchemaOptions } from "../src/api/auth"
-import { dbGet, type Db } from "../src/api/db"
+import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
 import { dropAllTables, migrate } from "../src/api/migrate"
+import { admissionState } from "../src/api/rewards"
 
 const ALL_MIGRATIONS = [
   "0001_init.sql",
@@ -18,6 +19,7 @@ const ALL_MIGRATIONS = [
   "0008_push.sql",
   "0009_push_receipts.sql",
   "0010_user_points.sql",
+  "0011_access_grants.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
@@ -57,6 +59,8 @@ async function expectAppSchema(db: Db) {
     `select count(*) as "n" from "reward_action_type"`,
   )
   expect(Number(seeded!.n)).toBe(REWARD_ACTION_TYPES.length)
+  // Columns the app reads off better-auth's user table; naming a missing one throws.
+  await dbAll(db, `select "points", "access_granted_at" from "user" limit 1`)
 }
 
 describe("sqlite migrations", () => {
@@ -118,5 +122,30 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
     await expectSchemaComplete(pool!)
     await expectAppSchema(db)
     expect(await migrate(db)).toEqual([])
+  })
+
+  // node-postgres returns row_number() bigints as strings; SQLite cannot catch a missing Number().
+  it("admissionState ranks, excludes a granted user, and answers numbers", async () => {
+    const db: Db = { kind: "postgres", pool: pool! }
+    await migrate(db)
+    const insertUser = (id: string, createdAt: string) =>
+      dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "email_verified", "created_at", "updated_at")
+         values (?, ?, ?, false, ?, ?)`,
+        [id, id, `${id}@x.invalid`, createdAt, createdAt],
+      )
+    await insertUser("pg-1", "2099-01-01T00:00:00.000Z")
+    await insertUser("pg-2", "2099-01-02T00:00:00.000Z")
+    await insertUser("pg-3", "2099-01-03T00:00:00.000Z")
+    await dbRun(db, `update "user" set "access_granted_at" = ? where "id" = ?`, [
+      "2099-06-01T00:00:00.000Z",
+      "pg-2",
+    ])
+
+    expect(await admissionState(db, "pg-1")).toEqual({ status: "queued", queuePosition: 1 })
+    expect(await admissionState(db, "pg-2")).toEqual({ status: "granted", queuePosition: null })
+    expect(await admissionState(db, "pg-3")).toEqual({ status: "queued", queuePosition: 2 })
+    expect(await admissionState(db, "nobody")).toBeNull()
   })
 })

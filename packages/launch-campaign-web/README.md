@@ -72,7 +72,7 @@ Routes:
   email (`contactEmail` in the API, set by the "Add your email" modal via
   `POST /api/auth/update-user`) and stays NULL until then.
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
-- `GET /api/rewards` (the queue position), `POST /api/actions/:action` — reward actions (see
+- `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see
   "Reward actions" below).
 
 Every JSON response carries only the fields the web app consumes; `get-session` in particular is
@@ -212,7 +212,7 @@ Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invi
 - **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
-`GET /api/rewards` (session) returns the user's queue position; the action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
+`GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. The action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
 
 ## Invite links
 

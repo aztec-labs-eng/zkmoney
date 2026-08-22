@@ -77,7 +77,7 @@ export function QueueActions() {
       <main className="lcw-queue__content">
         <div className="lcw-queue__position">
           <p className="lcw-queue__label">QUEUE POSITION</p>
-          {/* Real position only: a placeholder until /api/rewards answers, never the mock. */}
+          {/* Real position only: a placeholder until /api/admission answers, never the mock. */}
           <p className="lcw-queue__number">
             {position === null ? "…" : `#${position.toLocaleString("en-US")}`}
           </p>

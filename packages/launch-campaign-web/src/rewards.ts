@@ -8,11 +8,11 @@ export function postRewardAction(action: ClientAssertedAction): void {
   void fetch(`/api/actions/${action}`, { method: "POST" }).catch(() => {})
 }
 
-/** The signed-in user's real queue position from /api/rewards; null when signed out, the
+/** The signed-in user's real queue position from /api/admission; null when signed out, the
  * backend is unreachable, or the response has no position. */
 export async function fetchQueuePosition(): Promise<number | null> {
   try {
-    const res = await fetch("/api/rewards", { headers: { accept: "application/json" } })
+    const res = await fetch("/api/admission", { headers: { accept: "application/json" } })
     if (!res.ok) return null
     const { queuePosition } = (await res.json()) as { queuePosition?: number | null }
     return typeof queuePosition === "number" ? queuePosition : null

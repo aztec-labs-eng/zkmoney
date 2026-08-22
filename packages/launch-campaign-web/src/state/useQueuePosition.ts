@@ -1,4 +1,4 @@
-// The real queue position from the backend (/api/rewards). Production never shows the mock
+// The real queue position from the backend (/api/admission). Production never shows the mock
 // feed's position: while the real one is unknown the UI renders a placeholder. Front-end-only
 // dev (dev tools on, backend unreachable) falls back to the mock feed so local flows and the
 // dev window's position knob keep working.

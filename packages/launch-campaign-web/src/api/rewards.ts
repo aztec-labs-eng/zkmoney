@@ -9,7 +9,11 @@ import {
   ELIGIBLE_ADDRESS_CATEGORY_ID,
   type EligibleAddressCategoryId,
 } from "../../lib/eligibility/constants"
-import { QUEUE_SPREAD_FACTOR, type RewardActionTypeId } from "../../lib/rewards/constants"
+import {
+  QUEUE_SPREAD_FACTOR,
+  type AdmissionState,
+  type RewardActionTypeId,
+} from "../../lib/rewards/constants"
 import { dbAll, dbGet, dbRun, dbTransaction, type Db } from "./db"
 
 export interface RewardAward {
@@ -57,7 +61,7 @@ export async function awardReward(db: Db, award: RewardAward): Promise<boolean> 
   })
 }
 
-/** What /api/rewards serves back to the inviter. The invited user's id and handle stay
+/** A user's reward action as listRewardActions reports it. The invited user's id and handle stay
  * server-side on purpose: they exist for dedupe and ops, and returning them would tell the
  * inviter exactly who followed a (possibly publicly posted) invite link. */
 export interface RewardActionRow {
@@ -85,28 +89,31 @@ export function totalPoints(actions: RewardActionRow[]): number {
   return actions.reduce((sum, action) => sum + action.points, 0)
 }
 
-/** The queue position function: each user's score is their 1-based sign-up rank (created_at,
- * ties by id) times QUEUE_SPREAD_FACTOR minus their reward points, and the position is the
- * 1-based rank of that score ascending. Score ties go to the earlier sign-up, so overtaking
- * takes strictly more net points. One query, so every user is scored on the same snapshot.
- * Null when the user row is gone (deleted account with a live session). */
-export async function queuePosition(db: Db, userId: string): Promise<number | null> {
-  const row = await dbGet<{ position: number | string }>(
+/** Sign-up rank runs over every user, granted included, so a grant never reorders the queue. */
+const SCORED_CTE = `scored as (
+    select "id", "created_at", "access_granted_at",
+           (row_number() over (order by "created_at", "id")) * ${QUEUE_SPREAD_FACTOR} - "points" as "score"
+    from "user"
+)`
+
+export async function admissionState(db: Db, userId: string): Promise<AdmissionState | null> {
+  const row = await dbGet<{ grantedAt: unknown; position: number | string }>(
     db,
-    `with scored as (
-       select "id", "created_at",
-              (row_number() over (order by "created_at", "id")) * ${QUEUE_SPREAD_FACTOR} - "points" as "score"
-       from "user"
-     )
-     select count(*) as "position"
-     from scored u, scored me
+    `with ${SCORED_CTE}
+     select me."access_granted_at" as "grantedAt", count(q."id") as "position"
+     from scored me
+     left join scored q
+       on me."access_granted_at" is null
+      and q."access_granted_at" is null
+      and (q."score" < me."score"
+        or (q."score" = me."score"
+          and (q."created_at" < me."created_at"
+            or (q."created_at" = me."created_at" and q."id" <= me."id"))))
      where me."id" = ?
-       and (u."score" < me."score"
-         or (u."score" = me."score"
-           and (u."created_at" < me."created_at"
-             or (u."created_at" = me."created_at" and u."id" <= me."id"))))`,
+     group by me."id", me."access_granted_at"`,
     [userId],
   )
-  const position = Number(row?.position ?? 0)
-  return position > 0 ? position : null
+  if (!row) return null
+  if (row.grantedAt !== null) return { status: "granted", queuePosition: null }
+  return { status: "queued", queuePosition: Number(row.position) }
 }

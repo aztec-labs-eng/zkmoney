@@ -21,6 +21,7 @@ dest
 .tsbuildinfo
 .eslintcache
 *.pem
+*.local.md
 
 # Compound-engineering session artifacts (brainstorms, plans, solutions)
 # Produced by /ce-brainstorm, /ce-plan, /ce-compound, /ce-doc-review, etc.
