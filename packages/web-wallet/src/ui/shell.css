@@ -998,7 +998,7 @@
   text-align: center;
 }
 .zkm-btn-reset.ww-invite-pill {
-  padding: 8px 24px;
+  padding: 12px 36px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-primary);
@@ -1548,4 +1548,34 @@
 .ww-shell .ww-chat__glassbtn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Activity panel: filter chips over day-grouped rows. */
+.ww-chip-row .ww-activity__chip {
+  padding: 10px 32px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 0 10.9px 3px rgba(0, 0, 0, 0.1);
+}
+.ww-chip-row .ww-activity__chip[data-active] {
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--gradient-brand);
+}
+.ww-activity__list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-activity__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
