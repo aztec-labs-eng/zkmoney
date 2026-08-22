@@ -3397,7 +3397,12 @@ oxide's portal/pool/test token stack on Anvil from `@oxide/l1-contracts`. The no
 command no longer exposes user-facing local L1/token deployment flags; local parity uses the
 dedicated oxide sandbox deploy/config script that deploys the local oxide stack and writes
 `sandbox.json`, while testnet and staging read oxide-owned L1 addresses from the manifests and never
-deploy L1 contracts.
+deploy L1 contracts. When the vendored `@oxide/l1-contracts` carries the registration-by-deposit
+`AccountRegistry` (a seven-arg constructor), that script deploys the fee token ahead of the registry
+and injects the registration wiring — the pinned `OxideAccountFactory`, an initial fee beneficiary
+(the sandbox domain owner, allowlist id 0), the fee token, and `REGISTRATION_MIN`/`REGISTRATION_FEE`
+(both 0 on sandbox unless overridden by `OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}`) — then a beneficiary
+is seeded via `addBeneficiary` so the paid-registration path is exercisable.
 
 ### 3.7 Cross-package data flow examples
 
