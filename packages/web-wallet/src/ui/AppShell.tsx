@@ -11,6 +11,7 @@ import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
+import { LogoutModal } from "./LogoutModal"
 import { PickRecipientModal } from "./PickRecipientModal"
 import "./shell.css"
 
@@ -98,6 +99,12 @@ export function SidebarLayout() {
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const [sendPicker, setSendPicker] = useState(false)
+  const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const logout = () => {
+    // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
+    clearWalletIdentity()
+    navigate("/claim")
+  }
 
   useEffect(() => setOpen(false), [location.pathname])
 
@@ -105,11 +112,6 @@ export function SidebarLayout() {
     setOpen(false)
     if (item.action === "send") setSendPicker(true)
     else if (item.path) navigate(item.path)
-  }
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
-    clearWalletIdentity()
-    navigate("/claim")
   }
 
   const navButton = (item: NavItem) => (
@@ -172,7 +174,11 @@ export function SidebarLayout() {
           <hr className="ww-divider" />
           {navButton(NAV_SETTINGS)}
         </div>
-        <button type="button" className="zkm-btn-reset ww-nav-item" onClick={logout}>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-nav-item"
+          onClick={() => setLogoutPrompt(true)}
+        >
           <Icon name="logout" size={24} />
           <span>Logout</span>
         </button>
@@ -217,6 +223,7 @@ export function SidebarLayout() {
         </div>
       </main>
       {sendPicker && <PickRecipientModal mode="send" onClose={() => setSendPicker(false)} />}
+      {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
     </div>
   )
 }
