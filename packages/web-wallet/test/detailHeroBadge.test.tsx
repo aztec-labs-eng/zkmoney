@@ -52,6 +52,7 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: () => null,
   avatarColors: () => ["#000", "#fff"],
   Icon: () => null,
+  IconCircle: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="hero-badge">{label}</span>,
@@ -75,7 +76,7 @@ const creatorRow = (
   status: TransactionStatus = "success",
 ): ActivityRowView => ({
   id: "row_1",
-  counterparty: "Sent via link",
+  counterparty: "Sent via paylink",
   timestamp: "1 May, 12:00",
   timestampMs: CREATED_MS,
   amount: "-$30.00",

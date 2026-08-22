@@ -10,7 +10,7 @@ export function PayModalChrome({
   name,
 }: {
   title: string
-  subtitle: string
+  subtitle: ReactNode
   onClose: () => void
   avatar?: ReactNode
   name?: string

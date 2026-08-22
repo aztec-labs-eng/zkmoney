@@ -69,6 +69,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   },
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
+  DEFAULT_CLAIM_WINDOW_DAYS: 30,
   createSponsoredLink: vi.fn(),
   hasPendingDeposits: () => pendingDeposits,
 }))
@@ -154,7 +155,8 @@ describe.each([
     ),
     // Paylink has a single amount field.
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    cta: (c: HTMLDivElement) =>
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Next")!,
     prep: async (_c: HTMLDivElement) => {},
   },
   {

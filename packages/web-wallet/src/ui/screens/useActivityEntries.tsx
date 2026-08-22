@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { ActivityListRow, GradientInitialAvatar, avatarColors } from "@obsidion/web-ds"
 import {
   ActivityFeed,
@@ -157,8 +157,14 @@ function bridgeItemTime(item: BridgeActivityItem): number {
 
 /** What each recovery calls itself, in the words the detail sheet's button uses. */
 const LINK_RECOVERY_TITLE: Record<CreatorLinkAction, string> = {
-  reclaim: "Reclaim funds",
-  cancel: "Cancel link",
+  reclaim: "Reclaim",
+  cancel: "Cancel",
+}
+
+/** Share sheet where the browser has one; clipboard otherwise. */
+function shareLink(url: string): void {
+  if (typeof navigator.share === "function") void navigator.share({ url }).catch(() => {})
+  else void navigator.clipboard?.writeText(url).catch(() => {})
 }
 
 /**
@@ -299,6 +305,10 @@ export function useActivityEntries(): ActivityEntriesState {
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
+  // A just-created paylink lands here with its hash in router state; open its detail once the row
+  // exists, then clear the state so a back/refresh doesn't reopen it.
+  const openTxHash = (useLocation().state as { openTxHash?: string } | null)?.openTxHash
+
   useEffect(() => {
     const storage = webStorage
     const load = () =>
@@ -350,6 +360,13 @@ export function useActivityEntries(): ActivityEntriesState {
     return buildActivityRows(visible, directory)
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
   }, [transactions, requests, directory.contacts])
+  useEffect(() => {
+    if (!openTxHash) return
+    const row = rows.find((r) => r.txHash === openTxHash)
+    if (!row) return
+    setDetail(row)
+    navigate(".", { replace: true, state: null })
+  }, [openTxHash, rows, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
@@ -474,17 +491,25 @@ export function useActivityEntries(): ActivityEntriesState {
           }
           onClick={() => setDetail(row)}
           ariaLabel="Open transaction details"
-          actions={
-            row.creatorAction
+          actions={[
+            ...(row.creatorAction
               ? [
                   {
                     title: LINK_RECOVERY_TITLE[row.creatorAction],
-                    actionStyle: "gradient" as const,
                     onClick: () => openLinkRecovery(row),
                   },
                 ]
-              : []
-          }
+              : []),
+            ...(row.paylink && row.paylinkStatus === "awaitingClaim"
+              ? [
+                  {
+                    title: "Share",
+                    actionStyle: "gradient" as const,
+                    onClick: () => shareLink(row.paylink!),
+                  },
+                ]
+              : []),
+          ]}
         />
       ),
     })),
