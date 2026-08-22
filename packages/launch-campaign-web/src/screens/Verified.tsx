@@ -6,9 +6,9 @@ import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
-import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { usePostRewardAction } from "../state/useAdmission"
 
 /** Cap on holding the reveal for the share card: card generation runs ~10s server-side after
  * sign-up, but its polling only gives up after ~60s, far too long to sit on a spinner. Past the
@@ -26,6 +26,7 @@ export function Verified() {
   const { user, queuePosition, arriveAtQueue } = useApp()
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
+  const rewardAction = usePostRewardAction()
   const [cardReady, setCardReady] = useState(false)
   const [holdExpired, setHoldExpired] = useState(false)
   useEffect(() => {
@@ -39,7 +40,7 @@ export function Verified() {
   const onShare = () => {
     if (!ready) return
     openXCompose(shareUrl)
-    postRewardAction("share-tag-on-x")
+    rewardAction.mutate("share-tag-on-x")
     arriveAtQueue(true)
   }
 

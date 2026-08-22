@@ -8,9 +8,9 @@ import { ShareCard } from "../components/ShareCard"
 import { INVITE_LINK_SOURCE_TYPE } from "../../lib/invite/constants"
 import { useInviteUrl, useOgCardUrl } from "../invites"
 import { IS_PRODUCTION } from "../mocks"
-import { postRewardAction } from "../rewards"
 import { openXCompose } from "../share"
 import { useApp } from "../state/app"
+import { usePostRewardAction } from "../state/useAdmission"
 
 /**
  * ULT-565 entry point B: the Queue Actions row for users who skipped sharing on Screen 2. The
@@ -21,12 +21,13 @@ export function ShareTagFlow() {
   const [step, setStep] = useState<"entry" | "success">("entry")
   const { url: shareUrl, ready } = useInviteUrl(INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X, user)
   const ogCard = useOgCardUrl()
+  const rewardAction = usePostRewardAction()
   if (!user) return null
 
   const onShare = () => {
     if (!ready) return
     openXCompose(shareUrl)
-    postRewardAction("share-tag-on-x")
+    rewardAction.mutate("share-tag-on-x")
     markTagShared()
     setStep("success")
   }

@@ -28,6 +28,7 @@ import {
 } from "../eligibility"
 import { ROLE_ORDER, type RoleId } from "../mocks"
 import { useApp } from "../state/app"
+import { useInvalidateAdmission } from "../state/useAdmission"
 import { useAppKit } from "../wallet/appkit"
 
 const HELPER_SIGN_ACTIVE =
@@ -112,6 +113,7 @@ function VerifyChip({ flavor }: { flavor: VerifyFlavor }) {
  */
 export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
   const { closeFlow, openFlow, markRolesVerified } = useApp()
+  const invalidateAdmission = useInvalidateAdmission()
   const f = FLAVOR[flavor]
 
   const [step, setStep] = useState<Step>({ id: "entry" })
@@ -252,6 +254,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
       setStep({ id: "submitting" })
       const { awarded } = await submitClaim(result)
       if (awarded) {
+        void invalidateAdmission()
         markRolesVerified([f.role])
         setStep({ id: "success" })
       } else {

@@ -4,6 +4,7 @@
 
 export type ClientAssertedAction = "share-tag-on-x"
 
-export function postRewardAction(action: ClientAssertedAction): void {
-  void fetch(`/api/actions/${action}`, { method: "POST" }).catch(() => {})
+export async function postRewardAction(action: ClientAssertedAction): Promise<void> {
+  const res = await fetch(`/api/actions/${action}`, { method: "POST" })
+  if (!res.ok) throw new Error(`reward action failed: ${res.status}`)
 }

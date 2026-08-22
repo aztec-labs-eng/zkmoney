@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fetchAdmission, nextAdmissionRefreshMs } from "../src/admission"
+import { postRewardAction } from "../src/rewards"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -44,5 +45,21 @@ describe("nextAdmissionRefreshMs", () => {
     expect(nextAdmissionRefreshMs(() => 0)).toBe(5 * 60_000)
     expect(nextAdmissionRefreshMs(() => 0.5)).toBe(7.5 * 60_000)
     expect(nextAdmissionRefreshMs(() => 0.999_999)).toBeLessThan(10 * 60_000)
+  })
+})
+
+describe("postRewardAction", () => {
+  it("posts the action and resolves only for a successful response", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(postRewardAction("share-tag-on-x")).resolves.toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith("/api/actions/share-tag-on-x", { method: "POST" })
+  })
+
+  it("rejects a failed response so the mutation does not invalidate admission", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }))
+
+    await expect(postRewardAction("share-tag-on-x")).rejects.toThrow("reward action failed: 500")
   })
 })
