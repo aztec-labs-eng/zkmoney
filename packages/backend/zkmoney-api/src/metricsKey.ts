@@ -27,7 +27,10 @@ export function requireMetricsKey(key: string) {
       .digest()
     if (!timingSafeEqual(presented, expected)) {
       // "no key" = a caller that bypassed the svc proxy; "key mismatch" = a mis-seeded proxy key.
-      console.warn(`[metrics-key] 401 ${req.method} ${req.path}: ${req.get("x-metrics-key") ? "key mismatch" : "no key"}`)
+      // originalUrl: req.path is "/" for every mounted ingest router, so it named none of them.
+      console.warn(
+        `[metrics-key] 401 ${req.method} ${req.originalUrl}: ${req.get("x-metrics-key") ? "key mismatch" : "no key"}`,
+      )
       res.status(401).json({ error: "unauthorized" })
       return
     }

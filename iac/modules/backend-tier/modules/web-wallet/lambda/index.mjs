@@ -47,27 +47,55 @@ const json = (statusCode, body) => ({
   body: JSON.stringify(body),
 });
 
+// One line per invocation: every rejection here returns normally, so Errors only sees a throw.
+// Never the body and never the x-forwarded-for contents — `hops` is its depth, nothing more.
+const log = (fields) => console.log(JSON.stringify({ at: "svc-proxy", ...fields }));
+const hops = (event) =>
+  (event.headers?.["x-forwarded-for"] ?? "").split(",").filter((s) => s.trim()).length;
+
 export const handler = async (event) => {
+  const method = event.requestContext?.http?.method;
+  const rawPath = event.rawPath ?? "";
+  const depth = hops(event);
+
   if (event.headers?.["x-origin-verify"] !== process.env.ORIGIN_VERIFY) {
+    log({ code: "origin_verify_failed", status: 403, method, hops: depth });
     return json(403, { error: "forbidden" });
   }
-  if (event.requestContext?.http?.method !== "POST") {
+  if (method !== "POST") {
+    log({ code: "method_not_allowed", status: 405, method, hops: depth });
     return json(405, { error: "method not allowed" });
   }
 
-  const match = (event.rawPath ?? "").match(/^\/svc\/([a-z-]+)(\/.*)$/);
-  if (!match) return json(404, { error: "unknown path" });
+  const match = rawPath.match(/^\/svc\/([a-z-]+)(\/.*)$/);
+  if (!match) {
+    log({ code: "malformed_path", status: 404, hops: depth });
+    return json(404, { error: "unknown path" });
+  }
   const [, name, subpath] = match;
+  // Caller-controlled; bounded so a junk path can't inflate ingest.
+  const target = subpath.slice(0, 128);
 
   const params = await loadBundle();
   const routes = params.PROXY_ROUTES ? JSON.parse(params.PROXY_ROUTES) : {};
   const route = routes[name];
-  if (!route || !route.paths?.includes(subpath)) return json(404, { error: "unknown path" });
+  if (!route) {
+    log({ code: "unknown_route", status: 404, svc: name, path: target, hops: depth });
+    return json(404, { error: "unknown path" });
+  }
+  // Split from unknown_route on purpose: a stale PROXY_ROUTES upstream looks identical otherwise.
+  if (!route.paths?.includes(subpath)) {
+    log({ code: "path_not_allowed", status: 404, svc: name, path: target, hops: depth });
+    return json(404, { error: "unknown path" });
+  }
 
   const headers = { "content-type": "application/json" };
   for (const [header, paramName] of Object.entries(route.headers ?? {})) {
     const value = params[paramName];
-    if (!value) return json(503, { error: `${name} upstream credential unavailable` });
+    if (!value) {
+      log({ code: "credential_missing", status: 503, svc: name, param: paramName, hops: depth });
+      return json(503, { error: `${name} upstream credential unavailable` });
+    }
     headers[header] = value;
   }
   // Preserve the caller for upstream per-IP rate limits (CloudFront put the real client IP in
@@ -78,11 +106,34 @@ export const handler = async (event) => {
     ? Buffer.from(event.body ?? "", "base64").toString("utf8")
     : (event.body ?? "");
 
-  const upstream = await fetch(`${route.upstream}${subpath}`, {
-    method: "POST",
-    headers,
-    body,
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  // Rethrown after logging: the throw is what keeps Errors a usable alarm signal.
+  const started = Date.now();
+  let upstream;
+  try {
+    upstream = await fetch(`${route.upstream}${subpath}`, {
+      method: "POST",
+      headers,
+      body,
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+  } catch (err) {
+    log({
+      code: "upstream_failed",
+      svc: name,
+      path: target,
+      ms: Date.now() - started,
+      hops: depth,
+      cause: err?.name ?? "Error",
+    });
+    throw err;
+  }
+  log({
+    code: "proxied",
+    status: upstream.status,
+    svc: name,
+    path: target,
+    ms: Date.now() - started,
+    hops: depth,
   });
   return {
     statusCode: upstream.status,

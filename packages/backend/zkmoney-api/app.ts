@@ -17,6 +17,7 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
+import { requestLog } from "./src/requestLog.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
@@ -36,6 +37,7 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
   app.set("trust proxy", 1)
   app.use(cors())
+  app.use(requestLog)
   app.use(express.json({ limit: "16kb" }))
 
   const pool = createPool()
