@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react"
+import type { AdmissionStatus } from "../../lib/rewards/constants"
 import { fetchSessionUser } from "../auth"
 import { fetchClaimedRoles } from "../eligibility"
 import { prefetchInviteLinks } from "../invites"
@@ -26,10 +27,10 @@ import {
   setTagShared,
   setVerifiedRoles,
   tagForHandle,
-  type QueueStatus,
   type RoleId,
   type WaitlistUser,
 } from "../mocks"
+import { useAdmission } from "./useAdmission"
 
 export type Screen = "landing" | "verified" | "queue"
 
@@ -46,11 +47,11 @@ interface AppState {
   notificationsAutoOpened: boolean
   /** True while the return leg from X OAuth (/?joined=1) waits for get-session. */
   completingSignIn: boolean
-  /** True while a restored session waits for get-session; the shell shows the boot splash
-   * instead of user-bearing screens, so placeholder identity is never painted. */
+  /** True until the session and admission are known; the shell shows the boot splash instead of
+   * user-bearing screens, so placeholder identity is never painted. */
   booting: boolean
-  /** Admission state; comes from the backend at integration, driven by the dev window until then. */
-  queueStatus: QueueStatus
+  admissionStatus: AdmissionStatus
+  queuePosition: number | null
   /** Dev-tools-only window toggled by clicking the header avatar. */
   devWindowOpen: boolean
   setScreen: (screen: Screen) => void
@@ -61,7 +62,7 @@ interface AppState {
   closeFlow: () => void
   markRolesVerified: (roles: RoleId[]) => void
   markTagShared: () => void
-  setQueueStatus: (status: QueueStatus) => void
+  setAdmissionStatus: (status: AdmissionStatus) => void
   toggleDevWindow: () => void
   /** Dev-tools-only: rewrites the joined user's handle and derived tag. */
   devSetHandle: (handle: string) => void
@@ -93,7 +94,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tagShared, setShared] = useState<boolean>(isTagShared)
   const [flow, setFlow] = useState<Flow>(null)
   const [notificationsAutoOpened, setNotificationsAutoOpened] = useState(false)
-  const [queueStatus, setQueueStatus] = useState<QueueStatus>("queued")
+  const { admissionStatus, queuePosition, settled, setAdmissionStatus } = useAdmission(
+    user !== null,
+  )
   const [devWindowOpen, setDevWindowOpen] = useState(false)
 
   const join = useCallback((joined: WaitlistUser) => {
@@ -239,8 +242,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       flow,
       notificationsAutoOpened,
       completingSignIn,
-      booting,
-      queueStatus,
+      booting: booting || (user !== null && !settled),
+      admissionStatus,
+      queuePosition,
       devWindowOpen,
       setScreen,
       join,
@@ -249,7 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeFlow,
       markRolesVerified,
       markTagShared,
-      setQueueStatus,
+      setAdmissionStatus,
       toggleDevWindow,
       devSetHandle,
       devSetInviteCounts,
@@ -263,7 +267,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notificationsAutoOpened,
       completingSignIn,
       booting,
-      queueStatus,
+      settled,
+      admissionStatus,
+      queuePosition,
       devWindowOpen,
       join,
       arriveAtQueue,
