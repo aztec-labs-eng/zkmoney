@@ -11,6 +11,7 @@ export type IconName =
   | "arrowshape-right"
   | "arrowshape-left"
   | "reply"
+  | "reply-slash"
   | "forward"
   | "at"
   | "backspace"
@@ -26,6 +27,7 @@ export type IconName =
   | "chevron-right"
   | "chevron-up"
   | "clock"
+  | "clock-outline"
   | "history-clock"
   | "copy"
   | "diamond"
@@ -664,6 +666,22 @@ const ICONS: Record<IconName, IconDef> = {
     ),
   },
   "x": { stroke: true, content: <path d="M18 6L6 18M6 6l12 12" /> },
+  /* Chat status pills (Figma time-line / struck share-forward-fill). */
+  "clock-outline": {
+    viewBox: "0 0 10 10",
+    content: (
+      <path d="M5 10C2.23857 10 0 7.7614 0 5C0 2.23857 2.23857 0 5 0C7.7614 0 10 2.23857 10 5C10 7.7614 7.7614 10 5 10ZM5 9C7.20915 9 9 7.20915 9 5C9 2.79086 7.20915 1 5 1C2.79086 1 1 2.79086 1 5C1 7.20915 2.79086 9 5 9ZM5.5 5H7.5V6H4.5V2.5H5.5V5Z" />
+    ),
+  },
+  "reply-slash": {
+    viewBox: "0 0 12 12",
+    content: (
+      <>
+        <path d="M7.74023 8.50781L6.5 9.5V7.26758L7.74023 8.50781ZM6.23242 7H5.5C3.7711 7 2.27021 7.97515 1.5166 9.40527C1.50587 9.27159 1.5 9.13644 1.5 9C1.5 7.17512 2.47738 5.57811 3.9375 4.70508L6.23242 7ZM11.5 5.5L9.7041 6.93652L6.5 3.73242V1.5L11.5 5.5Z" />
+        <path d="M10.5 9.5L3 2" stroke="currentColor" strokeLinecap="round" fill="none" />
+      </>
+    ),
+  },
   "x-circle": {
     content: (
       <path

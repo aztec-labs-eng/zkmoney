@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -13,13 +13,12 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import {
-  Card,
   DestructiveActionButton,
   GlassCircleButton,
   GradientInitialAvatar,
+  GradientText,
   Icon,
   PrimaryGradientButton,
-  ScreenNavBar,
   Spinner,
   TextField,
   TwoPartyAmountCard,
@@ -38,6 +37,7 @@ import {
   getXmtpInboxState,
   subscribeXmtpInboxState,
 } from "../../platform/xmtp/xmtpLifecycle"
+import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
 import { l2TxUrl } from "../../lib/explorer"
 import { buildContactChat, selectedContactOf } from "./contactChat"
@@ -48,7 +48,12 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, resolveXmtpAddress } from "./requestActions"
+import {
+  cancelRequestById,
+  declineRequestById,
+  remindRequestById,
+  resolveXmtpAddress,
+} from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
@@ -69,6 +74,11 @@ export function ContactDetailScreen() {
   const [submitting, setSubmitting] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
+  const chatBody = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = chatBody.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages])
 
   useEffect(() => {
     let cancelled = false
@@ -197,287 +207,291 @@ export function ContactDetailScreen() {
     }
   }
 
-  const declineRequest = (id: string) => {
-    void declineRequestById(id).catch(console.warn)
+  // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
+  // signals the requester over XMTP once the transfer lands.
+  const payRequest = (m: ChatMessage) => {
+    // ponytail: amount is the formatted "+$12.00" — strip to the number; carry the raw value on
+    // ChatMessage if formatting ever gets locale-aware.
+    const amount = Number(m.amount.replace(/[^0-9.]/g, ""))
+    navigate(`/contacts/${idOrTag}/send`, {
+      state: { request: { id: m.id, tag: entry?.tag, amount }, from: "detail" },
+    })
+  }
+
+  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind.
+  const requestActions = (m: ChatMessage) => {
+    if (m.role === "request-in")
+      return [
+        { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
+        { label: "Send", onClick: () => payRequest(m) },
+      ]
+    if (m.role === "request-out")
+      return [
+        { label: "Cancel", onClick: () => void cancelRequestById(m.id).catch(console.warn) },
+        {
+          label: "Remind",
+          onClick: () =>
+            void remindRequestById(m.id, tokenService?.tokenAddress?.toString()).catch(
+              console.warn,
+            ),
+        },
+      ]
+    return undefined
   }
 
   if (entry === undefined) return null
   if (entry === null) {
     return (
-      <div className="ww-flow">
-        <ScreenNavBar title="Contact" onLeading={back} />
-        <Card style={{ marginTop: 24 }}>
-          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            Contact not found.
-          </div>
-        </Card>
+      <div className="ww-panel">
+        <div className="ww-chat__head">
+          <GlassCircleButton ariaLabel="Back" onClick={back}>
+            <Icon name="arrow-left" size={20} color="#fff" />
+          </GlassCircleButton>
+          <span>Contact</span>
+          <span style={{ width: 40 }} />
+        </div>
+        <div className="ww-empty">
+          <span>Contact not found.</span>
+        </div>
       </div>
     )
   }
 
   const isL1 = entry.addressKind === "ethereum-l1"
   const handle = entry.tag ?? entry.name
-  const header = isL1 ? l1ContactHeader(entry) : { title: `@${handle}`, subtitle: "zk.money" }
+  const header = isL1 ? l1ContactHeader(entry) : { title: `@${handle}`, subtitle: ".zk.money" }
   const avatarKey = isL1 ? header.title : handle
+  const ownHandle = loadWalletIdentity()?.handle ?? "me"
   // Payment rails need a completed handshake (payable L2 address) and a registered tag to
   // resolve against. L1 contacts are the bridge counterparty — Deposit + Withdraw only.
   const selected = selectedContactOf(entry)
   const payable = selected.addressKind === "aztec-l2" && Boolean(selected.address && entry.tag)
   const parsedAmount = Number.parseFloat(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
+  const inlineCard = confirmingDelete || renaming || requesting
   return (
-    <div className="ww-flow">
-      <ScreenNavBar
-        title=""
-        onLeading={back}
-        trailing={
-          !renaming ? (
-            <div style={{ display: "flex", gap: 8 }}>
-              {isL1 && (
-                <GlassCircleButton ariaLabel="Edit name" onClick={startRename}>
-                  <Icon name="pencil" size={14} color="#fff" />
-                </GlassCircleButton>
-              )}
-              <GlassCircleButton
-                ariaLabel="Delete contact"
-                onClick={() => {
-                  setRenaming(false)
-                  setConfirmingDelete(true)
-                }}
-              >
-                <Icon name="trash" size={14} color="#fff" />
-              </GlassCircleButton>
-            </div>
-          ) : undefined
-        }
-      />
+    <div className="ww-panel">
+      <div className="ww-chat__head">
+        <GlassCircleButton ariaLabel="Back" onClick={back}>
+          <Icon name="arrow-left" size={20} color="#fff" />
+        </GlassCircleButton>
+        <span className="ww-chat__who">
+          {isL1 ? (
+            <button
+              type="button"
+              className="zkm-btn-reset"
+              onClick={startRename}
+              aria-label="Edit name"
+            >
+              <GradientText size={18} weight={600}>
+                {header.title}
+              </GradientText>
+            </button>
+          ) : (
+            <GradientText size={18} weight={600}>
+              {header.title}
+            </GradientText>
+          )}
+          <span>{isL1 ? addressKindLabel(entry) : header.subtitle}</span>
+        </span>
+        <span className="ww-chat__head-actions">
+          {isL1 && !renaming && (
+            <GlassCircleButton ariaLabel="Edit name" size={32} onClick={startRename}>
+              <Icon name="pencil" size={14} color="#fff" />
+            </GlassCircleButton>
+          )}
+          {!confirmingDelete && (
+            <GlassCircleButton
+              ariaLabel="Delete contact"
+              size={32}
+              onClick={() => {
+                setRenaming(false)
+                setConfirmingDelete(true)
+              }}
+            >
+              <Icon name="trash" size={14} color="#fff" />
+            </GlassCircleButton>
+          )}
+          <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={40} />
+        </span>
+      </div>
 
       <MessagingBanner />
 
-      <section style={{ textAlign: "center", padding: "24px 0 8px" }}>
-        <GradientInitialAvatar
-          name={avatarKey}
-          colors={avatarColors(avatarKey)}
-          size={72}
-          style={{ margin: "0 auto" }}
-        />
-        {isL1 ? (
-          <button
-            type="button"
-            className="zkm-btn-reset"
-            onClick={startRename}
-            aria-label="Edit name"
-            style={{
-              fontSize: 22,
-              fontWeight: 700,
-              marginTop: 12,
-              color: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            {header.title}
-          </button>
-        ) : (
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 12 }}>{header.title}</div>
-        )}
-        <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 2 }}>
-          {header.subtitle}
-        </div>
-        <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 10 }}>
-          {addressKindLabel(entry)}
-        </div>
-      </section>
-
       {inboxState === "catching-up" && !isL1 && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            color: "var(--text-secondary)",
-            fontSize: 13,
-            marginTop: 8,
-          }}
-        >
+        <div className="ww-chat__catchup">
           <Spinner size={14} />
           Catching up on messages…
         </div>
       )}
 
       {messages.length === 0 ? (
-        <Card style={{ marginTop: 20 }}>
-          <div style={{ textAlign: "center", padding: "18px 8px", color: "var(--text-secondary)" }}>
-            No activity yet.
-          </div>
-        </Card>
+        <div className="ww-empty">
+          <img src={emptyArt} alt="" width={118} height={121} />
+          <GradientText size={18} weight={700}>
+            No transactions yet
+          </GradientText>
+          <span>
+            {payable ? "Send or request money" : isL1 ? "Deposit or withdraw" : "No activity yet"}
+          </span>
+        </div>
       ) : (
-        <div
-          style={{
-            marginTop: 20,
-            display: "flex",
-            flexDirection: "column",
-            gap: 10,
-            overflowY: "auto",
-            paddingBottom: 16,
-          }}
-        >
+        <div className="ww-chat__body" ref={chatBody}>
           {messages.map((m, i) => (
             <Fragment key={`${m.id}-${i}`}>
               {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
-                <div
-                  style={{
-                    textAlign: "center",
-                    color: "var(--text-secondary)",
-                    fontSize: 12,
-                    margin: "8px 0 2px",
-                  }}
-                >
-                  {m.dateLabel}
-                </div>
+                <div className="ww-chat__date">{m.dateLabel}</div>
               )}
               <ChatBubble
                 message={m}
-                onDecline={m.role === "request-in" ? () => declineRequest(m.id) : undefined}
+                leftName={avatarKey}
+                rightName={ownHandle}
+                actions={requestActions(m)}
               />
             </Fragment>
           ))}
         </div>
       )}
 
-      {isL1 && !confirmingDelete && !renaming && (
-        <div style={{ marginTop: "auto", padding: "16px 0", display: "flex", gap: 12 }}>
-          <PrimaryGradientButton
-            title="Deposit"
-            buttonStyle="dark"
-            style={{ flex: 1 }}
-            onClick={() => navigate("/receive")}
-          />
-          <PrimaryGradientButton
-            title="Withdraw"
-            style={{ flex: 1 }}
-            onClick={() =>
-              navigate("/withdraw", { state: { recipient: entry.address, alias: entry.name } })
-            }
-          />
-        </div>
-      )}
+      <div className="ww-chat__foot">
+        {isL1 && !inlineCard && (
+          <>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+              onClick={() => navigate("/receive")}
+            >
+              Deposit
+            </button>
+            <PrimaryGradientButton
+              title="Withdraw"
+              style={{ flex: 1 }}
+              onClick={() =>
+                navigate("/withdraw", { state: { recipient: entry.address, alias: entry.name } })
+              }
+            />
+          </>
+        )}
 
-      {payable && !confirmingDelete && !requesting && (
-        <div style={{ marginTop: "auto", padding: "16px 0", display: "flex", gap: 12 }}>
-          <PrimaryGradientButton
-            title="Request"
-            buttonStyle="dark"
-            style={{ flex: 1 }}
-            onClick={() => setRequesting(true)}
-          />
-          <PrimaryGradientButton
-            title="Send"
-            style={{ flex: 1 }}
-            onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
-          />
-        </div>
-      )}
+        {payable && !inlineCard && (
+          <>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+              onClick={() => setRequesting(true)}
+            >
+              Request
+            </button>
+            <PrimaryGradientButton
+              title="Send"
+              style={{ flex: 1 }}
+              onClick={() => navigate(`/contacts/${idOrTag}/send`, { state: { from: "detail" } })}
+            />
+          </>
+        )}
 
-      {requesting && (
-        <div
-          style={{
-            marginTop: "auto",
-            paddingTop: 16,
-            display: "flex",
-            flexDirection: "column",
-            gap: 12,
-          }}
-        >
-          <TwoPartyAmountCard
-            role="youRequest"
-            person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
-            amount={
-              <input
-                autoFocus
-                inputMode="decimal"
-                placeholder="0.00"
-                value={requestAmount}
-                onChange={(e) => setRequestAmount(e.target.value)}
-                aria-label="Request amount"
-                style={{
-                  width: 96,
-                  background: "transparent",
-                  border: "none",
-                  outline: "none",
-                  color: "inherit",
-                  font: "inherit",
-                  fontSize: 20,
-                  fontWeight: 700,
-                  textAlign: "right",
+        {requesting && (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+            <TwoPartyAmountCard
+              role="youRequest"
+              person={{ name: handle, handle: `@${handle}`, colors: avatarColors(handle) }}
+              amount={
+                <input
+                  autoFocus
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={requestAmount}
+                  onChange={(e) => setRequestAmount(e.target.value)}
+                  aria-label="Request amount"
+                  style={{
+                    width: 96,
+                    background: "transparent",
+                    border: "none",
+                    outline: "none",
+                    color: "inherit",
+                    font: "inherit",
+                    fontSize: 20,
+                    fontWeight: 700,
+                    textAlign: "right",
+                  }}
+                />
+              }
+            />
+            <div style={{ display: "flex", gap: 12 }}>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                onClick={() => {
+                  setRequesting(false)
+                  setRequestAmount("")
                 }}
+              >
+                Cancel
+              </button>
+              <PrimaryGradientButton
+                title={submitting ? "Requesting…" : "Request"}
+                style={{ flex: 1 }}
+                isDisabled={!validRequestAmount || submitting}
+                onClick={() => void submitRequest()}
               />
-            }
-          />
-          <PrimaryGradientButton
-            title={submitting ? "Requesting…" : "Request"}
-            isDisabled={!validRequestAmount || submitting}
-            onClick={() => void submitRequest()}
-          />
-          <PrimaryGradientButton
-            title="Cancel"
-            buttonStyle="dark"
-            onClick={() => {
-              setRequesting(false)
-              setRequestAmount("")
-            }}
-          />
-        </div>
-      )}
+            </div>
+          </div>
+        )}
 
-      {renaming && (
-        <Card radius={16} padding={16} style={{ marginTop: "auto" }}>
-          <div style={{ fontWeight: 700, marginBottom: 12 }}>Name this wallet</div>
-          <TextField
-            label="Name"
-            placeholder="Wallet name"
-            autoFocus
-            value={alias}
-            onChange={setAlias}
-            onSubmit={() => void saveRename()}
-          />
-          <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
-            Leave blank to show the address instead.
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16 }}>
-            <PrimaryGradientButton
-              title={savingAlias ? "Saving…" : "Save"}
-              isDisabled={savingAlias}
-              onClick={() => void saveRename()}
+        {renaming && (
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, marginBottom: 12 }}>Name this wallet</div>
+            <TextField
+              label="Name"
+              placeholder="Wallet name"
+              autoFocus
+              value={alias}
+              onChange={setAlias}
+              onSubmit={() => void saveRename()}
             />
-            <PrimaryGradientButton
-              title="Cancel"
-              buttonStyle="dark"
-              isDisabled={savingAlias}
-              onClick={() => setRenaming(false)}
-            />
+            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 8 }}>
+              Leave blank to show the address instead.
+            </div>
+            <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                disabled={savingAlias}
+                onClick={() => setRenaming(false)}
+              >
+                Cancel
+              </button>
+              <PrimaryGradientButton
+                title={savingAlias ? "Saving…" : "Save"}
+                style={{ flex: 1 }}
+                isDisabled={savingAlias}
+                onClick={() => void saveRename()}
+              />
+            </div>
           </div>
-        </Card>
-      )}
+        )}
 
-      {confirmingDelete && !renaming && (
-        <Card radius={16} padding={16} style={{ marginTop: "auto" }}>
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>
-            Delete {isL1 ? header.title : `@${handle}`}?
+        {confirmingDelete && !renaming && (
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              Delete {isL1 ? header.title : `@${handle}`}?
+            </div>
+            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
+              This only removes them from your device.
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Keep
+              </button>
+              <DestructiveActionButton title="Delete" onClick={() => void remove()} />
+            </div>
           </div>
-          <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 16 }}>
-            This only removes them from your device.
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <DestructiveActionButton title="Delete contact" onClick={() => void remove()} />
-            <PrimaryGradientButton
-              title="Keep contact"
-              buttonStyle="dark"
-              onClick={() => setConfirmingDelete(false)}
-            />
-          </div>
-        </Card>
-      )}
+        )}
+      </div>
     </div>
   )
 }
