@@ -30,9 +30,7 @@ import { runBootDetection, startDetectionLoop } from "./features/onboarding/webR
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
@@ -244,11 +242,10 @@ export function App() {
         <PxeBootProvider>
           <BrowserRouter>
             <Routes>
-              {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
-                popup that only relays the code to its opener, so booting a PXE there would be a
-                multi-second stall for a window about to close. */}
-              <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-              {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+              {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                PXE gate on purpose: it renders in a popup that only relays the token to its
+                opener, so booting a PXE there would be a multi-second stall for a window about to
+                close. */}
               <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
               <Route element={<AppShell />}>
                 {/* Payment-request link entry. The page itself sits outside AccountGate so

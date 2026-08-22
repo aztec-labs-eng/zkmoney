@@ -7,7 +7,6 @@ import {
   useConfigValue,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
-  type XSessionCredential,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
@@ -23,7 +22,6 @@ import {
   getClaimStatus,
   PasskeyMismatchError,
   reusePasskeyAccount,
-  signInWithX,
   type ClaimTagOutcome,
   type OnboardingKeys,
 } from "./oxideOnboarding"
@@ -57,7 +55,6 @@ const CONFIRM_SETTLE_MS = 1_500
 const ALL_SET_MS = 1_400
 
 const BUSY_LABELS = {
-  signin: "Waiting for X sign-in…",
   passkey: "Confirm your passkey…",
   checking: "Checking your claim…",
 } as const
@@ -95,8 +92,8 @@ const passkeyErrorMessage = (err: unknown): string => {
  * sponsored batch, so no setup step depends on this session. The identity is
  * saved at that point — before the carousel — so closing the tab mid-carousel
  * just skips it. An open durable record enters at the pending step. Its
- * same-tag retry — a FORCED resume tick over the record, with sign-deps built
- * lazily (in-memory keys, or X sign-in + passkey reuse) — leads only when the
+ * same-tag retry — a FORCED resume tick over the record, recovering the
+ * passkey first when this tab holds no in-memory keys — leads only when the
  * record says a fresh op could help (retryWarranted); a healthy in-flight
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
@@ -126,10 +123,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
   const [modalError, setModalError] = useState<string>()
-  const [pendingReason, setPendingReason] = useState<"ambiguous" | "needs_signin">()
-  // No-keys retry is two explicit clicks (sign in, then the passkey assertion in its own
-  // user-activation window). Memory-only: a reload resets to the sign-in stage.
-  const [retryStage, setRetryStage] = useState<"signin" | "passkey">("signin")
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
@@ -144,17 +137,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // Survives a reload from the durable record, so the pending step still knows which account it
   // is watching — including after a terminal close makes the record invisible to current().
   const oxideAccountRef = useRef<string | undefined>(openRecord?.account)
-  // The X session credential gates every account-service call in this burst. Deliberately a ref and
-  // never persisted: it dies with the tab, so the wallet carries no live link to a social account.
-  const credentialRef = useRef<XSessionCredential | undefined>(undefined)
   // Keys recovered via the pending step's passkey reuse end at the identity write, never the
   // all-set/carousel funnel — that funnel belongs to live signup sessions.
   const recoveredRef = useRef(false)
   const retryInFlight = useRef(false)
 
-  // Lets the user abandon an X sign-in: COOP hides the popup once it navigates to x.com, so an
-  // abandoned consent page is otherwise only caught by the 5-minute timeout.
-  const signInAbort = useRef<AbortController | undefined>(undefined)
+  // Bumped by the invite step's own cancel — the handle-availability read has no client-side abort,
+  // so this just makes a settled response a no-op instead of resolving the busy state under it.
+  const inviteGen = useRef(0)
 
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
   // this, never the mount snapshot. RecordStorage emits on every field write.
@@ -183,7 +173,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     go(taken ? `/enter?handle=${encodeURIComponent(taken)}` : "/enter")
   }
 
-  /** "Unlock access": X sign-in, then the claim-status read gates create vs. already-claimed. */
+  /** "Unlock access": the claim-status read gates create vs. already-claimed. */
   // ponytail: dev mock — spin briefly, then advance; no backend, no analytics.
   const mockAdvance = (to: Step) => {
     setModalBusy(true)
@@ -201,15 +191,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     setInviteNotice(undefined)
     setInviteBusy(true)
+    const gen = ++inviteGen.current
     try {
-      signInAbort.current = new AbortController()
+      setHandle(chosenHandle)
       const elapsed = lapTimer()
-      const session = await signInWithX(chosenHandle, config, signInAbort.current.signal)
-      credentialRef.current = session.credential
-      setHandle(session.handle)
-      const status = await getClaimStatus(session.handle)
-      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), claim_status: status })
-      if (status === "claimed") setInviteNotice({ kind: "taken", handle: session.handle })
+      const status = await getClaimStatus(chosenHandle)
+      if (gen !== inviteGen.current) return
+      fireEvent("onboarding_handle_checked", { duration_ms: elapsed(), claim_status: status })
+      if (status === "claimed") setInviteNotice({ kind: "taken", handle: chosenHandle })
       else if (keysRef.current) {
         // Cancelled-but-completed ceremony: keys are already in memory — claim without a second click.
         setCreateBusyPhase("claim")
@@ -218,8 +207,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         void claimTagStep()
       } else setStep("create")
     } catch (err) {
-      if (err instanceof Error && err.message === "X sign-in was cancelled") return
-      fireEvent("action_failed", { action: "signin", code: failureCode(err) })
+      if (gen !== inviteGen.current) return
+      fireEvent("action_failed", { action: "unlock_access", code: failureCode(err) })
       setInviteNotice({
         kind: "error",
         message: `Couldn't verify that handle${
@@ -227,8 +216,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         }. Try again.`,
       })
     } finally {
-      setInviteBusy(false)
+      if (gen === inviteGen.current) setInviteBusy(false)
     }
+  }
+
+  /** Abandons the handle-availability read: a settled response after this becomes a no-op. */
+  const cancelUnlock = () => {
+    inviteGen.current++
+    setInviteBusy(false)
   }
 
   /**
@@ -284,7 +279,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, credentialRef.current, (stage) =>
+    return claimTag(handle, keys, config, (stage) =>
       fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
@@ -323,7 +318,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
-    setPendingReason(undefined)
     setStep("allset")
   }
 
@@ -333,7 +327,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (outcome.kind === "custody") {
       completeSignup()
     } else {
-      setPendingReason(outcome.reason)
       setStep("pending")
     }
   }
@@ -388,8 +381,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
   const steerToInvite = (notice?: InviteNotice) => {
-    setPendingReason(undefined)
-    setRetryStage("signin")
     setInviteNotice(notice)
     setStep("invite")
     if (pathname.startsWith("/claim")) go("/claim")
@@ -422,7 +413,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     const latest = getPendingStore().get(pinned.account)
     if (outcome === "confirmed") {
-      setPendingReason(undefined)
       if (keysRef.current && !recoveredRef.current) completeSignup()
       else enterWithRecordIdentity(latest ?? pinned)
       return true
@@ -432,7 +422,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       return true
     }
     if (latest?.phase === "confirmed") {
-      setPendingReason(undefined)
       const identity = loadWalletIdentity()
       go(identity && identity.handle === latest.tag ? next ?? "/" : "/enter")
       return true
@@ -442,14 +431,16 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
 
   /**
    * The forced resume tick — the machine decides between detection, in-window replay, and
-   * re-sign; the UI never destroys the record's custody bookmarks. Sign-deps stay lazy: the
-   * machine invokes them only when a tick actually reaches the re-sign branch.
+   * re-sign (e.g. a reverted op from an expired NameClaim deadline requesting a fresh one); the
+   * UI never destroys the record's custody bookmarks. Sign-deps stay lazy: the machine invokes
+   * them only when a tick actually reaches the re-sign branch, and only a test-mode
+   * account-service can satisfy the gate today (see `buildRetrySignDeps`).
    */
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
       getSignDeps: async () =>
-        keysRef.current ? buildRetrySignDeps(keysRef.current, config, credentialRef.current) : null,
+        keysRef.current ? buildRetrySignDeps(keysRef.current, config) : null,
     })
     const outcome = await runDetectionTick(deps, {
       force: true,
@@ -460,29 +451,10 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setLastCheckedAt(Date.now())
   }
 
-  /** X sign-in pinned to the record's tag. The user's own cancel is consumed, not reported. */
-  const freshSignIn = async (tag: string): Promise<boolean> => {
-    setBusyStage("signin")
-    signInAbort.current = new AbortController()
-    const elapsed = lapTimer()
-    try {
-      const session = await signInWithX(tag, config, signInAbort.current.signal)
-      credentialRef.current = session.credential
-      setPendingReason(undefined)
-      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), retry: true, tag })
-      return true
-    } catch (err) {
-      if (err instanceof Error && err.message === "X sign-in was cancelled") return false
-      throw err
-    }
-  }
-
   /**
-   * Primary recovery: a forced tick over the open record, sign-deps built lazily per leg. Keys in
-   * memory ride a credential-validity check (a stale credential's 401 degrades to a silent backoff
-   * inside the machine, so sign in first). No keys takes two explicit clicks — sign in, then the
-   * passkey assertion in its own user-activation window, reused and verified against the record's
-   * l2Address before anything commits.
+   * Primary recovery: reuse the passkey when this tab holds no in-memory keys (its own
+   * user-activation window, verified against the record's l2Address before anything commits),
+   * then a forced tick over the open record.
    */
   const retryClaim = () => {
     // Guarded BEFORE run: a second click must not toggle the shared busy state off mid-flight.
@@ -492,45 +464,32 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     return run(async () => {
       try {
         setInlineNotice(undefined)
-        if (keysRef.current) {
-          if (!credentialRef.current?.valid && !(await freshSignIn(rec.tag))) return
-          await forcedTick(rec)
-          return
-        }
-        if (retryStage === "signin") {
-          if (await freshSignIn(rec.tag)) setRetryStage("passkey")
-          return
-        }
-        // The staged credential is memory-only; one that expired between the clicks re-runs
-        // sign-in rather than arming a doomed assertion.
-        if (credentialRef.current && !credentialRef.current.valid) {
-          setRetryStage("signin")
-          return
-        }
-        if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
-        setBusyStage("passkey")
-        let keys: OnboardingKeys
-        try {
-          keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address)
-        } catch (err) {
-          if (err instanceof PasskeyMismatchError) {
-            setInlineNotice(
-              "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
-            )
-            return
+        if (!keysRef.current) {
+          if (!obsidionWallet) throw new Error("wallet not ready — try again in a moment")
+          setBusyStage("passkey")
+          let keys: OnboardingKeys
+          try {
+            keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address)
+          } catch (err) {
+            if (err instanceof PasskeyMismatchError) {
+              setInlineNotice(
+                "That isn't the passkey this claim was started with — try again with the passkey you signed up with.",
+              )
+              return
+            }
+            if (err instanceof Error && err.name === "NotAllowedError") {
+              setInlineNotice(
+                "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
+              )
+              return
+            }
+            throw err
           }
-          if (err instanceof Error && err.name === "NotAllowedError") {
-            setInlineNotice(
-              "Couldn't find your passkey on this device — use the device you signed up on, or check status here.",
-            )
-            return
-          }
-          throw err
+          setObsidionAccount(keys.account)
+          keysRef.current = keys
+          addressRef.current = keys.account.getAddress().toString()
+          recoveredRef.current = true
         }
-        setObsidionAccount(keys.account)
-        keysRef.current = keys
-        addressRef.current = keys.account.getAddress().toString()
-        recoveredRef.current = true
         await forcedTick(rec)
       } finally {
         retryInFlight.current = false
@@ -554,7 +513,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       const latest = getPendingStore().get(rec.account)
       // Custody proven: the wizard can end — a reloaded tab enters on the record's identity.
       if (latest?.userOpHash !== undefined) {
-        setPendingReason(undefined)
         if (keysRef.current && !recoveredRef.current) {
           completeSignup()
           return
@@ -634,13 +592,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
-    if (pendingReason === "needs_signin") {
-      const base =
-        "Your session expired before the claim could be submitted. Sign in again to finish claiming your tag — your progress is saved."
-      return pendingUrgent
-        ? `${base} It's been a few minutes — retry below to push it through.`
-        : base
-    }
     if (pendingUrgent) {
       return `@${pendingTag} has been waiting longer than expected — retry below to give it another push. Nothing is lost.`
     }
@@ -658,8 +609,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   })()
   const retryTitle = (() => {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
-    if (keysRef.current) return `Retry claiming @${pendingTag}`
-    return retryStage === "passkey" ? "Use your passkey to finish" : "Sign in and retry"
+    return keysRef.current ? `Retry claiming @${pendingTag}` : "Use your passkey to finish"
   })()
   const pendingLinkStyle = {
     background: "none",
@@ -732,15 +682,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 onClick={checkPendingStatus}
               />
             )}
-            {busy && busyStage === "signin" && (
-              <button
-                type="button"
-                onClick={() => signInAbort.current?.abort()}
-                style={pendingLinkStyle}
-              >
-                Cancel sign-in
-              </button>
-            )}
             {/* Withheld (not offered-then-refused) while custody means the op may still land. */}
             {openPending && !custodyHeld && (
               <button type="button" onClick={startOver} disabled={busy} style={pendingLinkStyle}>
@@ -768,7 +709,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         notice={step === "invite" ? inviteNotice : undefined}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
-        onCancelSignIn={() => signInAbort.current?.abort()}
+        onCancelSignIn={cancelUnlock}
       />
     </>
   )

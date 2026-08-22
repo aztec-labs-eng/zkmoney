@@ -14,8 +14,8 @@ import { InvitationStep } from "./steps/InvitationStep"
 /**
  * Returning user (/enter): the native passkey prompt opens as soon as the wallet is ready — no
  * page of its own. The assertion re-derives the account and the claim is found on the L1
- * Registry; when no claim link / session supplied the tag, the invitation page asks for the X
- * handle again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
+ * Registry; when no claim link supplied the tag, the invitation page asks for the handle
+ * again, only to NAME the claim (the chain stores its hash). A cancelled or failed prompt,
  * or a passkey with no claim, returns to /claim.
  */
 export function EnterAppScreen() {

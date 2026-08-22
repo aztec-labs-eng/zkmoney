@@ -55,7 +55,7 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("X sign-in was cancelled")).toBe("signin_cancelled")
+    expect(failureCode("Google sign-in was cancelled")).toBe("signin_cancelled")
   })
 })
 
