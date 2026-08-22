@@ -6,9 +6,10 @@
  * tag; fresh-device enter via on-chain lookup). Fresh passkey-account creation runs
  * through front-core's `useAccount().createAccount`, same as mobile.
  *
- * Onboarding's credential is an X session (`signInWithX`), the browser's stand-in for the App Attest
- * a device would carry. Against an `IS_TEST_MODE` account-service the gate accepts anything, so
- * sandbox and the e2e keep using a synthetic keyId and never open a popup.
+ * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
+ * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
+ * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
+ * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
@@ -16,9 +17,6 @@ import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
   AccountStorage,
-  createXSession,
-  startXSignIn,
-  XSessionCredential,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
@@ -39,7 +37,6 @@ import {
   type NameClaimWitness,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { ALIVE_TIMEOUT_MS, clearRelay, msSinceAlive, readResult, X_RELAY_KEYS } from "./xAuthRelay"
 import {
   getOxideTuple,
   l1PublicClient,
@@ -148,108 +145,6 @@ export async function collectOnboardingKeys(account: ObsidionAccount): Promise<O
   return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }
 
-/**
- * The onboarding credential. Browsers have no App Attest, so a real deployment proves personhood
- * with an X session instead; a test-mode account-service gates on nothing, so sandbox and the e2e
- * keep the synthetic keyId. X supplies identity AND the tag: `handle` is the server-verified X
- * username, and /domain/sign refuses to sign a claim for anything else (DESIGN.md §3.5) — the typed
- * input is only a prefill hint.
- */
-export interface XSession {
-  handle: string
-  /** Absent against a test-mode account-service, where the gate is a pass-through. */
-  credential?: XSessionCredential
-}
-
-/** Where X returns the user; must match `OXIDE_ACCOUNT_X_REDIRECT_URI` on the service exactly. */
-export const X_CALLBACK_PATH = "/auth/x/callback"
-
-/** A stalled authorize page (or a swallowed callback) must not hang onboarding forever. */
-const X_SIGNIN_TIMEOUT_MS = 5 * 60_000
-/** The `storage` event normally lands first; this only covers a browser that swallows it. */
-const X_RELAY_POLL_MS = 250
-
-/**
- * Opens X's authorize page in a popup and waits for the callback route to relay the code back. The
- * popup (rather than a full redirect) is what lets onboarding keep its in-memory keys — a redirect
- * would reload the SPA and lose the passkey-derived material mid-flow.
- *
- * Delivery is same-origin storage rather than `postMessage`, and `popup.closed` is not consulted:
- * COOP severs both (see `xAuthRelay`), and a severed handle reads `closed` immediately even while
- * the popup is open. Cancellation is the beacon going stale after the popup returned to our
- * origin, or the caller aborting.
- */
-async function awaitXAuthorization(
-  authorizeUrl: string,
-  expectedState: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  clearRelay()
-  const popup = window.open(authorizeUrl, "x-signin", "width=600,height=760")
-  if (!popup) throw new Error("the X sign-in popup was blocked — allow popups and try again")
-
-  return new Promise<string>((resolve, reject) => {
-    const settle = (fn: () => void) => {
-      window.removeEventListener("storage", onStorage)
-      signal?.removeEventListener("abort", onAbort)
-      clearInterval(poll)
-      clearTimeout(timeout)
-      clearRelay()
-      fn()
-    }
-    const consume = () => {
-      const result = readResult()
-      if (!result) return
-      if (result.error) return settle(() => reject(new Error(`X sign-in failed: ${result.error}`)))
-      if (result.state !== expectedState) {
-        return settle(() => reject(new Error("X sign-in state mismatch — start over")))
-      }
-      if (!result.code) return settle(() => reject(new Error("X sign-in returned no code")))
-      settle(() => resolve(result.code!))
-    }
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === X_RELAY_KEYS.result) consume()
-    }
-    const onAbort = () => settle(() => reject(new Error("X sign-in was cancelled")))
-    const poll = setInterval(() => {
-      consume()
-      // A beacon that started and then stopped means the callback window is gone. Its absence
-      // proves nothing — the user may still be on x.com, where nothing of ours runs.
-      const since = msSinceAlive()
-      if (since !== undefined && since > ALIVE_TIMEOUT_MS) {
-        settle(() => reject(new Error("X sign-in was cancelled")))
-      }
-    }, X_RELAY_POLL_MS)
-    const timeout = setTimeout(
-      () => settle(() => reject(new Error("X sign-in timed out — try again"))),
-      X_SIGNIN_TIMEOUT_MS,
-    )
-    window.addEventListener("storage", onStorage)
-    signal?.addEventListener("abort", onAbort)
-    if (signal?.aborted) onAbort()
-  })
-}
-
-export async function signInWithX(
-  prefillHandle: string | undefined,
-  config: WebWalletConfig,
-  signal?: AbortSignal,
-): Promise<XSession> {
-  if (config.accountServiceTestMode) {
-    // Synthetic handle only here — the gate is a pass-through and the e2e
-    // needs unique tags per run.
-    const handle = (prefillHandle || `web${Date.now().toString(36)}`).toLowerCase()
-    return { handle }
-  }
-  if (!prefillHandle) throw new Error("choose your @tag before signing in")
-
-  const { authorizeUrl, state } = await startXSignIn(config.accountServiceUrl)
-  const code = await awaitXAuthorization(authorizeUrl, state, signal)
-  const credential = await createXSession(config.accountServiceUrl, { code, state })
-  // The verified handle wins over the typed one — /domain/sign only ever signs the verified one.
-  return { handle: credential.handle, credential }
-}
-
 export async function getClaimStatus(handle: string): Promise<ClaimStatus> {
   const resolution = await resolveTagForCommit(handle)
   // Unclaimed names are reserved for whoever typed them; a claimed one (incl. a
@@ -304,17 +199,16 @@ export async function reusePasskeyAccount(
  * confirmation event and the claim cache both key on it). The deferred setup recovers the
  * claim witness from the Registry's `NameClaimed` log, never from this session. `pending` is
  * resumable, never a failure — the durable record carries the state, and the UI shows
- * in-progress / sign-in copy.
+ * in-progress copy.
  */
 export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
-  | { kind: "pending"; reason: "ambiguous" | "needs_signin"; oxideAccount: string }
+  | { kind: "pending"; oxideAccount: string }
 
 export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  credential?: XSessionCredential,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
   const { env, publicClient } = await oxideEnvFor(config)
@@ -323,13 +217,14 @@ export async function claimTag(
     env,
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
+    // TODO(registration-fee-plan Track C/D3): outside test mode this needs a credential provider
+    // (`assertionProvider`/`sessionProvider`) wired in, or every gated call below throws at
+    // construction — nothing produces one today; bootstrap-key auth lands with the
+    // deposit-gated registration rewrite.
     accountService: new AccountServiceClient(config.accountServiceUrl, {
       testMode: config.accountServiceTestMode,
-      sessionProvider: credential,
     }),
-    // The gate re-derives the subject from the credential and rejects a mismatch, so on the X path
-    // this MUST be the session's subject rather than a locally-minted id.
-    attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
+    attest: { ensureRegisteredKey: async () => ensureKeyId() },
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     onStage,
@@ -350,34 +245,30 @@ export async function claimTag(
     case "submitted":
       return { kind: "custody", confirmed: false, oxideAccount: result.oxideAccount }
     case "pending_ambiguous":
-      return { kind: "pending", reason: "ambiguous", oxideAccount: result.oxideAccount }
     case "needs_credentials":
-      return { kind: "pending", reason: "needs_signin", oxideAccount: result.oxideAccount }
+      return { kind: "pending", oxideAccount: result.oxideAccount }
   }
 }
 
 /**
  * Sign half of the pending step's forced resume tick — the same account-service client and attest
- * shim `claimTag` builds. The machine invokes it only when a tick reaches the re-sign branch, so
- * the credential is re-checked HERE: one that expired since the leg's upfront check returns null
- * (blocked tick, zero budget) instead of arming a cycle that 401s after the retry stamp. A missing
- * credential is valid only against a test-mode service.
+ * shim `claimTag` builds. The machine invokes it only when a tick reaches the re-sign branch (e.g.
+ * a reverted op from an expired NameClaim deadline, requesting a fresh one), so a stuck claim can
+ * still self-heal. Armed only against a test-mode account-service: outside test mode there is no
+ * credential provider to satisfy the gate (see `claimTag`'s TODO), so a production retry stays
+ * detection-only until Track C's bootstrap-key auth lands.
  */
 export function buildRetrySignDeps(
   keys: OnboardingKeys,
   config: WebWalletConfig,
-  credential?: XSessionCredential,
 ): OxideSignDeps | null {
-  if (credential ? !credential.valid : !config.accountServiceTestMode) return null
+  if (!config.accountServiceTestMode) return null
   return {
     masterSecret: keys.secretKey,
     accountService: new AccountServiceClient(config.accountServiceUrl, {
       testMode: config.accountServiceTestMode,
-      sessionProvider: credential,
     }),
-    // The gate re-derives the subject from the credential and rejects a mismatch, so on the X path
-    // this MUST be the session's subject rather than a locally-minted id.
-    attest: { ensureRegisteredKey: async () => credential?.subject ?? ensureKeyId() },
+    attest: { ensureRegisteredKey: async () => ensureKeyId() },
   }
 }
 
@@ -432,7 +323,7 @@ export function setupPubkeyHalves(pubkeyHex: string): { x: number[]; y: number[]
  * reverse-look the claim up on the L1 Registry (`users[predicted account]`).
  * A found claim re-registers the account and rebuilds the local records a
  * browser-data wipe destroyed. Only the tag's HASH lives on-chain, so the
- * plaintext still needs a source: a `handle` from the claim link / X session
+ * plaintext still needs a source: a `handle` from the claim link
  * enters directly when its hash matches; otherwise the caller confirms.
  */
 export async function enterWithPasskey(
@@ -491,7 +382,7 @@ export async function enterWithPasskey(
     address: account.getAddress().toString(),
     ensDomain,
   }
-  // Naming the claim: the caller-supplied handle (claim link / X session),
+  // Naming the claim: the caller-supplied handle (from the claim link),
   // verified against the on-chain nameHash — a wrong one confirms manually.
   const matched = handle ? tagMatches(claim, handle) : null
   if (matched) {

@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   fireEvent: vi.fn(),
   showReportableError: vi.fn(),
-  signInWithX: vi.fn(),
   getClaimStatus: vi.fn(),
   claimTag: vi.fn(),
   collectOnboardingKeys: vi.fn(),
@@ -219,7 +218,6 @@ vi.mock("../src/features/onboarding/webRegistration", async (importOriginal) => 
 }))
 vi.mock("../src/features/onboarding/oxideOnboarding", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/onboarding/oxideOnboarding")>()),
-  signInWithX: h.signInWithX,
   getClaimStatus: h.getClaimStatus,
   claimTag: h.claimTag,
   collectOnboardingKeys: h.collectOnboardingKeys,
@@ -256,7 +254,6 @@ const CLAIM = { signature: "0x", nonce: "1", deadline: "2" }
 
 let container: HTMLDivElement
 let root: Root
-let cred: { valid: boolean; subject: string }
 
 function baseRecord(
   over: Partial<PendingRegistrationRecord> = {},
@@ -299,13 +296,10 @@ const click = (label: string) =>
   })
 
 /** A live session that claimed and went pending: keysRef holds the wizard keys. */
-async function walkToPendingWithKeys(
-  reason: "ambiguous" | "needs_signin" = "ambiguous",
-  recordOver: Partial<PendingRegistrationRecord> = {},
-) {
+async function walkToPendingWithKeys(recordOver: Partial<PendingRegistrationRecord> = {}) {
   h.claimTag.mockImplementation(async (tag: string) => {
     await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, ...recordOver }))
-    return { kind: "pending", reason, claim: CLAIM, oxideAccount: ACCOUNT }
+    return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT }
   })
   await render("/claim/taga")
   await click("landing-signin")
@@ -320,8 +314,6 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
-  cred = { valid: true, subject: "subj" }
-  h.signInWithX.mockImplementation(async (handle: string) => ({ handle, credential: cred }))
   h.getClaimStatus.mockResolvedValue("reserved")
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
@@ -353,25 +345,14 @@ describe("pending step — retry with keys in memory", () => {
       force: true,
       expectedRecord: { account: ACCOUNT, nameHash: NAME_HASH },
     })
-    // The sign half builds only when invoked, from the in-memory keys + live credential.
+    // The sign half builds only when invoked, from the in-memory keys — so a claim that reverted
+    // (e.g. an expired NameClaim deadline) can still re-sign and retry.
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
     expect(await deps.getSignDeps()).toEqual({ sign: true })
-    expect(h.buildRetrySignDeps).toHaveBeenCalledWith(fakeKeys, h.config, cred)
+    expect(h.buildRetrySignDeps).toHaveBeenCalledWith(fakeKeys, h.config)
     // Feedback, not a dead CTA: pending renders the persistent status line.
     expect(container.textContent).toContain("still waiting")
     expect(h.createAccount).toHaveBeenCalledTimes(1) // the walk only — never the pending step
-  })
-
-  it("an expired credential runs the sign-in leg before the tick", async () => {
-    await walkToPendingWithKeys()
-    cred.valid = false
-    await click("Retry claiming @taga")
-
-    expect(h.signInWithX).toHaveBeenCalledTimes(2) // the walk's + the retry's
-    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
-    expect(h.signInWithX.mock.invocationCallOrder[1]).toBeLessThan(
-      h.runDetectionTick.mock.invocationCallOrder[0],
-    )
   })
 
   it("a freshly promoted hash renders as submitted-confirming, not a no-op", async () => {
@@ -443,7 +424,7 @@ describe("pending step — retry with keys in memory", () => {
 })
 
 describe("pending step — the whole surface pins the record's tag", () => {
-  it("route handle for another tag feeds nothing: heading, urgency, analytics, prefill", async () => {
+  it("route handle for another tag feeds nothing: heading, urgency, prefill, and the retry target", async () => {
     await seedRecord({ startTime: Date.now() - 6 * 60_000 })
     await render("/claim/tagb")
 
@@ -451,24 +432,15 @@ describe("pending step — the whole surface pins the record's tag", () => {
     expect(container.textContent).toContain("@taga has been waiting longer than expected")
     expect(container.textContent).not.toContain("tagb")
 
-    await click("Sign in and retry")
-    expect(h.signInWithX.mock.calls[0][0]).toBe("taga")
-    expect(h.fireEvent).toHaveBeenCalledWith(
-      "onboarding_signin_completed",
-      expect.objectContaining({ retry: true, tag: "taga" }),
-    )
+    await click("Use your passkey to finish")
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS)
   })
 })
 
-describe("pending step — no-keys two-click retry", () => {
-  it("click one signs in and relabels; click two reuses the pinned passkey and ticks", async () => {
+describe("pending step — no-keys retry reuses the passkey directly", () => {
+  it("one click reuses the pinned passkey and ticks", async () => {
     await seedRecord()
     await render()
-
-    await click("Sign in and retry")
-    expect(h.signInWithX).toHaveBeenCalledTimes(1)
-    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-    expect(h.runDetectionTick).not.toHaveBeenCalled()
     expect(button("Use your passkey to finish")).toBeTruthy()
 
     h.runDetectionTick.mockImplementation(async () => {
@@ -488,52 +460,9 @@ describe("pending step — no-keys two-click retry", () => {
     expect(h.createAccount).not.toHaveBeenCalled()
   })
 
-  it("a credential that expires between the clicks resets to the sign-in stage", async () => {
-    await seedRecord()
-    await render()
-    await click("Sign in and retry")
-    expect(button("Use your passkey to finish")).toBeTruthy()
-
-    cred.valid = false
-    await click("Use your passkey to finish")
-    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
-    expect(button("Sign in and retry")).toBeTruthy()
-  })
-
-  it("a reload between the clicks resets the memory-only stage", async () => {
-    await seedRecord()
-    await render()
-    await click("Sign in and retry")
-    expect(button("Use your passkey to finish")).toBeTruthy()
-
-    await act(async () => root.unmount())
-    root = createRoot(container)
-    await render()
-    expect(button("Sign in and retry")).toBeTruthy()
-  })
-
-  it("aborting the X sign-in is consumed silently and re-enables the controls", async () => {
-    await seedRecord()
-    h.signInWithX.mockImplementation(
-      (_handle: string, _config: unknown, signal?: AbortSignal) =>
-        new Promise((_resolve, reject) => {
-          signal?.addEventListener("abort", () => reject(new Error("X sign-in was cancelled")))
-        }),
-    )
-    await render()
-    await click("Sign in and retry")
-    expect(container.textContent).toContain("Waiting for X sign-in…")
-
-    await click("Cancel sign-in")
-    expect(h.showReportableError).not.toHaveBeenCalled()
-    expect(button("Sign in and retry")).toBeTruthy()
-    expect(button("Sign in and retry")!.disabled).toBe(false)
-  })
-
   it("a missing passkey renders inline copy, never the error modal", async () => {
     await seedRecord()
     await render()
-    await click("Sign in and retry")
     const err = new Error("no credential")
     err.name = "NotAllowedError"
     h.reusePasskeyAccount.mockRejectedValue(err)
@@ -547,7 +476,6 @@ describe("pending step — no-keys two-click retry", () => {
   it("a mismatched passkey stops inline with nothing staged and no tick", async () => {
     await seedRecord()
     await render()
-    await click("Sign in and retry")
     h.reusePasskeyAccount.mockRejectedValue(new PasskeyMismatchError())
 
     await click("Use your passkey to finish")
@@ -637,7 +565,6 @@ describe("pending step — escape, custody, and background closes", () => {
   it("a held tick that loses to a needs_recovery close never fabricates the identity", async () => {
     await seedRecord()
     await render()
-    await click("Sign in and retry")
     let release!: (outcome: "pending") => void
     h.runDetectionTick.mockImplementation(() => new Promise((resolve) => (release = resolve)))
     await click("Use your passkey to finish")
@@ -684,7 +611,7 @@ describe("pending step — retry prominence is keyed on record state", () => {
   it("a healthy custody-held record leads with the status check, not a dead retry", async () => {
     await seedRecord({ userOpHash: HASH })
     await render()
-    expect(button("Sign in and retry")).toBeUndefined()
+    expect(button("Use your passkey to finish")).toBeUndefined()
     expect(container.textContent).not.toContain("Retry claiming")
     const check = button("Check status")!
     expect(check).toBeTruthy()
@@ -696,41 +623,41 @@ describe("pending step — retry prominence is keyed on record state", () => {
   it("no custody warrants the retry lead, with the status check as the secondary link", async () => {
     await seedRecord()
     await render()
-    expect(button("Sign in and retry")).toBeTruthy()
+    expect(button("Use your passkey to finish")).toBeTruthy()
     expect(button("Check status")!.getAttribute("type")).toBe("button")
   })
 
   it("escalation warrants the retry lead", async () => {
     await seedRecord({ userOpHash: HASH, retries: 3 })
     await render()
-    expect(button("Sign in and retry")).toBeTruthy()
+    expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
   it("a failed receipt warrants the retry lead", async () => {
     await seedRecord({ userOpHash: HASH, receiptFailedHash: HASH })
     await render()
-    expect(button("Sign in and retry")).toBeTruthy()
+    expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
   it("expiry-scale age promotes the retry via the clock, without a remount", async () => {
     vi.useFakeTimers()
     await seedRecord({ userOpHash: HASH, startTime: Date.now() - 4.5 * 60_000 })
     await render()
-    expect(button("Sign in and retry")).toBeUndefined()
+    expect(button("Use your passkey to finish")).toBeUndefined()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000)
     })
-    expect(button("Sign in and retry")).toBeTruthy()
+    expect(button("Use your passkey to finish")).toBeTruthy()
   })
 
   it("a live receipt-failure write promotes the retry without a remount", async () => {
     await seedRecord({ userOpHash: HASH })
     await render()
-    expect(button("Sign in and retry")).toBeUndefined()
+    expect(button("Use your passkey to finish")).toBeUndefined()
     await act(async () => {
       await getPendingStore().upsert(ACCOUNT, { receiptFailedHash: HASH })
     })
-    expect(button("Sign in and retry")).toBeTruthy()
+    expect(button("Use your passkey to finish")).toBeTruthy()
   })
 })
 
@@ -754,23 +681,11 @@ describe("pending step — urgency and wrong-chain states", () => {
     expect(container.textContent).toContain("@taga has been waiting longer than expected")
   })
 
-  it("needs_signin keeps its explanation and appends the urgency line when old", async () => {
-    await walkToPendingWithKeys("needs_signin", { startTime: Date.now() - 6 * 60_000 })
-    expect(container.textContent).toContain("Your session expired")
-    expect(container.textContent).toContain("retry below to push it through")
-  })
-
-  it("needs_signin keeps only its explanation while young", async () => {
-    await walkToPendingWithKeys("needs_signin")
-    expect(container.textContent).toContain("Your session expired")
-    expect(container.textContent).not.toContain("push it through")
-  })
-
   it("a wrong-chain record explains itself instead of offering the retry", async () => {
     await seedRecord({ l1ChainId: 1 })
     await render()
     expect(container.textContent).toContain("different network")
-    expect(button("Sign in and retry")).toBeUndefined()
+    expect(button("Use your passkey to finish")).toBeUndefined()
     expect(button("Check status")).toBeUndefined()
   })
 })
@@ -987,38 +902,19 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
   })
 })
 
-describe("buildRetrySignDeps — invocation-time credential gate", () => {
-  it("returns null for a stale credential, and for a missing one outside test mode", () => {
-    expect(
-      realOxideOnboarding.buildRetrySignDeps(
-        fakeKeys as never,
-        h.config as never,
-        {
-          valid: false,
-        } as never,
-      ),
-    ).toBeNull()
-    expect(
-      realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, h.config as never, undefined),
-    ).toBeNull()
+describe("buildRetrySignDeps — test-mode-only gate", () => {
+  it("returns null outside test mode — no credential provider exists to arm a retry", () => {
+    expect(realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, h.config as never)).toBeNull()
   })
 
-  it("builds the sign half for a live credential, or credential-free against test mode", () => {
+  it("builds the sign half against a test-mode account-service", () => {
     expect(
       realOxideOnboarding.buildRetrySignDeps(
         fakeKeys as never,
-        h.config as never,
         {
-          valid: true,
-          subject: "subj",
+          ...h.config,
+          accountServiceTestMode: true,
         } as never,
-      ),
-    ).not.toBeNull()
-    expect(
-      realOxideOnboarding.buildRetrySignDeps(
-        fakeKeys as never,
-        { ...h.config, accountServiceTestMode: true } as never,
-        undefined,
       ),
     ).not.toBeNull()
   })

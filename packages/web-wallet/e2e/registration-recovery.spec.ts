@@ -83,9 +83,8 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   await page.reload()
   await expect(page.getByText(`Claiming @${handle}`)).toBeVisible({ timeout: 120_000 })
 
-  // ── Post-crash retry: in-memory keys died with the tab, so the retry is two explicit clicks —
-  //    test-mode X sign-in, then the passkey assertion (virtual authenticator, no prompt).
-  await page.getByRole("button", { name: "Sign in and retry" }).click()
+  // ── Post-crash retry: in-memory keys died with the tab, so the retry reuses the passkey
+  //    (virtual authenticator, no prompt) in its own click before the forced tick.
   const finish = page.getByRole("button", { name: "Use your passkey to finish" })
   await expect(finish).toBeVisible({ timeout: 60_000 })
 

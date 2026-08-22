@@ -1,9 +1,10 @@
 /**
  * Google sign-in for email-locked paylink claims: OIDC implicit flow in a popup, returning an
  * `id_token` whose `nonce` claim is the poseidon2 binding to the claimer's address (what the zkJWT
- * circuit verifies). Same-origin storage relay + alive beacon, mirroring the X sign-in flow —
- * COOP `same-origin` severs `window.opener` once the popup navigates to accounts.google.com, so
- * `postMessage` cannot deliver the result (see `xAuthRelay` for the full rationale).
+ * circuit verifies). Same-origin storage relay + alive beacon: COOP `same-origin` severs
+ * `window.opener` once the popup navigates to accounts.google.com, so `postMessage` cannot
+ * deliver the result — `localStorage` is scoped to the origin rather than the browsing-context
+ * group, so it still crosses.
  *
  * Google only: Apple's web flow requires `response_mode=form_post` for the email scope — a server
  * endpoint this stack doesn't have — so Apple-provider claims stay app-only.

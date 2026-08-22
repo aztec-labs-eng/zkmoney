@@ -1,5 +1,4 @@
 export * from "./accountServiceClient"
-export * from "./xSessionClient"
 export * from "./oxideAccountKeys"
 export * from "./oxideRegistration"
 export * from "./oxideRegistrationDeps"
