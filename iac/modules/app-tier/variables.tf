@@ -184,6 +184,15 @@ variable "account_service_test_mode" {
   }
 }
 
+variable "account_service_autoscale" {
+  description = "Replica bounds for account-service. max is capped by the RDS connection budget, not CPU: the service opens 15 connections per task (limiter 5 + ledger 10) and Postgres refusing at connect time bypasses the pool's fail-closed handling. min >= 2 keeps a task loss or a deploy invisible behind the ALB."
+  type = object({
+    min        = number
+    max        = number
+    target_cpu = number
+  })
+}
+
 variable "account_service_origin_read_timeout" {
   description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
   type        = number

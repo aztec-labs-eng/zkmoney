@@ -40,14 +40,11 @@ module "account_service" {
   track_deployed_image = var.account_service_track_deployed_image
   container_port       = 5060
 
-  # min == max == 1 disables autoscaling. The service is per-request stateless; raise when load
-  # warrants it.
-  desired_count = 1
-  autoscale = {
-    min        = 1
-    max        = 1
-    target_cpu = 60
-  }
+  # The service is per-request stateless (bundling is Pimlico-hosted), so replicas need no
+  # coordination beyond the shared Postgres. Bounds are per-tier — the connection budget differs
+  # 2x between the instance classes.
+  desired_count = var.account_service_autoscale.min
+  autoscale     = var.account_service_autoscale
   # Pin to on-demand FARGATE (no Spot) — the signer behind every registration.
   is_critical = true
 
