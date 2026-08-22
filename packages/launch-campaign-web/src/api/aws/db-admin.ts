@@ -26,8 +26,14 @@ export async function runDbAdminTask(event: DbAdminInvokeEvent): Promise<unknown
   if (!databaseUrl) throw new Error("DATABASE_URL missing from the campaign secret")
   const db = await createDb({ databaseUrl, sqlitePath: "" })
   try {
-    if (event.lcwTask === "lcw.access") return await runAccess(db, event.argv)
-    return { applied: await migrate(db) }
+    switch (event.lcwTask) {
+      case "lcw.access":
+        return await runAccess(db, event.argv)
+      case "lcw.db-migrate":
+        return { applied: await migrate(db) }
+      default:
+        return event satisfies never
+    }
   } finally {
     await closeDb(db)
   }

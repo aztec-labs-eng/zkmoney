@@ -140,10 +140,16 @@ export async function runAccess(db: Db, argv: string[]): Promise<string> {
 }
 
 async function runAccessCommand(db: Db, command: AccessCommand): Promise<AccessResult> {
-  if (command.command === "list") return { command: "list", ...(await listQueue(db, command.page)) }
-  return {
-    command: "grant",
-    ...(await grantAccess(db, command.selector, { apply: command.apply })),
+  switch (command.command) {
+    case "list":
+      return { command: "list", ...(await listQueue(db, command.page)) }
+    case "grant":
+      return {
+        command: "grant",
+        ...(await grantAccess(db, command.selector, { apply: command.apply })),
+      }
+    default:
+      return command satisfies never
   }
 }
 
@@ -186,7 +192,14 @@ function positiveInt(value: string): number {
 }
 
 export function formatAccessResult(result: AccessResult): string {
-  return result.command === "list" ? formatQueue(result) : formatGrant(result)
+  switch (result.command) {
+    case "list":
+      return formatQueue(result)
+    case "grant":
+      return formatGrant(result)
+    default:
+      return result satisfies never
+  }
 }
 
 function formatQueue(queue: QueuePage): string {
