@@ -1,11 +1,7 @@
 import type { Address } from "viem"
 import type { AccountServiceConfig } from "../../config.js"
 
-/**
- * Slice of AccountServiceConfig the domain sub-service depends on. Keeping it
- * self-contained (Registry + chainId + signer + windows, no bundler/paymaster
- * reference) is what makes the domain-signer standalone on the a2 path (plan D3).
- */
+/** Slice of AccountServiceConfig the domain sub-service depends on: Registry + chainId + signer + windows. */
 export interface DomainConfig {
   registry: Address
   chainId: bigint
