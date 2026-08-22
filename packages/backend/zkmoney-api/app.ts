@@ -17,6 +17,7 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
+import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
@@ -25,9 +26,11 @@ import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
 dotenv.config({ path: [".env", "../.env"] })
 
 export async function createApp(): Promise<{ app: Express; shutdown: () => Promise<void> }> {
-  // Throws before anything is served: pids must never be derived from a weak or absent pepper.
+  // Throws before anything is served: pids must never be derived from a weak or absent pepper,
+  // and ingest must never run ungated.
   const pepper = resolveAnalyticsPepper()
   const pepperVersion = resolvePepperVersion()
+  const ingestGate = requireMetricsKey(resolveMetricsKey())
 
   const app: Express = express()
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
@@ -36,9 +39,10 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   app.use(express.json({ limit: "16kb" }))
 
   const pool = createPool()
-  app.use("/events", createEventsRouter(pool))
-  app.use("/error-reports", createErrorReportsRouter(pool))
-  app.use("/paylink-events", createPaylinkEventsRouter(pool, pepper, pepperVersion))
+  // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
+  app.use("/v1/usage/events", ingestGate, createEventsRouter(pool))
+  app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
+  app.use("/v1/usage/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
   // DB-backed so the compose healthcheck and deploy --wait actually detect a dead Postgres.
   app.get("/health", async (_req, res) => {

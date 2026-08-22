@@ -51,6 +51,8 @@ export function createEventsRouter(pool: Pool): Router {
   router.post("/", globalLimiter, eventsLimiter, async (req, res) => {
     const parsed = EventSchema.safeParse(req.body)
     if (!parsed.success) {
+      // Never log the body — issue paths only.
+      console.warn("[events] invalid body:", parsed.error.issues.map((i) => i.path.join(".")).join(","))
       res.status(400).json({ error: "invalid event" })
       return
     }

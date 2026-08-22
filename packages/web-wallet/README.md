@@ -128,7 +128,7 @@ expected hangs the PXE boot), no CSP, and per-file-class cache headers set at up
 (`web-wallet/PROXY_ROUTES`, seeded via `iac/scripts/seed-secrets.sh` from
 `iac/secrets/manifest.json`): `/svc/predicate/v2/attestation` forwards to Predicate with the
 `x-api-key` injected server-side (`web-wallet/PREDICATE_API_KEY` — the key never ships in the
-bundle), `/svc/analytics/*` forwards to zkmoney-api with `x-metrics-key` injected the same way
+bundle), `/svc/usage/*` forwards to zkmoney-api with `x-metrics-key` injected the same way
 (`web-wallet/ZKMONEY_METRICS_KEY`, paired with `zkmoney-api/METRICS_KEY` on the verifying side).
 Predicate needs the proxy because its API
 sends no CORS headers at all; the allowlist is deliberately exact paths so the app origin never
@@ -175,7 +175,7 @@ values under the same names; retargeting is a settings change plus a redeploy.
 
 There is no Predicate API key setting — the key lives in SSM and the proxy injects it
 (`resolvePredicateConfig` arms key-less on hash+chain). `VITE_ZKMONEY_API_URL` is pinned to
-`/svc/analytics` by the workflows (the desktop release bakes the absolute URL instead, since its
+`/svc/usage` by the workflows (the desktop release bakes the absolute URL instead, since its
 loopback server has no analytics proxy), and `VITE_PREDICATE_BASE_URL` stays at its
 `/svc/predicate` default. The deploy job's first step fails the run when any required setting is
 unset for the environment: an empty value does not fall back to the table's default (`loadConfig`
