@@ -124,6 +124,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
               tag,
               senderTag,
               amountDisplay: amount,
+              note: note.trim() || undefined,
             },
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
@@ -197,6 +198,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                   note={note}
                   isSend={isSend}
                   walletBalance={walletBalance}
+                  maxBalance={walletAsset?.balance}
                   overspent={overspent}
                   validAmount={validAmount}
                   onAmount={setAmount}

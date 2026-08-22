@@ -134,8 +134,7 @@ export async function sendToContact(
   }
 
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
-  const txs = TransactionStorage.get(webStorage)
-  await txs.addTokenTransaction(
+  await TransactionStorage.get(webStorage).addTokenTransaction(
     "send",
     {
       address: token.address,
@@ -149,22 +148,17 @@ export async function sendToContact(
     "success",
     txHash,
     resolved.l2Address,
+    undefined,
+    undefined,
+    args.note,
   )
-  if (args.note) {
-    await txs.updateTransaction(
-      (tx) => tx.txHash === txHash,
-      (tx) => {
-        if (tx.action === "send") tx.memo = args.note
-      },
-    )
-  }
   return { txHash }
 }
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
 export async function requestFromContact(
   deps: Pick<ContactPayDeps, "tokenService">,
-  args: { tag: string; requesterTag: string; amountDisplay: string },
+  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
@@ -182,6 +176,7 @@ export async function requestFromContact(
     amountAtomic,
     token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
     networkId: networkId(),
+    note: args.note,
   })
   if (status.status !== "sent") {
     throw new Error(
@@ -198,6 +193,7 @@ export async function requestFromContact(
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",
+    note: args.note,
     createdAt: Date.now(),
     kind: "contact",
     tokenAddress: token.address,
@@ -230,6 +226,7 @@ type RunContactPayArgs =
       tag: string
       senderTag: string
       amountDisplay: string
+      note?: string
     }
 
 /** Confirm-CTA body: send or request, then fulfill/save if this send closes a request. */
@@ -281,6 +278,7 @@ export async function runContactPay(
     tag: args.tag,
     requesterTag: args.senderTag,
     amountDisplay: args.amountDisplay,
+    note: args.note,
   })
   return {}
 }
