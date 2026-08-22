@@ -3,8 +3,11 @@
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
 # the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
 # config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
-# wallet — is a tick-what-you-ship input, all on by default; when no slice layer (infra or
-# contracts) is ticked, finalize skips the promote and the store is untouched. The composed
+# wallet — is a tick-what-you-ship input, all on by default; a run with both slice layers
+# (infra and contracts) opens a new vx.(y+1).0 and promotes it, a run with exactly one publishes a
+# PATCH of $patch_base's newest entry — inheriting the slice it did not ship, so the entry is still
+# whole — and leaves `current` to `Promote zkMoney Version`; a run with neither never touches the
+# store. The composed
 # profile document travels between jobs as a workflow artifact, so a failed layer still cannot
 # leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
 # additionally behind required reviewers — expect up to three approval waves: prepare, the
@@ -42,6 +45,14 @@ on:
         required: false
         type: boolean
         default: true
+      patch_base:
+        description:
+          "Patch runs only (exactly one of infra/contracts ticked): the lineage to patch —
+          'latest' for the one `current` sits in, or an explicit vx.y. Inert on a full run, which
+          always opens a new vx.(y+1).0."
+        required: false
+        type: string
+        default: latest
 
 permissions:
   id-token: write
@@ -78,6 +89,15 @@ jobs:
               core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
                 `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
             }
+
+      # patch_base only means something when exactly one slice layer is ticked; accepting it
+      # otherwise would let an operator think they patched a lineage they actually branched off.
+      - name: Refuse a patch_base that cannot apply
+        if: ${{ inputs.patch_base != 'latest' && inputs.infra == inputs.contracts }}
+        run: |
+          echo "::error::patch_base applies only when exactly one of infra/contracts is ticked" \
+            "(both ticked opens a new minor; neither writes the profile at all)"
+          exit 1
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
@@ -131,6 +151,8 @@ jobs:
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
+          # Set only when contracts is NOT shipping, i.e. this run patches rather than opens a minor.
+          PATCH_BASE: ${{ !inputs.contracts && inputs.patch_base || '' }}
         run: .github/scripts/publish-manifest.sh infra "${{ inputs.target }}" "${{ github.sha }}"
 
       - uses: actions/upload-artifact@v4
@@ -294,6 +316,7 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
           OXIDE_STACK: ${{ vars.OXIDE_STACK }}
+          PATCH_BASE: ${{ !inputs.infra && inputs.patch_base || '' }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
       - uses: actions/upload-artifact@v4
@@ -444,9 +467,12 @@ jobs:
           path: packages/backend/config-service/profiles
 
       # Only slice layers write the store; a backend- or wallet-only run leaves the profile
-      # document untouched.
-      - name: Promote — the single store write
+      # document untouched. A full run promotes what it just published; a patch run publishes a
+      # complete entry too (it inherited the slice it did not ship) but leaves `current` for a
+      # deliberate `Promote zkMoney Version`.
+      - name: Publish the profile — the single store write
         if: ${{ inputs.infra || inputs.contracts }}
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-        run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
+          PROMOTE: ${{ inputs.infra && inputs.contracts }}
+        run: .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

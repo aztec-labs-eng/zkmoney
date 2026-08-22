@@ -6,7 +6,9 @@
 # from S3 directly (the store, not the CDN cache): a local file already carrying this sha
 # continues in place; else the S3 object; else a fresh skeleton — a skeleton is only possible
 # while the store is empty or disabled, so history is never overwritten from scratch. An entry
-# whose gitSha matches updates in place; a new sha minor-bumps past the HIGHEST existing version.
+# whose gitSha matches updates in place; a new sha minor-bumps past the HIGHEST existing version,
+# unless $PATCH_BASE names a lineage — then it patches, starting as a copy of that lineage's newest
+# entry so the slices this run did not deploy carry forward and the entry stays whole.
 # Version ids are STRICTLY vx.y.z.
 # `current` moves only onto an entry carrying every layer's slice, either in a full deploy's
 # finalize (PROMOTE=true) or through the `promote` action — a half-published version is
@@ -23,6 +25,9 @@
 #   publish-manifest.sh promote  <target> [version]         move `current` onto an already-stored
 #       version, reading and writing the store directly; 'version' defaults to 'latest', the
 #       highest key present. A full deploy's finalize is the same move with PROMOTE=true.
+#
+# $PATCH_BASE (compose actions only): 'latest' for the lineage `current` sits in, or an explicit
+# vx.y. Set it when a run deploys only some of the slice layers.
 
 set -euo pipefail
 
@@ -237,6 +242,28 @@ fi
 ver="$(echo "${doc}" | sha_ver)"
 if [ -n "${ver}" ]; then
   echo "entry: ${ver} already carries ${SHA:0:8} — updating in place"
+elif [ -n "${PATCH_BASE:-}" ]; then
+  # A patch run deployed only some of the slice layers, so it starts as a copy of its lineage's
+  # newest entry; the action below overwrites only the slice it did deploy.
+  base="${PATCH_BASE}"
+  if [ "${base}" = latest ]; then
+    cur="$(echo "${doc}" | jq -r '.current // ""')"
+    base="$(printf '%s' "${cur}" | cut -d. -f1-2)"
+    [[ "${base}" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+      { echo "PATCH_BASE=latest but ${PROFILE_ID}'s current ('${cur}') is not a vx.y.z version to patch" >&2; exit 1; }
+  fi
+  [[ "${base}" =~ ^v[0-9]+\.[0-9]+$ ]] ||
+    { echo "PATCH_BASE must be 'latest' or a two-part version like v0.2, got '${base}'" >&2; exit 1; }
+  src="$(echo "${doc}" | max_ver "${base}")"
+  [ -n "${src}" ] ||
+    { echo "no versions under ${base} in ${PROFILE_ID} — a patch needs a published lineage" >&2; exit 1; }
+  ver="${base}.$(( $(printf '%s' "${src}" | cut -d. -f3) + 1 ))"
+  src_sha="$(echo "${doc}" | jq -r --arg src "${src}" '.versions[$src].gitSha // "unknown"')"
+  echo "entry: patch ${ver} for ${SHA:0:8}, inheriting from ${src}"
+  echo "::notice::${PROFILE_ID} ${ver} is a patch — its ${ACTION} slice comes from ${SHA:0:8}, every other slice is inherited verbatim from ${src} (${src_sha:0:8})"
+  doc="$(echo "${doc}" | jq --arg ver "${ver}" --arg src "${src}" \
+    --arg sha "${SHA}" --arg now "${NOW}" \
+    '.versions[$ver] = (.versions[$src] + {schemaVersion: "1", gitSha: $sha, deployedAt: $now})')"
 else
   last="$(echo "${doc}" | max_ver)"
   if [ -n "${last}" ]; then
