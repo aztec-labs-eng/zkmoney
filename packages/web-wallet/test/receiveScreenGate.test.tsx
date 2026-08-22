@@ -13,23 +13,11 @@ const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
-const deposit = vi.fn()
-/** Raw `balanceOf` result the hook's publicClient mock returns (10 DAI at 6 decimals). */
-const balanceOf = vi.fn(async () => 10_000_000n)
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 
 // Stable identities so `resolveAddress` keeps one identity across renders.
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
-const l1 = {
-  account: null as string | null,
-  accounts: [] as string[],
-  connecting: false,
-  wrongChain: false,
-  connect: vi.fn(),
-  switchNetwork: vi.fn(),
-  switchAccount: vi.fn(),
-  selectAccount: vi.fn(),
-}
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -40,75 +28,28 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => aztec,
   useContractServiceContext: () => contracts,
 }))
-let network = "testnet"
-vi.mock("../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/config/env")>()),
-  getConfig: () => ({
-    network,
-    l1ChainId: 11155111,
-    l1RpcUrl: "http://127.0.0.1:8545",
-    l1Chain: { name: "Sepolia" },
-  }),
-}))
-vi.mock("../src/config/oxideTuple", () => ({
-  getOxideTuple: async () => ({ token: "0x00000000000000000000000000000000000000bb" }),
-  requireTupleField: (tuple: { token: string }, field: "token") => tuple[field],
-}))
-vi.mock("viem", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("viem")>()
-  return {
-    ...actual,
-    createPublicClient: () => ({
-      readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === "balanceOf") return balanceOf()
-        if (functionName === "decimals") return 6
-        if (functionName === "symbol") return "DAI"
-        throw new Error(`unexpected ${functionName}`)
-      },
-    }),
-  }
-})
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress, deposit }
+const gateway = { depositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
-vi.mock("../src/features/deposit/l1Wallet", () => ({ useL1Wallet: () => l1 }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
+  loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
+}))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+vi.mock("uqr", () => ({
+  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+}))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about which surface shows.
 vi.mock("@obsidion/web-ds", () => ({
-  AmountChipRow: () => null,
-  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
-  DoubleCheckIcon: () => null,
-  GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
-  PrimaryGradientButton: ({
-    title,
-    onClick,
-    isDisabled,
-  }: {
-    title: string
-    onClick?: () => void
-    isDisabled?: boolean
-  }) => (
-    <button onClick={onClick} disabled={isDisabled}>
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>
       {title}
     </button>
   ),
-  ScreenNavBar: () => null,
   Spinner: () => null,
-  TextField: ({
-    error,
-    onChange,
-    value,
-  }: {
-    error?: string
-    onChange: (v: string) => void
-    value?: string
-  }) => (
-    <>
-      <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
-      {error && <span>{error}</span>}
-    </>
-  ),
+  TopNavIconButton: () => null,
 }))
 
 const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
@@ -116,6 +57,7 @@ const { saveWalletIdentity } = await import("../src/features/identity/walletIden
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../src/features/onboarding/webRegistration"
 )
+const { getConfig } = await import("../src/config/env")
 
 /**
  * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
@@ -160,7 +102,6 @@ describe("ReceiveScreen — claiming gate", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -186,19 +127,16 @@ describe("ReceiveScreen — claiming gate", () => {
     })
 
     // Settling opens the form but derives nothing — generation waits for the primary CTA click.
-    expect(container.textContent).toContain("Deposit from Ethereum")
     expect(container.textContent).not.toContain("still being claimed")
     expect(depositAddress).not.toHaveBeenCalled()
 
     const generate = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Generate deposit address",
+      (b) => b.textContent === "Generate",
     )
     expect(generate).toBeDefined()
-    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Deposit")).toBe(
-      false,
-    )
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("0xdeadbeef")
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
@@ -212,98 +150,28 @@ describe("ReceiveScreen — claiming gate", () => {
     expect(container.textContent).toContain("still being claimed")
     expect(depositAddress).not.toHaveBeenCalled()
   })
-})
 
-/**
- * The overspend gate. Balance is fetched on connect and used as the amount ceiling while typing —
- * Deposit stays disabled (with an inline error) when the field exceeds it.
- */
-describe("ReceiveScreen — overspend gate", () => {
-  let container: HTMLDivElement
-  let root: Root
-
-  const cta = (title: string) =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent === title)
-
-  /** React's value tracker swallows a plain `input.value = x`; go through the native setter. */
-  const type = (value: string) =>
-    act(async () => {
-      const input = container.querySelector("input") as HTMLInputElement
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-    })
-
-  /** Up to a live Deposit CTA — it only exists once an address is generated, and it also waits on
-   *  the debounced sender screening. */
-  const mount = async () => {
-    root = createRoot(container)
-    await act(async () => {
-      root.render(
-        <MemoryRouter>
-          <ScreeningProvider screener={passThroughScreener}>
-            <ReceiveScreen />
-          </ScreeningProvider>
-        </MemoryRouter>,
-      )
-    })
-    await act(async () => cta("Generate deposit address")!.click())
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 350))
-    })
-    expect(cta("Deposit")).toBeDefined()
-  }
-
-  /** Re-enter the screen under different config — the balance is read once per mount. */
-  const remount = async (prep: () => void) => {
-    await act(async () => root.unmount())
-    prep()
-    await mount()
-  }
-
-  beforeEach(async () => {
-    vi.clearAllMocks()
+  it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {
     ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
     localStorage.clear()
-    network = "testnet"
-    l1.account = ACCOUNT
-    l1.accounts = [ACCOUNT]
-    // 10 DAI at 6 decimals.
-    balanceOf.mockResolvedValue(10_000_000n)
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await render()
 
-    container = document.createElement("div")
-    document.body.appendChild(container)
-    await mount()
-  })
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate",
+    )
+    await act(async () => generate!.click())
 
-  afterEach(async () => {
-    await act(async () => root.unmount())
-    container.remove()
-  })
+    const show = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Show"),
+    )
+    await act(async () => show!.click())
+    const gotIt = [...container.querySelectorAll("button")].find((b) => b.textContent === "Got it!")
+    await act(async () => gotIt!.click())
 
-  it("blocks more than the wallet holds, allows up to it", async () => {
-    await type("25")
-    expect(cta("Deposit")!.disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds — your wallet holds 10 DAI")
-
-    await type("10")
-    expect(cta("Deposit")!.disabled).toBe(false)
-    expect(container.textContent).not.toContain("Not enough funds")
-  })
-
-  it("stays open when the balance never arrives", async () => {
-    await remount(() => balanceOf.mockRejectedValue(new Error("rpc down")))
-    await type("25")
-    expect(cta("Deposit")!.disabled).toBe(false)
-  })
-
-  it("stays open on the sandbox, where the mint tops the wallet up first", async () => {
-    // Sandbox defaults the mint checkbox on, and `deposit()` mints the amount before transferring.
-    await remount(() => {
-      network = "sandbox"
-      balanceOf.mockResolvedValue(0n)
-    })
-    await type("25")
-    expect(cta("Deposit")!.disabled).toBe(false)
+    const qr = container.querySelector("[aria-label='Deposit address QR code']")
+    expect(qr?.innerHTML).toContain(
+      `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
+    )
   })
 })
