@@ -1,0 +1,426 @@
+name: Release Web Wallet Desktop
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Desktop installer release for packages/web-wallet-desktop
+# ─────────────────────────────────────────────────────────────────────────────
+# Builds the wallet bundle ONCE on Linux (same toolchain/cache tiers as
+# deploy-web-wallet.yml, same WEB_WALLET_* vars/secrets for the network
+# target), fans out to a 3-OS matrix that composes the launcher config and
+# packages installers (dmg/zip, nsis, AppImage), and attaches them — plus a
+# SHA256SUMS file — to a DRAFT GitHub release for the pushed tag. macOS builds
+# are signed + notarized when the DESKTOP_MAC_*/DESKTOP_APPLE_* secrets exist
+# (see the Build installers step); Windows signing is pending a cloud-signing
+# service.
+#
+# ── DISABLED BY DEFAULT ──
+# Every job hangs off the `gate` job, which only passes when the repo variable
+# WEB_WALLET_DESKTOP_RELEASE_ENABLED is set to 'true' (Settings → Secrets and
+# variables → Actions → Variables). Until then, tag pushes show the workflow
+# as skipped. Delete the variable to disable again.
+#
+# Launcher config: the committed config/default.json is the local-sandbox
+# pairing; the compose step rewrites it for the tier — hostname from
+# WEB_WALLET_PASSKEY_RP_ID (the SAME var the bundle bakes as VITE_PASSKEY_RP_ID,
+# so host ≡ RP ID by construction). A tier build composes NO enclave proxy: the
+# wallet dials the manifest's own enclaveUrl, exactly as the hosted slot does, so
+# the launcher needs no TEE host of its own. A retarget from the settings page
+# still works — with no proxy to rewrite, the launcher injects enclaveUrl into
+# __ZKMONEY_ENDPOINTS__ instead. The committed sandbox config keeps its proxy,
+# because the mock TEE serves no CORS. The smoke test runs BEFORE the rewrite —
+# it asserts that committed sandbox pairing.
+#
+# Trigger: push a tag like `desktop-v0.1.0` (the version after `desktop-v`
+# becomes the installer version via extraMetadata). workflow_dispatch builds
+# the same artifacts without creating a release.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+env:
+  AZTEC_VERSION: 5.2.0
+
+permissions:
+  contents: write # draft release + asset upload
+
+concurrency:
+  group: release-web-wallet-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Kill switch + config presence check (mirrors deploy-web-wallet.yml).
+    if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check deploy config presence
+        env:
+          PRESENT: |
+            var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
+            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
+            var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
+            secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
+            secret WEB_WALLET_L1_RPC_URL ${{ secrets.WEB_WALLET_L1_RPC_URL != '' }}
+        run: |
+          missing=$(awk '$3 == "false" { printf "%s %s, ", $2, $1 }' <<<"$PRESENT")
+          if [ -n "$missing" ]; then
+            echo "::error::unset web-wallet deploy config: ${missing%, } — see packages/web-wallet/README.md#deploy"
+            exit 1
+          fi
+
+  bundle:
+    # Build the platform-independent wallet bundle (web/) once.
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      # Same cache key as ci-sandbox.yml / deploy-web-wallet.yml, so a release
+      # from a commit CI already built restores instead of recompiling.
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+            'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+            }}
+
+      - name: Check contract artifacts presence
+        id: artifacts
+        run: |
+          if compgen -G "packages/contracts/src/artifacts/target/*/*.json" > /dev/null; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Foundry (needed by Aztec installer)
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Aztec
+        if:
+          steps.artifacts.outputs.present != 'true' && steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Build contracts
+        if: steps.artifacts.outputs.present != 'true'
+        run: pnpm build-contracts
+
+      - name: Build @obsidion deps
+        run: cd packages/front-core && pnpm build:sdk && pnpm build
+
+      # SKIP_MONOREPO_BUILD: install + front-core just ran above (with CI's
+      # cache tiers), so build-web.sh only bakes the env, runs the vite build,
+      # grep-guards the baked values, and copies dist → web/.
+      - name: Build wallet bundle
+        env:
+          SKIP_MONOREPO_BUILD: "1"
+          VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
+          VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          # `x-api-key` for a gateway-fronted node; unset targets an open node.
+          VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+        run: ./packages/web-wallet-desktop/scripts/build-web.sh
+
+      - name: Upload wallet bundle + registry snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-web-bundle
+          path: |
+            packages/web-wallet-desktop/web
+            packages/web-wallet-desktop/registry-snapshot
+          retention-days: 7
+          if-no-files-found: error
+
+  installers:
+    needs: [gate, bundle]
+    # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
+    # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
+    # function of whichever image the `*-latest` label points at, and the download page's
+    # permalinks are hard-coded against those names. macOS ships both arches as separate
+    # installers rather than a universal binary — the wallet bundle is already large and a
+    # universal app roughly doubles it.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            eb_args: --mac dmg zip --arm64 --x64
+          - os: windows-latest
+            eb_args: --win nsis --x64
+          - os: ubuntu-latest
+            eb_args: --linux AppImage --x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/web-wallet-desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # --workspaces=false: the repo root declares npm workspaces over
+      # packages/*, and npm would otherwise climb to it and choke on
+      # workspace:* deps (see the package README).
+      - name: Install launcher dependencies
+        run: npm ci --workspaces=false
+
+      # Runs against the COMMITTED sandbox config — keep before the compose step.
+      - name: Check + smoke test
+        run: npm run check && npm test
+
+      - name: Download wallet bundle + registry snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-web-bundle
+          path: packages/web-wallet-desktop
+
+      - name: Compose launcher config for the tier
+        env:
+          WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
+          WW_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+        run: |
+          cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
+          const fs = require("fs")
+          const configPath = "config/default.json"
+          const config = JSON.parse(fs.readFileSync(configPath, "utf8"))
+          config.hostname = process.env.WW_RP_ID
+          config.localPort = 0
+          config.proxies = {
+            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly.
+            // Registry reads route through the local proxy so the bundled
+            // snapshot can take over when the live registry is unreachable.
+            "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
+          }
+          fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
+          console.log("composed launcher config:", JSON.stringify(config))
+          EOF
+          node "$RUNNER_TEMP/compose-config.cjs"
+
+      # Code signing activates when a credential set is complete and degrades to unsigned builds
+      # when it is entirely absent, so releases never block on credential procurement. Every set
+      # is all-or-nothing: a partial one fails the build, because the alternative is publishing
+      # an unsigned installer and reporting success.
+      #   macOS: DESKTOP_MAC_CSC_LINK (base64 Developer ID Application .p12) +
+      #          DESKTOP_MAC_CSC_KEY_PASSWORD sign; APPLE_ID +
+      #          APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID additionally notarize, and are
+      #          rejected without a signing cert since there would be nothing to notarize.
+      #   Windows: the six DESKTOP_WIN_AZURE_* secrets sign via Azure Trusted
+      #          Signing (electron-builder's native azureSignOptions; service-
+      #          principal auth through the AZURE_* env vars). Blocked on
+      #          procurement — an Azure subscription with a Trusted Signing
+      #          account and Microsoft identity validation.
+      #   Linux: no OS-level signing; the release ships SHA256SUMS instead.
+      - name: Build installers
+        env:
+          CSC_LINK: ${{ secrets.DESKTOP_MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.DESKTOP_MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.DESKTOP_APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DESKTOP_APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.DESKTOP_APPLE_TEAM_ID }}
+          DESKTOP_WIN_AZURE_TENANT_ID: ${{ secrets.DESKTOP_WIN_AZURE_TENANT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_ID: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_ID }}
+          DESKTOP_WIN_AZURE_CLIENT_SECRET: ${{ secrets.DESKTOP_WIN_AZURE_CLIENT_SECRET }}
+          DESKTOP_WIN_AZURE_ENDPOINT: ${{ secrets.DESKTOP_WIN_AZURE_ENDPOINT }}
+          DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT: ${{ secrets.DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT }}
+          DESKTOP_WIN_AZURE_CERT_PROFILE: ${{ secrets.DESKTOP_WIN_AZURE_CERT_PROFILE }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#desktop-v}"
+          else
+            VERSION="$(node -p "require('./package.json').version")-$(git rev-parse --short HEAD)"
+          fi
+          echo "installer version: $VERSION"
+          EB_ARGS=(${{ matrix.eb_args }} --publish never -c.extraMetadata.version="$VERSION")
+
+          # Each credential set is all-or-nothing. No single variable may act as the sentinel:
+          # if that one were the omitted value, the rest would go unchecked and the run would
+          # publish an unsigned installer without saying so. Echoes "none", "all", or the names
+          # still unset.
+          credential_state() {
+            local unset_names=() populated=0 name
+            for name in "$@"; do
+              if [[ -n "${!name}" ]]; then populated=$((populated + 1)); else unset_names+=("$name"); fi
+            done
+            if (( populated == 0 )); then echo none
+            elif (( ${#unset_names[@]} == 0 )); then echo all
+            else echo "${unset_names[*]}"
+            fi
+          }
+
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            CERT_STATE="$(credential_state CSC_LINK CSC_KEY_PASSWORD)"
+            NOTARY_STATE="$(credential_state APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID)"
+            if [[ "$CERT_STATE" != none && "$CERT_STATE" != all ]]; then
+              echo "::error::partial macOS signing config — unset: $CERT_STATE"
+              exit 1
+            fi
+            if [[ "$NOTARY_STATE" != none && "$NOTARY_STATE" != all ]]; then
+              echo "::error::partial macOS notarization config — unset: $NOTARY_STATE"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none && "$NOTARY_STATE" == all ]]; then
+              echo "::error::macOS notarization credentials are set but DESKTOP_MAC_CSC_LINK / DESKTOP_MAC_CSC_KEY_PASSWORD are not — notarization requires a signed build"
+              exit 1
+            fi
+            if [[ "$CERT_STATE" == none ]]; then
+              # No cert → deterministic unsigned build (never auto-pick a keychain identity).
+              export CSC_IDENTITY_AUTO_DISCOVERY=false
+              echo "macOS signing secrets absent — building unsigned"
+            elif [[ "$NOTARY_STATE" == all ]]; then
+              EB_ARGS+=(-c.mac.notarize=true)
+              echo "macOS: signing + notarizing"
+            else
+              echo "macOS: signing (no notarization credentials)"
+            fi
+          fi
+
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            AZURE_STATE="$(credential_state DESKTOP_WIN_AZURE_TENANT_ID DESKTOP_WIN_AZURE_CLIENT_ID \
+              DESKTOP_WIN_AZURE_CLIENT_SECRET DESKTOP_WIN_AZURE_ENDPOINT \
+              DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT DESKTOP_WIN_AZURE_CERT_PROFILE)"
+            if [[ "$AZURE_STATE" == all ]]; then
+              export AZURE_TENANT_ID="$DESKTOP_WIN_AZURE_TENANT_ID"
+              export AZURE_CLIENT_ID="$DESKTOP_WIN_AZURE_CLIENT_ID"
+              export AZURE_CLIENT_SECRET="$DESKTOP_WIN_AZURE_CLIENT_SECRET"
+              EB_ARGS+=(
+                -c.win.azureSignOptions.endpoint="$DESKTOP_WIN_AZURE_ENDPOINT"
+                -c.win.azureSignOptions.codeSigningAccountName="$DESKTOP_WIN_AZURE_CODE_SIGNING_ACCOUNT"
+                -c.win.azureSignOptions.certificateProfileName="$DESKTOP_WIN_AZURE_CERT_PROFILE"
+              )
+              echo "Windows: signing via Azure Trusted Signing"
+            elif [[ "$AZURE_STATE" == none ]]; then
+              echo "Windows signing secrets absent — building unsigned"
+            else
+              echo "::error::partial Azure Trusted Signing config — unset: $AZURE_STATE"
+              exit 1
+            fi
+          fi
+
+          npx electron-builder "${EB_ARGS[@]}"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            packages/web-wallet-desktop/dist/*.dmg
+            packages/web-wallet-desktop/dist/*.zip
+            packages/web-wallet-desktop/dist/*.exe
+            packages/web-wallet-desktop/dist/*.AppImage
+            packages/web-wallet-desktop/dist/*.blockmap
+            packages/web-wallet-desktop/dist/latest*.yml
+          if-no-files-found: error
+
+  release:
+    # Draft release with the installers attached; publishing stays a human act.
+    needs: installers
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: release-assets
+
+      # Bare filenames in SHA256SUMS so `sha256sum --check` works from a download dir.
+      - name: Generate checksums
+        run: (cd release-assets && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      # Channels: publishing the draft as a full release is the prod channel — the stable 
+      # `releases/latest/download/<asset>` permalinks (version-less artifactNames, see 
+      # package.json `build`) resolve to it; publishing as a PRE-RELEASE is the staging 
+      # channel — GitHub excludes pre-releases from `latest`, so permalinks and default 
+      # updaters never see it. A hyphenated version (desktop-v1.2.3-rc1) drafts as 
+      # pre-release automatically; the human can still toggle the box before publishing.
+      # latest*.yml are electron-updater's metadata (auto-update is a follow-up; attaching
+      # them now means already-shipped releases update once the app gains the updater).
+      - name: Create draft release + upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PRERELEASE_FLAG=()
+          [[ "${TAG#desktop-v}" != *-* ]] || PRERELEASE_FLAG=(--prerelease)
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" "${PRERELEASE_FLAG[@]}" \
+              --notes "Desktop wallet installers (macOS dmg/zip, Windows nsis, Linux AppImage) + SHA256SUMS. If the macOS build was produced without signing credentials, right-click → Open on first launch."
+          gh release upload "$TAG" release-assets/* --clobber
