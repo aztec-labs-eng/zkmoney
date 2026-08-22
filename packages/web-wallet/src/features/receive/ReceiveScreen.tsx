@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory, type MintedRequestLink } from "@obsidion/front-core"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
-import { RequestLinkDetailModal } from "../requests/RequestLinkDetailModal"
+import { SharePaylinkModal } from "../requests/SharePaylinkModal"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { RequestPaylinkModal } from "./RequestPaylinkModal"
 import { recentContacts } from "./receiveView"
@@ -86,9 +86,8 @@ export function ReceiveScreen() {
           }}
         />
       )}
-      {/* Interim share step until the flow's Share modal lands. */}
       {minted && identity && (
-        <RequestLinkDetailModal
+        <SharePaylinkModal
           request={minted.row}
           requesterTag={identity.handle}
           onClose={() => setMinted(undefined)}

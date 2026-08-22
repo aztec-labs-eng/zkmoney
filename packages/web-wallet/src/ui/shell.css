@@ -1501,6 +1501,79 @@
   background: var(--surface-card);
   border: 1px solid var(--border-hairline);
 }
+.ww-review-card__divider {
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* Share-paylink modal: URL subline under the title, paired CTAs, info card, red cancel pill. */
+.ww-share-modal__title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.zkm-btn-reset.ww-share-modal__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-share-modal__buttons {
+  display: flex;
+  gap: 8px;
+}
+.ww-share-modal__buttons > * {
+  flex: 1;
+  min-width: 0;
+}
+.ww-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-info-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
+.ww-info-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-info-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-info-card__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-info-card__body {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-cancel-paylink {
+  width: 100%;
+  padding: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
+  color: var(--accent-pink);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
 
 .ww-empty {
   flex: 1;

@@ -545,13 +545,33 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
 }
 
 /**
- * Every request row the list draws. All three are `kind: "contact"` — a `"link"` request is a
- * shape only mobile writes. The token trio and `networkId` come with every row: the announce (and
- * the receiver's ingest on the incoming one) carries them alongside the display amount.
+ * Every request row the list draws: contact requests in both directions plus a shareable link
+ * request. The token trio and `networkId` come with every row: the announce (and the receiver's
+ * ingest on the incoming one) carries them alongside the display amount.
  */
 export function demoRequests(now: number, networkId: string): PaymentRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [
+    {
+      ...token,
+      // The share URL re-encodes id / addresses as BN254 fields, so this row alone needs
+      // sub-modulus hex values (DEMO_L2_TOKEN's 0x5c… pattern exceeds the field).
+      id: hash("0d"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amount: 10,
+      amountAtomic: atomic("10"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      // Newest row in the feed so the Home pending tab's three-row cut keeps it visible.
+      createdAt: now - MINUTE,
+      kind: "link",
+      note: "Pizza dinner",
+      expiresAt: now + 7 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+    },
     {
       ...token,
       id: "req_demo_in",

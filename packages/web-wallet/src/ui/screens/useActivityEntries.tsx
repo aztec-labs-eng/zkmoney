@@ -38,7 +38,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
-import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
+import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
@@ -183,7 +183,7 @@ type BridgeExit =
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
+/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel/Share action sets. */
 export function RequestRow({
   row,
   reminded,
@@ -201,6 +201,7 @@ export function RequestRow({
   onRemind: (id: string) => void
   onOpen?: () => void
 }) {
+  const isLink = row.kind === "outgoingLink"
   const actions =
     row.kind === "incoming"
       ? [
@@ -216,14 +217,19 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
+      : [
+          { title: "Cancel", onClick: () => onCancel(row.id) },
+          ...(onOpen
+            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+            : []),
+        ]
   const content = (
     <ActivityListRow
-      counterparty={row.counterparty}
-      counterpartyBadge="Requested"
+      counterparty={isLink ? "Requested via paylink" : row.counterparty}
+      counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={row.statusLabel}
+      statusLabel={isLink ? "Unpaid" : row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -598,7 +604,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
         )}
         {requestLinkDetail && (
-          <RequestLinkDetailModal
+          <SharePaylinkModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
