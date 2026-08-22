@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { WEB_STORAGE_PREFIX, WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
+import {
+  PASSKEY_IDENTITY_MAP_KEY,
+  WEB_STORAGE_PREFIX,
+  WebStorageAdapter,
+} from "../src/platform/storage/WebStorageAdapter"
+import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/activeStorage"
 
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
@@ -32,6 +37,22 @@ describe("WebStorageAdapter", () => {
     await adapter.clear()
     expect(await adapter.getItem("mine")).toBeNull()
     expect(localStorage.getItem("webwallet.identity")).toBe("keep")
+  })
+
+  it("keeps each account's keys apart and global keys shared", async () => {
+    setActiveStorageId("aaa")
+    await adapter.setItem("obsidion_contacts", "A")
+    await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
+    setActiveStorageId("bbb")
+    expect(await adapter.getItem("obsidion_contacts")).toBeNull()
+    expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
+    await adapter.setItem("obsidion_contacts", "B")
+    await adapter.clear()
+    setActiveStorageId("aaa")
+    expect(await adapter.getItem("obsidion_contacts")).toBe("A")
+    clearActiveStorage()
+    expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
+    expect(await adapter.getItem("obsidion_contacts")).toBeNull()
   })
 
   describe("watch", () => {
