@@ -1,22 +1,49 @@
 # Compile the Noir contracts once, build one image per runner, push to ECR, then register a
 # task-def revision per service and roll it.
 #
+# The tier comes from the ref, not an input: `next` deploys staging, `main` deploys prod, and the
+# guard job refuses every other ref. That is what lets a merge to next deploy staging on its own —
+# a client and the service it talks to must not ship on different triggers (a route rename landing
+# in the wallet bundle while the API kept the old path is exactly how staging analytics broke).
+# Prod never auto-deploys: it is dispatch-only, behind the production environment's reviewers.
+#
 # ECR is immutable (iac/modules/lib/ecr-repo/main.tf), so every push carries a unique
 # <service>-<sha> tag and "latest" can never be re-tagged.
 #
 # Contract compile and image builds run on gantry spot runners; the install steps keep
 # hosted-runner fallbacks so the pipeline survives gantry being unavailable.
 
-name: Deploy backend (staging)
+name: Deploy zkMoney Backend
 
 on:
+  # Only the inputs that reach the image or the roll. front-core, mobile, web-wallet and the
+  # design system are deliberately absent: the image's build stage runs `pnpm --filter
+  # @obsidion/sdk build`, so nothing outside the core -> contracts -> sdk chain can change what
+  # ships. Widen this list rather than narrow it — a missed path means a silently stale tier,
+  # which costs more than a redundant runner.
   push:
-    tags: ["rc-[0-9]*"]
+    branches: [next]
+    paths:
+      - "packages/backend/**"
+      - "packages/core/**"
+      - "packages/contracts/**"
+      - "packages/sdk/**"
+      - "patches/**"
+      - "scripts/**"
+      - "vendor"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - "tsconfig.json"
+      - "iac/secrets/manifest.json"
+      - ".github/workflows/deploy-backend.yml"
+      - ".github/scripts/backend-*.sh"
+      - ".github/scripts/ecs-roll.sh"
+      - ".github/scripts/resolve-backend-matrix.sh"
   workflow_dispatch:
     inputs:
-      # No `ref` input: the build checks out the ref the workflow was
-      # triggered on (the rc-* tag, or gh workflow run --ref X / the UI
-      # branch picker).
+      # No `ref` input and no `target`: the build checks out the ref the workflow was triggered on
+      # (gh workflow run --ref X / the UI branch picker) and the guard derives the tier from it.
       services:
         description: "Comma-separated services to roll (empty = all)"
         required: false
@@ -31,9 +58,12 @@ permissions:
   id-token: write
   contents: read
 
-# Tier-wide mutex shared with deploy-new-version.
+# Tier-wide mutex shared with deploy-new-version and deploy-web-wallet. Resolved from the ref here
+# because workflow-level keys cannot see `needs`; the guard job is the authority everywhere else.
+# Never cancel-in-progress: the group holds runs from OTHER workflows, and an incoming run's cancel
+# setting would kill those mid-roll, not just this workflow's predecessor.
 concurrency:
-  group: deploy-staging
+  group: deploy-${{ github.ref_name == 'main' && 'prod' || 'staging' }}
   cancel-in-progress: false
 
 # Pin must match the @aztec/* deps in pnpm-lock.yaml. Bumping requires a
@@ -41,18 +71,54 @@ concurrency:
 env:
   AZTEC_VERSION: 5.2.0
   AWS_REGION: eu-west-2
-  NAME_PREFIX: obsidion-staging
 
 jobs:
+  # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+    steps:
+      - name: Resolve the tier from the ref
+        id: tier
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/heads/next) tier=staging ;;
+            refs/heads/main) tier=prod ;;
+            *) echo "::error::$REF deploys nothing — this workflow runs on next (staging) or main (prod) only"; exit 1 ;;
+          esac
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "::notice::$REF -> $tier"
+
+      # The production environment's branch policy admits main AND v*-named refs, so the policy
+      # alone is not the invariant. Same rule as deploy-new-version's guard.
+      - name: Refuse any prod ref but main's tip
+        if: steps.tier.outputs.tier == 'prod'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: main } = await github.rest.repos.getBranch({
+              owner: context.repo.owner, repo: context.repo.repo, branch: 'main',
+            })
+            if (context.sha !== main.commit.sha) {
+              core.setFailed(`Dispatched ref ${context.sha} is not main's current HEAD ` +
+                `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
+            }
+
   # ── Stage 1: resolve the source commit and service set ──────────────────────
   # Split out of the image build because a matrix job cannot own job outputs (last writer wins) and
   # every later stage needs one authoritative commit. Holds the deploy role because the service set
   # comes from the tier's own facts rather than a list kept here — which puts this job inside the
-  # staging environment, like everything downstream of it.
+  # tier's environment, like everything downstream of it.
   preflight:
     name: Preflight
+    needs: guard
     runs-on: ubuntu-latest
-    environment: staging
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.short.outputs.sha }}
@@ -70,13 +136,13 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       # One matrix for both fan-outs: a service and its image are the same name.
       - id: services
         env:
-          TARGET: staging
+          TARGET: ${{ needs.guard.outputs.tier }}
           REQUESTED: ${{ inputs.services }}
         run: .github/scripts/resolve-backend-matrix.sh
 
@@ -86,6 +152,7 @@ jobs:
   # Aztec/Foundry install out of the image jobs entirely.
   contracts:
     name: Compile contracts
+    needs: guard
     # gantry-aztec-8cpu bakes ~/.aztec and /opt/foundry at the repo's pins;
     # the install steps below fall through to a fresh install on any other
     # runner, so hosted runners remain a working escape hatch.
@@ -177,9 +244,9 @@ jobs:
   # would rebuild both from scratch.
   build-images:
     name: Build ${{ matrix.service.name }}
-    needs: [preflight, contracts]
+    needs: [guard, preflight, contracts]
     runs-on: gantry-x64-8cpu
-    environment: staging
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -203,21 +270,22 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # Fail fast if any SSM parameter under /obsidion/staging/* still holds the `REPLACE` sentinel —
+      # Fail fast if any SSM parameter under the tier's /obsidion/<tier>/* prefix still holds the
+      # `REPLACE` sentinel —
       # without this, deploys against an unseeded tier crash later at task boot with confusing
       # Fr.fromString errors.
-      - name: Validate staging secrets
-        run: TIER=staging iac/scripts/validate-secrets.sh
+      - name: Validate tier secrets
+        run: TIER=${{ needs.guard.outputs.tier }} iac/scripts/validate-secrets.sh
 
       - uses: docker/setup-buildx-action@v3
 
       # The same script a workstation runs: it resolves the ECR repo and the buildcache from the
       # facts bus, logs in, and builds one image per service.
       - name: Build + push
-        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --build-only
+        run: scripts/deployctl backend deploy --target ${{ needs.guard.outputs.tier }} --services "${{ matrix.service.name }}" --build-only
 
       # Absence of this annotation on a failed run means the runner died during the build itself.
       - name: Disk after build
@@ -231,11 +299,11 @@ jobs:
   # failure (set in the modules).
   roll-services:
     name: Roll ${{ matrix.service.name }}
-    needs: [preflight, build-images]
-    # Skipped by a build_only dispatch; an rc-tag push has no input, so it runs.
+    needs: [guard, preflight, build-images]
+    # Skipped by a build_only dispatch; a push event has no inputs, so it runs.
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
-    environment: staging
+    environment: ${{ needs.guard.outputs.tier == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -246,11 +314,11 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          role-to-assume: ${{ needs.guard.outputs.tier == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Roll
-        run: scripts/deployctl backend deploy --target staging --services "${{ matrix.service.name }}" --roll-only
+        run: scripts/deployctl backend deploy --target ${{ needs.guard.outputs.tier }} --services "${{ matrix.service.name }}" --roll-only
 
       - name: Summary
         if: always()
@@ -258,5 +326,5 @@ jobs:
           {
             echo "## ${{ matrix.service.name }}"
             echo "- image: \`${{ matrix.service.name }}-${{ needs.preflight.outputs.sha }}\`"
-            echo "- service: \`${{ env.NAME_PREFIX }}-${{ matrix.service.name }}\`"
+            echo "- service: \`obsidion-${{ needs.guard.outputs.tier }}-${{ matrix.service.name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
