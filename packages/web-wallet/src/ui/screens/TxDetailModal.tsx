@@ -23,10 +23,10 @@ import {
   Icon,
   PrimaryGradientButton,
   StatusBadge,
-  TopNavIconButton,
   avatarColors,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
+import { PayModalChrome } from "../PayModalChrome"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import {
@@ -156,22 +156,22 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
       <div className="ww-modal ww-txd" onClick={(e) => e.stopPropagation()}>
-        <div className="ww-pay__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
-        <div className="ww-pay__head">
-          {row.avatarIcon ? (
-            <Icon name={row.avatarIcon} size={28} color="#fff" />
-          ) : (
-            <GradientInitialAvatar
-              name={avatarName}
-              colors={avatarColors(row.contact?.id ?? avatarName)}
-              size={52}
-            />
-          )}
-          <span className="ww-pay__title">{title}</span>
-          <span className="ww-pay__handle">{subtitle}</span>
-        </div>
+        <PayModalChrome
+          title={title}
+          subtitle={subtitle}
+          onClose={onClose}
+          avatar={
+            row.avatarIcon ? (
+              <Icon name={row.avatarIcon} size={28} color="#fff" />
+            ) : (
+              <GradientInitialAvatar
+                name={avatarName}
+                colors={avatarColors(row.contact?.id ?? avatarName)}
+                size={52}
+              />
+            )
+          }
+        />
 
         <div className="ww-txd__card">
           <ConfirmationSheetDetailRow label="Type" value={type} />

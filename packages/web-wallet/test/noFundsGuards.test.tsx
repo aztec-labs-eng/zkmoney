@@ -74,12 +74,8 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
 vi.mock("../src/features/contacts/contactPay", () => ({
-  sendToContact: vi.fn(),
-  requestFromContact: vi.fn(),
+  runContactPay: vi.fn(),
 }))
-vi.mock("../src/features/contacts/requestActions", () => ({ fulfillRequestById: vi.fn() }))
-vi.mock("../src/features/contacts/registryResolution", () => ({ resolveTagForCommit: vi.fn() }))
-vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: vi.fn() }))
 vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
