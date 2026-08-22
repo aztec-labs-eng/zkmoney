@@ -84,10 +84,8 @@ module "backend_tier" {
   # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
   enable_account_service_profile = var.environment == "prod" ? false : true
 
-  oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
-  # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
-  # tiers until the first CI roll registers a revision; an operator can then opt into tracking.
-  oidc_jwk_cron_track_deployed_image = coalesce(var.oidc_jwk_cron_track_deployed_image, false)
+  oidc_jwk_cron_image_tag            = var.oidc_jwk_cron_image_tag
+  oidc_jwk_cron_track_deployed_image = var.oidc_jwk_cron_track_deployed_image
 
   account_service_image_tag            = var.account_service_image_tag
   account_service_track_deployed_image = var.account_service_track_deployed_image
