@@ -28,8 +28,10 @@ module "account_service" {
   name        = "account-service"
   name_prefix = local.name_prefix
 
-  # Sized like the other SDK-adjacent services — 256/512 OOM-kills esbuild at boot.
-  cpu    = 512
+  # One vCPU: the request path is single-threaded JS and the load sweep measured it wanting ~1.1
+  # cores, so half a vCPU capped a task below what the code can do. 2048 is the memory floor for
+  # 1024 CPU units anyway, and less than that OOM-kills esbuild at boot.
+  cpu    = 1024
   memory = 2048
 
   image = "${module.ecr.url}:account-service-${var.account_service_image_tag}"
