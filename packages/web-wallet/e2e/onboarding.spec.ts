@@ -5,9 +5,9 @@ import { addVirtualAuthenticator, onboard, wipeBrowserData } from "./helpers"
 // passkey (PRF) → MSK → L2 account → gasless L1 NameClaim through account-service.
 // The ClaimFPC subscribe_with_name_claim carrying the sponsored account setup is
 // deferred: the first transaction-submitting flow batches it into its own tx,
-// recovering the claim witness from the Registry's NameClaimed log. The X session
-// runs in account-service test mode (sandbox); everything else is live. The
-// stage-by-stage on-chain assertions live in `onboard` (helpers.ts).
+// recovering the claim witness from the Registry's NameClaimed log. account-service
+// runs in test mode (sandbox); everything else is live. The stage-by-stage
+// on-chain assertions live in `onboard` (helpers.ts).
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 
 test("onboarding: passkey → L1 claim → home (setup deferred)", async ({ context, page }) => {

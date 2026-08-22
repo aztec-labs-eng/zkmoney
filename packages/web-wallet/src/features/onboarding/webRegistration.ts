@@ -3,7 +3,7 @@
  * localStorage, the credential-free boot detection tick, the foreground poll loop that keeps
  * ticking while a record is open, the presentation gate that keeps an unconfirmed tag rendering as
  * claiming-in-progress until a confirmation write settles the identity, and the one-shot notice a
- * lost name owes the user. Detection needs no PXE, no unlock, and no X session — a read-only
+ * lost name owes the user. Detection needs no PXE, no unlock, and no credential — a read-only
  * account-service client plus public RPC.
  */
 import { useSyncExternalStore } from "react"

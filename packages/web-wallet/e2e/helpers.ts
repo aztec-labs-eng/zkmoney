@@ -56,7 +56,7 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   // and Unlock access never becomes clickable.
   await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  // The claim-link handle prefills the input; the test-mode X session adopts it and the claim
+  // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read.
   await page.getByRole("button", { name: /Unlock access/ }).click()
   await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })

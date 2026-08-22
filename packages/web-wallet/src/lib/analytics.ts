@@ -7,7 +7,7 @@ export type AnalyticsEvent =
   | "tx_timing"
   // ── Onboarding funnel ──
   | "onboarding_started"
-  | "onboarding_signin_completed"
+  | "onboarding_handle_checked"
   | "onboarding_account_created"
   // `tag_claimed` means CONFIRMED on the Registry; `tag_custody` means the bundler holds the op
   // (optimistic path). The confirmed event for a submitted op fires from the detection tick with
@@ -218,7 +218,6 @@ export type FailureCode =
   | "signin_cancelled"
   | "signin_timeout"
   | "popup_blocked"
-  | "handle_missing"
   | "wallet_locked"
   | "wallet_not_ready"
   | "passkey_no_key_material"
@@ -237,7 +236,6 @@ const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/sign-in was cancelled/, "signin_cancelled"],
   [/sign-in timed out/, "signin_timeout"],
   [/popup was blocked/, "popup_blocked"],
-  [/choose your @tag/, "handle_missing"],
   [/wallet is locked/, "wallet_locked"],
   [/wallet not ready/, "wallet_not_ready"],
   [/returned no key material/, "passkey_no_key_material"],

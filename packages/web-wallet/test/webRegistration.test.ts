@@ -6,7 +6,6 @@ import {
   type OxideResumeDeps,
   type OxideSignDeps,
   type PendingRegistrationRecord,
-  type XSessionCredential,
 } from "@obsidion/front-core"
 
 const { readNameClaimLog, fireEvent } = vi.hoisted(() => ({
@@ -33,7 +32,6 @@ import {
   type WebDetectionDeps,
 } from "../src/features/onboarding/webRegistration"
 import type { WebWalletConfig } from "../src/config/env"
-import { buildRetrySignDeps, type OnboardingKeys } from "../src/features/onboarding/oxideOnboarding"
 import { WebStorageAdapter } from "../src/platform/storage/WebStorageAdapter"
 import {
   clearWalletIdentity,
@@ -872,18 +870,14 @@ describe("forced resume tick — sign-deps wiring (the pending step's retry path
         startTime: Date.now() - 200_000,
       }),
     )
-    const credential = { valid: true, subject: "subj" }
-    const keys = {
-      secretKey: { toString: () => `0x${"11".repeat(32)}` },
-    } as unknown as OnboardingKeys
-    const config = {
-      accountServiceUrl: "http://127.0.0.1:1",
-      accountServiceTestMode: false,
-    } as WebWalletConfig
+    // A stand-in for a caller whose sign-deps builder gates on a credential's validity, checked
+    // AT INVOCATION TIME rather than when the tick's deps were built — proving `getSignDeps` is
+    // only ever invoked lazily, once a tick actually reaches the re-sign branch.
+    const credential = { valid: true }
+    const sign = makeSignDeps()
     const deps: WebDetectionDeps = {
       ...detectionDeps(store),
-      getSignDeps: async () =>
-        buildRetrySignDeps(keys, config, credential as unknown as XSessionCredential),
+      getSignDeps: async () => (credential.valid ? (sign as unknown as OxideSignDeps) : null),
     }
     credential.valid = false
 
@@ -891,6 +885,7 @@ describe("forced resume tick — sign-deps wiring (the pending step's retry path
     // Blocked at the sign-deps gate: no cycle armed, no budget spent, the old hash untouched.
     expect(store.get(ACCOUNT)?.retries).toBe(0)
     expect(store.get(ACCOUNT)?.userOpHash).toBe(OLD_HASH)
+    expect(sign.accountService.signDomain).not.toHaveBeenCalled()
   })
 
   it("a stale expectedRecord pin makes the queued tick a no-op for the new record", async () => {
