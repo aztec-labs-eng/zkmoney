@@ -111,7 +111,7 @@ To add a scenario: add its name to `DEMO_SCENARIOS` in `demoFlag.ts`, its fixtur
 S3 + CloudFront host (`iac/modules/backend-tier/modules/web-wallet`, stood up behind the
 `enable_web_wallet` tier flag). **Dispatch-only** — no merge-triggered publishes and no PR
 previews. The wallet ships when an operator dispatches that workflow (wallet-only), dispatches
-`Deploy new version` with `web_wallet: true`, or runs `scripts/deployctl all deploy --web` /
+`Deploy zkMoney Version` with `web_wallet: true`, or runs `scripts/deployctl all deploy --web` /
 `scripts/deployctl web deploy` from a workstation. The build always runs on GitHub runners or a
 workstation — the host never builds (it can't clone the private `vendor/oxide` submodule or run
 the Aztec/Foundry toolchains the statically-imported contract artifacts need).

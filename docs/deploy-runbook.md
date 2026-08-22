@@ -19,7 +19,7 @@ Three deploy jobs for the **mainnet** (chain 1) bring-up:
 Parts 1 and 2 write their addresses into **one** file —
 `packages/backend/address-registry/deployed-contracts.json` — so that handoff is the single file:
 run both jobs, hand the file back, and we seed the addresses into SSM and roll the services.
-Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy new version` with the
+Parts 1 and 2 need no AWS access. (Part 1 can also run from CI — `Deploy zkMoney Version` with the
 prod `deploy/*` SSM bundle seeded per `iac/secrets/manifest.json`; this runbook documents the
 operator-run path, where the funded key never leaves the operator's machine.)
 
@@ -203,7 +203,7 @@ Publish paths (all end in `.github/scripts/web-wallet-publish.sh`):
 
 - `scripts/deployctl web deploy --target <t>` — wallet-only, from a workstation (build first).
 - The `Deploy Web Wallet` workflow — wallet-only, from CI (builds in-workflow).
-- `Deploy new version` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
+- `Deploy zkMoney Version` with `web_wallet: true` → `deployctl all deploy --web` — the unified flow.
 
 ### 3.1 The serving contract
 

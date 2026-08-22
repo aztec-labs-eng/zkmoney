@@ -12,7 +12,7 @@
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
 # workstation-parity path; each job here drives the same layer scripts it does.
 
-name: Deploy new version
+name: Deploy zkMoney Version
 
 on:
   workflow_dispatch:
