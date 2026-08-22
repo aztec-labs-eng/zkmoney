@@ -1,0 +1,173 @@
+import { useEffect, useState } from "react"
+import { RequestStorage, type PaymentRequest } from "@obsidion/front-core"
+import { ConfirmationSheetDetailRow, GradientInitialAvatar, GradientText, Icon } from "@obsidion/web-ds"
+import cancelArt from "../../assets/contacts/cancel-request.png"
+import { getConfig } from "../../config/env"
+import { showReportableError } from "../../errors/errorModal"
+import { failureCode, fireEvent } from "../../lib/analytics"
+import { l2TxUrl } from "../../lib/explorer"
+import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
+import { Modal } from "../../ui/Modal"
+import { cancelRequestById } from "./requestActions"
+
+const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; icon: string; color: string }> = {
+  pending: { label: "Waiting", icon: "clock", color: "#eed04e" },
+  fulfilled: { label: "Completed", icon: "check", color: "#2ecc71" },
+  declined: { label: "Declined", icon: "x", color: "#fe708b" },
+  cancelled: { label: "Cancelled", icon: "x", color: "#fe708b" },
+}
+
+/**
+ * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
+ * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
+ * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
+ * signal exists.
+ */
+export function RequestDetailModal({
+  requestId,
+  tag,
+  onClose,
+}: {
+  requestId: string
+  tag: string
+  onClose: () => void
+}) {
+  const [row, setRow] = useState<PaymentRequest>()
+  const [step, setStep] = useState<"detail" | "confirm" | "cancelled">("detail")
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    RequestStorage.get()
+      .findById(requestId)
+      .then((r) => (r ? setRow(r) : onClose()))
+      .catch(() => onClose())
+    // Loads once per open — the modal owns the row for its lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestId])
+
+  useEffect(() => {
+    if (step !== "cancelled") return
+    const t = setTimeout(onClose, 1600)
+    return () => clearTimeout(t)
+  }, [step, onClose])
+
+  const cancel = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await cancelRequestById(requestId)
+      setStep("cancelled")
+    } catch (cause) {
+      fireEvent("action_failed", { action: "contact:request-cancel", code: failureCode(cause) })
+      showReportableError(cause, "contact:request-cancel")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!row) return null
+
+  if (step === "cancelled") {
+    return (
+      <Modal variant="create">
+        <div className="ww-create-modal__body">
+          <div className="ww-cancel-confirm">
+            <Icon name="x" size={28} color="#fe708b" />
+            <span className="ww-cancel-confirm__title">Request cancelled</span>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
+
+  if (step === "confirm") {
+    return (
+      <Modal variant="create" onClose={onClose}>
+        <div className="ww-create-modal__body">
+          <div className="ww-cancel-confirm">
+            <img src={cancelArt} alt="" width={139} height={140} />
+            <span className="ww-cancel-confirm__title">Cancel request?</span>
+            <span className="ww-cancel-confirm__sub">
+              The user will no longer see this request if you cancel it
+            </span>
+          </div>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-danger-btn"
+            disabled={busy}
+            onClick={() => void cancel()}
+          >
+            {busy ? "Cancelling…" : "Cancel request"}
+          </button>
+        </div>
+      </Modal>
+    )
+  }
+
+  const config = getConfig()
+  const status = STATUS_VIEW[row.status]
+  const txHash = row.fulfillmentTxHash
+  return (
+    <Modal variant="create" onClose={onClose}>
+      <div className="ww-create-modal__body">
+        <div className="ww-create-modal__head">
+          <GradientInitialAvatar name={tag} size={64} />
+          <div className="ww-share-modal__title">
+            <GradientText size={24} weight={700}>
+              Request
+            </GradientText>
+            <span className="ww-request-contact__handle">{tag}.zk.money</span>
+          </div>
+        </div>
+
+        <div className="ww-review-card">
+          <ConfirmationSheetDetailRow label="Type" value="Receive" />
+          <ConfirmationSheetDetailRow label="Amount" value={usdBalance(String(row.amount))} />
+          {row.note && <ConfirmationSheetDetailRow label="Note" value={row.note} />}
+          <ConfirmationSheetDetailRow label="Request date" value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label="Tx Hash"
+            value={
+              txHash ? (
+                <a
+                  className="ww-request-detail__hash"
+                  href={l2TxUrl(config.network, config.nodeUrl, txHash)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {shortAddr(txHash)}
+                  <Icon name="share-box" size={16} color="currentColor" />
+                </a>
+              ) : (
+                <span className="ww-request-detail__hash">
+                  --
+                  <Icon name="share-box" size={16} color="currentColor" />
+                </span>
+              )
+            }
+          />
+          <div className="ww-review-card__divider" />
+          <ConfirmationSheetDetailRow
+            label="Status"
+            value={
+              <span className="ww-request-detail__status" style={{ color: status.color }}>
+                <Icon name={status.icon} size={16} color="currentColor" />
+                {status.label}
+              </span>
+            }
+          />
+        </div>
+
+        {row.direction === "outgoing" && row.status === "pending" && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-danger-btn"
+            onClick={() => setStep("confirm")}
+          >
+            Cancel request
+          </button>
+        )}
+      </div>
+    </Modal>
+  )
+}

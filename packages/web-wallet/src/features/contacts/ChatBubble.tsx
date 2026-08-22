@@ -9,6 +9,7 @@ export function ChatBubble({
   leftName,
   rightName,
   actions,
+  onOpen,
 }: {
   message: ChatMessage
   /** Avatar seed for incoming bubbles (the contact). */
@@ -17,13 +18,20 @@ export function ChatBubble({
   rightName: string
   /** Open-request buttons, rendered left→right; the last one is the gradient primary. */
   actions?: { label: string; onClick: () => void }[]
+  /** Makes the bubble clickable (outgoing request → detail modal). */
+  onOpen?: () => void
 }) {
   const view = bubbleViewOf(message.role)
   const right = view.side === "right"
   const avatarName = right ? rightName : leftName
   const bubble = (
-    <div className="ww-bubble" data-side={view.side} data-error={view.error || undefined}>
-      <span className="ww-bubble__pill" data-gold={view.request || undefined}>
+    <div
+      className="ww-bubble"
+      data-side={view.side}
+      data-error={view.error || undefined}
+      style={onOpen ? { cursor: "pointer" } : undefined}
+    >
+      <span className="ww-bubble__pill" data-gold={view.gold || undefined}>
         {view.label}
         <Icon name={view.icon} size={12} color="currentColor" />
       </span>
@@ -33,8 +41,9 @@ export function ChatBubble({
       >
         {view.request ? message.amount.replace(/^[+-]/, "") : message.amount}
       </span>
-      {!view.request && (
-        <span className="ww-bubble__time">
+      {(!view.request || view.clockTime) && (
+        <span className="ww-bubble__time" data-open={view.clockTime || undefined}>
+          {view.clockTime && <Icon name="clock-outline" size={12} color="currentColor" />}
           {message.timeLabel}
           {view.confirmed && (
             <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
@@ -70,6 +79,15 @@ export function ChatBubble({
         >
           {bubble}
         </a>
+      ) : onOpen ? (
+        <button
+          type="button"
+          className="zkm-btn-reset"
+          style={{ display: "contents", textAlign: "inherit" }}
+          onClick={onOpen}
+        >
+          {bubble}
+        </button>
       ) : (
         bubble
       )}

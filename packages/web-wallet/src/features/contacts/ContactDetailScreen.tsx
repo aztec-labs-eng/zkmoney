@@ -48,13 +48,9 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import {
-  cancelRequestById,
-  declineRequestById,
-  remindRequestById,
-  resolveXmtpAddress,
-} from "./requestActions"
+import { declineRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
+import { RequestDetailModal } from "./RequestDetailModal"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -72,6 +68,7 @@ export function ContactDetailScreen() {
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [requestDetailId, setRequestDetailId] = useState<string>()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
@@ -218,23 +215,13 @@ export function ContactDetailScreen() {
     })
   }
 
-  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind.
+  // Open-request buttons: incoming → Decline / Send. Outgoing requests carry no inline buttons —
+  // the bubble opens the detail modal, which owns cancellation.
   const requestActions = (m: ChatMessage) => {
     if (m.role === "request-in")
       return [
         { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
         { label: "Send", onClick: () => payRequest(m) },
-      ]
-    if (m.role === "request-out")
-      return [
-        { label: "Cancel", onClick: () => void cancelRequestById(m.id).catch(console.warn) },
-        {
-          label: "Remind",
-          onClick: () =>
-            void remindRequestById(m.id, tokenService?.tokenAddress?.toString()).catch(
-              console.warn,
-            ),
-        },
       ]
     return undefined
   }
@@ -347,6 +334,7 @@ export function ContactDetailScreen() {
                 leftName={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
+                onOpen={m.role === "request-out" ? () => setRequestDetailId(m.id) : undefined}
               />
             </Fragment>
           ))}
@@ -492,6 +480,14 @@ export function ContactDetailScreen() {
           </div>
         )}
       </div>
+
+      {requestDetailId && (
+        <RequestDetailModal
+          requestId={requestDetailId}
+          tag={handle}
+          onClose={() => setRequestDetailId(undefined)}
+        />
+      )}
     </div>
   )
 }

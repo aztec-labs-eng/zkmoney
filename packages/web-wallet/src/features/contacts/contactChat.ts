@@ -71,16 +71,27 @@ export interface BubbleView {
   struck: boolean
   /** Settled on-chain — shows the check next to the time. */
   confirmed: boolean
-  /** Open request: gold pill, unsigned amount, action buttons instead of a time. */
+  /** Open request: unsigned amount. */
   request: boolean
+  /** Gold pill + action buttons instead of a time (open incoming request). */
+  gold: boolean
+  /** Time row with a leading clock glyph — outgoing request awaiting the contact. */
+  clockTime: boolean
 }
 
 export function bubbleViewOf(role: ChatMessageRole): BubbleView {
-  const base = { error: false, struck: false, confirmed: false, request: false }
+  const base = {
+    error: false,
+    struck: false,
+    confirmed: false,
+    request: false,
+    gold: false,
+    clockTime: false,
+  }
   if (role === "request-out")
-    return { ...base, side: "right", label: "Owes you", icon: "clock", request: true }
+    return { ...base, side: "right", label: "Requested", icon: "reply", request: true, clockTime: true }
   if (role === "request-in")
-    return { ...base, side: "left", label: "You owe", icon: "clock", request: true }
+    return { ...base, side: "left", label: "You owe", icon: "clock", request: true, gold: true }
   if (role === "request-declined")
     return {
       ...base,

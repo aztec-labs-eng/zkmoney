@@ -228,10 +228,16 @@ describe("bubbleViewOf", () => {
   it("labels each role like mobile's bubbles", () => {
     expect(bubbleViewOf("received-confirmed").label).toBe("Received")
     expect(bubbleViewOf("sent-confirmed").label).toBe("Sent")
-    expect(bubbleViewOf("request-out").label).toBe("Owes you")
+    expect(bubbleViewOf("request-out").label).toBe("Requested")
     expect(bubbleViewOf("request-in").label).toBe("You owe")
     expect(bubbleViewOf("request-declined").label).toBe("Declined")
     expect(bubbleViewOf("sent-pending").label).toBe("Pending")
+  })
+
+  it("gives an open outgoing request a clocked time, an incoming one the gold action pill", () => {
+    expect(bubbleViewOf("request-out")).toMatchObject({ request: true, clockTime: true, gold: false })
+    expect(bubbleViewOf("request-in")).toMatchObject({ request: true, clockTime: false, gold: true })
+    expect(bubbleViewOf("sent-confirmed")).toMatchObject({ request: false, clockTime: false })
   })
 
   it("sides outgoing right, tints declined red + struck, checks only settled transfers", () => {

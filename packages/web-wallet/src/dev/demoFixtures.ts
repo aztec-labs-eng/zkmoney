@@ -609,6 +609,7 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
       status: "pending",
       createdAt: now - 40 * MINUTE,
       kind: "contact",
+      note: "Pizza dinner",
     },
     {
       ...token,
