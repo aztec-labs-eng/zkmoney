@@ -54,7 +54,7 @@ function friendlyError(e: unknown): string {
  * (the Home sync loop). The derived address is also shown for manual/other-
  * wallet sends.
  */
-export function ReceiveScreen() {
+export function DepositScreen() {
   const navigate = useNavigate()
   const back = useBack("/")
   const config = getConfig()

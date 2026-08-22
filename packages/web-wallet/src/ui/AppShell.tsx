@@ -69,18 +69,17 @@ type NavItem = { label: string; icon: string; path?: string; action?: "send" }
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
   { label: "Contacts", icon: "person", path: "/contacts" },
-  { label: "Deposit", icon: "coins", path: "/receive" },
+  { label: "Deposit", icon: "coins", path: "/deposit" },
   { label: "Send", icon: "send", action: "send" },
-  { label: "Receive", icon: "arrow-down", path: "/contacts/my-code" },
+  { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 
 function activePath(pathname: string): string {
-  if (pathname.startsWith("/contacts/my-code")) return "/contacts/my-code"
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
-  for (const p of ["/activity", "/settings", "/receive", "/withdraw"]) {
+  for (const p of ["/activity", "/settings", "/deposit", "/receive", "/withdraw"]) {
     if (pathname.startsWith(p)) return p
   }
   return "/"

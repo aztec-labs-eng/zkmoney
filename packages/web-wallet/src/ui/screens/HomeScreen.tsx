@@ -134,20 +134,16 @@ export function HomeScreen() {
           </div>
           <HomeQuickActionsRow
             actions={[
-              { title: "Deposit", icon: "coins", onClick: () => navigate("/receive") },
+              { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
               { title: "Send", icon: "send", onClick: () => setPicker(true) },
-              {
-                title: "Receive",
-                icon: "arrow-down",
-                onClick: () => navigate("/contacts/my-code"),
-              },
+              { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
           {hydrated && entries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/receive")} />
+              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
             </div>
           ) : (
             <HomeTransactions

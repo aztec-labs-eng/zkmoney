@@ -383,7 +383,7 @@ function subscribeRegistration(onChange: () => void): () => void {
   }
 }
 
-/** Render-level gate for home/receive tag surfaces; also gates ReceiveScreen's mount effects. */
+/** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
 export function useTagPresentationPending(): boolean {
   return useSyncExternalStore(subscribeRegistration, () =>
     isTagPresentationPending(loadWalletIdentity()),

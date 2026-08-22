@@ -359,7 +359,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => navigate("/receive")}
+              onClick={() => navigate("/deposit")}
             >
               Deposit
             </button>

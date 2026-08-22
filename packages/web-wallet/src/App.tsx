@@ -37,7 +37,8 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { DepositScreen } from "./features/deposit/DepositScreen"
+import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
@@ -283,6 +284,7 @@ export function App() {
                         <Route path="settings" element={<SettingsScreen />} />
                         <Route path="links/new" element={<NewLinkScreen />} />
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                        <Route path="deposit" element={<DepositScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
