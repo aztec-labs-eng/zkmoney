@@ -92,11 +92,11 @@ export class PaylinkDirectContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_post_claim() */
-    refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_post_claim(sender: struct, authwit_nonce: field) */
+    refund_post_claim: ((sender: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_pre_claim() */
-    refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_pre_claim(sender: struct, authwit_nonce: field) */
+    refund_pre_claim: ((sender: AztecAddressLike, authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_note() */
     sync_note: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

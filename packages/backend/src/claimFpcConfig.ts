@@ -186,8 +186,8 @@ async function selectorField(artifact: ContractArtifact, name: string): Promise<
 /**
  * The per-call sponsorable set: asserted-token spends the wallet needs to move value (including the
  * L2→L1 `withdraw` exit, authorized via the token's `#[authorize_once]` authwit), the direct and
- * email paylink create/claim pairs plus the email post-expiry refund, the alpha account's setup +
- * intent-authorization entrypoints, and the vendored `broadcast_sipa`.
+ * email paylink create/claim/refund pairs, the alpha account's setup + intent-authorization
+ * entrypoints, and the vendored `broadcast_sipa`.
  *
  * Every `max_fee` is DERIVED: the gas — and every model-vs-measured cross-check behind it — comes
  * from the sdk's `deriveClaimFpcGasBudgets`, which clients under such a policy declare as their
@@ -248,11 +248,22 @@ export async function buildClaimFpcPerCallEntries(
       selector: await selectorField(artifacts.paylinkDirect, "claim"),
       max_fee: pricedFee(mPaylinkClaim),
     },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "refund_pre_claim"),
+      max_fee: pricedFee(mPaylinkClaim),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkClassId,
+      selector: await selectorField(artifacts.paylinkDirect, "refund_post_claim"),
+      max_fee: pricedFee(mPaylinkClaim),
+    },
     // Email flavor: deposit (direct-deposit budget — both flavors emit one PaylinkNote + the
-    // funding transfer), the recipient-authorized claim, and the post-expiry sender-authorized
-    // refund. The grace refund is fee-paying only — web links deposit with from_claimable = 0,
-    // so it has no window there. The refund reuses the direct-claim budget (same escrow-note
-    // spend + payout, one timestamp check instead of two + the registry view).
+    // funding transfer), the recipient-authorized claim, and both sender-authorized refunds.
+    // Each refund reuses the direct-claim budget (same escrow-note spend + payout, one timestamp
+    // check instead of two + the registry view).
     {
       kind: KIND_BY_CLASS,
       target: paylinkEmailClassId,
@@ -266,6 +277,12 @@ export async function buildClaimFpcPerCallEntries(
       // `assert_valid` view (a third enqueued public call with its own AVM residual).
       selector: await selectorField(artifacts.paylinkEmail, "claim"),
       max_fee: pricedFee(mPaylinkEmailClaim),
+    },
+    {
+      kind: KIND_BY_CLASS,
+      target: paylinkEmailClassId,
+      selector: await selectorField(artifacts.paylinkEmail, "refund_pre_claim"),
+      max_fee: pricedFee(mPaylinkClaim),
     },
     {
       kind: KIND_BY_CLASS,

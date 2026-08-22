@@ -107,22 +107,30 @@ pub contract PaylinkDirect {
     // REFUND
     // =============================================
 
+    /// `sender` must be the original funder (`execute_refund` checks it against the note's
+    /// sender_hash) and authorizes the refund via `#[authorize_once]`: a self-refund
+    /// (msg_sender == sender) passes authwit_nonce = 0; a sponsoring FPC's callstack consumes
+    /// the sender's authwit. Same treatment as PaylinkDirect.claim / PaylinkEmail.refund_*.
+    #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_post_claim() {
+    fn refund_post_claim(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
+        assert(!sender.is_zero(), "sender required");
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (_, until_claimable_val) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+            execute_refund(sender, self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
 
+    #[authorize_once("sender", "authwit_nonce")]
     #[external("private")]
-    fn refund_pre_claim() {
+    fn refund_pre_claim(sender: AztecAddress, authwit_nonce: Field) {
         assert_is_initialized_private(self.context);
+        assert(!sender.is_zero(), "sender required");
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
         let (from_claimable_val, _) =
-            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+            execute_refund(sender, self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }

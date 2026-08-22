@@ -180,6 +180,13 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Seconds after deposit before a paylink becomes claimable. Create sites pass
+ * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately (no
+ * `refund_pre_claim` window). Bump this to open a grace period for cancel-before-claim testing.
+ */
+export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+
+/**
  * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
@@ -452,7 +459,7 @@ export const SERVICE_PORTS = {
 // when the paylink Noir source changes).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
+  paylinkDirect: "0x0b265d847cd70de3944142295663eebb5836c246d79f60f97373fc899142a7f4",
   paylinkEmail: "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
 }
 // ── END AUTO-GEN: contract class ids ──

@@ -64,9 +64,10 @@ const MARGINAL_BY_FUNCTION: Record<string, keyof ReturnType<typeof deriveClaimFp
   withdraw: "mWithdraw",
   deposit: "mPaylinkDeposit",
   claim: "mPaylinkClaim",
-  // The email refund's policy entry reuses the claim budget (same escrow-note spend + payout,
-  // one timestamp check instead of two + the registry view).
+  // Both refunds reuse the claim budget (same escrow-note spend + payout, one timestamp
+  // check instead of two + the registry view).
   refund_post_claim: "mPaylinkClaim",
+  refund_pre_claim: "mPaylinkClaim",
 }
 
 const ZERO_MARGINAL_FUNCTIONS = new Set(["publish_da"])

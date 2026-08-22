@@ -30,7 +30,9 @@ export default defineConfig({
     // that never grant consent send nothing, and a stray send fails silently.
     // Short EMAIL claim window so paylink.spec.ts can wait out expiry and
     // exercise the creator's post-expiry reclaim (direct links keep the real
-    // window — their claim leg must not race it).
+    // window — their claim leg must not race it). Optional
+    // VITE_E2E_PAYLINK_GRACE_SECONDS opens a from_claimable delay; keep it
+    // strictly below this email window (and the 1-day UI minimum).
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
