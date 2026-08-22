@@ -106,6 +106,7 @@ describe("GET /api/admission", () => {
       new Request(`${backend.baseURL}/api/admission`, { headers: { cookie } }),
     )
     expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("private, no-store")
     expect(await res.json()).toEqual({ status: "queued", queuePosition: 1 })
 
     // The actions themselves stay server-side, with points from the type table.

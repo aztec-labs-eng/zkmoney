@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fetchAdmission } from "../src/admission"
+import { fetchAdmission, nextAdmissionRefreshMs } from "../src/admission"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -36,5 +36,13 @@ describe("fetchAdmission", () => {
       throw new TypeError("Failed to fetch")
     })
     await expect(fetchAdmission()).resolves.toBeNull()
+  })
+})
+
+describe("nextAdmissionRefreshMs", () => {
+  it("jitters foreground refreshes between five and ten minutes", () => {
+    expect(nextAdmissionRefreshMs(() => 0)).toBe(5 * 60_000)
+    expect(nextAdmissionRefreshMs(() => 0.5)).toBe(7.5 * 60_000)
+    expect(nextAdmissionRefreshMs(() => 0.999_999)).toBeLessThan(10 * 60_000)
   })
 })

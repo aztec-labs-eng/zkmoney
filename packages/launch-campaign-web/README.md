@@ -72,8 +72,7 @@ Routes:
   email (`contactEmail` in the API, set by the "Add your email" modal via
   `POST /api/auth/update-user`) and stays NULL until then.
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
-- `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see
-  "Reward actions" below).
+- `GET /api/admission` (the admission state: queue position, or granted), `POST /api/actions/:action` — reward actions (see "Reward actions" below). The signed-in client fetches admission immediately, refreshes when a visible tab regains focus after at least one minute, and uses a jittered 5–10 minute fallback while visible; polling stops once access is granted.
 
 Every JSON response carries only the fields the web app consumes; `get-session` in particular is
 shaped by a `customSession` plugin down to `{ user: { id, name, image, handle,

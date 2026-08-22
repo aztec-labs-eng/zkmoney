@@ -1,8 +1,18 @@
 import type { AdmissionState } from "../lib/rewards/constants"
 
-export async function fetchAdmission(): Promise<AdmissionState | null> {
+const MIN_REFRESH_MS = 5 * 60_000
+const REFRESH_JITTER_MS = 5 * 60_000
+
+export const nextAdmissionRefreshMs = (random = Math.random) =>
+  MIN_REFRESH_MS + Math.floor(random() * REFRESH_JITTER_MS)
+
+export async function fetchAdmission(signal?: AbortSignal): Promise<AdmissionState | null> {
   try {
-    const res = await fetch("/api/admission", { headers: { accept: "application/json" } })
+    const res = await fetch("/api/admission", {
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal,
+    })
     if (!res.ok) return null
     const { status, queuePosition } = ((await res.json()) ?? {}) as {
       status?: unknown

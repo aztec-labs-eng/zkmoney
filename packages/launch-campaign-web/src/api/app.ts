@@ -247,6 +247,7 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     const state = await admissionState(db, userId)
     // Sessions cascade away with their user row; reaching here without one is a delete race.
     if (!state) throw apiError(404, "Unknown user")
+    c.header("Cache-Control", "private, no-store")
     return c.json(state)
   })
 
