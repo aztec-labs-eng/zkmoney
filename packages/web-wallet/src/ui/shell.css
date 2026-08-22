@@ -1547,6 +1547,7 @@
   color: var(--accent-pink);
   font-size: 18px;
   font-weight: 600;
+  text-align: center;
 }
 .ww-shell .ww-danger-btn:disabled {
   opacity: 0.6;
