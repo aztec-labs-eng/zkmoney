@@ -33,6 +33,7 @@ import {
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { latestChainSeconds } from "./chainTime"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type ClaimStage = CreateStage | EmailClaimStage
@@ -86,15 +87,14 @@ export function LinkViewScreen() {
 
   // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
   // unrefunded, not migrated or from a failed create, refund material intact, outside the
-  // claim window — web deposits open immediately, so post-expiry is the only refund window).
-  // The window is defined in CHAIN time — the contract's check runs against block
-  // timestamps — so gate on the chain tip when it's readable and only fall back to wall
-  // clock while it isn't. Reclaiming additionally needs the creator's account unlocked.
+  // claim window). After expiry both flavors call `refund_post_claim`. The window is
+  // chain time — do not fall back to Date.now(), which hides the CTA when the sandbox clock
+  // and the wall clock diverge.
   const expiredCreatorLink =
-    link?.flavor === "email" &&
-    link.status === "unclaimed" &&
+    link?.status === "unclaimed" &&
     !!creatorRow &&
-    paylinkRefundEligibility(creatorRow, chainNow ?? Date.now() / 1000).eligible
+    chainNow != null &&
+    paylinkRefundEligibility(creatorRow, chainNow).eligible
   const reclaimable =
     expiredCreatorLink &&
     !!obsidionAccount &&
@@ -116,11 +116,8 @@ export function LinkViewScreen() {
     }
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (statusDeps) {
-      void Promise.resolve(statusDeps.wallet.node?.getBlock("latest" as never))
-        .then(
-          (b) =>
-            !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
-        )
+      void latestChainSeconds(statusDeps.wallet.node)
+        .then((ts) => !cancelled && setChainNow(ts))
         .catch(() => {})
       setChecking(true)
       viewLink(statusDeps, fragment)
@@ -317,11 +314,11 @@ export function LinkViewScreen() {
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
-            ) : link.flavor === "email" && (expiredCreatorLink || !emailClaimAvailable()) ? (
+            ) : expiredCreatorLink || (link.flavor === "email" && !emailClaimAvailable()) ? (
               <>
-                {/* Expired: the claim window is over, only the creator's reclaim can spend the
-                    escrow. Unexpired but no Google client configured: the zkJWT claim can't run
-                    here — hand off to the app. */}
+                {/* Expired: the claim window is over, only the creator's refund_post_claim can
+                    spend the escrow. Unexpired email with no Google client: the zkJWT claim
+                    can't run here — hand off to the app. */}
                 <div
                   style={{
                     textAlign: "center",

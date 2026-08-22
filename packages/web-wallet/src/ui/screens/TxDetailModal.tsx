@@ -8,8 +8,8 @@
  * It starts from the stored row (front-core's paylinkStatusFor) and refreshes against the chain on
  * open — web runs no claim reconciler, so the stored isClaimed flag only knows self-claims.
  *
- * A creator row whose escrow is still spendable also carries its recovery: "Reclaim funds" for an
- * expired email link, "Cancel link" for a direct one inside its window (`creatorLinkActions.ts`).
+ * A creator paylink row whose escrow is still spendable also carries its recovery: "Cancel paylink"
+ * during the grace window, "Reclaim funds" once the claim window has closed (`creatorLinkActions.ts`).
  * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
  * inert while that refresh is in flight.
  */
@@ -34,6 +34,7 @@ import {
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
+import { latestChainSeconds } from "../../features/paylink/chainTime"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { HashRow } from "../detailRows"
@@ -80,11 +81,13 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
     if (!deps || !fragment || !rowStatus) return
     let cancelled = false
     setChecking(true)
-    // The claim window is defined in chain time (the contract checks block time at inclusion), so
-    // the recovery gate prefers the tip and falls back to the wall clock only while it is unread.
-    void Promise.resolve(deps.wallet.node?.getBlock("latest" as never))
-      .then((b) => !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)))
-      .catch(() => {})
+    // Paylink windows are chain timestamps. Do not fall back to Date.now() — sandbox chain time
+    // routinely lags or leads the wall clock, which hides Cancel for a still-open grace window.
+    if (deps.wallet.node) {
+      void latestChainSeconds(deps.wallet.node)
+        .then((ts) => !cancelled && setChainNow(ts))
+        .catch(() => {})
+    }
     viewLink(deps, fragment)
       .then((l) => !cancelled && setLinkStatus(mergePaylinkLiveStatus(rowStatus, l.status)))
       // Transport failure — the row-derived status stands.
@@ -115,9 +118,9 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
       : "awaitingClaim"
 
   const recovery =
-    row.paylinkRow && linkStatus
+    row.paylinkRow && linkStatus && chainNow != null
       ? creatorLinkAction(row.paylinkRow, {
-          nowSec: chainNow ?? Math.floor(Date.now() / 1000),
+          nowSec: chainNow,
           liveStatus: linkStatus,
           account: deps?.account.getAddress().toString(),
         })
@@ -133,6 +136,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
         amount={token ? `${token.amount} ${token.symbol}` : row.amount}
         createdMs={row.timestampMs}
         untilClaimableSec={row.paylinkRow.untilClaimable}
+        fromClaimableSec={row.paylinkRow.fromClaimable}
         onClose={onClose}
       />
     )
@@ -267,6 +271,14 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 onClick={() => void copy(row.paylink!)}
               />
             </div>
+            {recovery && (
+              <PrimaryGradientButton
+                title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
+                buttonStyle="danger"
+                isDisabled={checking}
+                onClick={() => setRecovering(recovery)}
+              />
+            )}
             <div className="ww-txd__info">
               <span className="ww-txd__info-title">Additional information</span>
               <div className="ww-send-option">
@@ -280,14 +292,6 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 </span>
               </div>
             </div>
-            {recovery && (
-              <PrimaryGradientButton
-                title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
-                buttonStyle="danger"
-                isDisabled={checking}
-                onClick={() => setRecovering(recovery)}
-              />
-            )}
           </>
         ) : (
           // ponytail: cancellation is out of scope; a pending row shows no footer action.

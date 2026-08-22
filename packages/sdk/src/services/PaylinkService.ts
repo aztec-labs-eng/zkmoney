@@ -432,10 +432,9 @@ export class PaylinkService extends ServiceBase {
     // terminalize through the hook-owned path.
     assertNotCancelled(options)
 
-    // Email refunds take an explicit sender + authwit nonce (sponsorable treatment);
+    // Both flavors take an explicit sender + authwit nonce (sponsorable treatment);
     // a self-refund on the fee-paying path authorizes itself, so the nonce is 0.
-    const refundArgs =
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? [this.sender.getAddress(), 0] : []
+    const refundArgs = [this.sender.getAddress(), 0]
     const interaction = gracePeriod
       ? contractInstance.methods.refund_pre_claim!(...refundArgs)
       : contractInstance.methods.refund_post_claim!(...refundArgs)
@@ -988,7 +987,7 @@ export class PaylinkService extends ServiceBase {
       amount: bigint
       token: AztecAddress
       until_claimable: bigint
-      /** Claims open at this timestamp; before it only the grace refund can spend. Default 0 = claimable immediately. */
+      /** Claims open at this unix-seconds timestamp; before it only the grace refund can spend. Omit (or 0) = claimable immediately. Callers that want a grace window pass `now + PAYLINK_GRACE_PERIOD_SECONDS`. */
       from_claimable?: bigint
       /** Lock the claim to this email (zkJWT-gated at claim). Absent = direct flavor. */
       email?: { address: string; registryAddress: AztecAddress; vkeyHash: FieldLike }
@@ -1292,7 +1291,7 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * ClaimFPC-sponsored, TEE-attested EMAIL paylink refund. The refund is
+   * ClaimFPC-sponsored, TEE-attested paylink refund (both flavors). The refund is
    * authorized BY the original sender (msg_sender is the FPC), so the escrow
    * consumes the sender's authwit over the fresh-nonce'd refund intent;
    * `execute_refund` still binds the payout to the note's sender_hash.
@@ -1305,13 +1304,6 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    // Direct links don't need a sponsored refund (anyone with the link — the
-    // creator included — can sponsored-claim it back), and their refund fns
-    // are still msg_sender-gated and outside the sponsorship policy.
-    assert(
-      claimParams.paylinkType === DEFAULT_CONTRACTS.paylinkEmail,
-      `sponsored refund supports only email paylinks, got ${claimParams.paylinkType}`,
-    )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)

@@ -26,6 +26,7 @@ import {
 } from "@obsidion/sdk"
 import {
   DEFAULT_CONTRACTS,
+  PAYLINK_GRACE_PERIOD_SECONDS,
   SECONDS_IN_A_DAY,
   tokenDecimalsForNetwork,
   ZKJWT_VKEY_HASH,
@@ -42,6 +43,7 @@ import { amountBucket, firePaylinkEvent, paylinkPh, type PaylinkEvent } from "..
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { latestChainSeconds } from "./chainTime"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -51,6 +53,8 @@ export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 const EMAIL_CLAIM_WINDOW_OVERRIDE = import.meta.env.VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS as
   | string
   | undefined
+/** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
+const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
 const PENDING_DEPOSITS_KEY = "webwallet.pendingDeposits"
 
 export interface SponsoredPaylinkDeps {
@@ -335,15 +339,23 @@ export async function createSponsoredLink(
 
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
-  const block = await deps.wallet.node.getBlock("latest" as never)
-  if (!block) throw new Error("no L2 block — is the node running?")
+  const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds =
     email && EMAIL_CLAIM_WINDOW_OVERRIDE
       ? BigInt(EMAIL_CLAIM_WINDOW_OVERRIDE)
       : BigInt(expiryDays) * SECONDS_IN_A_DAY
-  const until = block.header.globalVariables.timestamp + windowSeconds
+  const graceSeconds = GRACE_PERIOD_OVERRIDE
+    ? BigInt(GRACE_PERIOD_OVERRIDE)
+    : PAYLINK_GRACE_PERIOD_SECONDS
+  const from = chainNow + graceSeconds
+  const until = chainNow + windowSeconds
+  if (until <= from) {
+    throw new Error(
+      `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
+    )
+  }
 
   // Web holds no MSK at rest — a locked session would derive random secrets, and the signing
   // ceremony that unlocks it runs too late to help. Fail before any funds move.
@@ -365,6 +377,7 @@ export async function createSponsoredLink(
       {
         amount,
         token: deps.tokenService.tokenAddress,
+        from_claimable: from,
         until_claimable: until,
         email: emailInit,
         // Binds the paylink's secrets to the creator, so a refund needs only the link and the
@@ -384,8 +397,7 @@ export async function createSponsoredLink(
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
       taggingSecret: params.taggingSecret?.toString(),
-      // The sponsored deposit passes from_claimable = 0 (claimable immediately).
-      fromClaimable: 0,
+      fromClaimable: Number(from),
       untilClaimable: Number(until),
       paylink: link.url,
     })
@@ -452,22 +464,42 @@ export async function claimSponsoredLink(
 }
 
 /**
- * Sponsored reclaim of an expired, unclaimed EMAIL link back to its creator. Web links deposit
- * with from_claimable = 0, so the only refund window is post-expiry (`refund_post_claim`);
- * the escrow consumes the creator's authwit and pays the note's bound sender.
+ * Sponsored reclaim of an expired, unclaimed link (`refund_post_claim`). Both flavors share the
+ * sender-authorized refund; the escrow consumes the creator's authwit and pays the note's bound
+ * sender.
  */
 export async function refundSponsoredLink(
   deps: SponsoredPaylinkDeps,
   fragment: string,
   onStage?: (stage: CreateStage) => void,
 ): Promise<void> {
+  return recoverSponsoredLink(deps, fragment, false, onStage)
+}
+
+/**
+ * Sponsored cancel of a link still in its grace window (`refund_pre_claim`). Recorded as a refund
+ * since the funds come back.
+ */
+export async function cancelSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
+  return recoverSponsoredLink(deps, fragment, true, onStage)
+}
+
+async function recoverSponsoredLink(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  gracePeriod: boolean,
+  onStage?: (stage: CreateStage) => void,
+): Promise<void> {
   onStage?.("building")
   const svc = service(deps)
   const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
-  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkEmail) {
-    throw new Error("Only email-locked links are reclaimed this way")
-  }
+  const flavor: LinkFlavor =
+    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const queueId = await startPaylinkRow(
     deps,
@@ -475,11 +507,11 @@ export async function refundSponsoredLink(
     "paylink-refund",
     PaylinkActionEnum.CLAIM_BACK,
     Number(formatUnits(params.amount, decimals)),
-    { flavor: "email" },
+    { flavor },
   )
   onStage?.("proving")
   try {
-    const txHash = await svc.refundSponsoredPaylink(params, false, sponsor, {
+    const txHash = await svc.refundSponsoredPaylink(params, gracePeriod, sponsor, {
       operationId: nextOperationId("paylink-refund"),
     })
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
@@ -488,7 +520,7 @@ export async function refundSponsoredLink(
     await finishPaylinkRow(queueId, txHash)
     await markCreateRowRefunded(
       params.secret.toString(),
-      "email",
+      flavor,
       deps.account.getAddress().toString(),
       txHash,
     )
@@ -496,54 +528,7 @@ export async function refundSponsoredLink(
     failPaylinkRow(queueId, e)
     throw e
   }
-  emitPaylinkStage("refunded", "email", deps, params.taggingPublicKey, params.amount, decimals)
-}
-
-/**
- * Sponsored cancel of a direct link the creator still holds the window on: `PaylinkDirect.claim`
- * takes an explicit recipient, so the creator claims their own escrow back to their own account.
- * Recorded as a refund (CLAIM_BACK row + the create row flipped) since the funds come back.
- */
-export async function cancelSponsoredLink(
-  deps: SponsoredPaylinkDeps,
-  fragment: string,
-  onStage?: (stage: CreateStage) => void,
-): Promise<void> {
-  onStage?.("building")
-  const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps)
-  const params = decodePaylinkInline(fragment)
-  if (params.paylinkType !== DEFAULT_CONTRACTS.paylinkDirect) {
-    throw new Error("Only direct links are cancelled this way")
-  }
-  const decimals = tokenDecimalsForNetwork(getConfig().network)
-  const queueId = await startPaylinkRow(
-    deps,
-    svc,
-    "paylink-refund",
-    PaylinkActionEnum.CLAIM_BACK,
-    Number(formatUnits(params.amount, decimals)),
-    { flavor: "direct" },
-  )
-  onStage?.("proving")
-  try {
-    const txHash = await svc.claimSponsoredPaylink(params, sponsor, {
-      operationId: nextOperationId("paylink-refund"),
-    })
-    if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
-    onStage?.("submitting")
-    await finishPaylinkRow(queueId, txHash)
-    await markCreateRowRefunded(
-      params.secret.toString(),
-      "direct",
-      deps.account.getAddress().toString(),
-      txHash,
-    )
-  } catch (e) {
-    failPaylinkRow(queueId, e)
-    throw e
-  }
-  emitPaylinkStage("refunded", "direct", deps, params.taggingPublicKey, params.amount, decimals)
+  emitPaylinkStage("refunded", flavor, deps, params.taggingPublicKey, params.amount, decimals)
 }
 
 function linkShape(

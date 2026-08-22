@@ -1,8 +1,8 @@
 /**
- * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): reclaim an
- * expired email link, or cancel a direct one that is still claimable. Nothing to choose — the row
- * fixed the amount and the destination is the creator's own balance — so this is copy, three facts,
- * and a button.
+ * Confirm sheet for the two creator-side link recoveries (`creatorLinkActions.ts`): cancel a link
+ * still in its grace window, or reclaim one whose claim window has closed. Nothing to choose — the
+ * row fixed the amount and the destination is the creator's own balance — so this is copy, three
+ * facts, and a button.
  *
  * A claim that lands first spends the escrow's nullifier and makes the submit revert; that revert is
  * the one mapped to friendly copy, everything else stays reportable.
@@ -51,9 +51,9 @@ const COPY: Record<
     title: "Cancel this link",
     doneTitle: "Link cancelled",
     explainer:
-      "Anyone holding this link can still claim it. Cancel it and the funds come back to your balance and the link stops working. If someone claims it first, this fails harmlessly and their claim stands.",
+      "This link is not claimable yet. Cancel it and the funds come back to your balance.",
     cta: "Cancel link",
-    windowLabel: "Claimable until",
+    windowLabel: "Claimable from",
   },
 }
 
@@ -69,6 +69,7 @@ export function LinkRecoverModal({
   amount,
   createdMs,
   untilClaimableSec,
+  fromClaimableSec,
   onClose,
 }: {
   action: CreatorLinkAction
@@ -79,9 +80,11 @@ export function LinkRecoverModal({
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  fromClaimableSec?: number
   onClose: () => void
 }) {
   const copy = COPY[action]
+  const windowSec = action === "cancel" ? fromClaimableSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working" | "done">("form")
   const [stage, setStage] = useState<CreateStage>()
 
@@ -139,10 +142,10 @@ export function LinkRecoverModal({
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />
               <ConfirmationSheetDetailRow label="Link created" value={whenLabel(createdMs)} />
-              {untilClaimableSec != null && (
+              {windowSec != null && (
                 <ConfirmationSheetDetailRow
                   label={copy.windowLabel}
-                  value={whenLabel(untilClaimableSec * 1000)}
+                  value={whenLabel(windowSec * 1000)}
                 />
               )}
             </div>

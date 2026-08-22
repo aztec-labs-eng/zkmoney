@@ -109,11 +109,10 @@ describe("LinkRecoverModal", () => {
     expect(button("Reclaim funds")).toBeTruthy()
   })
 
-  it("tells a canceller the link is still claimable and what losing the race means", async () => {
+  it("tells a canceller the link is not claimable yet", async () => {
     await render("cancel")
-    expect(container.textContent).toContain("can still claim it")
-    expect(container.textContent).toContain("the link stops working")
-    expect(container.textContent).toContain("fails harmlessly")
+    expect(container.textContent).toContain("not claimable yet")
+    expect(container.textContent).toContain("come back to your balance")
     expect(button("Cancel link")).toBeTruthy()
   })
 

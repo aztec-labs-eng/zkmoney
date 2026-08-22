@@ -35,6 +35,7 @@ import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { latestChainSeconds } from "../../features/paylink/chainTime"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
@@ -177,6 +178,7 @@ interface LinkRecovery {
   amount: string
   createdMs: number
   untilClaimableSec?: number
+  fromClaimableSec?: number
 }
 
 /** The one open exit sheet. Opening one from a detail replaces that detail rather than stacking. */
@@ -302,6 +304,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
   const [linkRecovery, setLinkRecovery] = useState<LinkRecovery | null>(null)
+  const [chainNow, setChainNow] = useState<number>()
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
@@ -322,6 +325,14 @@ export function useActivityEntries(): ActivityEntriesState {
     globalEventEmitter.onTransactionsUpdated(onUpdate)
     return () => globalEventEmitter.offTransactionsUpdated(onUpdate)
   }, [])
+
+  useEffect(() => {
+    const node = paylinkDeps?.wallet.node
+    if (!node) return
+    void latestChainSeconds(node)
+      .then(setChainNow)
+      .catch(() => {})
+  }, [paylinkDeps, transactions])
 
   useEffect(() => {
     const store = RequestStorage.get()
@@ -357,9 +368,9 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const rows = useMemo(() => {
     const visible = withoutPaidLinkReceives(transactions, requests)
-    return buildActivityRows(visible, directory)
+    return buildActivityRows(visible, directory, chainNow ?? Math.floor(Date.now() / 1000))
     // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-  }, [transactions, requests, directory.contacts])
+  }, [transactions, requests, directory.contacts, chainNow])
   useEffect(() => {
     if (!openTxHash) return
     const row = rows.find((r) => r.txHash === openTxHash)
@@ -413,6 +424,7 @@ export function useActivityEntries(): ActivityEntriesState {
       amount: token ? `${token.amount} ${token.symbol}` : row.amount,
       createdMs: row.timestampMs,
       untilClaimableSec: row.paylinkRow.untilClaimable,
+      fromClaimableSec: row.paylinkRow.fromClaimable,
     })
   }
 
@@ -616,6 +628,7 @@ export function useActivityEntries(): ActivityEntriesState {
             amount={linkRecovery.amount}
             createdMs={linkRecovery.createdMs}
             untilClaimableSec={linkRecovery.untilClaimableSec}
+            fromClaimableSec={linkRecovery.fromClaimableSec}
             onClose={() => setLinkRecovery(null)}
           />
         )}

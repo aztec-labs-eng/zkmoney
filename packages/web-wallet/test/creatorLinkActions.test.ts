@@ -1,7 +1,7 @@
 /**
  * The detail modal's creator-recovery gate: which of "Reclaim funds" / "Cancel link" a stored PAY
- * row offers, across flavor × claim window × lifecycle flags × the on-open status refresh × whether
- * the session's account is the row's creator.
+ * row offers — Cancel during the grace window, Reclaim after expiry — across lifecycle flags, the
+ * on-open status refresh, and whether the session's account is the row's creator.
  */
 import { describe, expect, it } from "vitest"
 import type { PaylinkStatusKind, PaylinkTransaction } from "@obsidion/front-core"
@@ -50,21 +50,19 @@ describe("paylinkStatusIsUnspent", () => {
 })
 
 describe("creatorLinkAction", () => {
-  it("offers cancel on a direct link inside its claim window", () => {
-    expect(gate(payRow())).toBe("cancel")
+  it("offers cancel while the grace window is still open", () => {
+    expect(gate(payRow({ fromClaimable: NOW + 60 }))).toBe("cancel")
+    expect(gate(payRow({ flavor: "email", fromClaimable: NOW + 60 }))).toBe("cancel")
   })
 
-  it("offers nothing on a direct link past its window", () => {
-    // The direct refund is bound to msg_sender, so no sponsored recovery exists for it.
-    expect(gate(payRow({ untilClaimable: NOW - 1 }), "expired")).toBeNull()
-  })
-
-  it("offers reclaim on an email link past its window", () => {
-    expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
-  })
-
-  it("offers nothing on an email link still inside its window", () => {
+  it("offers nothing once the claim window is open", () => {
+    expect(gate(payRow())).toBeNull()
     expect(gate(payRow({ flavor: "email" }))).toBeNull()
+  })
+
+  it("offers reclaim on a link past its window", () => {
+    expect(gate(payRow({ untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
+    expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "expired")).toBe("reclaim")
   })
 
   it("offers nothing once the row itself says the escrow is spent", () => {
@@ -77,33 +75,38 @@ describe("creatorLinkAction", () => {
 
   it("withdraws the CTA when the on-open refresh finds the link claimed", () => {
     // The row's own flags still read unclaimed — web has no reconciler, so this is the only signal.
-    expect(gate(payRow(), "claimed")).toBeNull()
+    expect(gate(payRow({ fromClaimable: NOW + 60 }), "claimed")).toBeNull()
     expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "claimed")).toBeNull()
   })
 
   it("offers nothing to an account that is not the row's creator", () => {
-    expect(gate(payRow(), "awaitingClaim", OTHER)).toBeNull()
+    expect(gate(payRow({ fromClaimable: NOW + 60 }), "awaitingClaim", OTHER)).toBeNull()
     expect(gate(payRow({ flavor: "email", untilClaimable: NOW - 1 }), "expired", OTHER)).toBeNull()
   })
 
   it("keeps the offer when the session account is not known yet", () => {
-    expect(creatorLinkAction(payRow(), { nowSec: NOW, liveStatus: "awaitingClaim" })).toBe("cancel")
+    expect(
+      creatorLinkAction(payRow({ fromClaimable: NOW + 60 }), {
+        nowSec: NOW,
+        liveStatus: "awaitingClaim",
+      }),
+    ).toBe("cancel")
   })
 
   it("offers nothing on a failed create, which escrowed nothing", () => {
-    expect(gate(payRow({ status: "failed" }))).toBeNull()
+    expect(gate(payRow({ status: "failed", fromClaimable: NOW + 60 }))).toBeNull()
   })
 
   it("offers nothing without the material a recovery needs", () => {
-    expect(gate(payRow({ paylink: undefined }))).toBeNull()
-    expect(gate(payRow({ taggingSecret: undefined }))).toBeNull()
+    expect(gate(payRow({ fromClaimable: NOW + 60, paylink: undefined }))).toBeNull()
+    expect(gate(payRow({ fromClaimable: NOW + 60, taggingSecret: undefined }))).toBeNull()
     expect(gate(payRow({ untilClaimable: undefined }))).toBeNull()
     expect(gate(payRow({ fromClaimable: undefined }))).toBeNull()
   })
 
   it("offers nothing on a claim or refund leg, only on the create row", () => {
-    expect(gate(payRow({ emailPaymentAction: "Claim With Email" }))).toBeNull()
-    expect(gate(payRow({ emailPaymentAction: "Claim Back" }))).toBeNull()
+    expect(gate(payRow({ fromClaimable: NOW + 60, emailPaymentAction: "Claim With Email" }))).toBeNull()
+    expect(gate(payRow({ untilClaimable: NOW - 1, emailPaymentAction: "Claim Back" }))).toBeNull()
   })
 
   it("offers nothing on a zk-flavored row, which web never creates", () => {
@@ -111,8 +114,9 @@ describe("creatorLinkAction", () => {
   })
 
   it("reads the window at the time it is handed, so chain time decides", () => {
-    const row = payRow({ flavor: "email", untilClaimable: NOW })
+    const row = payRow({ flavor: "email", fromClaimable: NOW, untilClaimable: NOW + 60 })
+    expect(creatorLinkAction(row, { nowSec: NOW - 1, liveStatus: "awaitingClaim" })).toBe("cancel")
     expect(creatorLinkAction(row, { nowSec: NOW, liveStatus: "awaitingClaim" })).toBeNull()
-    expect(creatorLinkAction(row, { nowSec: NOW + 1, liveStatus: "expired" })).toBe("reclaim")
+    expect(creatorLinkAction(row, { nowSec: NOW + 61, liveStatus: "expired" })).toBe("reclaim")
   })
 })
