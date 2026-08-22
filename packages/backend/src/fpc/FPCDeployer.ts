@@ -13,7 +13,6 @@ import {
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
-  CLAIM_FPC_SALT,
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
@@ -300,8 +299,8 @@ export class FPCDeployer {
    * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
    * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
    * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means bumping
-   * `CLAIM_FPC_SALT` (or the password) for a fresh address.
+   * against the intended config and a mismatch fails loudly — changing config means moving the
+   * network's pinned salt (or password) for a fresh address.
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
@@ -313,16 +312,21 @@ export class FPCDeployer {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
-    const passwordHash = await claimFpcPasswordHash(password)
-    const counterfactual = await getClaimFpcInstance(artifact, passwordHash)
-    const fpcAddress = counterfactual.address
-
-    // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
-    // nothing. A divergence means the artifact, salt, or password moved — update
+    // The pin carries the salt AND the address oxide's skim pool deposits to; deploying anywhere
+    // else would fund nothing. A divergence means the artifact, salt, or password moved — update
     // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
     // address with oxide before deploying.
     const pin = CLAIM_FPC_ADDRESS_PINS[network]
-    if (pin && fpcAddress.toString() !== pin.address) {
+    if (!pin) {
+      throw new Error(`no ClaimFPC pin for ${network} — CLAIM_FPC_ADDRESS_PINS holds its salt`)
+    }
+    const salt = Fr.fromHexString(pin.salt)
+
+    const passwordHash = await claimFpcPasswordHash(password)
+    const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
+    const fpcAddress = counterfactual.address
+
+    if (fpcAddress.toString() !== pin.address) {
       throw new Error(
         `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
           `address ${pin.address}`,
@@ -336,7 +340,7 @@ export class FPCDeployer {
       console.log(`ClaimFPC already live at: ${fpcAddress.toString()}`)
     } else {
       await ClaimFPCContract.deploy(this.wallet, artifact, passwordHash, {
-        salt: CLAIM_FPC_SALT,
+        salt,
         universalDeploy: true,
       }).send(sendOptions)
       console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
@@ -402,7 +406,7 @@ export class FPCDeployer {
     if (drifted.length > 0) {
       throw new Error(
         `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
-          `(${drifted.join(", ")}) — bump CLAIM_FPC_SALT (or the password) to deploy a fresh instance`,
+          `(${drifted.join(", ")}) — move this network's salt or password in CLAIM_FPC_ADDRESS_PINS`,
       )
     }
   }

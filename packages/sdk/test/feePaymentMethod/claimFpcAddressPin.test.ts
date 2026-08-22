@@ -34,7 +34,11 @@ describe("ClaimFPC pinned counterfactual addresses", () => {
     const pins = Object.entries(CLAIM_FPC_ADDRESS_PINS)
     expect(pins.length).toBeGreaterThan(0)
     for (const [network, pin] of pins) {
-      const instance = await getClaimFpcInstance(artifact, Fr.fromHexString(pin.passwordHash))
+      const instance = await getClaimFpcInstance(
+        artifact,
+        Fr.fromHexString(pin.passwordHash),
+        Fr.fromHexString(pin.salt),
+      )
       expect(instance.address.toString(), network).toBe(pin.address)
     }
   })

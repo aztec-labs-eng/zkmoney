@@ -215,32 +215,42 @@ export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
 
+/** Deploy salts, ASCII `claim_fpc_v<n>` packed as one field. Held per network by the pins below,
+ *  so one network needing a fresh instance cannot move another's counterfactual. */
+export const CLAIM_FPC_SALT_V3 =
+  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
+export const CLAIM_FPC_SALT_V4 =
+  "0x0000000000000000000000000000000000000000636c61696d5f6670635f7634"
+
 /**
- * Counterfactual ClaimFPC addresses per network: the poseidon2 hash of the tier's configure
- * password, and the address it fixes together with `CLAIM_FPC_SALT` and the current claim_fpc
+ * Counterfactual ClaimFPC addresses per network: the deploy salt, the poseidon2 hash of the
+ * tier's configure password, and the address those two fix together with the current claim_fpc
  * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
  * team. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each pin from the freshly
- * built artifact (a contract or salt change moves the address, fails the pin, and is the signal
- * to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a counterfactual
- * that diverges from its network's pin.
+ * built artifact (a contract, salt or password change moves the address, fails the pin, and is
+ * the signal to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a
+ * counterfactual that diverges from its network's pin.
  */
 export const CLAIM_FPC_ADDRESS_PINS: Partial<
-  Record<Network, { passwordHash: string; address: string }>
+  Record<Network, { salt: string; passwordHash: string; address: string }>
 > = {
   [Network.SANDBOX]: {
+    salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
     address: "0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127",
   },
-  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
+  // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
+  // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
+  // binds to them are immutable once configured.
   [Network.TESTNET]: {
+    salt: CLAIM_FPC_SALT_V4,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
-    address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
+    address: "0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644",
   },
-  // Mainnet deliberately reuses the staging password: the address preimage carries no chain id
-  // (same artifact + salt + hash → same address on every network), so oxide's skim pool targets
-  // ONE address on both networks. The mainnet deploy must be handed the staging
-  // CLAIM_FPC_PASSWORD, or the pin guard refuses the divergent counterfactual.
+  // Mainnet reuses the staging password but keeps its own salt: the address preimage carries no
+  // chain id, so a shared salt makes every staging redeploy move mainnet's counterfactual too.
   [Network.MAINNET]: {
+    salt: CLAIM_FPC_SALT_V3,
     passwordHash: "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c",
     address: "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
   },

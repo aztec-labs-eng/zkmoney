@@ -11,7 +11,7 @@
  *
  * The deploy salt derives from the registry slot (`version`), so a new slot gets a fresh address
  * space while re-runs of an existing slot are no-ops. Two deliberate exceptions: the admin account
- * (salt 0 — one admin identity per environment across slots) and ClaimFPC (fixed CLAIM_FPC_SALT +
+ * (salt 0 — one admin identity per environment across slots) and ClaimFPC (its pinned salt +
  * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
  *
  * The admin is an initializerless Schnorr account: its address derives from the signing key and it
@@ -62,7 +62,6 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  CLAIM_FPC_SALT,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
   getSipaBroadcasterArtifact,
@@ -180,7 +179,7 @@ function padJwkIds(jwkIds: bigint[]): bigint[] {
 
 /**
  * `configure` is one-shot, so a live configured instance whose config differs from the intended
- * one cannot be fixed in place — the salt (or password) must move. Silently keeping the stale
+ * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
  * config would record a fresh configHash beside an instance that does not carry it.
  */
 function assertClaimFpcConfigMatches(
@@ -203,7 +202,7 @@ function assertClaimFpcConfigMatches(
       `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
         `(${drifted.join(
           ", ",
-        )}) — bump CLAIM_FPC_SALT (or the password) to deploy a fresh instance`,
+        )}) — move this network's salt or password in CLAIM_FPC_ADDRESS_PINS for a fresh instance`,
     )
   }
 }
@@ -423,13 +422,21 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
-  // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
-  // nothing. A divergence means the artifact, salt, or password moved — update
+  // The pin carries the salt AND the address oxide's skim pool deposits to; deploying anywhere
+  // else would fund nothing. A divergence means the artifact, salt, or password moved — update
   // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
   // address with oxide before deploying.
-  const claimFpcCounterfactual = await getClaimFpcInstance(claimFpcArtifact, claimFpcPwHash)
   const claimFpcPin = CLAIM_FPC_ADDRESS_PINS[network]
-  if (claimFpcPin && claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
+  if (!claimFpcPin) {
+    throw new Error(`no ClaimFPC pin for ${network} — CLAIM_FPC_ADDRESS_PINS holds its salt`)
+  }
+  const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
+  const claimFpcCounterfactual = await getClaimFpcInstance(
+    claimFpcArtifact,
+    claimFpcPwHash,
+    claimFpcSalt,
+  )
+  if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
     throw new Error(
       `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
         `pinned ${network} address ${claimFpcPin.address}`,
@@ -501,7 +508,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       mode: "publish",
       contract: generated(claimFpcArtifact, ClaimFPCContract.at),
       deployer: (r) => r.account("admin"),
-      salt: CLAIM_FPC_SALT,
+      salt: claimFpcSalt,
       initializerArgs: () => [claimFpcPwHash],
       universal: true,
     } as StepSpec,
