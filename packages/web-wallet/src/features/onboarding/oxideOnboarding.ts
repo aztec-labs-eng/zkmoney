@@ -196,7 +196,9 @@ export async function reusePasskeyAccount(
  */
 export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
-  | { kind: "pending"; oxideAccount: string }
+  /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
+   *  only, same as the session result it comes from; a resumed record has no claim to show. */
+  | { kind: "pending"; oxideAccount: string; claim: NameClaimResponse }
 
 /**
  * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
@@ -286,10 +288,10 @@ export async function claimTag(
     case "registered":
       return { kind: "custody", confirmed: true, oxideAccount: result.oxideAccount }
     // awaiting_deposit: the deposit address is derived + the claim is in hand; the sender must fund
-    // it before the name registers. Presented as pending — the E-track deposit screen (next) drives
-    // funding + broadcast, and the detection loop confirms once the relayer sweeps.
+    // it before the name registers. Presented as pending — the onboarding screen's deposit panel
+    // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit":
-      return { kind: "pending", oxideAccount: result.oxideAccount }
+      return { kind: "pending", oxideAccount: result.oxideAccount, claim: result.claim }
   }
 }
 

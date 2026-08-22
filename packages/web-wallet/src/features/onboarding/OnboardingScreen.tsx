@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
+import type { Hex } from "viem"
 import {
   isRegistrationEscalated,
   useAccountContext,
   useAztecContext,
   useConfigValue,
+  type NameClaimResponse,
   type OxideResumeOutcome,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
+import {
+  REGISTRATION_FEE,
+  REGISTRATION_MIN,
+  WALLET_TOKEN_SYMBOL,
+  tokenDecimalsForNetwork,
+} from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
@@ -41,6 +49,7 @@ import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { CreateAccountModal } from "./steps/CreateAccountModal"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
+import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
 
 type Step = "invite" | "create" | "claim" | "allset" | "carousel" | "pending"
 
@@ -126,6 +135,43 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [inlineNotice, setInlineNotice] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [nowMs, setNowMs] = useState(() => Date.now())
+  // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
+  // In memory only, same as the session result it comes from: a resumed record (reload) has none,
+  // and the panel falls back to address + the deployment's flat minimum/fee. Dev preview
+  // (?mock=deposit|deposit-free|funded) seeds this directly instead of ever claiming for real.
+  const [freshClaim, setFreshClaim] = useState<NameClaimResponse | undefined>(() =>
+    mock?.depositPhase
+      ? {
+          signature: "0x00",
+          nonce: "1",
+          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          ...(mock.free
+            ? { waiver: { signature: "0x00", nonce: "1", deadline: "9999999999" } }
+            : {}),
+        }
+      : undefined,
+  )
+  // Dev preview only: a synthetic record so the deposit panel's states render without a real claim
+  // or sandbox deposit. Never written to the real store — see dev/mockOnboarding.ts.
+  const [mockRecord] = useState<PendingRegistrationRecord | null>(() =>
+    mock?.depositPhase
+      ? {
+          account: `0x${"0".repeat(38)}f1`,
+          tag: mock.handle,
+          nameHash: `0x${"11".repeat(32)}` as Hex,
+          l2Address: `0x${"22".repeat(32)}` as Hex,
+          l1ChainId: config.l1ChainId,
+          sipaAddress: `0x${"0".repeat(38)}c3`,
+          beneficiaryId: 1,
+          depositToken: `0x${"0".repeat(38)}d4`,
+          broadcast: true,
+          phase: mock.depositPhase,
+          retries: 0,
+          startTime: Date.now(),
+          ...(mock.depositPhase === "funded" ? { fundedAt: Date.now() } : {}),
+        }
+      : null,
+  )
   const { busy, run } = useAsyncAction()
   const addressRef = useRef<string | undefined>(undefined)
   // The claim step runs after the account exists — thread the derived key material between them.
@@ -146,11 +192,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const inviteGen = useRef(0)
 
   // Live record: escape predicate, urgency clock, feedback line, and terminal routing all read
-  // this, never the mount snapshot. RecordStorage emits on every field write.
-  const record = useSyncExternalStore(subscribePendingStore, () => {
+  // this, never the mount snapshot. RecordStorage emits on every field write. A dev-preview record
+  // always wins — it never lives in the real store, so the live read would otherwise see nothing.
+  const liveRecord = useSyncExternalStore(subscribePendingStore, () => {
     const store = getPendingStore()
     return store.current() ?? (oxideAccountRef.current ? store.get(oxideAccountRef.current) : null)
   })
+  const record = mockRecord ?? liveRecord
   useEffect(() => {
     if (record) oxideAccountRef.current = record.account
   }, [record])
@@ -326,6 +374,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (outcome.kind === "custody") {
       completeSignup()
     } else {
+      setFreshClaim(outcome.claim)
       setStep("pending")
     }
   }
@@ -540,15 +589,22 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
   // first, and the step change clears the settle timer. `confirmed` covers needs_recovery too, so
   // without wizard keys the branch discriminates on identity presence — never a fabricated one.
+  // Instant access (E4, registration-fee.md Campaign): `funded` enters exactly like `confirmed` — a
+  // deposit above the minimum activates the moment it's seen, without waiting for the relayer's
+  // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
-    if (step !== "pending" || !record) return
+    if (step !== "pending" || !record || mock) return
     if (record.phase === "failed_taken" || record.phase === "failed_terminal") {
       steerToInvite(record.phase === "failed_taken" ? takenNotice(record.tag) : failedNotice)
       return
     }
-    if (record.phase !== "confirmed") return
+    if (record.phase !== "confirmed" && record.phase !== "funded") return
     if (keysRef.current && !recoveredRef.current) {
       completeSignup()
+      return
+    }
+    if (record.phase === "funded") {
+      enterWithRecordIdentity(record)
       return
     }
     const timer = setTimeout(() => {
@@ -557,7 +613,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [step, record, navigate, next])
+  }, [step, record, navigate, next, mock])
 
   // Coarse clock behind the urgency copy and the feedback line's relative timestamp.
   useEffect(() => {
@@ -655,6 +711,21 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
             <span style={{ fontWeight: 700 }}>Claiming @{pendingTag}…</span>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
+            {/* Reserve / instant access / free names (registration-fee.md Campaign): the deposit
+                address is always known once a record exists; the deadline/waiver only survive in
+                memory from a fresh claim (never persisted — a reload shows the terms without one). */}
+            {openPending && !wrongChain && record && (
+              <RegistrationDepositPanel
+                address={record.sipaAddress}
+                minimum={REGISTRATION_MIN}
+                fee={REGISTRATION_FEE}
+                tokenSymbol={WALLET_TOKEN_SYMBOL}
+                tokenDecimals={tokenDecimalsForNetwork(config.network)}
+                free={Boolean(freshClaim?.waiver)}
+                deadline={freshClaim?.deadline}
+                funded={record.phase === "funded"}
+              />
+            )}
             {inlineNotice && (
               <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{inlineNotice}</span>
             )}
