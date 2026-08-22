@@ -17,9 +17,13 @@ Design: DESIGN.md §3.5 (backend services).
   credential subject, closing the gap the per-device ledger cannot see (it only knows "did THIS
   device claim this name," never "does ANY device hold it").
 - ✅ **campaign fee waiver** (`src/services/domain/feeWaiver.ts`) — an EIP-712 signature over
-  `(nameHash, owner, deadline)`, attached beside the NameClaim when `ACCOUNT_FREE_WAIVER_MAX` (0 by
-  default) still has room; `waiver_grants` makes issuance idempotent per name and durable across
-  restarts.
+  `(nameHash, owner, nonce, deadline)`, pinned byte-for-byte against oxide PR #504's
+  `AccountRegistry.FEE_WAIVER_TYPEHASH` (not yet vendored — `test/feeWaiver.test.ts` re-derives the
+  digest independently from the literal Solidity strings), attached beside the NameClaim when
+  `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has room. `waiver_grants` persists the nonce
+  alongside the grant, so a name already granted stays idempotent AND keeps its original nonce
+  rather than minting a second live one — the contract's `usedWaiverNonces` is single-use and a
+  separate namespace from the domain-auth nonce.
 - ✅ **bootstrap-key credential gate** (`src/gating/bootstrapKeyCredential.ts`) — the sole
   `/domain/sign` gate. The wallet's own bootstrap key signs the request preimage directly (a raw
   ECDSA signature recovered with `viem`'s `recoverAddress`); no session mint, no stored key

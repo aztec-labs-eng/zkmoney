@@ -7,7 +7,7 @@ import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
-import type { PgNamePolicyStore, ReservationOutcome, WaiverOutcome } from "../src/stores/PgNamePolicyStore.js"
+import type { PgNamePolicyStore, ReservationOutcome, WaiverGrant } from "../src/stores/PgNamePolicyStore.js"
 import { HttpError } from "../src/httpError.js"
 import { createApp } from "../app.js"
 import { domainOnlyConfig } from "./harness/config.js"
@@ -28,7 +28,7 @@ const SIG = `0x${"cc".repeat(65)}` as Hex
 function makeService(
   nowSeconds?: () => Promise<number>,
   reserveResult?: ReserveResult,
-  opts?: { checkAndReserve?: ReservationOutcome; tryGrantWaiver?: WaiverOutcome; config?: DomainConfig },
+  opts?: { checkAndReserve?: ReservationOutcome; tryGrantWaiver?: WaiverGrant; config?: DomainConfig },
 ) {
   // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
   // computes from nowSeconds() is captured off the reserve params.
@@ -46,7 +46,9 @@ function makeService(
   const finalize = vi.fn(async () => ({ kind: "finalized" as const }))
   const claims = { reserve, finalize } as unknown as PgClaimStore
   const checkAndReserve = vi.fn(async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok")
-  const tryGrantWaiver = vi.fn(async (): Promise<WaiverOutcome> => opts?.tryGrantWaiver ?? "cap-reached")
+  const tryGrantWaiver = vi.fn(
+    async (): Promise<WaiverGrant> => opts?.tryGrantWaiver ?? { kind: "cap-reached" },
+  )
   const policy = { checkAndReserve, tryGrantWaiver } as unknown as PgNamePolicyStore
   const signer = { signTypedData: vi.fn(async () => SIG), address: USER } as unknown as OperatorSigner
   const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
@@ -214,21 +216,24 @@ describe("DomainService — campaign fee waiver (C6)", () => {
     expect(tryGrantWaiver).not.toHaveBeenCalled()
   })
 
-  it("attaches a waiver signed over (nameHash, owner, deadline) when the cap allows it", async () => {
+  it("attaches a waiver signed over (nameHash, owner, nonce, deadline) when the cap allows it", async () => {
     const { service } = makeService(undefined, undefined, {
-      tryGrantWaiver: "eligible",
+      tryGrantWaiver: { kind: "eligible", nonce: 999n },
       config: { ...CONFIG, freeWaiverMax: 500 },
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.waiver).toBeDefined()
     expect(out.waiver?.signature).toBe(SIG)
+    // The nonce is the store's persisted grant nonce, passed straight through for the caller to
+    // submit on-chain — not re-derived or dropped.
+    expect(out.waiver?.nonce).toBe("999")
     // The waiver rides the SAME deadline as the NameClaim it accompanies.
     expect(out.waiver?.deadline).toBe(out.deadline)
   })
 
   it("omits the waiver once the cap is reached, without failing the claim", async () => {
     const { service } = makeService(undefined, undefined, {
-      tryGrantWaiver: "cap-reached",
+      tryGrantWaiver: { kind: "cap-reached" },
       config: { ...CONFIG, freeWaiverMax: 500 },
     })
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })

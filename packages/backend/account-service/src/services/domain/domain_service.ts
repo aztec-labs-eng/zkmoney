@@ -36,8 +36,12 @@ export interface SignNameOutput {
   signature: Hex
   nonce: string
   deadline: string
-  /** Present when this name is fee-free under the campaign waiver policy (registration-fee.md). */
-  waiver?: { signature: Hex; deadline: string }
+  /**
+   * Present when this name is fee-free under the campaign waiver policy (registration-fee.md).
+   * `nonce`/`deadline`/`signature` are exactly the `FeeWaiver` calldata struct `register()` expects
+   * (oxide PR #504) — the caller passes this straight through.
+   */
+  waiver?: { signature: Hex; nonce: string; deadline: string }
 }
 
 export class DomainService {
@@ -217,20 +221,22 @@ export class DomainService {
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-  ): Promise<{ signature: Hex; deadline: string } | undefined> {
+  ): Promise<{ signature: Hex; nonce: string; deadline: string } | undefined> {
     if (this.config.freeWaiverMax <= 0) return undefined
     try {
-      const grant = await this.policy.tryGrantWaiver(nameHash, this.config.freeWaiverMax)
-      if (grant === "cap-reached") return undefined
+      const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
+      const grant = await this.policy.tryGrantWaiver(nameHash, freshNonce, this.config.freeWaiverMax)
+      if (grant.kind === "cap-reached") return undefined
       const typedData = buildFeeWaiverTypedData({
         chainId: this.config.chainId,
         accountRegistry: this.config.registry,
         nameHash,
         owner,
+        nonce: grant.nonce,
         deadline,
       })
       const signature = await this.signer.signTypedData(typedData)
-      return { signature, deadline: deadline.toString() }
+      return { signature, nonce: grant.nonce.toString(), deadline: deadline.toString() }
     } catch (err) {
       console.error("[domain] waiver issuance failed, continuing without one:", err)
       return undefined

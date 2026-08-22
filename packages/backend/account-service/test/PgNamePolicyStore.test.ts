@@ -76,21 +76,39 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
 })
 
 describe("PgNamePolicyStore.tryGrantWaiver", () => {
+  const nonceA = 111n
+  const nonceB = 222n
+
   it("is cap-reached when max <= 0, without touching the store", async () => {
-    expect(await store.tryGrantWaiver(NAME, 0)).toBe("cap-reached")
+    expect(await store.tryGrantWaiver(NAME, nonceA, 0)).toEqual({ kind: "cap-reached" })
     const rows = await pool.query("SELECT count(*)::int AS n FROM waiver_grants")
     expect(rows.rows[0].n).toBe(0)
   })
 
   it("grants the first names up to the cap, then reports cap-reached", async () => {
-    expect(await store.tryGrantWaiver(NAME, 1)).toBe("eligible")
-    expect(await store.tryGrantWaiver(OTHER_NAME, 1)).toBe("cap-reached")
+    expect(await store.tryGrantWaiver(NAME, nonceA, 1)).toEqual({ kind: "eligible", nonce: nonceA })
+    expect(await store.tryGrantWaiver(OTHER_NAME, nonceB, 1)).toEqual({ kind: "cap-reached" })
   })
 
-  it("keeps an already-granted name eligible even once the cap is otherwise full", async () => {
-    expect(await store.tryGrantWaiver(NAME, 1)).toBe("eligible")
-    // A replay for the SAME name must not read as capped just because the cap is now met.
-    expect(await store.tryGrantWaiver(NAME, 1)).toBe("eligible")
+  it("persists the FIRST nonce it was handed and keeps returning that same one on replay", async () => {
+    expect(await store.tryGrantWaiver(NAME, nonceA, 1)).toEqual({ kind: "eligible", nonce: nonceA })
+    // A replay for the SAME name must not read as capped just because the cap is now met, AND must
+    // return the SAME nonce — the caller passes a fresh candidate every time, but a name already
+    // granted keeps its original.
+    expect(await store.tryGrantWaiver(NAME, nonceB, 1)).toEqual({ kind: "eligible", nonce: nonceA })
+    const rows = await pool.query("SELECT nonce FROM waiver_grants WHERE name_hash = $1", [
+      Buffer.from(NAME.slice(2), "hex"),
+    ])
+    expect(BigInt(rows.rows[0].nonce)).toBe(nonceA)
+  })
+
+  it("retries with a fresh nonce when the candidate collides with a DIFFERENT name's row", async () => {
+    expect(await store.tryGrantWaiver(NAME, nonceA, 2)).toEqual({ kind: "eligible", nonce: nonceA })
+    // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
+    // catches it and the store retries with a freshly-generated one rather than throwing.
+    const result = await store.tryGrantWaiver(OTHER_NAME, nonceA, 2)
+    expect(result.kind).toBe("eligible")
+    expect(result.kind === "eligible" && result.nonce).not.toBe(nonceA)
   })
 })
 
