@@ -71,7 +71,7 @@ export interface SponsoredPaylinkDeps {
 export interface ViewLinkDeps {
   wallet: ObsidionWallet
   contractService: ContractService
-  /** When present, refine the display amount from the escrow note. */
+  /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
   tokenService?: TokenService
 }
@@ -580,7 +580,8 @@ function statusService(deps: ViewLinkDeps): PaylinkService {
 /**
  * Decode a link + read its on-chain status via the paylink nullifier tree
  * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
- * passkey. When unlocked, refine the amount from the escrow note.
+ * passkey. `sync_note` also unpacks `from_claimable` so `/link` can withhold Claim
+ * during grace; the placeholder sender is enough to reconstruct the escrow.
  */
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
   const params = decodePaylinkInline(fragment)
@@ -593,20 +594,23 @@ export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<Pa
     params.taggingPublicKey,
   )
   if (claimed) return { ...link, status: "claimed" }
-  if (deps.account && deps.tokenService) {
-    try {
-      const note = await svc.sync_note(
-        params.paylinkType as never,
-        params.secret,
-        params.initHash,
-        params.taggingPublicKey,
-        deps.account,
-      )
-      const decimals = tokenDecimalsForNetwork(getConfig().network)
-      return { ...link, status: "unclaimed", amount: formatUnits(note.amount, decimals) }
-    } catch {
-      // Note sync failed but nullifier says unclaimed — keep the decoded amount.
+  try {
+    const note = await svc.sync_note(
+      params.paylinkType as never,
+      params.secret,
+      params.initHash,
+      params.taggingPublicKey,
+      deps.account,
+    )
+    const decimals = tokenDecimalsForNetwork(getConfig().network)
+    return {
+      ...link,
+      status: "unclaimed",
+      amount: formatUnits(note.amount, decimals),
+      claimableFrom: note.claimableFrom,
     }
+  } catch {
+    // Note sync failed but nullifier says unclaimed — keep the decoded amount.
   }
   return { ...link, status: "unclaimed" }
 }

@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "react-router-dom"
 import {
   isPaylinkAlreadySpentRevert,
   PAYLINK_ALREADY_SPENT_MESSAGE,
-  paylinkRefundEligibility,
   useAccountContext,
   useAztecContext,
   useContractServiceContext,
@@ -26,6 +25,7 @@ import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import {
+  cancelSponsoredLink,
   claimSponsoredLink,
   creatorRowFor,
   decodeLink,
@@ -34,7 +34,12 @@ import {
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
 import { latestChainSeconds } from "./chainTime"
+import { formatClaimCountdown, isPaylinkNotYetClaimable } from "./claimWindow"
+import { creatorLinkAction, type CreatorLinkAction } from "./creatorLinkActions"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+
+/** Chain timestamps move per block, not per wall-clock second — poll the tip so the countdown is honest. */
+const CHAIN_POLL_MS = 1000
 
 type ClaimStage = CreateStage | EmailClaimStage
 
@@ -85,20 +90,20 @@ export function LinkViewScreen() {
   const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
 
-  // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
-  // unrefunded, not migrated or from a failed create, refund material intact, outside the
-  // claim window). After expiry both flavors call `refund_post_claim`. The window is
-  // chain time — do not fall back to Date.now(), which hides the CTA when the sandbox clock
-  // and the wall clock diverge.
-  const expiredCreatorLink =
-    link?.status === "unclaimed" &&
-    !!creatorRow &&
-    chainNow != null &&
-    paylinkRefundEligibility(creatorRow, chainNow).eligible
-  const reclaimable =
-    expiredCreatorLink &&
-    !!obsidionAccount &&
-    creatorRow?.obsidionAccountAddress === obsidionAccount.getAddress().toString()
+  // `from_claimable` is packed in the escrow note (viewLink) and on this device's create row.
+  const claimableFrom = link?.claimableFrom ?? creatorRow?.fromClaimable
+  const notYetClaimable = isPaylinkNotYetClaimable(claimableFrom, chainNow)
+  // Creator recoveries: Cancel during grace (`refund_pre_claim`), Reclaim after expiry
+  // (`refund_post_claim`). The window is chain time — do not fall back to Date.now().
+  const creatorAction =
+    link?.status === "unclaimed" && creatorRow && chainNow != null
+      ? creatorLinkAction(creatorRow, {
+          nowSec: chainNow,
+          liveStatus: "awaitingClaim",
+          account: obsidionAccount?.getAddress().toString(),
+        })
+      : null
+  const canRecover = !!creatorAction && !!claimDeps
 
   useEffect(() => {
     if (!fragment) {
@@ -116,9 +121,6 @@ export function LinkViewScreen() {
     }
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (statusDeps) {
-      void latestChainSeconds(statusDeps.wallet.node)
-        .then((ts) => !cancelled && setChainNow(ts))
-        .catch(() => {})
       setChecking(true)
       viewLink(statusDeps, fragment)
         .then((l) => !cancelled && setLink(l))
@@ -139,6 +141,25 @@ export function LinkViewScreen() {
     }
   }, [statusDeps, fragment])
 
+  useEffect(() => {
+    const node = statusDeps?.wallet.node
+    if (!node) return
+    let cancelled = false
+    const tick = () => {
+      void latestChainSeconds(node)
+        .then((ts) => {
+          if (!cancelled) setChainNow(ts)
+        })
+        .catch(() => {})
+    }
+    tick()
+    const id = setInterval(tick, CHAIN_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [statusDeps])
+
   /**
    * Claiming needs the account key, and /link sits outside the wallet's unlock gate on purpose so a
    * visitor sees the amount first. A memory-lost MSK re-derives here from one passkey assertion; a
@@ -156,6 +177,7 @@ export function LinkViewScreen() {
   }
 
   const claim = async () => {
+    if (isPaylinkNotYetClaimable(claimableFrom, chainNow)) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -191,30 +213,32 @@ export function LinkViewScreen() {
     }
   }
 
-  const reclaim = async () => {
+  const recover = async (action: CreatorLinkAction) => {
+    const tag = action === "reclaim" ? "paylink:reclaim" : "paylink:cancel"
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
-        "paylink:reclaim",
+        tag,
       )
       return
     }
     setPhase("reclaiming")
     try {
-      await refundSponsoredLink(claimDeps, fragment, setStage)
+      const run = action === "reclaim" ? refundSponsoredLink : cancelSponsoredLink
+      await run(claimDeps, fragment, setStage)
       setPhase("reclaimed")
     } catch (e) {
-      // A claim that beat the reclaim spends the same nullifier; that revert has its own copy.
+      // A claim that beat the recovery spends the same nullifier; that revert has its own copy.
       if (isPaylinkAlreadySpentRevert(e)) {
         showErrorModal({
           title: "Already claimed",
           message: PAYLINK_ALREADY_SPENT_MESSAGE,
-          context: "paylink:reclaim",
+          context: tag,
         })
       } else {
-        showReportableError(e, "paylink:reclaim")
+        showReportableError(e, tag)
       }
-      fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
+      fireEvent("action_failed", { action: tag, code: failureCode(e) })
       setPhase("view")
     }
   }
@@ -259,9 +283,11 @@ export function LinkViewScreen() {
                   ? "Refunded to your account"
                   : link.status === "claimed"
                     ? "This link has already been claimed"
-                    : link.flavor === "email"
-                      ? `This link holds — locked to ${link.email ?? "an email"}`
-                      : "This link holds"}
+                    : notYetClaimable && !creatorAction
+                      ? "This link isn't claimable yet"
+                      : link.flavor === "email"
+                        ? `This link holds — locked to ${link.email ?? "an email"}`
+                        : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -314,11 +340,8 @@ export function LinkViewScreen() {
                 buttonStyle="dark"
                 onClick={() => navigate("/")}
               />
-            ) : expiredCreatorLink || (link.flavor === "email" && !emailClaimAvailable()) ? (
+            ) : creatorAction ? (
               <>
-                {/* Expired: the claim window is over, only the creator's refund_post_claim can
-                    spend the escrow. Unexpired email with no Google client: the zkJWT claim
-                    can't run here — hand off to the app. */}
                 <div
                   style={{
                     textAlign: "center",
@@ -327,30 +350,63 @@ export function LinkViewScreen() {
                     lineHeight: 1.45,
                   }}
                 >
-                  {expiredCreatorLink
-                    ? "This link expired unclaimed — reclaim the funds to your account."
-                    : `Claim this link in the zk.money app on iPhone by signing in with ${
-                        link.email ?? "the locked email"
-                      }.`}
+                  {creatorAction === "cancel"
+                    ? "This link is not claimable yet. Cancel it to return the funds."
+                    : "This link expired unclaimed — reclaim the funds to your account."}
                 </div>
-                {reclaimable ? (
+                {obsidionAccount ? (
                   <PrimaryGradientButton
-                    title="Reclaim funds"
-                    // claimDeps materializes after unlock (tokenService/teeSigner); an early
-                    // click would only hit the wallet-still-loading guard.
-                    isDisabled={checking || !claimDeps}
-                    onClick={reclaim}
+                    title={creatorAction === "cancel" ? "Cancel link" : "Reclaim funds"}
+                    isDisabled={checking || !canRecover}
+                    onClick={() => void recover(creatorAction)}
                   />
-                ) : expiredCreatorLink && !obsidionAccount ? (
+                ) : (
                   <PrimaryGradientButton
                     title="Sign in with passkey"
                     isLoading={signingIn}
                     onClick={signIn}
                   />
-                ) : null}
+                )}
                 <PrimaryGradientButton
                   title={copied ? "Copied!" : "Copy link"}
-                  buttonStyle={expiredCreatorLink ? "dark" : undefined}
+                  buttonStyle="dark"
+                  onClick={() => copy(link.url)}
+                />
+              </>
+            ) : notYetClaimable ? (
+              <>
+                <div
+                  style={{
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: 13,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {`Claim available in ${formatClaimCountdown((claimableFrom ?? 0) - (chainNow ?? 0))}`}
+                </div>
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
+                  buttonStyle="dark"
+                  onClick={() => copy(link.url)}
+                />
+              </>
+            ) : link.flavor === "email" && !emailClaimAvailable() ? (
+              <>
+                <div
+                  style={{
+                    textAlign: "center",
+                    color: "var(--text-secondary)",
+                    fontSize: 13,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {`Claim this link in the zk.money app on iPhone by signing in with ${
+                    link.email ?? "the locked email"
+                  }.`}
+                </div>
+                <PrimaryGradientButton
+                  title={copied ? "Copied!" : "Copy link"}
                   onClick={() => copy(link.url)}
                 />
               </>

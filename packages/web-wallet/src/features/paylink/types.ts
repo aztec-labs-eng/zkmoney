@@ -16,4 +16,6 @@ export interface PaymentLink {
   flavor: LinkFlavor
   /** Email the claim is locked to (email flavor only; display hint from the fragment). */
   email?: string
+  /** Unix seconds the claim window opens (`from_claimable`). From the escrow note or this device's create row. */
+  claimableFrom?: number
 }
