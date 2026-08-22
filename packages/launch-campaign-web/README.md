@@ -11,6 +11,7 @@ pnpm build               # Production front-end build to dist/
 pnpm typecheck           # tsc --noEmit
 pnpm test                # Vitest integration tests (X OAuth mocked, in-memory SQLite)
 pnpm db:migrate          # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
+pnpm access -- list      # Operator queue list and access grants (see "Access grants")
 pnpm build:api-lambda    # Bundle the API Lambda (dist-lambda/api-lambda.zip, consumed by iac/launch-campaign)
 ```
 
@@ -211,7 +212,19 @@ Awarding is idempotent everywhere: the dedupe unique index on `(user, type, invi
 - **invite-signup** — sign-up attribution (below) awards the inviter, with the new user inlined.
 - **share-tag-on-x, enable-push-notifications** — client-asserted via `POST /api/actions/:action` (whitelist in `lib/rewards/constants.ts`); the share award trusts the compose click until the X post-verification job (ULT-453) lands, and follow-on-x is seeded but not yet awardable for the same reason.
 
-`GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. Once signed in the app fetches it (the boot splash holds until it answers, so a granted user never sees the queue hub) and re-polls every 30 s (`src/state/useAdmission.ts`); a `granted` answer swaps the queue hub for the "You're in!" screen and stops the poll. The action rows and point values stay server-side (`listRewardActions` in `src/api/admission.ts`) until a UI consumes them.
+`GET /api/admission` (session) returns the user's admission state: `{ "status": "queued", "queuePosition": N }` until an operator grants access (`access_granted_at` on the `user` row, set by operators and never through the API), then `{ "status": "granted", "queuePosition": null }`. Sign-up rank is computed over every user and granted rows drop out afterwards, so a grant closes the gap without reordering anyone. Once signed in the app fetches it (the boot splash holds until it answers, so a granted user never sees the queue hub) and re-polls every 30 s (`src/state/useAdmission.ts`); a `granted` answer swaps the queue hub for the "You're in!" screen and stops the poll. The action rows and point values stay server-side (`listRewardActions` in `src/api/rewards.ts`) until a UI consumes them.
+
+## Access grants
+
+Operators admit people from the queue with `pnpm access` (the `.env`-selected database) or `pnpm access:aws <env>` (the same command run inside the environment's API Lambda as the `lcw.access` task in `src/api/aws/db-admin.ts`, beside `lcw.db-migrate`, so the connection string never leaves AWS; `AWS_PROFILE` defaults to `zkmoney-<env>` and the caller needs `lambda:InvokeFunction`). `list` prints the queued total and a page of 50 in queue order (position, handle, points, sign-up date). `grant` only previews until `--apply` is given: `--next N` takes the first N in queue order, `--handles` takes specific X handles (`@name`, `name`, `name.zk.money`), fails before any write when a handle matches zero or several users, and reports already-granted handles as skipped, so re-running a finished command writes nothing. A grant stamps `access_granted_at` on exactly the rows it prints, in one transaction that re-selects its targets (Postgres takes the transaction-scoped advisory lock `727002`) rather than trusting an earlier preview; granted users leave the queue without reordering anyone (see "Reward actions"). Notifying a batch is a separate step: paste the `handles:` line an apply prints into `pnpm push:broadcast`.
+
+```shell
+pnpm access -- list [--page 2]
+pnpm access -- grant --next 5                                               # preview
+pnpm access -- grant --next 5 --apply
+pnpm access:aws prod -- grant --handles alice,@bob,carol.zk.money --apply
+pnpm push:broadcast -- --title "You're in" --url / --handles <handles printed by the grant>
+```
 
 ## Invite links
 

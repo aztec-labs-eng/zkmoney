@@ -3,6 +3,7 @@ import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
+import { grantAccess, listQueue } from "../src/api/access"
 import { authSchemaOptions } from "../src/api/auth"
 import { dbAll, dbGet, dbRun, type Db } from "../src/api/db"
 import { dropAllTables, migrate } from "../src/api/migrate"
@@ -147,5 +148,43 @@ describe.skipIf(!pgUrl)("postgres migrations", () => {
     expect(await admissionState(db, "pg-2")).toEqual({ status: "granted", queuePosition: null })
     expect(await admissionState(db, "pg-3")).toEqual({ status: "queued", queuePosition: 2 })
     expect(await admissionState(db, "nobody")).toBeNull()
+  })
+
+  it("listQueue and grantAccess answer numbers and ISO dates", async () => {
+    const db: Db = { kind: "postgres", pool: pool! }
+    const insertUser = (id: string, handle: string, createdAt: string) =>
+      dbRun(
+        db,
+        `insert into "user" ("id", "name", "sign_in_identifier", "handle", "email_verified", "created_at", "updated_at")
+         values (?, ?, ?, ?, false, ?, ?)`,
+        [id, id, `${id}@x.invalid`, handle, createdAt, createdAt],
+      )
+    await insertUser("pg-alice", "alice", "2099-01-04T00:00:00.000Z")
+    await insertUser("pg-bob", "bob", "2099-01-05T00:00:00.000Z")
+
+    expect(await grantAccess(db, { next: 1 }, { apply: true })).toEqual({
+      applied: true,
+      granted: [{ id: "pg-1", handle: null }],
+      alreadyGranted: [],
+    })
+    expect(await grantAccess(db, { handles: ["@Alice"] }, { apply: true })).toEqual({
+      applied: true,
+      granted: [{ id: "pg-alice", handle: "alice" }],
+      alreadyGranted: [],
+    })
+    expect(await grantAccess(db, { handles: ["alice", "bob"] }, { apply: false })).toEqual({
+      applied: false,
+      granted: [{ id: "pg-bob", handle: "bob" }],
+      alreadyGranted: [{ id: "pg-alice", handle: "alice" }],
+    })
+    expect(await listQueue(db, 1)).toEqual({
+      total: 2,
+      page: 1,
+      pageSize: 50,
+      entries: [
+        { position: 1, handle: null, points: 0, signedUpAt: "2099-01-03T00:00:00.000Z" },
+        { position: 2, handle: "bob", points: 0, signedUpAt: "2099-01-05T00:00:00.000Z" },
+      ],
+    })
   })
 })

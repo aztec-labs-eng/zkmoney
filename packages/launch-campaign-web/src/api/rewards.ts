@@ -90,8 +90,8 @@ export function totalPoints(actions: RewardActionRow[]): number {
 }
 
 /** Sign-up rank runs over every user, granted included, so a grant never reorders the queue. */
-const SCORED_CTE = `scored as (
-    select "id", "created_at", "access_granted_at",
+export const SCORED_CTE = `scored as (
+    select "id", "handle", "points", "created_at", "access_granted_at",
            (row_number() over (order by "created_at", "id")) * ${QUEUE_SPREAD_FACTOR} - "points" as "score"
     from "user"
 )`

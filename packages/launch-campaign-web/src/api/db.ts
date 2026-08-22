@@ -61,6 +61,10 @@ function toPgSql(sql: string): string {
 
 type SqlParam = string | number | null
 
+export function placeholders(values: unknown[]): string {
+  return values.map(() => "?").join(", ")
+}
+
 /** Runs a statement; returns the number of affected rows. */
 export async function dbRun(db: Db, sql: string, params: SqlParam[] = []): Promise<number> {
   if (db.kind === "sqlite") {
