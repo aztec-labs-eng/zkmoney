@@ -3,19 +3,54 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@obsidion/web-ds", () => ({
+  ActivityListRow: ({
+    counterparty,
+    timestamp,
+    amount,
+  }: {
+    counterparty: string
+    timestamp: string
+    amount: string
+  }) => (
+    <div>
+      {counterparty} · {timestamp} · {amount}
+    </div>
+  ),
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div>
       <span>{label}</span>
       <span>{value}</span>
     </div>
   ),
-  DoubleCheckIcon: () => <i data-icon="double-check" />,
-  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  GradientSpinner: () => <i data-icon="spinner" />,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
     <button onClick={onClick}>{title}</button>
   ),
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
+  Toast: ({
+    kind,
+    message,
+    actionLabel,
+    onAction,
+    onDismiss,
+  }: {
+    kind: string
+    message: string
+    actionLabel?: string
+    onAction?: () => void
+    onDismiss?: () => void
+  }) => (
+    <div data-toast={kind}>
+      <span>{message}</span>
+      {actionLabel && (
+        <button type="button" onClick={onAction}>
+          {actionLabel}
+        </button>
+      )}
+      {onDismiss && <button type="button" aria-label="Dismiss toast" onClick={onDismiss} />}
+    </div>
+  ),
   TopNavIconButton: ({ onClick }: { onClick: () => void }) => (
     <button aria-label="Close" onClick={onClick} />
   ),
@@ -24,8 +59,6 @@ vi.mock("@obsidion/web-ds", () => ({
 vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => ({}),
   useContractServiceContext: () => ({}),
-  formatDateLabel: () => "Today",
-  formatTimeLabel: () => "14:32",
 }))
 
 const decodeLink = vi.fn()
@@ -44,6 +77,10 @@ let paylinkDeps: unknown
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
   usePaylinkDeps: () => paylinkDeps,
 }))
+const clearClaimStash = vi.fn()
+vi.mock("../src/features/paylink/claimStash", () => ({
+  clearClaimStash: () => clearClaimStash(),
+}))
 vi.mock("@obsidion/sdk", () => ({
   decodePaylinkInline: () => ({ email: "satoshi@gmail.com" }),
   EmailMismatchError: class EmailMismatchError extends Error {},
@@ -61,11 +98,8 @@ vi.mock("../src/errors/errorModal", () => ({
   showReportableError: (...a: unknown[]) => showReportableError(...a),
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-vi.mock("../src/ui/StageProgress", () => ({
-  StageProgress: () => <div>StageProgress</div>,
-}))
 
-const { ClaimLinkModal } = await import("../src/features/paylink/ClaimLinkModal")
+const { useClaimLinkFlow } = await import("../src/features/paylink/useClaimLinkFlow")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -81,7 +115,18 @@ const directLink = {
   txHash: "0x0093c3aabbccddee",
 }
 
-describe("ClaimLinkModal", () => {
+function Harness({ fragment, onDone }: { fragment: string | null; onDone: () => void }) {
+  const flow = useClaimLinkFlow(fragment, onDone)
+  return (
+    <div>
+      <div data-testid="toast">{flow.toast}</div>
+      <div data-testid="pending">{flow.pendingRow?.node}</div>
+      {flow.modal}
+    </div>
+  )
+}
+
+describe("useClaimLinkFlow", () => {
   let container: HTMLDivElement
   let root: Root
   const onDone = vi.fn()
@@ -103,10 +148,11 @@ describe("ClaimLinkModal", () => {
 
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
+  const toast = () => container.querySelector<HTMLElement>("[data-toast]")
 
-  async function render() {
+  async function render(fragment: string | null = "frag") {
     await act(async () => {
-      root.render(<ClaimLinkModal fragment="frag" onDone={onDone} />)
+      root.render(<Harness fragment={fragment} onDone={onDone} />)
     })
   }
 
@@ -122,10 +168,11 @@ describe("ClaimLinkModal", () => {
     expect(link?.href).toBe("https://explorer/0x0093c3aabbccddee")
   })
 
-  it("Decline hands control back without claiming", async () => {
+  it("Decline clears the stash and hands control back without claiming", async () => {
     await render()
     await act(async () => button("Decline")?.click())
     expect(onDone).toHaveBeenCalledOnce()
+    expect(clearClaimStash).toHaveBeenCalledOnce()
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
@@ -144,15 +191,57 @@ describe("ClaimLinkModal", () => {
     expect(claimSponsoredLink).not.toHaveBeenCalled()
   })
 
-  it("Accept claims and lands on the claimed state", async () => {
+  it("collapses to the rail toast when proving starts, reopens, and lands as success", async () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
+    let resolveClaim!: () => void
+    claimSponsoredLink.mockImplementation(
+      async (_deps: unknown, _fragment: unknown, setStage: unknown) => {
+        const advance = setStage as (s: string) => void
+        advance("building")
+        advance("proving")
+        await new Promise<void>((r) => {
+          resolveClaim = r
+        })
+      },
+    )
+
     await render()
     await act(async () => button("Accept")?.click())
-    expect(claimSponsoredLink).toHaveBeenCalled()
-    expect(container.textContent).toContain("Payment claimed")
-    expect(container.textContent).toContain("Claimed to your account")
-    expect(button("Go to wallet")).toBeDefined()
+    // Auto-collapsed: progress toast + pending row, no sheet.
+    expect(toast()?.dataset.toast).toBe("progress")
+    expect(container.textContent).toContain("Preparing...")
+    expect(container.textContent).toContain("Receiving via paylink")
+    expect(container.textContent).toContain("+$100")
+    expect(container.textContent).not.toContain("Claim your payment")
+
+    await act(async () => button("Open")?.click())
+    expect(container.textContent).toContain("Proving — this can take a minute")
+    expect(container.textContent).toContain("Don't close this screen")
+    await act(async () => button("Cancel")?.click())
+    expect(toast()?.dataset.toast).toBe("progress")
+
+    await act(async () => resolveClaim())
+    expect(toast()?.dataset.toast).toBe("success")
+    expect(container.textContent).toContain("All set, receiving now.")
+    expect(clearClaimStash).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain("Receiving via paylink")
     expect(onDone).not.toHaveBeenCalled()
+
+    const dismiss = container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss toast"]')
+    await act(async () => dismiss?.click())
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("a failed claim reopens the prompt behind an error toast", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    claimSponsoredLink.mockRejectedValueOnce(new Error("boom"))
+    await render()
+    await act(async () => button("Accept")?.click())
+    expect(toast()?.dataset.toast).toBe("error")
+    expect(container.textContent).toContain("Something went wrong!")
+    expect(button("Accept")).toBeDefined()
+    expect(showReportableError).not.toHaveBeenCalled()
+    expect(clearClaimStash).not.toHaveBeenCalled()
   })
 
   it("an already-claimed link offers no claim actions", async () => {
@@ -169,5 +258,6 @@ describe("ClaimLinkModal", () => {
     })
     await render()
     expect(onDone).toHaveBeenCalled()
+    expect(clearClaimStash).toHaveBeenCalled()
   })
 })

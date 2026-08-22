@@ -1647,6 +1647,47 @@
   flex: 1;
   border-top: 1px solid var(--border-hairline);
 }
+/* Claim proving sheet + the rail toast it collapses into. */
+.ww-claim-proving {
+  align-items: center;
+  gap: 40px;
+}
+.ww-claim-proving__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ww-claim-proving__label {
+  font-size: 16px;
+  color: var(--text-secondary);
+}
+.ww-claim-proving__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+.ww-claim-proving__warning {
+  font-size: 12px;
+  font-weight: 500;
+  color: #eed04e;
+  text-align: center;
+  line-height: 1.45;
+}
+.ww-shell .ww-claim-toast {
+  display: flex;
+  width: 100%;
+  padding: 14px 16px;
+}
+.ww-claim-toast .zkm-toast__message {
+  flex: 1;
+  text-align: left;
+}
+.ww-claim-toast .zkm-toast__action {
+  color: #3d9bff;
+}
 .ww-info-section {
   display: flex;
   flex-direction: column;

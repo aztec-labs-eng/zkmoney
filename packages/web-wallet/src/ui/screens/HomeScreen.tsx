@@ -9,8 +9,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
-import { ClaimLinkModal } from "../../features/paylink/ClaimLinkModal"
-import { clearClaimStash, peekClaimStash } from "../../features/paylink/claimStash"
+import { peekClaimStash } from "../../features/paylink/claimStash"
+import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -87,8 +87,15 @@ export function HomeScreen() {
   const [inviteOpen, setInviteOpen] = useState(true)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const feedEntries: ActivityEntry[] = claim.pendingRow
+    ? [
+        { ts: claim.pendingRow.ts, direction: "in", pending: true, node: claim.pendingRow.node },
+        ...entries,
+      ]
+    : entries
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -144,14 +151,14 @@ export function HomeScreen() {
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
-          {hydrated && entries.length === 0 ? (
+          {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
               <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
             </div>
           ) : (
             <HomeTransactions
-              entries={entries}
+              entries={feedEntries}
               hydrated={hydrated}
               onViewAll={() => navigate("/activity")}
             />
@@ -159,6 +166,7 @@ export function HomeScreen() {
         </section>
 
         <aside className="ww-home__rail">
+          {claim.toast}
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--paylink"
@@ -237,15 +245,7 @@ export function HomeScreen() {
       </div>
 
       {picker && <PickRecipientModal mode="send" onClose={() => setPicker(false)} />}
-      {claimFragment && (
-        <ClaimLinkModal
-          fragment={claimFragment}
-          onDone={() => {
-            clearClaimStash()
-            setClaimFragment(null)
-          }}
-        />
-      )}
+      {claim.modal}
       {detailModals}
     </>
   )
