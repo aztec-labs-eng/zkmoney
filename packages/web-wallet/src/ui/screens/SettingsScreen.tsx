@@ -7,12 +7,12 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import { useNavigate } from "react-router-dom"
 import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useAccountContext } from "@obsidion/front-core"
 import { accountNeedsInit } from "../../features/onboarding/accountSetup"
-import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { logout } from "../../features/identity/logout"
 import { LogoutModal } from "../LogoutModal"
 import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
 import { shortAddr } from "../format"
@@ -31,13 +31,6 @@ export function SettingsScreen() {
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
   const { copied, copy } = useCopy()
   const [confirmingLogout, setConfirmingLogout] = useState(false)
-  const navigate = useNavigate()
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so
-    // /enter recovers this account on the next visit.
-    clearWalletIdentity()
-    navigate("/claim")
-  }
   // Chain-derived, so it also reads "Complete" for an account initialized by a rail that never
   // touched ClaimFPC. Undefined until the read settles.
   const [setupPending, setSetupPending] = useState<boolean>()

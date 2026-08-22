@@ -8,7 +8,8 @@ import {
 import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
-import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
@@ -100,11 +101,6 @@ export function SidebarLayout() {
   const [open, setOpen] = useState(false)
   const [sendPicker, setSendPicker] = useState(false)
   const [logoutPrompt, setLogoutPrompt] = useState(false)
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
-    clearWalletIdentity()
-    navigate("/claim")
-  }
 
   useEffect(() => setOpen(false), [location.pathname])
 
