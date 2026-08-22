@@ -19,6 +19,7 @@ import {
 } from "@obsidion/web-ds"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
+import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { useAsyncAction, useCopy } from "../../ui/hooks"
@@ -33,6 +34,7 @@ import {
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { stashClaimLink } from "./claimStash"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type ClaimStage = CreateStage | EmailClaimStage
@@ -64,9 +66,7 @@ export function LinkViewScreen() {
    */
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService }
-        : undefined,
+      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
     [obsidionWallet, contractService],
   )
 
@@ -83,6 +83,35 @@ export function LinkViewScreen() {
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
   const [chainNow, setChainNow] = useState<number>()
   const { copied, copy } = useCopy()
+
+  // ULT-671: a signed-in visitor claims someone else's link in a modal over Home. /link keeps
+  // serving accountless visitors and this device's own created links (cancel / reclaim live here).
+  const [handoff, setHandoff] = useState(() => {
+    if (!loadOnboardedIdentity() || !fragment) return false
+    try {
+      decodeLink(fragment)
+      return true
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    if (!handoff) return
+    let cancelled = false
+    void creatorRowFor(fragment).then((row) => {
+      if (cancelled) return
+      if (row) {
+        setHandoff(false)
+        return
+      }
+      stashClaimLink(fragment)
+      navigate("/", { replace: true })
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoff, fragment])
 
   // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
   // unrefunded, not migrated or from a failed create, refund material intact, outside the
@@ -117,10 +146,7 @@ export function LinkViewScreen() {
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (statusDeps) {
       void Promise.resolve(statusDeps.wallet.node?.getBlock("latest" as never))
-        .then(
-          (b) =>
-            !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
-        )
+        .then((b) => !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)))
         .catch(() => {})
       setChecking(true)
       viewLink(statusDeps, fragment)
@@ -222,6 +248,14 @@ export function LinkViewScreen() {
     }
   }
 
+  if (handoff) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
+        <Spinner size={20} />
+      </div>
+    )
+  }
+
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
       <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
@@ -259,12 +293,12 @@ export function LinkViewScreen() {
               {phase === "claimed"
                 ? "Claimed to your account"
                 : phase === "reclaimed"
-                  ? "Refunded to your account"
-                  : link.status === "claimed"
-                    ? "This link has already been claimed"
-                    : link.flavor === "email"
-                      ? `This link holds — locked to ${link.email ?? "an email"}`
-                      : "This link holds"}
+                ? "Refunded to your account"
+                : link.status === "claimed"
+                ? "This link has already been claimed"
+                : link.flavor === "email"
+                ? `This link holds — locked to ${link.email ?? "an email"}`
+                : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -273,10 +307,10 @@ export function LinkViewScreen() {
                   phase === "reclaimed"
                     ? "Refunded"
                     : checking
-                      ? "Checking…"
-                      : link.status === "claimed"
-                        ? "Claimed"
-                        : "Unclaimed"
+                    ? "Checking…"
+                    : link.status === "claimed"
+                    ? "Claimed"
+                    : "Unclaimed"
                 }
                 badgeStyle={
                   phase === "reclaimed" || link.status === "claimed" ? "pending" : "awaitingClaim"

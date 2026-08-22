@@ -9,6 +9,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { ClaimLinkModal } from "../../features/paylink/ClaimLinkModal"
+import { clearClaimStash, peekClaimStash } from "../../features/paylink/claimStash"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -83,6 +85,8 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(true)
+  // An inbound paylink stashed by /link — prompts until claimed or dismissed.
+  const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
 
@@ -233,6 +237,15 @@ export function HomeScreen() {
       </div>
 
       {picker && <PickRecipientModal mode="send" onClose={() => setPicker(false)} />}
+      {claimFragment && (
+        <ClaimLinkModal
+          fragment={claimFragment}
+          onDone={() => {
+            clearClaimStash()
+            setClaimFragment(null)
+          }}
+        />
+      )}
       {detailModals}
     </>
   )

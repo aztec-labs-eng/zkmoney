@@ -1581,6 +1581,72 @@
   flex: 1;
   min-width: 0;
 }
+
+/* Claim-link modal: status pill over the amount, flavor-dependent CTA block. */
+.ww-claim-modal__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-claim-modal__amount {
+  font-size: 50px;
+  font-weight: 600;
+}
+.ww-claim-modal__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+.ww-claim-modal__title {
+  font-size: 24px;
+  font-weight: 700;
+}
+.ww-claim-modal__sub {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-claim-modal__actions {
+  display: flex;
+  gap: 8px;
+}
+.ww-claim-modal__actions > * {
+  flex: 1;
+  min-width: 0;
+}
+.ww-claim-modal__brand-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-shell .ww-brand-claim-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+.ww-claim-modal__or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-claim-modal__or::before,
+.ww-claim-modal__or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-hairline);
+}
 .ww-info-section {
   display: flex;
   flex-direction: column;
