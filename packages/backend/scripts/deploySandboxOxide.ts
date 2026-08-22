@@ -291,13 +291,25 @@ export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Pro
   }
   console.log(`Deploying resolver L2 account at ${expected}...`)
   const deployMethod = await manager.getDeployMethod()
-  await deployMethod.send({
-    from: NO_FROM,
-    universalDeploy: true,
-    contractAddressSalt: Fr.fromString(salt),
-    fee: { paymentMethod },
-  })
-  console.log("Resolver L2 account deployed.")
+  try {
+    await deployMethod.send({
+      from: NO_FROM,
+      universalDeploy: true,
+      contractAddressSalt: Fr.fromString(salt),
+      fee: { paymentMethod },
+    })
+    console.log("Resolver L2 account deployed.")
+  } catch (error) {
+    // The resolver account is deterministic (fixed secret+salt). On a shared node it can already be
+    // deployed while the `node.getContract` probe above hasn't observed it, so the redeploy spends an
+    // already-spent deployment nullifier — which itself proves the account exists. Treat as deployed.
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes("Existing nullifier")) {
+      console.log(`Resolver L2 account already deployed at ${expected} (existing nullifier).`)
+      return
+    }
+    throw error
+  }
 }
 
 function envOutputs(): OxideSandboxOutputs {
@@ -607,13 +619,9 @@ async function deploySharedContracts(c: {
     walletClient,
     publicClient,
   )
-  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
-    walletClient,
-    publicClient,
-    verifier,
-    privateKeyToAccount(c.domainOwnerKey).address,
-  )
-  const depositFeeStore = await deployDepositFeeStore(extendedClient)
+  // Deploy the fee token before the registry: the AccountRegistry constructor binds FEE_TOKEN as an
+  // immutable (registration deposits must arrive in it), so it must exist first. Sandbox uses the 18-dp
+  // TestERC20 the L2 AssertedToken mirrors.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
@@ -624,6 +632,24 @@ async function deploySharedContracts(c: {
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
+  // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
+  // adds the real FPC funder later via addBeneficiary. Min/fee default to 0 so sandbox registration is
+  // never floor-blocked; override with OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}.
+  const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
+  const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
+  const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    verifier,
+    domainOwnerAddress,
+    accountFactory,
+    domainOwnerAddress,
+    token,
+    registrationMin,
+    registrationFee,
+  )
+  const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
