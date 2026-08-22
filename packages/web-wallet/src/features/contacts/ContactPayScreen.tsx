@@ -9,6 +9,7 @@ import {
   useContractServiceContext,
   type Contact,
 } from "@obsidion/front-core"
+import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
@@ -39,7 +40,7 @@ interface PayScreenState {
   from?: "detail"
 }
 
-type Phase = "amount" | "confirm" | "working"
+type Phase = "amount" | "confirm" | "working" | "sent"
 
 /** Send to / request from a saved contact as a modal over the Send page: amount → confirm →
  *  progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
@@ -137,7 +138,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
         })
       }
-      finish()
+      // Brief success beat before the chat takes over.
+      setPhase("sent")
+      setTimeout(finish, 1500)
     } catch (e) {
       if (cancelled.current) {
         setPhase("confirm")
@@ -163,7 +166,12 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       <SendScreen />
       <div className="ww-modal-overlay">
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
-          {phase === "working" ? (
+          {phase === "sent" ? (
+            <div className="ww-pay__working">
+              <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+              <span className="ww-pay__title">{isSend ? "Sending now" : "Request sent"}</span>
+            </div>
+          ) : phase === "working" ? (
             <PayWorking
               stage={stage}
               onCancel={() => {
