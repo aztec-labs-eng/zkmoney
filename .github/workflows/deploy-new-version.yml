@@ -382,6 +382,13 @@ jobs:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 
+      - name: Assert baked config reached the bundle
+        env:
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+        run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist

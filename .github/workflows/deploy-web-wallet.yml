@@ -140,15 +140,10 @@ jobs:
 
       - name: Assert baked config reached the bundle
         env:
-          S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
-          S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          V_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
-        run: |
-          cd packages/web-wallet
-          check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
-          check "$S_NODE" "node URL"
-          check "$S_L1" "L1 RPC URL"
-          [ -z "$V_HASH" ] || check "$V_HASH" "Predicate verification hash"
+          WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
+          WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+          WEB_WALLET_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
+        run: .github/scripts/assert-bundle-baked.sh packages/web-wallet/dist
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
