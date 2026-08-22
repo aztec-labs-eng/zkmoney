@@ -1,15 +1,17 @@
 /**
- * PendingRegistrationStore — the persisted state machine behind optimistic tag onboarding.
+ * PendingRegistrationStore — the persisted state machine behind deposit-gated tag registration
+ * (registration-fee.md: registration by deposit).
  *
- * One record per predicted L1 account, created before the session's first backend call and
- * closed when the Registry confirms (or the name is lost). The record holds NO bearer material:
- * nothing in it lets a third party act, spend, or redirect. Re-signing replaces re-submitting a
- * stored op, so the record is plain bookkeeping plus the account's own public r1 key — valid in
- * plain (unencrypted) storage on every platform.
+ * One record per predicted L1 account, created before the deposit address is shown and closed when
+ * the Registry confirms the name (or the name is lost). Custody is "the L1 deposit landed and was
+ * swept", not a bundler receipt: the record tracks the registration SIPA the sender funds and the
+ * deposit/sweep bookmarks, and a relayer (or the self-custody router) does the on-chain sweep.
  *
- * Writes are strict: a failed adapter write rejects the mutation so the session/resume machine
- * never proceeds believing a bookmark is durable when it is not. The in-memory record survives a
- * failed write and re-persists with the next successful mutation.
+ * The record holds NO bearer material: the NameClaim, the consent signature, and the fee waiver are
+ * never persisted — they are re-derivable (consentSig, deterministic in the master secret) or
+ * re-requestable (the NameClaim, re-issued by the claim server), so the record stays valid in plain
+ * (unencrypted) storage on every platform. Writes are strict: a failed adapter write rejects the
+ * mutation so the machine never proceeds believing a bookmark is durable when it is not.
  *
  * Singleton + IStorageAdapter pattern over the RecordStorage kernel (mirrors SIPADepositStore).
  */
@@ -20,11 +22,11 @@ import type { IStorageAdapter } from "../../storages/adapter"
 import { RecordStorage } from "../bridge/RecordStorage"
 
 export type PendingRegistrationPhase =
-  | "claiming" // record stamped before the first backend call; no op signed yet — the resume tick re-drives a crash here through its re-sign branch
-  | "submitted" // an op was signed and its POST attempted; the attempt/hash fields say how far it got
+  | "awaiting_deposit" // SIPA derived + NameClaim obtained + broadcast; waiting for the sender's L1 deposit
+  | "funded" // a deposit at/above the registration floor was seen at the SIPA; waiting for the relayer sweep
   | "confirmed" // Registry resolves the name to our account. Terminal.
   | "failed_taken" // name race lost to another claimant. Terminal.
-  | "failed_terminal" // claim budget exhausted with the name unclaimed. Terminal.
+  | "failed_terminal" // abandoned, or a terminal failure. Terminal.
 
 /** UI projection of the record: what the badge surfaces render. */
 export type RegistrationUiState = "none" | "pending" | "escalated" | "failed"
@@ -35,15 +37,8 @@ export interface PendingRegistrationR1Key {
   qy: Hex
 }
 
-/** Locally-derived op hash stamped BEFORE every bundle POST — the pollable bookmark for a lost response. */
-export interface PendingRegistrationAttempt {
-  userOpHash: Hex
-  /** ms epoch of the POST attempt; drives the submit window while the attempt is outstanding. */
-  attemptedAt: number
-}
-
 export interface PendingRegistrationRecord {
-  /** Predicted L1 OxideAccount (canonical key, lowercased on store). */
+  /** Predicted L1 OxideAccount (the record's `owner`; canonical key, lowercased on store). */
   account: string
   /** Bare tag ("alice"). */
   tag: string
@@ -55,20 +50,29 @@ export interface PendingRegistrationRecord {
   r1Key?: PendingRegistrationR1Key
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
-  /** While present, THE active poll target — takes precedence over the promoted hash. */
-  attempt?: PendingRegistrationAttempt
-  /** Server-custody hash: only ever set by an accepted/duplicate promotion, never blanked. */
-  userOpHash?: Hex
-  /** ms epoch a successful receipt was seen — the non-terminal confirming marker. */
-  receiptConfirmedAt?: number
-  /** A hash whose receipt came back success:false — poll-target selection skips it. */
-  receiptFailedHash?: Hex
+
+  // ── registration SIPA custody ──────────────────────────────────────────
+  /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
+  sipaAddress: string
+  /** The allowlisted fee beneficiary committed into the SIPA address and the consent signature. */
+  beneficiaryId: number
+  /** The fee token the deposit must be paid in (`AccountRegistry.FEE_TOKEN`). */
+  depositToken: Hex
+  /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
+  broadcast: boolean
+  /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
+  fundedAt?: number
+  /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */
+  fundingTxHash?: Hex
+  /** ms epoch the registration sweep was observed (a `Sweep` event on the SIPA). */
+  sweptAt?: number
+  /** The deploy-and-sweep tx that registered the name. */
+  sweepTxHash?: Hex
+
   phase: PendingRegistrationPhase
-  /** ms epoch of the accepted bundle POST (custody established). */
-  submittedAt?: number
-  /** ms epoch before which resume must not re-run mutating calls (server Retry-After). */
+  /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */
   nextAttemptAt?: number
-  /** Armed re-sign cycles — incremented only once sign-deps are in hand, right before signDomain. */
+  /** Armed re-broadcast cycles — incremented only once sign-deps are in hand, right before signDomain. */
   retries: number
   /** ms epoch when the session created the record. */
   startTime: number
@@ -78,7 +82,7 @@ export interface PendingRegistrationRecord {
 
 const KEY_PENDING_REGISTRATION = "@obsidion/pending-registration/records"
 
-/** Silent re-signs stop being silent past either bound; polling continues. */
+/** Silent re-broadcasts stop being silent past either bound; detection continues. */
 export const ESCALATION_MAX_RETRIES = 3
 export const ESCALATION_MAX_AGE_MS = 48 * 60 * 60 * 1000
 
@@ -92,7 +96,7 @@ export function isTerminalRegistrationPhase(phase: PendingRegistrationPhase): bo
   return TERMINAL_PHASES.has(phase)
 }
 
-/** Past either bound the machine stops silent re-signing; the re-sign branch becomes manual-only. */
+/** Past either bound the machine stops silent re-broadcasting; the re-broadcast branch becomes manual-only. */
 export function isRegistrationEscalated(
   record: Pick<PendingRegistrationRecord, "retries" | "startTime">,
   nowMs: number = Date.now(),
@@ -120,16 +124,22 @@ type UpdatedListener = (record: PendingRegistrationRecord) => void
 type ListChangedListener = (records: PendingRegistrationRecord[]) => void
 
 /**
- * Storage can hold records written against an older schema that carried the NameClaim and an
- * FPC-setup flag. Terminal records are never pruned and `upsert` spreads the stored object, so both
- * keys are dropped as a record comes off storage — `NameClaimStore` owns the claim.
+ * Storage can hold records written against the retired 4337 schema (NameClaim + userOp/receipt
+ * bookmarks). Terminal records are never pruned and `upsert` spreads the stored object, so those
+ * dead keys are dropped as a record comes off storage.
  */
 function stripLegacyKeys(record: PendingRegistrationRecord): PendingRegistrationRecord {
-  const { claim, l2SetupComplete, ...rest } = record as PendingRegistrationRecord & {
-    claim?: unknown
-    l2SetupComplete?: unknown
-  }
-  return rest
+  const {
+    claim,
+    l2SetupComplete,
+    attempt,
+    userOpHash,
+    receiptConfirmedAt,
+    receiptFailedHash,
+    submittedAt,
+    ...rest
+  } = record as PendingRegistrationRecord & Record<string, unknown>
+  return rest as PendingRegistrationRecord
 }
 
 export class PendingRegistrationStore {
@@ -221,11 +231,6 @@ export class PendingRegistrationStore {
 
     if (TERMINAL_PHASES.has(next.phase)) {
       if (!next.endTime) next.endTime = Date.now()
-      // In-flight bookmarks are meaningless on a closed record; the promoted hash and
-      // submittedAt stay as diagnostics.
-      delete next.attempt
-      delete next.receiptConfirmedAt
-      delete next.receiptFailedHash
     }
 
     return this.store.setRecord(key, next)

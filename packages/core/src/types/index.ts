@@ -413,6 +413,8 @@ export type {
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
 
+export type { RegistrationRecord, K1PointArg } from "./registration.js"
+
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so
 // the type is reachable from the types subpath.
