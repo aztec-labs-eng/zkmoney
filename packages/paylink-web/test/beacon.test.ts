@@ -46,7 +46,7 @@ describe("paylink landing beacon", () => {
     expect(uncaught).toEqual([])
     expect(fetchCalls).toHaveLength(1)
     const [call] = fetchCalls
-    expect(call.url).toBe("https://zkmoney.zk.money/events")
+    expect(call.url).toBe("https://wallet.zk.money/svc/usage/events")
     expect(call.init.method).toBe("POST")
     expect(call.init.keepalive).toBe(true)
     expect(call.init.credentials).toBe("omit")
@@ -76,7 +76,7 @@ describe("paylink landing beacon", () => {
   it("routes every non-prod host to staging analytics", () => {
     for (const host of ["paylink.test.zk.money", "localhost", "preview-abc.vercel.app"]) {
       const { fetchCalls } = load(`https://${host}/claim#frag`)
-      expect(fetchCalls[0]?.url).toBe("https://zkmoney.staging.zk.money/events")
+      expect(fetchCalls[0]?.url).toBe("https://wallet.staging.zk.money/svc/usage/events")
     }
   })
 

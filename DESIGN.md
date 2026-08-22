@@ -564,9 +564,13 @@ redirecting, the page fires an identifier-free landing beacon to zkmoney-api `/e
 fragment, no id, no cookie, which is what makes it acceptable pre-consent. It ships via
 keepalive fetch with `credentials: "omit"` (sendBeacon cannot promise cookie-freeness — its spec
 pins credentials to include) and a text/plain body (a CORS-simple request — no preflight to race
-the redirect — which is why zkmoney-api parses text/plain as JSON); only the prod landing domain
-reports to prod, with test/preview/localhost all landing in staging. The URL fragment never leaves
-the client on any code path; only the client-side redirect carries it.
+the redirect — which is why zkmoney-api parses text/plain as JSON). Ingest requires
+`x-metrics-key`, which a public static page cannot hold, so the beacon POSTs cross-origin to the
+web wallet CDN's `/svc/usage` proxy (§3.8), which stamps the key server-side — the CORS-simple
+shape is what lets the browser send that cross-origin POST without a preflight, and the beacon
+never reads the response. Only the prod landing domain reports through the prod wallet origin,
+with test/preview/localhost all landing in staging. The URL fragment never leaves the client on
+any code path; only the client-side redirect carries it.
 
 **WebAuthn RP domain (`auth.zk.money`):** passkey credentials are a separate association from
 paylink universal links, so they live on their own host. `auth.zk.money` is the WebAuthn Relying

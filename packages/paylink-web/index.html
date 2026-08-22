@@ -29,12 +29,14 @@
     <script>
       // TODO: point at the wallet's real domain once DNS lands.
       var WALLET = "https://wallet.zk.money"
-      // Per-host: only the prod domain reports to prod — test, previews, and localhost all land
-      // in staging, so prod data never takes their noise and they never pollute prod.
+      // zkmoney-api ingest 401s without x-metrics-key, so the beacon rides the wallet CDN's
+      // /svc/usage proxy, which stamps the key server-side. Per-host: only the prod domain reports
+      // through the prod wallet origin — test, previews, and localhost all land in staging, so
+      // prod data never takes their noise and they never pollute prod.
       var ANALYTICS =
         location.hostname === "paylink.zk.money"
-          ? "https://zkmoney.zk.money"
-          : "https://zkmoney.staging.zk.money"
+          ? "https://wallet.zk.money/svc/usage"
+          : "https://wallet.staging.zk.money/svc/usage"
       // Identifier-free landing beacon: path + a static page version only. No fragment, no id,
       // no cookie — credentials are explicitly omitted (sendBeacon can't promise that: its spec
       // pins credentials mode to include). text/plain keeps the request CORS-simple, so no
