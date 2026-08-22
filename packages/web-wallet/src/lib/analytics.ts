@@ -106,8 +106,11 @@ export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
 
 /**
- * Storage that throws (private mode, quota, disabled) degrades to a stable in-memory id for the
- * page's lifetime — an id lookup must never break the wallet action that fired the event.
+ * Storage that throws (cookie blocking, private mode, quota) degrades to an in-memory id held for
+ * the page's lifetime. The `memory` cache is what keeps the degraded id STABLE: a fresh UUID per
+ * call would make every event look like a new device, silently inflating funnel and retention
+ * counts — worse than dropping the events. And an id lookup must never break the wallet action
+ * that fired the event, hence the swallowed catch.
  */
 function persistentRandomId(key: string, memory: { id?: string }): string {
   try {
