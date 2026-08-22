@@ -118,7 +118,7 @@ BEGIN
       TO zkmoney_reporting';
     EXECUTE 'REVOKE ALL ON paylink_events, paylink_events_deduped FROM zkmoney_reporting';
   ELSE
-    RAISE WARNING 'zkmoney_reporting role absent; views created without grants. Create it as master, then re-run.';
+    RAISE WARNING 'zkmoney_reporting role absent; views created without grants. Create it as master and grant by hand — the ledger will not re-apply this file.';
   END IF;
 END
 $$;

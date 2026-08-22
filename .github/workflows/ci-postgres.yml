@@ -17,6 +17,35 @@ env:
   AZTEC_VERSION: 5.2.0
 
 jobs:
+  migrations:
+    name: Migrations (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [account-service, zkmoney-api]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: ./.github/actions/setup-pnpm
+
+      # The service's own `pnpm db:migrate` against a throwaway Postgres — the runner the deploy
+      # uses, not a reimplementation of it.
+      - name: Apply migrations and check the committed schema
+        run: .github/scripts/db-migration-check.sh "packages/backend/${{ matrix.service }}"
+
   account-service:
     name: Account Service
     runs-on: ubuntu-latest

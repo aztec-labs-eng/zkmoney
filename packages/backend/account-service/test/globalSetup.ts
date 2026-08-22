@@ -10,10 +10,9 @@
  */
 
 import { execSync } from "node:child_process"
-import { readFileSync, readdirSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
 import pg from "pg"
+
+import { applyMigrations } from "../src/db/applyMigrations.js"
 
 const CONTAINER_NAME = "account-service-test-db"
 const HOST_PORT = 5434
@@ -21,8 +20,6 @@ const DB_USER = "postgres"
 const DB_PASS = "postgres"
 const DB_NAME = "account_service_test"
 const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@localhost:${HOST_PORT}/${DB_NAME}`
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
 
 export async function setup() {
   try {
@@ -60,16 +57,12 @@ export async function teardown() {
   }
 }
 
+// The real runner, not a copy of its loop — a second apply loop is free to diverge from the one
+// that runs against a deployed database.
 async function runMigrations(): Promise<void> {
-  const migrationsDir = resolve(__dirname, "../src/db/migrations")
-  const files = readdirSync(migrationsDir)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()
   const pool = new pg.Pool({ connectionString: DATABASE_URL })
   try {
-    for (const file of files) {
-      await pool.query(readFileSync(resolve(migrationsDir, file), "utf-8"))
-    }
+    await applyMigrations(pool)
   } finally {
     await pool.end()
   }
