@@ -132,7 +132,8 @@ export async function sendToContact(
   }
 
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
-  await TransactionStorage.get(webStorage).addTokenTransaction(
+  const txs = TransactionStorage.get(webStorage)
+  await txs.addTokenTransaction(
     "send",
     {
       address: token.address,
@@ -146,10 +147,15 @@ export async function sendToContact(
     "success",
     txHash,
     resolved.l2Address,
-    undefined,
-    undefined,
-    args.note,
   )
+  if (args.note) {
+    await txs.updateTransaction(
+      (tx) => tx.txHash === txHash,
+      (tx) => {
+        if (tx.action === "send") tx.memo = args.note
+      },
+    )
+  }
   return { txHash }
 }
 
