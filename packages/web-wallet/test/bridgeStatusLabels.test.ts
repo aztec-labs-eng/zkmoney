@@ -1,9 +1,8 @@
 /**
- * The status a bridge record shows on its feed row and in its detail modal. What is pinned is the
- * distinctions the wording has to keep — a sweep in flight against one still waiting, the legs of a
- * releasing withdrawal that wait on the same thing, and the released withdrawal that carries no
- * badge at all — plus the rule that a row and its sheet never contradict each other, not the wording
- * itself.
+ * The status a bridge record shows on its feed row and in its detail modal. The sheet uses Figma's
+ * Receiving / Completed / Canceled; the row keeps Pending / Failed so the design-system badge still
+ * draws. What is pinned is that a row and its sheet never contradict on the phases the row names
+ * outright (Needs recovery / Recovered), plus the withdrawal legs that wait on the same thing.
  */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
@@ -27,7 +26,7 @@ const deposit = (phase: SIPADepositPhase, sweepTxHash?: Hex): SIPADepositRecord 
     phase,
     startTime: 1,
     sweepTxHash,
-  } as SIPADepositRecord)
+  }) as SIPADepositRecord
 
 const DEPOSIT_PHASES: SIPADepositPhase[] = [
   "resolved",
@@ -43,11 +42,23 @@ const DEPOSIT_PHASES: SIPADepositPhase[] = [
 ]
 
 describe("depositStatus", () => {
-  it("names the sweep as under way only where a sweep transaction exists", () => {
-    // `sweeping` is set from "balance present, no sweep event" alone, so the phase alone proves
-    // nothing is in flight.
-    expect(depositStatus(deposit("sweeping")).label).toBe("Waiting to be swept")
-    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Sweeping into Aztec")
+  it("calls every in-flight phase Receiving", () => {
+    for (const phase of [
+      "resolved",
+      "funding",
+      "funded",
+      "broadcast",
+      "sweeping",
+      "pendingClaim",
+    ] as const) {
+      expect(depositStatus(deposit(phase)).label, phase).toBe("Receiving")
+    }
+    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
+  })
+
+  it("uses Figma's Completed / Canceled on the terminal phases the sheet draws", () => {
+    expect(depositStatus(deposit("claimed")).label).toBe("Completed")
+    expect(depositStatus(deposit("failed")).label).toBe("Canceled")
   })
 
   it("hands every phase a record can hold both a label and a badge", () => {
@@ -77,11 +88,11 @@ describe("depositRowStatusLabel", () => {
   })
 
   it("never contradicts the sheet: a badged phase reads the same word in both", () => {
-    // The sheet refines the row on the phases still in flight ("Sweeping into Aztec" under a row's
-    // "Pending"), so what has to match is every phase the row names outright.
+    // The sheet refines the row on in-flight and failed phases (Receiving under Pending, Canceled
+    // under Failed), so what has to match is every phase the row names outright.
     for (const phase of DEPOSIT_PHASES) {
       const row = depositRowStatusLabel(deposit(phase))
-      if (!row || row === "Pending") continue
+      if (!row || row === "Pending" || row === "Failed") continue
       expect(depositStatus(deposit(phase)).label, phase).toBe(row)
     }
   })

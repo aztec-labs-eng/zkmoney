@@ -137,7 +137,8 @@ function DepositRow({
   const offer = depositExitOffer(record)
   return (
     <ActivityListRow
-      counterparty="Deposit"
+      counterparty={record.walletName?.trim() || "Deposit"}
+      counterpartyBadge={record.walletName?.trim() ? "Deposit" : undefined}
       timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
@@ -290,7 +291,7 @@ export function useActivityEntries(): ActivityEntriesState {
   // Held by id, not by value: the tracker advances the record while the sheet is
   // open and the ladder has to follow it.
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
-  const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
+  const [depositDetailId, setDepositDetailId] = useState<string | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -378,7 +379,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const openDepositExit = (record: SIPADepositRecord) => {
     const offer = depositExitOffer(record)
     if (!offer) return
-    setDepositDetail(null)
+    setDepositDetailId(null)
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
   }
 
@@ -407,6 +408,12 @@ export function useActivityEntries(): ActivityEntriesState {
   // Request-link SIPAs render as the request row, not a generic deposit.
   const linkedSipas = requestLinkedSipaAddresses(requests)
 
+  const depositDetail =
+    items.find(
+      (item): item is Extract<ActivityItem, { kind: "bridge.sipaDeposit" }> =>
+        item.kind === "bridge.sipaDeposit" &&
+        item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
+    )?.record ?? null
   const depositDetailExit = depositDetail ? depositExitOffer(depositDetail) : null
 
   const withdrawalDetail =
@@ -523,7 +530,7 @@ export function useActivityEntries(): ActivityEntriesState {
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
-                onOpen={() => setDepositDetail(item.record)}
+                onOpen={() => setDepositDetailId(item.record.sipaAddress)}
                 onExit={() => openDepositExit(item.record)}
               />
             ),
@@ -563,7 +570,6 @@ export function useActivityEntries(): ActivityEntriesState {
         {depositDetail && (
           <DepositDetailModal
             record={depositDetail}
-            amount={depositRowAmount(depositDetail, !!depositDetailExit)}
             exit={
               depositDetailExit
                 ? {
@@ -572,7 +578,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
-            onClose={() => setDepositDetail(null)}
+            onClose={() => setDepositDetailId(null)}
           />
         )}
         {exit?.kind === "deposit" && (

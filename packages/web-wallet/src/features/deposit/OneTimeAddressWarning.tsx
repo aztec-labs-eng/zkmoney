@@ -1,0 +1,65 @@
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+
+const WARNING_POINTS = (symbol: string) => [
+  {
+    icon: "coins",
+    title: "Risk of loss",
+    body: `Only send ${symbol} on Ethereum (ERC20). Sending wrong requires manual recovery.`,
+  },
+  {
+    icon: "history-clock",
+    title: "This address changes every time",
+    body: "A new address is generated each time you open this screen. Don't save it for future use.",
+  },
+  {
+    icon: "shield-check",
+    title: "Keep it single use",
+    body: "Sending to this address more than once reduces your privacy. Use it only one time.",
+  },
+]
+
+export function OneTimeAddressWarning({
+  symbol,
+  onClose,
+  onGotIt,
+}: {
+  symbol: string
+  onClose: () => void
+  onGotIt: () => void
+}) {
+  return (
+    <div className="ww-modal-overlay" onClick={onClose}>
+      <div className="ww-modal ww-deposit-warning" onClick={(e) => e.stopPropagation()}>
+        <div className="ww-deposit-warning__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+        <span className="ww-deposit__connect-icon ww-deposit-warning__icon">
+          <Icon name="alert-triangle" size={32} color="#fff" />
+        </span>
+        <GradientText size={24} weight={700}>
+          This is a unique
+          <br />
+          one-time address
+        </GradientText>
+        <div className="ww-deposit-warning__points">
+          {WARNING_POINTS(symbol).map((p) => (
+            <div key={p.title} className="ww-deposit-warning__point">
+              <span className="ww-deposit-warning__point-icon">
+                <Icon name={p.icon} size={24} color="#fff" />
+              </span>
+              <span className="ww-deposit__connect-text">
+                <b>{p.title}</b>
+                <span>{p.body}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        <PrimaryGradientButton
+          title="Got it!"
+          onClick={onGotIt}
+          style={{ width: 166, height: 48 }}
+        />
+      </div>
+    </div>
+  )
+}

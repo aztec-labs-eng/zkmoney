@@ -207,7 +207,9 @@ export interface SipaDepositGateway {
   /** Run discovery (once) + a claim sync pass. Returns null while locked. */
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
-  tokenMeta(): Promise<{ symbol: string; decimals: number }>
+  tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
+  /** Protocol deposit fee in display units of the manifest token (e.g. "0.25"). */
+  depositFee(): Promise<string>
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void
@@ -241,7 +243,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private account?: ObsidionAccount
   private broadcaster?: SIPABroadcasterContract
   // Wallet-independent caches (pure L1 reads).
-  private meta?: { symbol: string; decimals: number }
+  private meta?: { address: Address; symbol: string; decimals: number }
   private resolverRecord?: SipaResolverRecord
   private readonly publishing = new Map<string, Promise<void>>()
   /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
@@ -272,7 +274,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     return { account: this.account, msk }
   }
 
-  async tokenMeta(): Promise<{ symbol: string; decimals: number }> {
+  async tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }> {
     if (this.meta) return this.meta
     const tuple = await getOxideTuple(this.config)
     const token = requireTupleField(tuple, "token") as Address
@@ -280,8 +282,18 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       this.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
       this.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }),
     ])
-    this.meta = { symbol, decimals }
+    this.meta = { address: token, symbol, decimals }
     return this.meta
+  }
+
+  async depositFee(): Promise<string> {
+    const [meta, tuple] = await Promise.all([this.tokenMeta(), getOxideTuple(this.config)])
+    const fee = await readDepositFee(
+      this.publicClient,
+      requireTupleField(tuple, "depositFeeStore") as Address,
+      requireTupleField(tuple, "token") as Address,
+    )
+    return formatUnits(fee, meta.decimals)
   }
 
   /**
@@ -571,14 +583,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
   }
 
-  async deposit(params: {
-    target: DepositAddress
-    amountDisplay: string
-    from?: Hex
-    mint?: boolean
-    onStage?: (stage: DepositStage) => void
-    onBrowserSubmit?: (submitUrl: string) => void
-  }): Promise<{ txHash: Hex; address: Address; name: string }> {
+  async deposit(
+    params: Parameters<SipaDepositGateway["deposit"]>[0],
+  ): Promise<{ txHash: Hex; address: Address; name: string }> {
     const onStage = params.onStage ?? (() => {})
     // Funds the address the caller is already showing. Deriving one here would send to an address
     // the user never saw — and, since each derivation is single-use, burn a second proof.
