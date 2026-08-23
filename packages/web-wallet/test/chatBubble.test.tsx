@@ -58,9 +58,8 @@ describe("ChatBubble", () => {
     })
     const bubble = container.querySelector<HTMLElement>('[role="button"]')!
     expect(container.querySelectorAll("button button")).toHaveLength(0)
-    expect(bubble.textContent).toContain("Requested")
+    expect(bubble.textContent).toContain("Owes you")
     expect(bubble.textContent).toContain("$45.00")
-    expect(bubble.textContent).toContain("8:51")
 
     const [cancel, remind] = [...container.querySelectorAll("button")]
     await act(async () => cancel.click())

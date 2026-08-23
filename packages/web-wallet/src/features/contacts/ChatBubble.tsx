@@ -45,7 +45,7 @@ export function ChatBubble({
         })
       }
     >
-      <span className="ww-bubble__pill" data-gold={view.gold || undefined}>
+      <span className="ww-bubble__pill" data-gold={view.request || undefined}>
         {view.label}
         <Icon name={view.icon} size={12} color="currentColor" />
       </span>
@@ -55,9 +55,8 @@ export function ChatBubble({
       >
         {view.request ? message.amount.replace(/^[+-]/, "") : message.amount}
       </span>
-      {(!view.request || view.clockTime) && (
-        <span className="ww-bubble__time" data-open={view.clockTime || undefined}>
-          {view.clockTime && <Icon name="clock-outline" size={12} color="currentColor" />}
+      {!view.request && (
+        <span className="ww-bubble__time">
           {message.timeLabel}
           {view.confirmed && (
             <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />

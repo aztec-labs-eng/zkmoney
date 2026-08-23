@@ -167,7 +167,7 @@ export function ContactDetailScreen() {
     }
   }
 
-  // Compose: persist the outgoing row (the chat subscription renders the "Requested" bubble
+  // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort, mirroring
   // mobile's addOutgoing pipeline.
   const submitRequest = async () => {

@@ -1574,9 +1574,6 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
-.ww-bubble__time[data-open] {
-  color: var(--text-primary);
-}
 .ww-share-modal__buttons {
   display: flex;
   gap: 8px;
@@ -1888,6 +1885,7 @@
   flex: 1;
   padding: 8px 12px;
   border-radius: 9999px;
+  text-align: center;
   font-size: 12px;
   font-weight: 600;
   color: #fff;
