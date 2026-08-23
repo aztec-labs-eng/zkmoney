@@ -39,6 +39,7 @@ import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
+import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -284,6 +285,7 @@ export function App() {
                         <Route path="links/new" element={<NewLinkScreen />} />
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
+                        <Route path="send" element={<SendScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
                         <Route path="connect" element={<ConnectReceiveScreen />} />

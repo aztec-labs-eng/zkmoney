@@ -35,6 +35,10 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   cancelSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: h.usePaylinkDeps }))
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useLocation: () => ({ pathname: "/" }),
+}))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the badge's wording.
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -45,7 +49,10 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   CopyableLinkRow: () => null,
+  GradientInitialAvatar: () => null,
+  avatarColors: () => ["#000", "#fff"],
   Icon: () => null,
+  IconCircle: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="hero-badge">{label}</span>,
@@ -69,7 +76,7 @@ const creatorRow = (
   status: TransactionStatus = "success",
 ): ActivityRowView => ({
   id: "row_1",
-  counterparty: "Sent via link",
+  counterparty: "Sent via paylink",
   timestamp: "1 May, 12:00",
   timestampMs: CREATED_MS,
   amount: "-$30.00",
@@ -192,7 +199,8 @@ describe("detail sheet hero badge", () => {
       const row = plainRow(status)
       await showTx(row)
 
-      expect(hero()).toBe(row.statusLabel ?? "Completed")
+      // A plain pending send says what it is doing; settled rows keep the feed row's word.
+      expect(hero()).toBe(status === "pending" ? "Sending" : row.statusLabel ?? "Completed")
     },
   )
 

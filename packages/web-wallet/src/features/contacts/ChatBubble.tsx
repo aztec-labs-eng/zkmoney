@@ -9,6 +9,7 @@ export function ChatBubble({
   leftName,
   rightName,
   actions,
+  onOpen,
 }: {
   message: ChatMessage
   /** Avatar seed for incoming bubbles (the contact). */
@@ -17,6 +18,8 @@ export function ChatBubble({
   rightName: string
   /** Open-request buttons, rendered left→right; the last one is the gradient primary. */
   actions?: { label: string; onClick: () => void }[]
+  /** Opens the transaction detail; without it an on-chain bubble links to the explorer. */
+  onOpen?: () => void
 }) {
   const view = bubbleViewOf(message.role)
   const right = view.side === "right"
@@ -61,7 +64,16 @@ export function ChatBubble({
   return (
     <div className="ww-chat__row" data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
-      {message.explorerUrl ? (
+      {onOpen ? (
+        <button
+          type="button"
+          className="zkm-btn-reset"
+          style={{ display: "contents" }}
+          onClick={onOpen}
+        >
+          {bubble}
+        </button>
+      ) : message.explorerUrl ? (
         <a
           href={message.explorerUrl}
           target="_blank"

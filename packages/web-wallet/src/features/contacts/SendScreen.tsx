@@ -1,0 +1,78 @@
+import { useNavigate } from "react-router-dom"
+import { useContactsDirectory } from "@obsidion/front-core"
+import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+
+// ponytail: "recent" = first N directory rows; swap for last-paid ordering once we track it.
+const RECENT_COUNT = 4
+
+/** Send entry: paylink shortcut or pick a recent contact. */
+export function SendScreen() {
+  const navigate = useNavigate()
+  const { contacts } = useContactsDirectory()
+  const recent = contacts.slice(0, RECENT_COUNT)
+
+  return (
+    <div className="ww-panel ww-panel--send">
+      <div className="ww-panel__head">
+        <GradientText size={24} weight={700}>
+          Send
+        </GradientText>
+      </div>
+      <div className="ww-panel__scroll">
+        <button
+          type="button"
+          className="zkm-btn-reset ww-send-option"
+          onClick={() => navigate("/links/new")}
+        >
+          <span className="ww-send-option__body">
+            <span className="ww-send-option__icon">
+              <Icon name="link" size={24} color="#fff" />
+            </span>
+            <span className="ww-send-option__text">
+              <span>Send via paylink</span>
+              <span>Generate a shareable paylink. You can pay anyone, no account needed.</span>
+            </span>
+          </span>
+          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+        </button>
+
+        <div className="ww-send-or">
+          <hr className="ww-divider" />
+          <span>or select a contact</span>
+          <hr className="ww-divider" />
+        </div>
+
+        <div className="ww-contacts__section">
+          <span className="ww-contacts__label">Recent contacts</span>
+          {recent.length === 0 ? (
+            <span className="ww-contacts__label">No contacts yet — search a @tag above.</span>
+          ) : (
+            <div className="ww-contacts__group">
+              {recent.map((c) => {
+                const l1 = c.addressKind === "ethereum-l1"
+                const base = `/contacts/${encodeURIComponent(c.id)}`
+                return (
+                  <ContactRow
+                    key={c.id}
+                    tag={c.tag}
+                    name={c.name}
+                    isL1={l1}
+                    colors={avatarColors(c.tag)}
+                    onClick={() => navigate(l1 ? base : `${base}/send`)}
+                  />
+                )
+              })}
+            </div>
+          )}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-send-all"
+            onClick={() => navigate("/contacts")}
+          >
+            View all contacts
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
