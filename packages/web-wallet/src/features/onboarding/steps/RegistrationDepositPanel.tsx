@@ -1,6 +1,5 @@
 import { renderSVG } from "uqr"
 import type { Address } from "viem"
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { Card, Icon } from "@obsidion/web-ds"
 import { useCopy } from "../../../ui/hooks"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
@@ -56,7 +55,6 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
     total > 0n
       ? buildErc20TransferUri({ token, chainId, to: address, rawAmount: total })
       : buildErc20TransferUriWithoutAmount({ token, chainId, to: address })
-  const deadlineMs = deadline === undefined ? undefined : deadline * 1000
 
   return (
     <div className="ww-deposit-panel">
@@ -67,12 +65,8 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
             ? formatTokenAmount(total, tokenDecimals, tokenSymbol)
             : `Any amount of ${tokenSymbol}`}
         </span>
-        <span className="ww-deposit-panel__amount-note">on {chainLabel} to the address below</span>
+        <span className="ww-deposit-panel__amount-note">on {chainLabel}</span>
       </div>
-
-      <Card radius={12} padding="10px 14px" style={{ alignSelf: "stretch" }}>
-        <DepositTermsRows {...props} />
-      </Card>
 
       <Card radius={16} padding={12} style={{ alignSelf: "center" }}>
         <div
@@ -83,34 +77,20 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
       </Card>
 
       <Card radius={12} padding="10px 14px" style={{ alignSelf: "stretch" }}>
-        <div
-          style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}
-          onClick={() => copy(address)}
-          role="button"
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-deposit-panel__address"
           aria-label="Copy deposit address"
+          onClick={() => copy(address)}
         >
-          <span
-            style={{
-              flex: 1,
-              minWidth: 0,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              fontSize: 13,
-              fontFamily: "monospace",
-            }}
-          >
-            {address}
-          </span>
+          <span className="ww-deposit-panel__address-text">{address}</span>
           <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-        </div>
+        </button>
       </Card>
 
-      {deadlineMs !== undefined && (
-        <p className="ww-deposit-panel__lede">
-          Reserved for you until {formatDateLabel(deadlineMs)}, {formatTimeLabel(deadlineMs)}.
-        </p>
-      )}
+      <Card radius={12} padding="8px 14px" style={{ alignSelf: "stretch" }}>
+        <DepositTermsRows {...props} deadline={deadline} />
+      </Card>
     </div>
   )
 }

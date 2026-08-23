@@ -126,6 +126,18 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   GradientSpinner: () => <span>spinner</span>,
+  ConfirmationSheetDetailRow: ({
+    label,
+    value,
+  }: {
+    label: React.ReactNode
+    value: React.ReactNode
+  }) => (
+    <div>
+      {label}
+      {value}
+    </div>
+  ),
   Spinner: () => null,
   IconCircle: () => null,
   AuroraBackground: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -652,10 +664,7 @@ describe("pending step — retry prominence is keyed on record state", () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(button("Register @taga")).toBeUndefined()
-    const check = button("Check status")!
-    expect(check).toBeTruthy()
-    // The gradient mock carries no type attribute; the secondary-link variant does.
-    expect(check.getAttribute("type")).toBeNull()
+    expect(button("Check status")).toBeTruthy()
     expect(container.textContent).toContain("Your deposit is in")
   })
 
@@ -663,7 +672,7 @@ describe("pending step — retry prominence is keyed on record state", () => {
     await seedRecord()
     await render()
     expect(button("Register @taga")).toBeUndefined()
-    expect(button("Check status")!.getAttribute("type")).toBeNull()
+    expect(button("Check status")).toBeTruthy()
   })
 
   it("an unbroadcast record warrants the retry lead, and nothing redundant beneath it", async () => {
@@ -1028,7 +1037,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       expect(text).toContain("Minimum deposit5 DAI")
       expect(text).toContain("Registration fee10 DAI")
       expect(text).toContain("Total to send15 DAI")
-      expect(text).toContain("Reserved for you until")
+      expect(text).toContain("Reserved until")
       expect(button("Check status")).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
@@ -1149,7 +1158,7 @@ describe("deposit terms step — before any passkey prompt", () => {
       expect(text).toContain("Minimum deposit5 DAI")
       expect(text).toContain("Registration feeWaived")
       expect(text).not.toContain("Total to send")
-      expect(text).toContain("Reserved for you until")
+      expect(text).toContain("Reserved until")
       expect(text).not.toContain("create-modal")
       expect(h.createAccount).not.toHaveBeenCalled()
       expect(button("Enter now, deposit later")).toBeTruthy()

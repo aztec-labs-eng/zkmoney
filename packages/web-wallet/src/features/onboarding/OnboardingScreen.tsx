@@ -859,14 +859,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
     return `Register @${pendingTag}`
   })()
-  const pendingLinkStyle = {
-    background: "none",
-    border: "none",
-    color: "var(--text-secondary)",
-    cursor: "pointer",
-    fontSize: 13,
-  } as const
-
   const modals = (
     <>
       {!asked && (
@@ -940,42 +932,58 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 received={depositReceived ? depositSeen : undefined}
               />
             )}
-            {inlineNotice && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{inlineNotice}</span>
+            {(inlineNotice || checkFeedback) && (
+              <span className="ww-deposit-feedback">{inlineNotice ?? checkFeedback}</span>
             )}
-            {checkFeedback && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{checkFeedback}</span>
-            )}
-            {openPending && !wrongChain && showRetry && (
-              <PrimaryGradientButton title={retryTitle} isDisabled={busy} onClick={retryClaim} />
-            )}
-            {openPending && !wrongChain && !showRetry && awaitingDeposit && feeWaived && (
-              <>
-                <PrimaryGradientButton
-                  title="Enter now, deposit later"
-                  isDisabled={busy}
-                  onClick={enterDepositLater}
-                />
+            {openPending && !wrongChain && (
+              <div className="ww-deposit-actions">
+                {showRetry && (
+                  <PrimaryGradientButton
+                    title={retryTitle}
+                    isDisabled={busy}
+                    onClick={retryClaim}
+                  />
+                )}
+                {!showRetry && awaitingDeposit && feeWaived && (
+                  <PrimaryGradientButton
+                    title="Enter now, deposit later"
+                    isDisabled={busy}
+                    onClick={enterDepositLater}
+                  />
+                )}
+                {/* The retry runs a forced tick itself, so no status check beneath it. */}
+                {!showRetry && (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                    onClick={checkPendingStatus}
+                    disabled={busy}
+                  >
+                    Check status
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={checkPendingStatus}
+                  className="zkm-btn-reset ww-deposit-actions__link"
+                  onClick={logOut}
                   disabled={busy}
-                  style={pendingLinkStyle}
                 >
-                  Check status
+                  Log out
                 </button>
-              </>
+              </div>
             )}
-            {openPending && !wrongChain && !showRetry && !(awaitingDeposit && feeWaived) && (
-              <PrimaryGradientButton
-                title="Check status"
-                isDisabled={busy}
-                onClick={checkPendingStatus}
-              />
+            {wrongChain && (
+              <div className="ww-deposit-actions">
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-deposit-actions__link"
+                  onClick={logOut}
+                  disabled={busy}
+                >
+                  Log out
+                </button>
+              </div>
             )}
-            <button type="button" onClick={logOut} disabled={busy} style={pendingLinkStyle}>
-              Log out
-            </button>
           </div>
         </OnboardingModal>
       )}

@@ -1,4 +1,3 @@
-import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { OnboardingModal, OnboardingSpinnerBody } from "../OnboardingModal"
 import {
@@ -46,7 +45,6 @@ export function DepositTermsModal({
 }) {
   const total = depositTotal(terms)
   const totalLabel = formatTokenAmount(total, terms.tokenDecimals, terms.tokenSymbol)
-  const deadlineMs = deadline === undefined ? undefined : deadline * 1000
   const sendLine =
     total > 0n
       ? `Deposit at least ${totalLabel} on ${chainLabel}. @${handle} is yours as soon as it lands.`
@@ -74,15 +72,9 @@ export function DepositTermsModal({
             ? `Deposit the minimum to register @${handle}, or enter first and deposit later.`
             : sendLine}
         </li>
-        {deadlineMs !== undefined && (
-          <li>
-            <Icon name="clock" size={20} />
-            Reserved for you until {formatDateLabel(deadlineMs)}, {formatTimeLabel(deadlineMs)}.
-          </li>
-        )}
       </ul>
-      <Card radius={12} padding="10px 14px" style={{ marginBottom: 16 }}>
-        <DepositTermsRows {...terms} />
+      <Card radius={12} padding="8px 14px" style={{ marginBottom: 24 }}>
+        <DepositTermsRows {...terms} deadline={deadline} />
       </Card>
       {busy ? (
         <OnboardingSpinnerBody label={busyLabel} cancelLabel="Cancel" onCancel={onCancel} />

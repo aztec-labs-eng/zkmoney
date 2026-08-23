@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
 import { truncateMiddle, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { readFundingTransfers } from "@obsidion/sdk"
+import { readFundingTransfers, readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
@@ -19,6 +19,8 @@ export function registrationDepositStatus(record: PendingRegistrationRecord): {
   label: string
   badge: StatusBadgeStyle
 } {
+  if (record.phase === "confirmed")
+    return { label: "Registered, funds on the way", badge: "pending" }
   if (record.sweptAt !== undefined) return { label: "Confirming on-chain", badge: "pending" }
   if (record.phase === "funded" || record.fundedAt !== undefined) {
     return { label: `Registering @${record.tag}`, badge: "pending" }
@@ -26,29 +28,57 @@ export function registrationDepositStatus(record: PendingRegistrationRecord): {
   return { label: "Deposit received, waiting for the sweep", badge: "pending" }
 }
 
+export interface RegistrationFunding {
+  from: Address
+  txHash: string
+  /** The first transfer in, base units. */
+  amount: bigint
+}
+
 /**
- * Who funded the SIPA and with which tx, read from the token's Transfer logs — the record only
- * stamps the hash, and only once a tick has seen the deposit. Undefined while the read is out.
+ * Who funded the SIPA, with which tx and how much, read from the token's Transfer logs: the record
+ * only stamps the hash, and only once a tick has seen the deposit. Undefined while the read is out.
  */
-function useFundingTransfer(record: PendingRegistrationRecord) {
-  const [funding, setFunding] = useState<{ from: Address; txHash: string }>()
+export function useFundingTransfer(record: PendingRegistrationRecord | null) {
+  const [funding, setFunding] = useState<RegistrationFunding>()
+  const token = record?.depositToken
+  const sipa = record?.sipaAddress
   useEffect(() => {
+    if (!token || !sipa) return
     let live = true
-    readFundingTransfers(
-      l1PublicClient(getConfig()),
-      record.depositToken as Address,
-      record.sipaAddress as Address,
-    )
+    readFundingTransfers(l1PublicClient(getConfig()), token as Address, sipa as Address)
       .then((transfers) => {
         const first = transfers[0]
-        if (live && first) setFunding({ from: first.from, txHash: first.txHash })
+        if (live && first)
+          setFunding({ from: first.from, txHash: first.txHash, amount: first.amount })
       })
       .catch((err) => console.warn("funding transfer read failed", err))
     return () => {
       live = false
     }
-  }, [record.depositToken, record.sipaAddress])
+  }, [token, sipa])
   return funding
+}
+
+/** The sweep that emptied the SIPA, read from its own Sweep log when the record never stamped it. */
+function useSweepTx(record: PendingRegistrationRecord) {
+  const [txHash, setTxHash] = useState<string>()
+  const sipa = record.sipaAddress
+  const known = record.sweepTxHash
+  useEffect(() => {
+    if (known) return
+    let live = true
+    readSweepEvents(l1PublicClient(getConfig()) as never, sipa as never)
+      .then((sweeps) => {
+        const first = sweeps[0]
+        if (live && first) setTxHash(first.txHash)
+      })
+      .catch((err) => console.warn("sweep read failed", err))
+    return () => {
+      live = false
+    }
+  }, [sipa, known])
+  return known ?? txHash
 }
 
 /**
@@ -59,6 +89,7 @@ function useFundingTransfer(record: PendingRegistrationRecord) {
 export function RegistrationDepositDetailModal({
   record,
   terms,
+  funding,
   amount,
   feeLabel,
   onOpenRegistration,
@@ -66,6 +97,7 @@ export function RegistrationDepositDetailModal({
 }: {
   record: PendingRegistrationRecord
   terms: RegistrationTerms | null
+  funding?: RegistrationFunding
   /** Headline figure, as the feed row shows it. */
   amount: string
   /** The fee the deposit covers, or "Waived". */
@@ -75,8 +107,8 @@ export function RegistrationDepositDetailModal({
   onClose: () => void
 }) {
   const status = registrationDepositStatus(record)
-  const funding = useFundingTransfer(record)
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
+  const sweepTxHash = useSweepTx(record)
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
       <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
@@ -131,12 +163,8 @@ export function RegistrationDepositDetailModal({
         ) : (
           <DetectingRow label="Funding transaction" />
         )}
-        {record.sweepTxHash && (
-          <HashRow
-            label="Sweep transaction"
-            hash={record.sweepTxHash}
-            url={l1TxUrl(record.sweepTxHash)}
-          />
+        {sweepTxHash && (
+          <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
         )}
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           The sweep registers the name and bridges what is left after the fee into this wallet.

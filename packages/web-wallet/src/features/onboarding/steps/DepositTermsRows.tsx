@@ -1,4 +1,6 @@
 import { formatUnits } from "viem"
+import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
+import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 
 /** Amount in the token's display units, trimmed. */
 export function formatTokenAmount(amount: bigint, decimals: number, symbol: string): string {
@@ -21,31 +23,38 @@ export function depositTotal({ minimum, fee, free }: DepositTerms): bigint {
   return minimum + (free ? 0n : fee)
 }
 
-/** The minimum / fee / total breakdown shared by the terms step and the deposit reveal. */
-export function DepositTermsRows(terms: DepositTerms) {
+/**
+ * The minimum / fee / total breakdown shared by the terms step and the deposit reveal, in the
+ * design kit's detail rows; the reservation deadline sits with them when known.
+ */
+export function DepositTermsRows({
+  deadline,
+  ...terms
+}: DepositTerms & {
+  /** NameClaim deadline, unix seconds. */
+  deadline?: number
+}) {
   const { minimum, fee, tokenSymbol, tokenDecimals, free } = terms
   const amount = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
   const total = depositTotal(terms)
   return (
-    <div className="ww-deposit-panel__rows">
-      <div className="ww-deposit-panel__row">
-        <span>Minimum deposit</span>
-        <span className="ww-deposit-panel__row-value">{amount(minimum)}</span>
-      </div>
-      <div className="ww-deposit-panel__row">
-        <span>Registration fee</span>
-        <span
-          className="ww-deposit-panel__row-value"
-          style={free ? { color: "var(--accent-green)" } : undefined}
-        >
-          {free ? "Waived" : amount(fee)}
-        </span>
-      </div>
+    <div className="ww-deposit-terms">
+      <ConfirmationSheetDetailRow label="Minimum deposit" value={amount(minimum)} />
+      <ConfirmationSheetDetailRow
+        label="Registration fee"
+        value={free ? <span style={{ color: "var(--accent-green)" }}>Waived</span> : amount(fee)}
+      />
       {!free && fee > 0n && (
-        <div className="ww-deposit-panel__row ww-deposit-panel__row--total">
-          <span>Total to send</span>
-          <span className="ww-deposit-panel__row-value">{amount(total)}</span>
-        </div>
+        <ConfirmationSheetDetailRow
+          label="Total to send"
+          value={<strong>{amount(total)}</strong>}
+        />
+      )}
+      {deadline !== undefined && (
+        <ConfirmationSheetDetailRow
+          label="Reserved until"
+          value={`${formatDateLabel(deadline * 1000)}, ${formatTimeLabel(deadline * 1000)}`}
+        />
       )}
     </div>
   )

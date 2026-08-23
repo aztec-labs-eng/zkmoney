@@ -1165,13 +1165,6 @@
   gap: 14px;
   width: 100%;
 }
-.ww-deposit-panel__lede {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
-}
 .ww-deposit-panel--funded {
   flex-direction: row;
   justify-content: center;
@@ -1211,26 +1204,51 @@
   font-size: 13px;
   font-weight: 600;
 }
-.ww-deposit-panel__rows {
+.ww-deposit-panel__address {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  color: var(--text-primary);
 }
-.ww-deposit-panel__row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--text-secondary);
+.ww-deposit-panel__address-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-family: monospace;
   font-size: 13px;
 }
-.ww-deposit-panel__row-value {
-  color: var(--text-primary);
-  font-weight: 600;
+.ww-deposit-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.ww-deposit-panel__row--total {
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
+.ww-deposit-feedback {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+.ww-deposit-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.ww-deposit-actions > * {
+  width: 100%;
+}
+.ww-deposit-actions .ww-invite-pill,
+.ww-deposit-actions__link {
+  width: fit-content;
+}
+.ww-deposit-actions__link {
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 /* ── Onboarding carousel ───────────────────────────────────────────────────── */
