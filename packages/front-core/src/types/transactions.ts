@@ -64,16 +64,15 @@ export type BaseTransaction = {
 // For `action: "send"`, `to` holds the recipient and `from` is the local user.
 // For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
 // `to` is the local user. The receive-only fields below are populated by the
-// XMTP transfer receiver (see packages/front-core/src/xmtp/TransferReceiver.ts).
+// chain-native ingest (see core/services/transactions/TransferEventScanner.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService
   from?: string
   to?: string
-  // Sender-attached note: persisted on an outgoing send, or ingested from an incoming XMTP transfer.
+  // Sender-attached note: persisted on an outgoing send, or decoded from an incoming transfer's on-chain meta.
   memo?: string
   senderL2Address?: string
-  xmtpMessageId?: string
   /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
   requestId?: string
 }

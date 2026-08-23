@@ -1,15 +1,15 @@
 /**
  * XmtpMount — side-effect-only component mounted inside WalletGate (unlocked wallet only). Runs the
  * resilient KTD-3 lifecycle: capability gate, visibility-scoped `xmtp-client` Web Lock, and — as
- * leader — the
- * stage-3 full inbox: verified transfer receive, payment-request receive, and connect-back receive
- * via the hoisted driver, plus the pending connect-back outbox flush. A catch-up drain runs on
+ * leader — the stage-3 inbox: payment-request receive and connect-back receive via the hoisted
+ * driver, plus the pending connect-back outbox flush. (Transfer receive is chain-native —
+ * `TransferScannerMount` — and independent of XMTP.) A catch-up drain runs on
  * every leader acquisition (unlock / tab promotion); the inbox reads "ready" when it completes or
  * after a bounded wait (KTD-10). Non-leader / unsupported tabs render nothing and only publish the
  * shared UI state.
  */
 
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import {
   ConnectBackReceiver,
   ContactStorage,
@@ -17,29 +17,16 @@ import {
   PendingConnectBackStorage,
   RequestReceiver,
   RequestStorage,
-  TransactionStorage,
-  TransferReceiver,
   XmtpInboxReceiverDriver,
-  createTagForwardResolver,
   flushPendingConnectBacks,
   getActiveNetworkId,
   startRequestFulfillmentReconciler,
-  useAssetContext,
-  useAztecContext,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { resolveTagForCommit } from "../../features/contacts/registryResolution"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { getAuthService } from "../auth/useAuthenticator"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
-import {
-  createContactsByL2,
-  createNodeAdapter,
-  createRequestBindingResolver,
-  createRequestStoreWrites,
-  createTransferVerifier,
-  type TransferVerifierServices,
-} from "./adapters"
+import { createRequestBindingResolver, createRequestStoreWrites } from "./adapters"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
@@ -55,10 +42,7 @@ import {
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
 
 /** Construct the client and mount the full receive pipeline; runs only as the lock leader. */
-async function createLeaderClient(
-  dbEncryptionKey: Uint8Array,
-  services: () => TransferVerifierServices,
-): Promise<XmtpClientHandle> {
+async function createLeaderClient(dbEncryptionKey: Uint8Array): Promise<XmtpClientHandle> {
   const config = getConfig()
   const msk = await getAuthService().getSecretKey()
   if (!msk) throw new Error("wallet locked — cannot derive the XMTP identity")
@@ -74,7 +58,7 @@ async function createLeaderClient(
   setXmtpSender(client)
 
   try {
-    return await mountReceivePipeline(client, storage, services)
+    return await mountReceivePipeline(client, storage)
   } catch (err) {
     setXmtpSender(null)
     client.close()
@@ -86,7 +70,6 @@ async function createLeaderClient(
 async function mountReceivePipeline(
   client: WebXmtpClient,
   storage: WebStorageAdapter,
-  services: () => TransferVerifierServices,
 ): Promise<XmtpClientHandle> {
   // KTD-10: a fresh installation pulls history from the account's other installations.
   if (client.isFirstInstallation) {
@@ -116,20 +99,6 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Verified transfer receive over the web ports. A first-time verified sender auto-adds to the
-  // contact book (registry-verified tag, idempotent merge), mirroring mobile. No consent writes:
-  // the driver only processes allowed/unknown conversations.
-  const receiver = new TransferReceiver(
-    createTransferVerifier(services),
-    // Always the Registry with a fresh manifest — the contact cache never vouches for a sender.
-    createTagForwardResolver(resolveTagForCommit),
-    createContactsByL2(contactStorage),
-    // TransactionStorage satisfies the receiver's write port directly.
-    TransactionStorage.get(storage),
-    createNodeAdapter(() => services().wallet),
-    receiverLogger,
-  )
-
   // Binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
@@ -142,7 +111,6 @@ async function mountReceivePipeline(
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
-    receiver,
     connectBackReceiver,
     requestReceiver,
     ownXmtpAddress: client.xmtpAddress,
@@ -153,8 +121,6 @@ async function mountReceivePipeline(
       return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
     },
     asyncStorage: storage,
-    // A block-not-yet-available transfer holds its conversation cursor and re-verifies each
-    // cycle until the receipt carries a block.
   })
 
   // KTD-10 catch-up: start the loop + stream, then flip the inbox to "ready" once one full drain
@@ -194,16 +160,6 @@ async function mountReceivePipeline(
 }
 
 export function XmtpMount(): null {
-  // The lifecycle outlives renders; receivers read the live asset-layer services through this ref
-  // (the leader client may be constructed before the token service finishes connecting — the
-  // verifier defers until it appears).
-  const { tokenService } = useAssetContext()
-  const { obsidionWallet } = useAztecContext()
-  const servicesRef = useRef<TransferVerifierServices>({ tokenService, wallet: obsidionWallet })
-  useEffect(() => {
-    servicesRef.current = { tokenService, wallet: obsidionWallet }
-  }, [tokenService, obsidionWallet])
-
   useEffect(() => {
     if (messagingCapability() !== "ok") {
       setXmtpUiState("unsupported")
@@ -217,7 +173,7 @@ export function XmtpMount(): null {
         return () => document.removeEventListener("visibilitychange", listener)
       },
       deriveDbKey: () => getAuthService().getDerivedKey("xmtp-store"),
-      createClient: (key) => createLeaderClient(key, () => servicesRef.current),
+      createClient: (key) => createLeaderClient(key),
       onState: setXmtpUiState,
       log: (message, ...args) => console.warn(message, ...args),
     })

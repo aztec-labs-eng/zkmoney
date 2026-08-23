@@ -637,7 +637,6 @@ export class TransactionStorage {
     token: TokenInTxService
     timestamp: number
     memo?: string
-    xmtpMessageId?: string
     blockNumber?: number
     requestId?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
@@ -665,7 +664,6 @@ export class TransactionStorage {
           to: input.to,
           senderL2Address: input.senderL2Address,
           memo: input.memo,
-          xmtpMessageId: input.xmtpMessageId,
           networkId: getActiveNetworkId(),
           blockNumber: input.blockNumber,
           requestId: input.requestId,

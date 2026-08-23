@@ -29,7 +29,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  *   re-inclusion inside grace (quiet re-confirm, no alert) — with that path's invariants.
  *
  * XMTP is deliberately absent: it only delivers the recipient's txHash hint. Rows enter
- * the watch set here exactly as TransferReceiver / hint promotion would insert them.
+ * the watch set here exactly as the transfer scanner would insert them.
  */
 
 const L1_RPC = process.env.SANDBOX_L1_RPC_URL ?? "http://localhost:8545"

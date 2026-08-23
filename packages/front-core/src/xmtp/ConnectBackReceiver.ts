@@ -20,7 +20,7 @@
  *      revoke in the serverless design — the uuid match + removal IS the
  *      single-add guard.
  *
- * **Never throws.** Like `TransferReceiver`, every checked path returns a
+ * **Never throws.** Every checked path returns a
  * discriminated status. Cursor semantics on the driver side:
  *   - `accepted` / `rejected` / `duplicate` → terminal, cursor advances.
  *   - `deferred` → transient failure (reverse-resolve 5xx); cursor holds, the

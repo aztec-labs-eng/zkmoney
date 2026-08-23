@@ -124,7 +124,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
         void finish("connect-back-received")
       },
       onText: (m) => log.debug("text", { senderInboxId: m.senderInboxId, body: m.body }),
-      onPayment: (m) => log.debug("payment", { senderInboxId: m.senderInboxId }),
       onUnknown: (m) =>
         log.debug("unknown", { senderInboxId: m.senderInboxId, contentType: m.contentType }),
       onError: (err) => log.error("stream error", { message: err.message }),

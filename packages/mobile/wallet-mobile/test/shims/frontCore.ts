@@ -100,19 +100,10 @@ export type { PaylinkRefundIneligibleReason } from "../../../../front-core/src/c
 // pipeline contract.
 export type {
   ContactsByL2,
-  DeferReason,
   ITagForwardResolver,
-  ITokenTransferVerifier,
   NewIncomingTokenTx,
-  ReceiveInput,
-  ReceiveStatus,
-  RejectReason,
   TransactionStoreWrites,
-  TransferEventClaimsEnvelope,
-  VerifiedTransferEvent,
 } from "../../../../front-core/src/xmtp/receiverTypes"
-
-export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiver"
 
 export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
@@ -316,22 +307,16 @@ export type {
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 
-export { PendingReceiveHintStore } from "../../../../front-core/src/core/services/transactions/PendingReceiveHintStore"
-export { PendingReceiveHintPoller } from "../../../../front-core/src/core/services/transactions/PendingReceiveHintPoller"
-export { OutgoingBroadcastQueue } from "../../../../front-core/src/core/services/xmtp/OutgoingBroadcastQueue"
+export {
+  TransferEventScanner,
+  buildTokenInTxService,
+} from "../../../../front-core/src/core/services/transactions/TransferEventScanner"
 export type {
-  NodeLike as PendingHintNodeLike,
-  TxReceiptLike as PendingHintTxReceiptLike,
-} from "../../../../front-core/src/core/services/transactions/nodeLike"
-export type {
-  PendingReceiveHintRecord,
-  PendingHintDiscardReason,
-  UpsertHintInput,
-  UpsertHintResult,
-} from "../../../../front-core/src/core/services/transactions/types"
-
-export { TransferBroadcaster } from "../../../../front-core/src/xmtp/TransferBroadcaster"
-export type { BroadcastInput, BroadcastStatus } from "../../../../front-core/src/xmtp/types"
+  ScannedTransferEvent,
+  TransferEventSource,
+} from "../../../../front-core/src/core/services/transactions/TransferEventScanner"
+export { createTransferEventSource } from "../../../../front-core/src/core/services/transactions/transferEventSource"
+export type { BroadcastStatus } from "../../../../front-core/src/xmtp/types"
 
 export {
   ActivityFeed,

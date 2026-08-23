@@ -14,11 +14,9 @@ import type {
 import type { IXmtpSender } from "@obsidion/front-core/dist/xmtp/types.js"
 import {
   AztecPaymentRequestCodec,
-  AztecSendTransferCodec,
   ConnectBackCodec,
   buildConnectBack,
   type AztecPaymentRequestContent,
-  type AztecSendTransferContent,
 } from "@obsidion/sdk"
 
 /** Ambient const enums from `@xmtp/node-bindings` (cannot cross verbatimModuleSyntax). */
@@ -37,7 +35,6 @@ interface WrappedConversation extends InboxConversation {
   native: NativeConversation
 }
 
-const transferCodec = new AztecSendTransferCodec()
 const requestCodec = new AztecPaymentRequestCodec()
 const connectBackCodec = new ConnectBackCodec()
 
@@ -143,14 +140,6 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     const out: Record<string, boolean> = {}
     for (const [key, value] of result as Map<string, boolean>) out[key.toLowerCase()] = value
     return out
-  }
-
-  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
-    return this.sendEncoded(
-      peerAddress,
-      transferCodec.encode(content),
-      transferCodec.shouldPush(content),
-    )
   }
 
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {

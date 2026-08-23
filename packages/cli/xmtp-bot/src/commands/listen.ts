@@ -112,6 +112,12 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   await pipeline.driver.start()
   void pipeline.driver.startStream()
   await pipeline.driver.pollNow()
+  // Chain-native transfer ingest — the scanner is the only receive path for transfers.
+  await pipeline.scanner.start({
+    accountAddress: wallet.l2Address,
+    accountTag: identity.persisted.tag,
+    networkId: opts.config.network,
+  })
   await status("ready")
 
   // Parallel raw stream for terminal chat visibility only — the driver owns all
@@ -124,7 +130,6 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         body: m.body,
         sentAt: m.sentAt.toISOString(),
       }),
-    onPayment: () => {},
     onConnectBack: () => {},
     onUnknown: (m) =>
       log.raw({

@@ -4,7 +4,7 @@
  * on-chain `Transfer.meta`, not XMTP.)
  *
  * Two entry points — `announce`, `signalDeclined`. Each
- * mirrors `TransferBroadcaster.broadcast`: resolve `canMessage`, build the
+ * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
  * a status so callers pick their own UI policy. No retry, no persistence.

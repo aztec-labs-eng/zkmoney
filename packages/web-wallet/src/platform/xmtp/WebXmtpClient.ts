@@ -38,15 +38,9 @@ import {
   deriveXmtpSigner,
   signEip191,
   type AztecPaymentRequestContent,
-  type AztecSendTransferContent,
   type XmtpSignerMaterial,
 } from "@obsidion/sdk"
-import {
-  webConnectBackCodec,
-  webPaymentRequestCodec,
-  webSendTransferCodec,
-  webXmtpCodecs,
-} from "./codecs"
+import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 /** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -241,10 +235,6 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
       identifierKind: IdentifierKind.Ethereum,
     }))
     return Object.fromEntries(await this.client.canMessage(identifiers))
-  }
-
-  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
-    return this.sendEncoded(peerAddress, webSendTransferCodec, content)
   }
 
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {

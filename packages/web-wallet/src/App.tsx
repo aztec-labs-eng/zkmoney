@@ -48,6 +48,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { TransferScannerMount } from "./platform/transactions/TransferScannerMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -200,6 +201,8 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      {/* Chain-native incoming-transfer ingest — independent of XMTP and the leader lock. */}
+      {!isDemoMode() && <TransferScannerMount />}
       <Outlet />
     </UnlockGate>
   )

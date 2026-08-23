@@ -956,7 +956,8 @@ describe("TransactionStorage", () => {
       }),
       timestamp: 1_700_000_000_000,
       memo: "thanks",
-      xmtpMessageId: "xmtp-msg-1",
+      blockNumber: 42,
+      requestId: "0x" + "0c".repeat(32),
       ...overrides,
     })
 
@@ -971,7 +972,8 @@ describe("TransactionStorage", () => {
       expect(result.tx.to).toBe("self")
       expect(result.tx.senderL2Address).toBe("0xaliceL2")
       expect(result.tx.memo).toBe("thanks")
-      expect(result.tx.xmtpMessageId).toBe("xmtp-msg-1")
+      expect(result.tx.blockNumber).toBe(42)
+      expect(result.tx.requestId).toBe("0x" + "0c".repeat(32))
       expect(result.tx.txHash).toBe("0xtx-incoming-1")
       expect(result.tx.status).toBe("success")
 
@@ -982,7 +984,7 @@ describe("TransactionStorage", () => {
         action: "receive",
         txHash: "0xtx-incoming-1",
         senderL2Address: "0xaliceL2",
-        xmtpMessageId: "xmtp-msg-1",
+        requestId: "0x" + "0c".repeat(32),
       })
     })
 

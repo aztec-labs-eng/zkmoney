@@ -240,7 +240,7 @@ describe("buildChatMessages", () => {
   })
 
   it("matches XMTP-received transfers via senderL2Address when from is a tag", () => {
-    // TransferReceiver writes the sender's tag into `from` and the canonical
+    // The transfer scanner writes the sender's tag into `from` and the canonical
     // L2 address into `senderL2Address` — the contact's stored address must
     // match the latter for the receive to land in chat history.
     const xmtpReceive = tokenTx({

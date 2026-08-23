@@ -1,14 +1,13 @@
 /**
  * XmtpInboxReceiverDriver — foreground-only polling loop that walks all
- * consented XMTP conversations every 5s and dispatches new
- * AztecSendTransfer messages to TransferReceiver.
+ * consented XMTP conversations every 5s and dispatches payment-request and
+ * connect-back messages to their receivers. (Incoming transfers are
+ * chain-native — `TransferEventScanner` — and never ride XMTP.)
  *
  * Why this exists: per-conversation chat hooks only process the
- * currently-open DM. A user who never opens the chat with a contact who paid
- * them never sees the receive land in TransactionStore at all. This driver
- * runs independently of any tab / hook so verified incoming transfers are
- * ingested for every consented conversation, on a single 5s cadence,
- * while the app is foregrounded.
+ * currently-open DM. This driver runs independently of any tab / hook so
+ * lifecycle messages land for every consented conversation, on a single 5s
+ * cadence, while the app is foregrounded.
  *
  * Lifecycle is owned by the platform wiring (mobile's driver mount):
  *   - `start()` after PXE + XMTP are both ready (idempotent)
@@ -40,30 +39,17 @@
  *     hit the store-layer idempotency.
  */
 
-import { type AztecSendTransferContent, type AztecPaymentRequestContent } from "@obsidion/sdk"
+import { type AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import type { IStorageAdapter } from "../core/storages/adapter"
-import type { PendingReceiveHintStore } from "../core/services/transactions/PendingReceiveHintStore"
 import type { ConnectBackStatus } from "./ConnectBackReceiver"
-import type { ReceiveInput, ReceiveStatus } from "./receiverTypes"
 import type { RequestReceiveStatus } from "./requestReceiverTypes"
 import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 
 /**
- * Structural surface the driver consumes from `TransferReceiver`. Using a
- * tiny structural type (rather than the class) keeps tests trivial — a
- * hand-rolled fake `{ processMessage: async (...) => ... }` satisfies it,
- * and the real `TransferReceiver` instance also satisfies it because the
- * method signature matches.
- */
-export interface TransferReceiverLike {
-  processMessage(input: ReceiveInput): Promise<ReceiveStatus>
-}
-
-/**
- * Structural surface the driver consumes from `ConnectBackReceiver`. Same
- * reasoning as `TransferReceiverLike` — a hand-rolled fake satisfies it and
- * the real receiver does too because the method signature matches.
+ * Structural surface the driver consumes from `ConnectBackReceiver`. A
+ * tiny structural type keeps tests trivial — a hand-rolled fake satisfies it
+ * and the real receiver does too because the method signature matches.
  */
 export interface ConnectBackReceiverLike {
   process(input: {
@@ -75,7 +61,7 @@ export interface ConnectBackReceiverLike {
 
 /**
  * Structural surface the driver consumes from `RequestReceiver`. Same reasoning
- * as `TransferReceiverLike` — a hand-rolled fake satisfies it and the real
+ * as `ConnectBackReceiverLike` — a hand-rolled fake satisfies it and the real
  * receiver does too because the method signature matches.
  */
 export interface RequestReceiverLike {
@@ -121,7 +107,6 @@ const CONSUMER_DEADLINE_MS = 5 * 60_000
 // Hardcoded to match the string the XMTP SDKs put on the decoded message's
 // content-type id. Bumping the codec version requires updating this string
 // everywhere it is matched.
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 // Connect-back handshake content type. Mirrors the codec id
 // `ConnectBackContentTypeId` from `@obsidion/sdk`; hardcoded here for the same
 // reason as the transfer type id above (the SDKs stamp a plain string).
@@ -161,16 +146,15 @@ interface PersistedCursorMap {
 
 export interface XmtpInboxReceiverDriverOptions {
   xmtp: XmtpClientManagerLike
-  receiver: TransferReceiverLike
   /**
    * Sharer-side connect-back handler. Optional — when omitted, connect-back
-   * messages are treated like any other non-transfer content (cursor advances,
+   * messages are treated like any other unhandled content (cursor advances,
    * no processing). The mobile mount always supplies it.
    */
   connectBackReceiver?: ConnectBackReceiverLike
   /**
    * Payment-request handler. Optional — when omitted, payment-request messages
-   * are treated like any other non-transfer content (cursor advances, no
+   * are treated like any other unhandled content (cursor advances, no
    * processing). The mobile mount always supplies it.
    */
   requestReceiver?: RequestReceiverLike
@@ -181,13 +165,12 @@ export interface XmtpInboxReceiverDriverOptions {
    */
   ownXmtpAddress?: string | null
   /**
-   * Resolves the current Aztec account context for receiver.processMessage.
-   * Returns null when no account is available (locked / mid-switch); the
-   * driver defers the cycle in that case.
+   * Resolves the current Aztec account context (rollup scoping for the
+   * request lane). Returns null when no account is available (locked /
+   * mid-switch); the driver defers the cycle in that case.
    */
   currentAccount: () => Promise<CurrentAccountInfo | null>
   asyncStorage: IStorageAdapter
-  hintStore?: Pick<PendingReceiveHintStore, "upsertHint">
   /** Platform logger; defaults to `console`. */
   logger?: DriverLogger
   /** Override for tests; defaults to POLL_INTERVAL_MS. */
@@ -1091,91 +1074,8 @@ export class XmtpInboxReceiverDriver {
         continue
       }
 
-      if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
-        // Non-transfer content (text, reaction, etc.) — advance cursor
-        // and skip. No verifier budget consumed.
-        advancedTo = sentNs
-        continue
-      }
-
-      if (budgetRemaining === 0) {
-        // Budget exhausted; commit advances so far and bail out of this
-        // conversation. The caller signals next-cycle resume here.
-        this.state.cursors[convId] = advancedTo
-        return { budgetRemaining: 0, connectBackBudgetRemaining, exhaustedMidConversation: true }
-      }
-
-      let content: AztecSendTransferContent
-      try {
-        content = msg.content() as AztecSendTransferContent
-      } catch (err) {
-        this.warn("decoding payment metadata failed", { convId, msgId: msg.id, err })
-        advancedTo = sentNs
-        continue
-      }
-
-      budgetRemaining -= 1
-
-      let result: ReceiveStatus
-      try {
-        result = await this.opts.receiver.processMessage({
-          content,
-          peerAddress: "",
-          xmtpMessageId: msg.id,
-          receivedAtMs: Number(sentNs / 1_000_000n),
-          currentAccount,
-        })
-      } catch (err) {
-        // Per-message throw is treated as deferred — leave cursor at
-        // the last successful advance and the message will be re-presented
-        // on the next cycle.
-        this.warn("receiver.processMessage threw", { convId, msgId: msg.id, err })
-        this.state.cursors[convId] = advancedTo
-        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
-      }
-
-      this.debug("receiver result", {
-        convId: shortenId(convId),
-        msgId: shortenId(msg.id),
-        status: result.status,
-        txHash: "txHash" in result ? shortenId(result.txHash) : undefined,
-      })
-
-      if (result.status === "deferred") {
-        if (result.reason === "block-not-yet-available" && result.pendingHint) {
-          if (!this.opts.hintStore) {
-            this.warn("block-not-yet-available returned pendingHint but no hintStore is wired", {
-              convId,
-              msgId: msg.id,
-            })
-            this.state.cursors[convId] = advancedTo
-            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
-          }
-
-          try {
-            await this.opts.hintStore.upsertHint({
-              ...result.pendingHint,
-              accountAddress: currentAccount.l2Address,
-              networkId: currentAccount.rollupId,
-              receivedAt: Date.now(),
-            })
-          } catch (err) {
-            this.warn("pending hint write failed", { convId, msgId: msg.id, err })
-            this.state.cursors[convId] = advancedTo
-            return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
-          }
-
-          advancedTo = sentNs
-          continue
-        }
-
-        // Hold the line at the last successfully-processed message. The
-        // next cycle will re-feed this one and any after it.
-        this.state.cursors[convId] = advancedTo
-        return { budgetRemaining, connectBackBudgetRemaining, exhaustedMidConversation: false }
-      }
-
-      // accepted | rejected | duplicate: terminal for this message; advance.
+      // Any other content (text, reaction, legacy transfer DMs) — advance
+      // cursor and skip. No verifier budget consumed.
       advancedTo = sentNs
     }
 

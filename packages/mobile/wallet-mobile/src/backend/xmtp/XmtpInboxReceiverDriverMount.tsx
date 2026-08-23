@@ -2,8 +2,6 @@
  * XmtpInboxReceiverDriverMount — side-effect-only React component that
  * owns the runtime tie-in for `XmtpInboxReceiverDriver`.
  *
- *   - The receiver depends on a live `TokenService`, which is only
- *     reachable from React via `useAssetContext`.
  *   - `currentAccount` needs `obsidionAccount.getAddress()` from
  *     `useAccountContext` and `rollupAddress` from `useAztecContext`.
  *   - Mounting under those providers is the only way to read them.
@@ -27,8 +25,6 @@ import {
   PendingConnectBackStorage,
   RequestBroadcaster,
   RequestReceiver,
-  TransactionStorage,
-  TransferReceiver,
   flushPendingConnectBacks,
   startRequestFulfillmentReconciler,
   useAccountContext,
@@ -38,9 +34,6 @@ import {
   type Contact,
   type CurrentAccountInfo,
   type IStorageAdapter,
-  type PendingHintNodeLike,
-  type PendingHintTxReceiptLike,
-  type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
 import { ContractService, Network } from "@obsidion/sdk"
@@ -51,11 +44,8 @@ import { createRequestAnnounce } from "./RequestDeliveryAdapter"
 import { createRequestStoreWrites } from "./RequestStoreWritesAdapter"
 import { createXmtpSenderAdapter } from "./XmtpSenderAdapter"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
-import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { EnsGatewayXmtpClient } from "./EnsGatewayXmtpClient"
-import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
-import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
 import { XmtpIdentityService } from "./XmtpIdentityService"
 import { logger } from "@/utils/logger"
@@ -145,8 +135,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
 
-    // Flip pending request rows whose claimed fulfilment tx verifies later
-    // (driver or hint-poller path). Independent of XMTP readiness.
+    // Flip pending request rows when a verified receive carries their id in
+    // `Transfer.meta`. Independent of XMTP readiness.
     const stopReconciler = startRequestFulfillmentReconciler(RequestStorage)
 
     const ensureDriver = async (): Promise<void> => {
@@ -156,95 +146,13 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       if (!manager.isReady()) return
       driverStarted = true
 
-      const verifier = new TokenServiceVerifierAdapter(tokenService, obsidionWallet)
-      const contactStorage = ContactStorage.get()
-      const tags = new TagForwardResolverAdapter()
-
-      // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
-      // address-keyed lookup, so we filter the entries list. L2 contacts
-      // (addressKind unset or "aztec-l2") are the only ones with a `tag`.
-      // `registerL2` keeps the current testing/dev auto-add behavior for a
-      // verified first-time transfer sender.
-      const contacts = {
-        findByL2Address: async (addr: string): Promise<{ tag: string } | null> => {
-          try {
-            const entries = await contactStorage.getEntries()
-            const needle = addr.toLowerCase()
-            const match = entries.find(
-              (e) =>
-                e.tag &&
-                (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-                e.address.toLowerCase() === needle,
-            )
-            return match?.tag ? { tag: match.tag } : null
-          } catch {
-            return null
-          }
-        },
-        registerL2: async ({ tag, l2Address }: { tag: string; l2Address: string }) => {
-          try {
-            await contactStorage.addEntry({
-              name: tag,
-              address: l2Address,
-              addressKind: "aztec-l2",
-              tag,
-              verified: true,
-            })
-          } catch {
-            // duplicate etc, no op
-          }
-        },
-      }
-
-      // `.get(asyncStorage)` is idempotent: if app bootstrap already
-      // constructed the singleton, this returns the existing instance and
-      // ignores the adapter; otherwise it initializes here so the receive
-      // pipeline doesn't depend on bootstrap ordering.
-      const transactionStorage = TransactionStorage.get(asyncStorage)
-      const store: TransactionStoreWrites = {
-        findByTxHash: (txHash) => transactionStorage.findByTxHash(txHash),
-        addIncomingTokenTransaction: (input) =>
-          transactionStorage.addIncomingTokenTransaction(input),
-      }
-
-      // Real logger so `TransferReceiver`'s rejection / decoder warns
-      // (`[TransferReceiver] verifier rejected { reason }`, etc.) surface
-      // in the Metro console. Without this, the default noopLogger swallows
-      // them and a rejected receive looks indistinguishable from a
-      // never-received message — the cursor advances, no row appears,
-      // and there's no breadcrumb explaining why.
+      // Real logger so receiver warns surface in the Metro console.
       const receiverLogger = {
         warn: (message: string, context?: Record<string, unknown>) => {
           if (context) logger.warn(message, context)
           else logger.warn(message)
         },
       }
-
-      // Structural node adapter so front-core stays @aztec-free at runtime.
-      // The Aztec `TxStatus` enum's string values match `AztecReceiptStatus`.
-      const nodeAdapter: PendingHintNodeLike = {
-        getTxReceipt: async (txHash: string): Promise<PendingHintTxReceiptLike> => {
-          // Lazy import — the only @aztec/stdlib symbol needed at runtime.
-          const { TxHash } = await import("@aztec/stdlib/tx")
-          const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
-          return {
-            status: receipt.status as PendingHintTxReceiptLike["status"],
-            blockNumber: receipt.blockNumber,
-          }
-        },
-      }
-
-      // Shared singleton — the poller mount must see writes from this one.
-      const hintStore = await getOrCreateHintStore(asyncStorage)
-
-      const receiver = new TransferReceiver(
-        verifier,
-        tags,
-        contacts,
-        store,
-        nodeAdapter,
-        receiverLogger,
-      )
 
       // ── Connect-back (QR / link handshake) receiver ───────────────────────
       // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
@@ -273,6 +181,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // `addOrMergeContact`. (No `allowConsent` hook: the driver only processes
       // already-consented conversations, so the sender's DM is consented by the
       // time the connect-back is dispatched.)
+      const contactStorage = ContactStorage.get()
       const connectBackContacts = {
         addOrMergeContact: (entry: Contact) => contactStorage.addOrMergeContact(entry),
       }
@@ -338,13 +247,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       try {
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
-          receiver,
           connectBackReceiver,
           requestReceiver,
           ownXmtpAddress,
           currentAccount,
           asyncStorage,
-          hintStore,
           logger: {
             log: (...args: unknown[]) => logger.log(...args),
             warn: (...args: unknown[]) => logger.warn(...args),

@@ -1,7 +1,8 @@
 /**
- * The note typed on the pay form must reach the wire and the persisted row — for a request via
- * the XMTP announce + RequestStorage, for a send via the atomic TransactionStorage write (a second
- * post-settlement write could fail after funds moved).
+ * The note typed on the pay form must reach its carriers — for a request the XMTP announce +
+ * RequestStorage, for a send the on-chain `Transfer.meta` (via sendTokenSponsored's memo option)
+ * and the atomic TransactionStorage write (a second post-settlement write could fail after funds
+ * moved).
  */
 import { describe, expect, it, vi } from "vitest"
 
@@ -9,15 +10,12 @@ const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),
   requestAdd: vi.fn(async (_row: object) => {}),
   addTokenTransaction: vi.fn(async (..._args: unknown[]) => {}),
-  broadcast: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m2" })),
+  sendTokenSponsored: vi.fn(async (..._args: unknown[]) => ({ txHash: "0xhash", amount: 5n })),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
   RequestBroadcaster: class {
     announce = h.announce
-  },
-  TransferBroadcaster: class {
-    broadcast = h.broadcast
   },
   RequestStorage: { get: () => ({ add: h.requestAdd }) },
   TransactionStorage: { get: () => ({ addTokenTransaction: h.addTokenTransaction }) },
@@ -49,8 +47,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
   }),
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
-  fulfillLinkRequestById: vi.fn(),
-  fulfillRequestById: vi.fn(),
+  markRequestPaidById: vi.fn(),
 }))
 
 const { runContactPay } = await import("../src/features/contacts/contactPay")
@@ -62,7 +59,7 @@ const token = {
     symbol: "zkUSD",
     decimals: 18,
   }),
-  sendTokenSponsored: async () => ({ txHash: "0xhash", amount: 5n }),
+  sendTokenSponsored: h.sendTokenSponsored,
 }
 
 describe("contact pay note", () => {
@@ -101,6 +98,10 @@ describe("contact pay note", () => {
     )
     const args = h.addTokenTransaction.mock.calls[0]
     expect(args[args.length - 1]).toBe("dinner")
-    expect(h.broadcast.mock.calls[0][0]).toMatchObject({ memo: "dinner" })
+    // The note also rides the on-chain meta, with the sender tag.
+    expect(h.sendTokenSponsored.mock.calls[0][3]).toMatchObject({
+      memo: "dinner",
+      senderTag: "bob",
+    })
   })
 })

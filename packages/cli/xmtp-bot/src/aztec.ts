@@ -64,7 +64,12 @@ export interface AztecWallet {
    * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
    * XMTP wire.
    */
-  transferToTag(args: { recipientL2Address: string; amount: string; requestId?: string }): Promise<{
+  transferToTag(args: {
+    recipientL2Address: string
+    amount: string
+    requestId?: string
+    senderTag?: string
+  }): Promise<{
     txHash: string
     amountAtomic: bigint
   }>
@@ -266,6 +271,7 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         resolveSpendMetadata,
         resolveDepositSpendMetadata,
         requestId: args.requestId,
+        senderTag: args.senderTag,
         sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },

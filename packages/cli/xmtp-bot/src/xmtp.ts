@@ -8,20 +8,16 @@ import {
 import { hexToBytes } from "@noble/hashes/utils"
 import {
   AztecPaymentRequestCodec,
-  AztecSendTransferCodec,
-  AztecSendTransferContentTypeId,
   ConnectBackCodec,
   ConnectBackContentTypeId,
   buildConnectBack,
   signEip191,
-  type AztecSendTransferContent,
   type ConnectBackContent,
 } from "@obsidion/sdk"
 import type { Identity } from "./identity.ts"
 
 // Shared codec instances: registered on the client for decode, reused to
 // pre-encode sends (node-sdk 6 dropped `send(content, contentTypeId)`).
-const transferCodec = new AztecSendTransferCodec()
 const connectBackCodec = new ConnectBackCodec()
 
 /** `IdentifierKind.Ethereum` / `ConsentState.{Unknown,Allowed}` from
@@ -64,9 +60,9 @@ export function buildSigner(identity: Identity): Signer {
 
 /**
  * Create or resume an XMTP client backed by the persisted identity.
- * Registers `AztecSendTransferCodec` (verified payment metadata) and
- * `ConnectBackCodec` (QR contact-handshake connect-backs) so both are
- * encoded/decoded end-to-end without a separate codec wrapper.
+ * Registers `ConnectBackCodec` (QR contact-handshake connect-backs) and the
+ * payment-request codec so both are encoded/decoded end-to-end without a
+ * separate codec wrapper.
  */
 export async function createXmtpClient(opts: CreateXmtpClientOptions) {
   const signer = buildSigner(opts.identity)
@@ -74,7 +70,6 @@ export async function createXmtpClient(opts: CreateXmtpClientOptions) {
   // expects the 3.x plain-object shape. Structurally identical — cast at the seam
   // (same pattern as web's codecs.ts).
   const codecs = [
-    transferCodec as unknown as ContentCodec,
     connectBackCodec as unknown as ContentCodec,
     new AztecPaymentRequestCodec() as unknown as ContentCodec,
   ]
@@ -113,14 +108,6 @@ async function sendEncoded(
   return (convo as any).send(encoded, { shouldPush: codec.shouldPush?.(content as never) ?? true })
 }
 
-export async function sendPaymentMetadata(
-  client: Client<unknown>,
-  recipientXmtpAddress: string,
-  content: AztecSendTransferContent,
-): Promise<string> {
-  return sendEncoded(client, recipientXmtpAddress, transferCodec, content)
-}
-
 /**
  * Send a QR contact-handshake connect-back to the sharer's XMTP address. Mirrors
  * the mobile scanner's `XmtpClientManager.sendConnectBack`: build the validated
@@ -138,11 +125,6 @@ export async function sendConnectBack(
 
 export interface StreamHandlers {
   onText: (msg: { senderInboxId: string; body: string; sentAt: Date }) => void
-  onPayment: (msg: {
-    senderInboxId: string
-    content: AztecSendTransferContent
-    sentAt: Date
-  }) => void
   /** QR contact-handshake connect-back. Optional — falls back to `onUnknown`. */
   onConnectBack?: (msg: {
     senderInboxId: string
@@ -185,12 +167,6 @@ export async function streamAllMessages(
         handlers.onText({
           senderInboxId: msg.senderInboxId,
           body: msg.content,
-          sentAt: msg.sentAt,
-        })
-      } else if (contentTypesAreEqual(ct, AztecSendTransferContentTypeId)) {
-        handlers.onPayment({
-          senderInboxId: msg.senderInboxId,
-          content: msg.content as AztecSendTransferContent,
           sentAt: msg.sentAt,
         })
       } else if (contentTypesAreEqual(ct, ConnectBackContentTypeId) && handlers.onConnectBack) {

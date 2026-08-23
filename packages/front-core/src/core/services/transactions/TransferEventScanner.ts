@@ -1,0 +1,246 @@
+/**
+ * TransferEventScanner — the recipient-side source of incoming L2 transfers.
+ *
+ * Polls the wallet's own private `Transfer` events from a persisted block cursor and writes a
+ * verified `receive` row per event. Nothing arrives off-chain: the sender's tag (and memo /
+ * request id) ride the event's `meta`, and the tag is display attribution only — it is kept when
+ * the name registry resolves it to the on-chain `from`, else the row shows the raw address and no
+ * contact is auto-added. Every downstream consumer (`incomingTransfer` → notifications, balance
+ * refresh, request reconciler, reorg anchoring via `blockNumber`) hangs off the store insert.
+ *
+ * Cursor: advanced to the scanned head only when every event in the range landed or was already
+ * present; a registry outage holds it so the range is retried. Each tick rescans `REORG_MARGIN`
+ * blocks behind the cursor — the store's txHash dedup makes that free.
+ */
+
+import type { IStorageAdapter } from "../../storages/adapter"
+import type { TokenInTxService } from "../../../types/tokens"
+import type {
+  ContactsByL2,
+  ITagForwardResolver,
+  TransactionStoreWrites,
+} from "../../../xmtp/receiverTypes"
+import { logger } from "src/utils/logger"
+
+const LOG_PREFIX = "[TransferEventScanner]"
+export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
+export const TRANSFER_SCAN_REORG_MARGIN = 64
+const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+
+/** One decoded `Transfer` event addressed to the scanned account. */
+export interface ScannedTransferEvent {
+  txHash: string
+  from: string
+  to: string
+  /** Raw base-unit amount. */
+  amount: string
+  blockNumber: number
+  requestId?: string
+  senderTag?: string
+  memo?: string
+}
+
+export interface TransferEventSource {
+  headBlock(): Promise<number>
+  /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
+  listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
+  /** Block timestamp (ms); `undefined` falls back to the scan time. */
+  blockTimestampMs?(blockNumber: number): Promise<number | undefined>
+}
+
+export interface TransferScanContext {
+  accountAddress: string
+  /** Display identity written to the row's `to`. */
+  accountTag: string
+  networkId: string
+}
+
+export interface TransferEventScannerOptions {
+  source: TransferEventSource
+  storage: IStorageAdapter
+  transactionStore: TransactionStoreWrites
+  tags: ITagForwardResolver
+  contacts: ContactsByL2
+  token: { address: string; symbol: string; decimals: number }
+  pollIntervalMs?: number
+  scheduler?: {
+    setTimeout: (cb: () => void, ms: number) => unknown
+    clearTimeout: (handle: unknown) => void
+  }
+  now?: () => number
+}
+
+export class TransferEventScanner {
+  private readonly opts: TransferEventScannerOptions
+  private readonly pollIntervalMs: number
+  private readonly scheduler: NonNullable<TransferEventScannerOptions["scheduler"]>
+  private readonly now: () => number
+  private context: TransferScanContext | undefined
+  private running = false
+  private tickInFlight = false
+  private timer: unknown
+
+  constructor(options: TransferEventScannerOptions) {
+    this.opts = options
+    this.pollIntervalMs = options.pollIntervalMs ?? TRANSFER_SCAN_POLL_INTERVAL_MS
+    this.scheduler = options.scheduler ?? {
+      setTimeout: (cb, ms) => setTimeout(cb, ms),
+      clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+    }
+    this.now = options.now ?? Date.now
+  }
+
+  async start(context: TransferScanContext): Promise<void> {
+    if (this.running) this.stop()
+    this.context = context
+    this.running = true
+    await this.tickNow()
+  }
+
+  stop(): void {
+    this.running = false
+    this.context = undefined
+    this.clearTimer()
+  }
+
+  /** Scan once now; coalesces with an in-flight tick. */
+  async tickNow(): Promise<void> {
+    if (!this.running || !this.context || this.tickInFlight) return
+    this.tickInFlight = true
+    this.clearTimer()
+    const ctx = this.context
+    try {
+      await this.scan(ctx)
+    } catch (err) {
+      logger.warn(`${LOG_PREFIX} scan failed:`, err)
+    } finally {
+      this.tickInFlight = false
+      if (this.running && this.context === ctx) {
+        this.timer = this.scheduler.setTimeout(() => void this.tickNow(), this.pollIntervalMs)
+      }
+    }
+  }
+
+  private async scan(ctx: TransferScanContext): Promise<void> {
+    const head = await this.opts.source.headBlock()
+    const cursor = await this.loadCursor(ctx)
+    const from = Math.max(1, (cursor ?? 1) - TRANSFER_SCAN_REORG_MARGIN)
+    if (head < from) return
+    const events = await this.opts.source.listIncoming(from, head + 1)
+
+    let complete = true
+    for (const event of events) {
+      if (!this.running || this.context !== ctx) return
+      if (!this.isIncoming(event, ctx)) continue
+      try {
+        await this.ingest(event, ctx)
+      } catch (err) {
+        // Transient (registry / store); hold the cursor so the range is retried.
+        complete = false
+        logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash}:`, err)
+      }
+    }
+    if (complete) await this.saveCursor(ctx, head)
+  }
+
+  private isIncoming(event: ScannedTransferEvent, ctx: TransferScanContext): boolean {
+    const me = ctx.accountAddress.toLowerCase()
+    return event.to.toLowerCase() === me && event.from.toLowerCase() !== me
+  }
+
+  private async ingest(event: ScannedTransferEvent, ctx: TransferScanContext): Promise<void> {
+    if (await this.opts.transactionStore.findByTxHash(event.txHash)) return
+
+    const displayFrom = await this.attributeSender(event, ctx)
+    const timestamp =
+      (await this.opts.source.blockTimestampMs?.(event.blockNumber)) ?? this.now()
+    const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
+      txHash: event.txHash,
+      from: displayFrom,
+      senderL2Address: event.from,
+      to: ctx.accountTag,
+      token: buildTokenInTxService({ ...this.opts.token, rawAmount: event.amount }),
+      timestamp,
+      memo: event.memo,
+      blockNumber: event.blockNumber,
+      requestId: event.requestId,
+    })
+    if (inserted) logger.log(`${LOG_PREFIX} receive ${event.txHash} from ${displayFrom}`)
+  }
+
+  /**
+   * Display attribution: a saved contact's tag wins; else the claimed tag, only when the registry
+   * resolves it to the on-chain sender (then auto-added as a contact); else the raw address.
+   * A resolver transport failure throws so the caller defers.
+   */
+  private async attributeSender(
+    event: ScannedTransferEvent,
+    ctx: TransferScanContext,
+  ): Promise<string> {
+    const contact = await this.opts.contacts.findByL2Address(event.from).catch(() => null)
+    if (contact?.tag) return contact.tag
+    if (!event.senderTag) return event.from
+
+    const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
+    if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
+      logger.warn(`${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`)
+      return event.from
+    }
+    await this.opts.contacts
+      .registerL2?.({ tag: event.senderTag, l2Address: event.from })
+      .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
+    return event.senderTag
+  }
+
+  private cursorKey(ctx: TransferScanContext): string {
+    return `${CURSOR_STORAGE_KEY}/${ctx.networkId}/${ctx.accountAddress.toLowerCase()}`
+  }
+
+  private async loadCursor(ctx: TransferScanContext): Promise<number | undefined> {
+    const raw = await this.opts.storage.getItem(this.cursorKey(ctx))
+    const n = raw === null ? NaN : Number(raw)
+    return Number.isFinite(n) && n > 0 ? n : undefined
+  }
+
+  private async saveCursor(ctx: TransferScanContext, head: number): Promise<void> {
+    await this.opts.storage.setItem(this.cursorKey(ctx), String(head))
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== undefined) {
+      this.scheduler.clearTimeout(this.timer)
+      this.timer = undefined
+    }
+  }
+}
+
+/** Row token for a verified receive; the display amount follows the send path's `Number` model. */
+export function buildTokenInTxService(args: {
+  address: string
+  symbol: string | undefined
+  decimals: number
+  rawAmount: string
+}): TokenInTxService {
+  const symbol = args.symbol?.trim() || "?"
+  return {
+    address: args.address,
+    name: symbol,
+    symbol,
+    decimals: args.decimals,
+    logo: "",
+    amount: rawToDisplay(args.rawAmount, args.decimals),
+    price: 0,
+  }
+}
+
+function rawToDisplay(rawAmount: string, decimals: number): number {
+  let raw: bigint
+  try {
+    raw = BigInt(rawAmount)
+  } catch {
+    return 0
+  }
+  if (decimals <= 0) return Number(raw)
+  const divisor = 10n ** BigInt(decimals)
+  return Number(raw / divisor) + Number(raw % divisor) / Number(divisor)
+}

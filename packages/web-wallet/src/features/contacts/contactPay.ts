@@ -20,7 +20,6 @@ import {
   getActiveNetworkId,
   RequestBroadcaster,
   TransactionStorage,
-  TransferBroadcaster,
   resolveAssetConstants,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
@@ -67,7 +66,8 @@ async function resolveContact(tag: string) {
 
 /**
  * Send `amountDisplay` to the contact's registry-resolved L2 address, wait for the mine, record
- * the transaction (the contact chat + activity feed rebuild off it), and broadcast over XMTP.
+ * the transaction (the contact chat + activity feed rebuild off it). The recipient discovers it
+ * from the chain — the send carries the sender tag / memo / request id in `Transfer.meta`.
  */
 export async function sendToContact(
   deps: ContactPayDeps,
@@ -111,31 +111,14 @@ export async function sendToContact(
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       operationId: nextOperationId("send"),
       requestId: args.requestId,
+      senderTag: args.senderTag,
+      memo: args.note,
     },
   )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   maybeRefuelFpc(deps)
   const txHash = result.txHash
   onStage("submitting")
-
-  // Best-effort broadcast. Requires this tab to be the XMTP leader; the on-chain TransferEvent
-  // remains the recipient's source of truth either way.
-  const xmtp = getXmtpSender()
-  if (xmtp) {
-    void new TransferBroadcaster(xmtp)
-      .broadcast({
-        recipientXmtpAddress: resolved.xmtpAddress,
-        senderTag: args.senderTag,
-        token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-        amountAtomic: result.amount.toString(),
-        networkId: networkId(),
-        memo: args.note,
-        txHash,
-      })
-      .then((status) => {
-        if (status.status !== "sent") console.warn("[contactPay] transfer broadcast", status)
-      })
-  }
 
   const walletAsset = resolveAssetConstants(getConfig().network).DAI
   await TransactionStorage.get(webStorage).addTokenTransaction(

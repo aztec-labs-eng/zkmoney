@@ -1,0 +1,154 @@
+import { describe, expect, it, vi } from "vitest"
+import type { IStorageAdapter } from "../../../src/core/storages/adapter"
+import type { TokenTransaction } from "../../../src/types/transactions"
+import type { NewIncomingTokenTx } from "../../../src/xmtp/receiverTypes"
+import {
+  TransferEventScanner,
+  TRANSFER_SCAN_REORG_MARGIN,
+  type ScannedTransferEvent,
+  type TransferEventSource,
+} from "../../../src/core/services/transactions/TransferEventScanner"
+import { fakeIncomingTokenTx, makeScheduler } from "../../utils/xmtpReceiveFixtures"
+
+const ME = "0x" + "aa".repeat(32)
+const ALICE = "0x" + "bb".repeat(32)
+const MALLORY = "0x" + "cc".repeat(32)
+const TOKEN = { address: "0x" + "11".repeat(32), symbol: "DAI", decimals: 6 }
+
+function memStorage(): IStorageAdapter {
+  const m = new Map<string, string>()
+  return {
+    getItem: async (k) => m.get(k) ?? null,
+    setItem: async (k, v) => void m.set(k, v),
+    removeItem: async (k) => void m.delete(k),
+    clear: async () => m.clear(),
+  }
+}
+
+function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEvent {
+  return {
+    txHash: "0x" + "01".repeat(32),
+    from: ALICE,
+    to: ME,
+    amount: "5000000",
+    blockNumber: 10,
+    senderTag: "alice",
+    ...overrides,
+  }
+}
+
+function harness(opts: {
+  events?: ScannedTransferEvent[]
+  head?: number
+  resolve?: (tag: string) => Promise<{ l2Address: string } | null>
+}) {
+  const rows = new Map<string, TokenTransaction>()
+  const adds: NewIncomingTokenTx[] = []
+  const registered: { tag: string; l2Address: string }[] = []
+  const listIncoming = vi.fn(async () => opts.events ?? [])
+  const source: TransferEventSource = {
+    headBlock: async () => opts.head ?? 100,
+    listIncoming,
+    blockTimestampMs: async (b) => b * 1000,
+  }
+  const scheduler = makeScheduler()
+  const scanner = new TransferEventScanner({
+    source,
+    storage: memStorage(),
+    transactionStore: {
+      findByTxHash: async (h) => rows.get(h.toLowerCase()) ?? null,
+      addIncomingTokenTransaction: async (input) => {
+        adds.push(input)
+        const tx = fakeIncomingTokenTx(input)
+        rows.set(input.txHash.toLowerCase(), tx)
+        return { tx, inserted: true }
+      },
+    },
+    tags: {
+      resolveL2: opts.resolve ?? (async (tag) => (tag === "alice" ? { l2Address: ALICE } : null)),
+    },
+    contacts: {
+      findByL2Address: async () => null,
+      registerL2: async (args) => void registered.push(args),
+    },
+    token: TOKEN,
+    scheduler,
+    now: () => 777,
+  })
+  const ctx = { accountAddress: ME, accountTag: "me", networkId: "net" }
+  return { scanner, ctx, adds, registered, listIncoming, scheduler }
+}
+
+describe("TransferEventScanner", () => {
+  it("writes a verified receive attributed to the sender's tag and auto-adds the contact", async () => {
+    const h = harness({ events: [event({ requestId: "0x" + "0c".repeat(32), memo: "hi" })] })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(1)
+    expect(h.adds[0]).toMatchObject({
+      from: "alice",
+      senderL2Address: ALICE,
+      to: "me",
+      memo: "hi",
+      requestId: "0x" + "0c".repeat(32),
+      blockNumber: 10,
+      timestamp: 10_000,
+    })
+    expect(h.adds[0]!.token).toMatchObject({ address: TOKEN.address, symbol: "DAI", amount: 5 })
+    expect(h.registered).toEqual([{ tag: "alice", l2Address: ALICE }])
+    h.scanner.stop()
+  })
+
+  it("falls back to the raw address and adds no contact when the tag does not resolve to the sender", async () => {
+    const h = harness({ events: [event({ from: MALLORY, senderTag: "alice" })] })
+    await h.scanner.start(h.ctx)
+    expect(h.adds[0]!.from).toBe(MALLORY)
+    expect(h.registered).toEqual([])
+    h.scanner.stop()
+  })
+
+  it("skips own sends, other recipients, and already-stored hashes", async () => {
+    const h = harness({
+      events: [
+        event({ from: ME, txHash: "0x" + "02".repeat(32) }),
+        event({ to: ALICE, txHash: "0x" + "03".repeat(32) }),
+        event(),
+        event(),
+      ],
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(1)
+    h.scanner.stop()
+  })
+
+  it("holds the cursor when the registry is unavailable and advances it once ingest succeeds", async () => {
+    let fail = true
+    const h = harness({
+      events: [event()],
+      resolve: async () => {
+        if (fail) throw new Error("registry down")
+        return { l2Address: ALICE }
+      },
+    })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 101)
+
+    fail = false
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    await h.scanner.tickNow()
+    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("rescans the reorg margin without double-inserting", async () => {
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    expect(h.adds).toHaveLength(1)
+    expect(h.scheduler.pendingCount()).toBe(1)
+    h.scanner.stop()
+    expect(h.scheduler.pendingCount()).toBe(0)
+  })
+})

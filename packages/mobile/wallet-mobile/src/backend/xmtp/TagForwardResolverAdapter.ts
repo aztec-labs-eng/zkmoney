@@ -11,7 +11,7 @@
  * sender.
  *
  * The Registry resolver returns a rich discriminated union; this adapter narrows
- * it to the `{ l2Address } | null` contract `TransferReceiver` consumes:
+ * it to the `{ l2Address } | null` contract the receive pipeline consumes:
  *   - `resolved`    → `{ l2Address }`
  *   - `notFound`    → null (permanent reject — the tag is unregistered)
  *   - `staleRollup` → null (permanent reject — record on a dead rollup, matching

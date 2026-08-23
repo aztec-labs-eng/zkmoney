@@ -4,21 +4,18 @@ import {
   XmtpInboxReceiverDriver,
   type ConnectBackReceiverLike,
   type CurrentAccountInfo,
-  type TransferReceiverLike,
+  type RequestReceiverLike,
 } from "../../src/xmtp/inboxDriver"
 import type { XmtpClientManagerLike } from "../../src/xmtp/types"
 import type { ConnectBackStatus } from "../../src/xmtp/ConnectBackReceiver"
+import type { RequestReceiveStatus } from "../../src/xmtp/requestReceiverTypes"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
-import type { PendingReceiveHintStore } from "../../src/core/services/transactions/PendingReceiveHintStore"
-import {
-  PENDING_HINT_TTL_MS,
-  type UpsertHintInput,
-  type UpsertHintResult,
-} from "../../src/core/services/transactions/types"
 
-const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
+const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
 const TEXT_TYPE = "xmtp.org/text:1.0"
 const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
+// The retired transfer lane's content type — now just another unknown content id.
+const LEGACY_TRANSFER_TYPE = "obsidion.xyz/aztec-send-transfer:2.0"
 
 class InMemoryStorage implements IStorageAdapter {
   store = new Map<string, string>()
@@ -198,75 +195,76 @@ const SAMPLE_ACCOUNT: CurrentAccountInfo = {
   rollupId: "0xrollup",
 }
 
-/**
- * Minimal `PendingReceiveHintStore` fake — captures `upsertHint` calls and
- * lets each test stub the outcome. Only the `upsertHint` surface is
- * exercised by the driver; cast through `unknown` for the unused methods
- * so we don't need to mock the full class.
- */
-class FakeHintStore {
-  calls: UpsertHintInput[] = []
-  impl?: (input: UpsertHintInput) => Promise<UpsertHintResult>
-
-  async upsertHint(input: UpsertHintInput): Promise<UpsertHintResult> {
-    this.calls.push(input)
-    if (this.impl) return this.impl(input)
-    return {
-      inserted: true,
-      record: {
-        ...input,
-        txHash: input.txHash,
-        status: "pending",
-        retryCount: 0,
-        receivedAt: input.receivedAt,
-        expiresAt: input.receivedAt + PENDING_HINT_TTL_MS,
-      },
-    }
-  }
-}
-
 function buildDriver(opts: {
   xmtp: XmtpClientManagerLike
-  receiver: TransferReceiverLike
+  requestReceiver?: RequestReceiverLike
   connectBackReceiver?: ConnectBackReceiverLike
   ownXmtpAddress?: string | null
   currentAccount?: () => Promise<CurrentAccountInfo | null>
   storage?: IStorageAdapter
-  hintStore?: FakeHintStore
-  verifierBudgetPerCycle?: number
   connectBackBudgetPerCycle?: number
   pollIntervalMs?: number
 }) {
-  const hintStore = opts.hintStore ?? new FakeHintStore()
   return new XmtpInboxReceiverDriver({
     xmtp: opts.xmtp,
-    receiver: opts.receiver,
+    requestReceiver: opts.requestReceiver,
     connectBackReceiver: opts.connectBackReceiver,
     ownXmtpAddress: opts.ownXmtpAddress,
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
     asyncStorage: opts.storage ?? new InMemoryStorage(),
-    hintStore: hintStore as unknown as PendingReceiveHintStore,
-    verifierBudgetPerCycle: opts.verifierBudgetPerCycle,
     connectBackBudgetPerCycle: opts.connectBackBudgetPerCycle,
     pollIntervalMs: opts.pollIntervalMs,
     logger: { log: () => {}, warn: () => {} },
   })
 }
 
-function transferMsg(
-  id: string,
-  sentNs: number | bigint,
-  content: any = { token: "0xtoken" },
-): FakeMessage {
-  return { id, sentNs, contentTypeId: AZTEC_TYPE, contentValue: content }
+/** Payment-request message; `requestId` mirrors the message id so tests can key calls by it. */
+function requestMsg(id: string, sentNs: number | bigint): FakeMessage {
+  return {
+    id,
+    sentNs,
+    contentTypeId: REQUEST_TYPE,
+    contentValue: {
+      kind: "request",
+      requestId: id,
+      requesterTag: "alice",
+      amountAtomic: "1",
+      token: `0x${"11".repeat(32)}`,
+      decimals: 6,
+      networkId: "aztec-dev",
+    },
+  }
 }
 
 function textMsg(id: string, sentNs: number): FakeMessage {
   return { id, sentNs, contentTypeId: TEXT_TYPE, contentValue: "hello" }
 }
 
+function legacyTransferMsg(id: string, sentNs: number): FakeMessage {
+  return { id, sentNs, contentTypeId: LEGACY_TRANSFER_TYPE, contentValue: { token: "0xtoken" } }
+}
+
 function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1"): FakeMessage {
   return { id, sentNs, contentTypeId: CONNECT_BACK_TYPE, contentValue: { version: 1, uuid } }
+}
+
+type RequestReceiveInput = { content: any; senderXmtpAddress: string | null }
+
+/** Accepting request receiver; call log lives on the vi.fn mock. */
+function acceptingRequestReceiver() {
+  return {
+    process: vi.fn(
+      async (_input: RequestReceiveInput): Promise<RequestReceiveStatus> => ({
+        status: "accepted",
+        kind: "request",
+      }),
+    ),
+  }
+}
+
+/** requestIds fed to an accepting receiver, in call order. */
+function fedRequestIds(receiver: ReturnType<typeof acceptingRequestReceiver>): string[] {
+  return receiver.process.mock.calls.map((c) => c[0].content.requestId)
 }
 
 /** Records `process` calls and returns a per-test stubbed status. */
@@ -300,7 +298,7 @@ describe("XmtpInboxReceiverDriver", () => {
       })
       let processCalls = 0
 
-      const conv: FakeConversation = { id: "convA", messages: [transferMsg("m1", 100)] }
+      const conv: FakeConversation = { id: "convA", messages: [requestMsg("m1", 100)] }
       // Minimal hand-rolled manager: only the methods pollOnce's full sweep
       // touches. Cast through `unknown` (the streaming methods on the interface
       // aren't exercised here), matching the partial-fake pattern below.
@@ -317,18 +315,18 @@ describe("XmtpInboxReceiverDriver", () => {
           conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
         getDmPeerAddress: async () => "0xpeer",
       } as unknown as XmtpClientManagerLike
-      const receiver: TransferReceiverLike = {
-        processMessage: async () => {
+      const requestReceiver: RequestReceiverLike = {
+        process: async () => {
           processCalls += 1
-          // Block the FIRST cycle inside processMessage so it's still running
-          // when pollNow is called.
+          // Block the FIRST cycle inside process so it's still running when
+          // pollNow is called.
           if (processCalls === 1) await firstGate
-          return { status: "accepted", txHash: "0xabc", transaction: {} as any }
+          return { status: "accepted", kind: "request" }
         },
       }
-      const driver = buildDriver({ xmtp, receiver })
+      const driver = buildDriver({ xmtp, requestReceiver })
 
-      // Cycle 1 starts and blocks in processMessage; currentRun is in flight.
+      // Cycle 1 starts and blocks in process; currentRun is in flight.
       const p1 = driver.pollOnce()
       // pollNow must drain the in-flight cycle, then run a guaranteed fresh one.
       const pNow = driver.pollNow()
@@ -342,32 +340,26 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("happy path", () => {
-    it("processes AztecSendTransfer messages and advances cursors per conversation", async () => {
+    it("processes payment-request messages and advances cursors per conversation", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
-            messages: [transferMsg("m1", 100), transferMsg("m2", 200)],
+            messages: [requestMsg("m1", 100), requestMsg("m2", 200)],
           },
           {
             id: "convB",
-            messages: [transferMsg("m3", 150)],
+            messages: [requestMsg("m3", 150)],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async (input) => ({
-          status: "accepted" as const,
-          txHash: input.xmtpMessageId,
-          transaction: {} as any,
-        })),
-      }
+      const receiver = acceptingRequestReceiver()
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(3)
+      expect(receiver.process).toHaveBeenCalledTimes(3)
       // Both conversations' cursors advanced.
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(200)
@@ -377,21 +369,15 @@ describe("XmtpInboxReceiverDriver", () => {
 
     it("subsequent pollOnce with no new messages calls receiver zero times", async () => {
       const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "tx",
-          transaction: {} as any,
-        })),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -401,26 +387,22 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [transferMsg("m1", 100), transferMsg("m2", 200)],
+            messages: [requestMsg("m1", 100), requestMsg("m2", 200)],
           },
         ],
       })
       const calls: string[] = []
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          calls.push(input.xmtpMessageId)
-          if (input.xmtpMessageId === "m2") {
-            return { status: "deferred", reason: "verifier-threw" }
+      const requestReceiver: RequestReceiverLike = {
+        process: async (input) => {
+          calls.push(input.content.requestId)
+          if (input.content.requestId === "m2") {
+            return { status: "deferred", reason: "store-write-failure" }
           }
-          return {
-            status: "accepted",
-            txHash: input.xmtpMessageId,
-            transaction: {} as any,
-          }
+          return { status: "accepted", kind: "request" }
         },
       }
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
       const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
@@ -432,24 +414,25 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(calls.filter((c) => c === "m2").length).toBe(2)
     })
 
-    it("advances cursor on rejected and duplicate", async () => {
+    it("advances cursor on duplicate and ignored", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
-            messages: [transferMsg("m1", 100), transferMsg("m2", 200), transferMsg("m3", 300)],
+            messages: [requestMsg("m1", 100), requestMsg("m2", 200), requestMsg("m3", 300)],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          if (input.xmtpMessageId === "m1") return { status: "rejected", reason: "claims-mismatch" }
-          if (input.xmtpMessageId === "m2") return { status: "duplicate", txHash: "x" }
-          return { status: "accepted", txHash: "x", transaction: {} as any }
+      const requestReceiver: RequestReceiverLike = {
+        process: async (input) => {
+          if (input.content.requestId === "m1") return { status: "duplicate" }
+          if (input.content.requestId === "m2")
+            return { status: "ignored", reason: "no-matching-request" }
+          return { status: "accepted", kind: "request" }
         },
       }
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
 
@@ -462,18 +445,18 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [transferMsg("m1", 100), transferMsg("m2", 200)],
+            messages: [requestMsg("m1", 100), requestMsg("m2", 200)],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          if (input.xmtpMessageId === "m2") throw new Error("kaboom")
-          return { status: "accepted", txHash: "x", transaction: {} as any }
+      const requestReceiver: RequestReceiverLike = {
+        process: async (input) => {
+          if (input.content.requestId === "m2") throw new Error("kaboom")
+          return { status: "accepted", kind: "request" }
         },
       }
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver, storage })
 
       await driver.pollOnce()
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
@@ -482,103 +465,95 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("content type filtering", () => {
-    it("advances cursor for non-transfer content without calling the transfer receiver, but DOES dispatch connect-backs", async () => {
-      // text (skip) → connect-back (dispatch to connectBackReceiver, NOT the
-      // transfer receiver) → text (skip) → transfer (dispatch to transfer
-      // receiver). Connect-backs must be routed before the non-transfer skip.
+    it("advances cursor for unknown content (incl. the legacy transfer type) without any receiver call, but DOES dispatch connect-backs and requests", async () => {
+      // text (skip) → legacy transfer (skip — the lane is gone) → connect-back
+      // (dispatch to connectBackReceiver) → request (dispatch to requestReceiver).
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
             messages: [
               textMsg("t1", 100),
+              legacyTransferMsg("x1", 120),
               connectBackMsg("cb1", 150, "uuid-1"),
-              textMsg("t2", 200),
-              transferMsg("m3", 300),
+              requestMsg("m3", 300),
             ],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
+      const receiver = acceptingRequestReceiver()
       const connectBackReceiver = new FakeConnectBackReceiver()
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, connectBackReceiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, connectBackReceiver, storage })
 
       await driver.pollOnce()
 
-      // Transfer receiver only saw the single transfer message.
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-      // Connect-back receiver saw the connect-back (not skipped as "non-transfer").
+      // Request receiver only saw the single payment-request message.
+      expect(receiver.process).toHaveBeenCalledTimes(1)
+      expect(fedRequestIds(receiver)).toEqual(["m3"])
+      // Connect-back receiver saw the connect-back (not skipped as unknown content).
       expect(connectBackReceiver.calls).toHaveLength(1)
       expect(connectBackReceiver.calls[0].uuid).toBe("uuid-1")
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(300)
     })
 
-    it("connect-back with no connectBackReceiver wired is skipped like other non-transfer content", async () => {
+    it("connect-back with no connectBackReceiver wired is skipped like unknown content", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
-            messages: [connectBackMsg("cb1", 100), transferMsg("m2", 200)],
+            messages: [connectBackMsg("cb1", 100), requestMsg("m2", 200)],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
+      const receiver = acceptingRequestReceiver()
       const storage = new InMemoryStorage()
       // No connectBackReceiver supplied.
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      // Cursor advanced past both messages (connect-back skipped, transfer accepted).
+      // Cursor advanced past both messages (connect-back skipped, request accepted).
       expect(stored.cursors.convA).toBe(200)
+    })
+
+    it("payment-request with no requestReceiver wired is skipped like unknown content", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+      })
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({ xmtp, storage })
+
+      await driver.pollOnce()
+
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(100)
     })
   })
 
   describe("connect-back dispatch", () => {
-    it("routes connect-back to the receiver, advances cursor on accepted, and does NOT consume verifier budget", async () => {
+    it("routes connect-back to the receiver with sender + own address, and advances on accepted", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
-            messages: [connectBackMsg("cb1", 100, "uuid-1"), transferMsg("m2", 200)],
+            messages: [connectBackMsg("cb1", 100, "uuid-1"), requestMsg("m2", 200)],
             peerAddress: "0xsender",
           },
         ],
       })
-      const transferReceiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
+      const requestReceiver = acceptingRequestReceiver()
       const connectBackReceiver = new FakeConnectBackReceiver()
       const storage = new InMemoryStorage()
-      // Verifier budget of exactly 1 — only the transfer may consume it. If the
-      // connect-back wrongly drew from it, the transfer would be starved.
       const driver = buildDriver({
         xmtp,
-        receiver: transferReceiver,
+        requestReceiver,
         connectBackReceiver,
         ownXmtpAddress: "0xself",
         storage,
-        verifierBudgetPerCycle: 1,
       })
 
       await driver.pollOnce()
@@ -588,8 +563,8 @@ describe("XmtpInboxReceiverDriver", () => {
       // Authenticated sender resolved from getDmPeerAddress; own address passed.
       expect(connectBackReceiver.calls[0].senderXmtpAddress).toBe("0xsender")
       expect(connectBackReceiver.calls[0].ownXmtpAddress).toBe("0xself")
-      // Transfer still processed — connect-back didn't consume the verifier budget.
-      expect(transferReceiver.processMessage).toHaveBeenCalledTimes(1)
+      // The following request was processed in the same cycle.
+      expect(requestReceiver.process).toHaveBeenCalledTimes(1)
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(200)
     })
@@ -599,17 +574,11 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [connectBackMsg("cb1", 100, "uuid-1"), transferMsg("m2", 200)],
+            messages: [connectBackMsg("cb1", 100, "uuid-1"), requestMsg("m2", 200)],
           },
         ],
       })
-      const transferReceiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
+      const requestReceiver = acceptingRequestReceiver()
       const connectBackReceiver = new FakeConnectBackReceiver()
       let attempts = 0
       connectBackReceiver.impl = async () => {
@@ -618,23 +587,23 @@ describe("XmtpInboxReceiverDriver", () => {
         return { status: "accepted", added: true }
       }
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver: transferReceiver, connectBackReceiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver, connectBackReceiver, storage })
 
       await driver.pollOnce()
-      // Cursor held at 0 (connect-back deferred); transfer m2 never reached.
+      // Cursor held at 0 (connect-back deferred); request m2 never reached.
       const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(after1.cursors.convA ?? 0).toBe(0)
-      expect(transferReceiver.processMessage).not.toHaveBeenCalled()
+      expect(requestReceiver.process).not.toHaveBeenCalled()
 
       await driver.pollOnce()
       // Re-fed; second attempt accepted → both messages now processed.
       expect(connectBackReceiver.calls.length).toBe(2)
       const after2 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(after2.cursors.convA).toBe(200)
-      expect(transferReceiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(requestReceiver.process).toHaveBeenCalledTimes(1)
     })
 
-    it("honors a separate per-cycle connect-back budget (exhaustion holds + resumes)", async () => {
+    it("honors the per-cycle connect-back budget (exhaustion holds + resumes)", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -647,12 +616,10 @@ describe("XmtpInboxReceiverDriver", () => {
           },
         ],
       })
-      const transferReceiver: TransferReceiverLike = { processMessage: vi.fn() }
       const connectBackReceiver = new FakeConnectBackReceiver()
       const storage = new InMemoryStorage()
       const driver = buildDriver({
         xmtp,
-        receiver: transferReceiver,
         connectBackReceiver,
         storage,
         connectBackBudgetPerCycle: 2,
@@ -671,29 +638,54 @@ describe("XmtpInboxReceiverDriver", () => {
       stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(300)
     })
+
+    it("payment-requests share the connect-back budget (exhaustion holds + resumes)", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [requestMsg("r1", 100), requestMsg("r2", 200), requestMsg("r3", 300)],
+          },
+        ],
+      })
+      const receiver = acceptingRequestReceiver()
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({
+        xmtp,
+        requestReceiver: receiver,
+        storage,
+        connectBackBudgetPerCycle: 2,
+      })
+
+      await driver.pollOnce()
+      expect(receiver.process).toHaveBeenCalledTimes(2)
+      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(200)
+      expect(stored.resumeConversationId).toBe("convA")
+
+      await driver.pollOnce()
+      expect(receiver.process).toHaveBeenCalledTimes(3)
+      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(300)
+      expect(stored.resumeConversationId).toBeUndefined()
+    })
   })
 
   describe("consent filtering", () => {
     it("skips denied conversations entirely", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100)], consent: "denied" },
-          { id: "convB", messages: [transferMsg("m2", 200)], consent: "allowed" },
+          { id: "convA", messages: [requestMsg("m1", 100)], consent: "denied" },
+          { id: "convB", messages: [requestMsg("m2", 200)], consent: "allowed" },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async (input) => ({
-          status: "accepted" as const,
-          txHash: input.xmtpMessageId,
-          transaction: {} as any,
-        })),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-      expect((receiver.processMessage as any).mock.calls[0][0].xmtpMessageId).toBe("m2")
+      expect(receiver.process).toHaveBeenCalledTimes(1)
+      expect(fedRequestIds(receiver)).toEqual(["m2"])
     })
 
     it("treats consentState throw as unknown (eligible)", async () => {
@@ -710,21 +702,15 @@ describe("XmtpInboxReceiverDriver", () => {
             },
           } as any,
         ],
-        messagesAfter: async () => [toSdkMessage(transferMsg("m1", 100))],
+        messagesAfter: async () => [toSdkMessage(requestMsg("m1", 100))],
         getDmPeerAddress: async () => "0xpeer",
       } as unknown as XmtpClientManagerLike
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -742,133 +728,66 @@ describe("XmtpInboxReceiverDriver", () => {
 
       const xmtp = buildFakeXmtp({
         installationId: "install-NEW",
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
       // The reset clears the stale 999, so m1 (sentNs=100) is reprocessed.
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.installationId).toBe("install-NEW")
       expect(stored.cursors.convA).toBe(100)
     })
   })
 
-  describe("verifier budget + round-robin", () => {
-    it("honors a small per-pollOnce verifier budget and sets resumeConversationId on exhaustion", async () => {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          {
-            id: "convA",
-            messages: [transferMsg("a1", 100), transferMsg("a2", 200), transferMsg("a3", 300)],
-          },
-          {
-            id: "convB",
-            messages: [transferMsg("b1", 110), transferMsg("b2", 220)],
-          },
-          {
-            id: "convC",
-            messages: [transferMsg("c1", 120)],
-          },
-        ],
-      })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async (input) => ({
-          status: "accepted" as const,
-          txHash: input.xmtpMessageId,
-          transaction: {} as any,
-        })),
-      }
-      const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage, verifierBudgetPerCycle: 2 })
-
-      // First cycle processes a1, a2 — budget exhausts mid-convA.
-      await driver.pollOnce()
-      expect(receiver.processMessage).toHaveBeenCalledTimes(2)
-      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      expect(stored.cursors.convA).toBe(200)
-      expect(stored.resumeConversationId).toBe("convA")
-
-      // Second cycle resumes at convA, processes a3, then convB b1 — exhausts again.
-      await driver.pollOnce()
-      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      expect(stored.cursors.convA).toBe(300)
-      expect(stored.cursors.convB).toBe(110)
-      expect(stored.resumeConversationId).toBe("convB")
-
-      // Third cycle: starts at convB (b2), continues to convC (c1) — done.
-      await driver.pollOnce()
-      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      expect(stored.cursors.convB).toBe(220)
-      expect(stored.cursors.convC).toBe(120)
-      expect(stored.resumeConversationId).toBeUndefined()
-    })
-  })
-
   describe("error paths", () => {
     it("currentAccount null defers the whole cycle", async () => {
       const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(),
-      }
+      const receiver = acceptingRequestReceiver()
       const driver = buildDriver({
         xmtp,
-        receiver,
+        requestReceiver: receiver,
         currentAccount: async () => null,
       })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).not.toHaveBeenCalled()
+      expect(receiver.process).not.toHaveBeenCalled()
     })
 
     it("xmtp not ready defers the whole cycle", async () => {
       const xmtp = buildFakeXmtp({
         isReady: false,
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).not.toHaveBeenCalled()
+      expect(receiver.process).not.toHaveBeenCalled()
     })
 
     it("messagesAfter throw on one conversation leaves its cursor unmoved and continues", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100)] },
-          { id: "convB", messages: [transferMsg("m2", 200)] },
+          { id: "convA", messages: [requestMsg("m1", 100)] },
+          { id: "convB", messages: [requestMsg("m2", 200)] },
         ],
         messagesAfterThrowsFor: new Set(["convA"]),
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async (input) => ({
-          status: "accepted" as const,
-          txHash: input.xmtpMessageId,
-          transaction: {} as any,
-        })),
-      }
+      const receiver = acceptingRequestReceiver()
       const storage = new InMemoryStorage()
-      const driver = buildDriver({ xmtp, receiver, storage })
+      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBeUndefined()
       expect(stored.cursors.convB).toBe(200)
@@ -878,14 +797,12 @@ describe("XmtpInboxReceiverDriver", () => {
       const xmtp = buildFakeXmtp({
         listConversationsThrows: true,
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).not.toHaveBeenCalled()
+      expect(receiver.process).not.toHaveBeenCalled()
     })
   })
 
@@ -897,22 +814,16 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [transferMsg("m3", 300), transferMsg("m1", 100), transferMsg("m2", 200)],
+            messages: [requestMsg("m3", 300), requestMsg("m1", 100), requestMsg("m2", 200)],
           },
         ],
       })
-      const order: string[] = []
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          order.push(input.xmtpMessageId)
-          return { status: "accepted", txHash: "x", transaction: {} as any }
-        },
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(order).toEqual(["m1", "m2", "m3"])
+      expect(fedRequestIds(receiver)).toEqual(["m1", "m2", "m3"])
     })
 
     it("dedups identical (sentNs, id) within a cycle", async () => {
@@ -921,25 +832,19 @@ describe("XmtpInboxReceiverDriver", () => {
           {
             id: "convA",
             messages: [
-              transferMsg("m1", 100),
-              transferMsg("m1", 100), // exact dup — same id+sentNs
-              transferMsg("m2", 200),
+              requestMsg("m1", 100),
+              requestMsg("m1", 100), // exact dup — same id+sentNs
+              requestMsg("m2", 200),
             ],
           },
         ],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => ({
-          status: "accepted" as const,
-          txHash: "x",
-          transaction: {} as any,
-        })),
-      }
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.pollOnce()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(2)
+      expect(receiver.process).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -950,10 +855,8 @@ describe("XmtpInboxReceiverDriver", () => {
         const xmtp = buildFakeXmtp({
           conversations: [{ id: "convA", messages: [] }],
         })
-        const receiver: TransferReceiverLike = {
-          processMessage: vi.fn(),
-        }
-        const driver = buildDriver({ xmtp, receiver, pollIntervalMs: 5000 })
+        const receiver = acceptingRequestReceiver()
+        const driver = buildDriver({ xmtp, requestReceiver: receiver, pollIntervalMs: 5000 })
 
         await driver.start()
         await driver.start()
@@ -961,7 +864,7 @@ describe("XmtpInboxReceiverDriver", () => {
         // we'd see two pollOnce timers fire.
         await vi.advanceTimersByTimeAsync(5500)
         driver.stop()
-        // No transfer messages exist, so processMessage never called.
+        // No request messages exist, so process never called.
         // But more importantly, no crash from doubled timers.
         expect(true).toBe(true)
       } finally {
@@ -976,15 +879,15 @@ describe("XmtpInboxReceiverDriver", () => {
       })
 
       const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver: TransferReceiverLike = {
-        processMessage: vi.fn(async () => {
+      const requestReceiver: RequestReceiverLike = {
+        process: vi.fn(async () => {
           await blocker
-          return { status: "accepted" as const, txHash: "x", transaction: {} as any }
+          return { status: "accepted" as const, kind: "request" as const }
         }),
       }
-      const driver = buildDriver({ xmtp, receiver })
+      const driver = buildDriver({ xmtp, requestReceiver })
 
       const first = driver.pollOnce()
       // Kick off a second while first is mid-flight.
@@ -995,188 +898,7 @@ describe("XmtpInboxReceiverDriver", () => {
       await Promise.all([first, second])
 
       // Receiver only called once because the second pollOnce exited early.
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe("block-not-yet-available defer", () => {
-    /**
-     * Build a `pendingHint` shaped like what `TransferReceiver` produces.
-     * Keep this minimal — we only assert the fields that flow through the
-     * driver into `upsertHint`.
-     */
-    function samplePendingHint(txHash: string) {
-      return {
-        txHash,
-        senderTag: "alice",
-        xmtpMessageId: "xmtp-id-1",
-        memo: "thanks",
-        tokenSymbol: "DAI",
-        tokenDecimals: 6,
-        hintPayload: {
-          ciphertext: ["0x01"],
-          recipient: "0xself",
-          contractAddress: "0xtoken",
-          txHash,
-          anchorBlockTimestamp: "1715000000",
-          blockNumber: 42,
-        } as any,
-        claims: {
-          sender: "0xsender",
-          recipient: "0xself",
-          amount: "1000000",
-          blockNumber: 42,
-          txHash,
-          useRawAmount: true as const,
-        },
-      }
-    }
-
-    it("durable hint-write succeeds → cursor advances + upsertHint called with account-scoped input", async () => {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
-        ],
-      })
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          if (input.xmtpMessageId === "m1") {
-            return {
-              status: "deferred",
-              reason: "block-not-yet-available",
-              pendingHint: samplePendingHint("0xdeadbeef"),
-            }
-          }
-          return { status: "accepted", txHash: "x", transaction: {} as any }
-        },
-      }
-      const storage = new InMemoryStorage()
-      const hintStore = new FakeHintStore()
-      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
-
-      await driver.pollOnce()
-
-      // Hint was upserted with account-scoped keys.
-      expect(hintStore.calls).toHaveLength(1)
-      expect(hintStore.calls[0].txHash).toBe("0xdeadbeef")
-      expect(hintStore.calls[0].accountAddress).toBe(SAMPLE_ACCOUNT.l2Address)
-      expect(hintStore.calls[0].networkId).toBe(SAMPLE_ACCOUNT.rollupId)
-      expect(hintStore.calls[0].senderTag).toBe("alice")
-      expect(hintStore.calls[0].tokenSymbol).toBe("DAI")
-      expect(hintStore.calls[0].tokenDecimals).toBe(6)
-      expect(hintStore.calls[0].receivedAt).toBeGreaterThan(0)
-      // Cursor advanced past BOTH messages.
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      expect(stored.cursors.convA).toBe(200)
-    })
-
-    it("hint store reports eviction → cursor advances; admitted hint counted as success", async () => {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
-        ],
-      })
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          if (input.xmtpMessageId === "m1") {
-            return {
-              status: "deferred",
-              reason: "block-not-yet-available",
-              pendingHint: samplePendingHint("0xcafebabe"),
-            }
-          }
-          return { status: "accepted", txHash: "x", transaction: {} as any }
-        },
-      }
-      const storage = new InMemoryStorage()
-      const hintStore = new FakeHintStore()
-      hintStore.impl = async (input) => ({
-        inserted: true,
-        record: {
-          ...input,
-          txHash: input.txHash,
-          status: "pending",
-          retryCount: 0,
-          receivedAt: input.receivedAt,
-          expiresAt: input.receivedAt + PENDING_HINT_TTL_MS,
-        },
-        evicted: { txHash: "0xolder", scope: "per_sender" },
-      })
-      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
-
-      await driver.pollOnce()
-
-      // upsertHint was called and reported eviction; driver advanced past
-      // the hint message just like a normal admit.
-      expect(hintStore.calls).toHaveLength(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      // Both messages processed; cursor at m2.
-      expect(stored.cursors.convA).toBe(200)
-    })
-
-    it("hint store throws → cursor stays unmoved; message re-presented next tick", async () => {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
-        ],
-      })
-      const calls: string[] = []
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          calls.push(input.xmtpMessageId)
-          if (input.xmtpMessageId === "m1") {
-            return {
-              status: "deferred",
-              reason: "block-not-yet-available",
-              pendingHint: samplePendingHint("0xfeedface"),
-            }
-          }
-          return { status: "accepted", txHash: "x", transaction: {} as any }
-        },
-      }
-      const storage = new InMemoryStorage()
-      const hintStore = new FakeHintStore()
-      hintStore.impl = async () => {
-        throw new Error("disk full")
-      }
-      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
-
-      await driver.pollOnce()
-
-      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      // Cursor stays at 0 — m1 deferred without a durable write; m2 never
-      // reached because the driver held the line at the failed message.
-      expect(after1.cursors.convA ?? 0).toBe(0)
-
-      await driver.pollOnce()
-      // m1 was re-fed on the next cycle.
-      expect(calls.filter((c) => c === "m1").length).toBe(2)
-    })
-
-    it("other defer reasons still keep cursor unmoved and do NOT call upsertHint", async () => {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
-        ],
-      })
-      const receiver: TransferReceiverLike = {
-        processMessage: async (input) => {
-          if (input.xmtpMessageId === "m1") {
-            return { status: "deferred", reason: "node-unavailable" }
-          }
-          return { status: "accepted", txHash: "x", transaction: {} as any }
-        },
-      }
-      const storage = new InMemoryStorage()
-      const hintStore = new FakeHintStore()
-      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
-
-      await driver.pollOnce()
-
-      // No hint write attempted.
-      expect(hintStore.calls).toHaveLength(0)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
-      expect(stored.cursors.convA ?? 0).toBe(0)
+      expect(requestReceiver.process).toHaveBeenCalledTimes(1)
     })
   })
 })
@@ -1216,9 +938,9 @@ describe("streaming/probe fake surface (Unit 1)", () => {
   it("syncAllConversations returns a {numEligible, numSynced} summary and is counted", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
-        { id: "a", messages: [transferMsg("m1", 100)] }, // eligible + unread
+        { id: "a", messages: [requestMsg("m1", 100)] }, // eligible + unread
         { id: "b", messages: [] }, // eligible, no unread
-        { id: "c", messages: [transferMsg("m2", 50)], consent: "denied" }, // excluded
+        { id: "c", messages: [requestMsg("m2", 50)], consent: "denied" }, // excluded
       ],
     })
     const summary = await xmtp.syncAllConversations()
@@ -1227,7 +949,7 @@ describe("streaming/probe fake surface (Unit 1)", () => {
   })
 
   it("messagesAfterLocal reads after a cursor, counted separately from messagesAfter", async () => {
-    const conv = { id: "a", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] }
+    const conv = { id: "a", messages: [requestMsg("m1", 100), requestMsg("m2", 200)] }
     const xmtp = buildFakeXmtp({ conversations: [conv] })
     const handle = await xmtp.findConversation("a")
 
@@ -1253,29 +975,21 @@ describe("dirty-signal drain (Unit 3)", () => {
 
   const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
-  const acceptingReceiver = (): TransferReceiverLike => ({
-    processMessage: vi.fn(async (input) => ({
-      status: "accepted" as const,
-      txHash: input.xmtpMessageId,
-      transaction: {} as any,
-    })),
-  })
-
   it("drains only the dirty conversations, not the whole consented set", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
-        { id: "convA", messages: [transferMsg("m1", 100)] },
-        { id: "convB", messages: [transferMsg("m2", 150)] },
+        { id: "convA", messages: [requestMsg("m1", 100)] },
+        { id: "convB", messages: [requestMsg("m2", 150)] },
       ],
     })
-    const receiver = acceptingReceiver()
+    const receiver = acceptingRequestReceiver()
     const storage = new InMemoryStorage()
-    const driver = buildDriver({ xmtp, receiver, storage })
+    const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
     ;(driver as any).dirtyIds.add("convA")
 
     await (driver as any).drainDirty()
 
-    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver.process).toHaveBeenCalledTimes(1)
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(stored.cursors.convA).toBe(100)
     expect(stored.cursors.convB ?? 0).toBe(0) // convB never touched
@@ -1285,36 +999,41 @@ describe("dirty-signal drain (Unit 3)", () => {
 
   it("skips an unresolvable dirty id without throwing", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
-    const receiver = acceptingReceiver()
-    const driver = buildDriver({ xmtp, receiver })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
     ;(driver as any).dirtyIds.add("ghost")
 
     await expect((driver as any).drainDirty()).resolves.toBeUndefined()
-    expect(receiver.processMessage).not.toHaveBeenCalled()
+    expect(receiver.process).not.toHaveBeenCalled()
   })
 
   it("drops a denied conversation at the drain-time consent re-check", async () => {
     const xmtp = buildFakeXmtp({
-      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)], consent: "denied" }],
+      conversations: [{ id: "convA", messages: [requestMsg("m1", 100)], consent: "denied" }],
     })
-    const receiver = acceptingReceiver()
-    const driver = buildDriver({ xmtp, receiver })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
     ;(driver as any).dirtyIds.add("convA")
 
     await (driver as any).drainDirty()
-    expect(receiver.processMessage).not.toHaveBeenCalled()
+    expect(receiver.process).not.toHaveBeenCalled()
   })
 
   it("drains allowed-consent before unknown under budget pressure", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
-        { id: "convU", messages: [transferMsg("mu", 100)], consent: "unknown" },
-        { id: "convA", messages: [transferMsg("ma", 100)], consent: "allowed" },
+        { id: "convU", messages: [requestMsg("mu", 100)], consent: "unknown" },
+        { id: "convA", messages: [requestMsg("ma", 100)], consent: "allowed" },
       ],
     })
-    const receiver = acceptingReceiver()
+    const receiver = acceptingRequestReceiver()
     const storage = new InMemoryStorage()
-    const driver = buildDriver({ xmtp, receiver, storage, verifierBudgetPerCycle: 1 })
+    const driver = buildDriver({
+      xmtp,
+      requestReceiver: receiver,
+      storage,
+      connectBackBudgetPerCycle: 1,
+    })
     ;(driver as any).dirtyIds.add("convU")
     ;(driver as any).dirtyIds.add("convA")
 
@@ -1322,7 +1041,7 @@ describe("dirty-signal drain (Unit 3)", () => {
 
     // The single budget slot went to the ALLOWED conversation; the unknown one
     // was re-queued.
-    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver.process).toHaveBeenCalledTimes(1)
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(stored.cursors.convA).toBe(100)
     expect(stored.cursors.convU ?? 0).toBe(0)
@@ -1332,18 +1051,20 @@ describe("dirty-signal drain (Unit 3)", () => {
   it("caps a drain at the per-drain batch limit and re-queues the overflow", async () => {
     const convs = Array.from({ length: 25 }, (_, i) => ({
       id: `c${i}`,
-      messages: [transferMsg(`m${i}`, 100)],
+      messages: [requestMsg(`m${i}`, 100)],
     }))
     const xmtp = buildFakeXmtp({ conversations: convs })
-    const receiver = acceptingReceiver()
-    // Budget = batch cap so it ends at 0 and won't auto re-drain (deterministic).
-    const driver = buildDriver({ xmtp, receiver, verifierBudgetPerCycle: 20 })
+    const receiver = acceptingRequestReceiver()
+    // Budget = batch cap so the trailing re-drain finds an exhausted budget and
+    // just re-queues (deterministic 20 processed).
+    const driver = buildDriver({ xmtp, requestReceiver: receiver, connectBackBudgetPerCycle: 20 })
     for (const c of convs) (driver as any).dirtyIds.add(c.id)
 
     await (driver as any).drainDirty()
+    await new Promise((r) => setTimeout(r, 0)) // let any trailing drain settle
 
     // Cap = 20: only 20 synced this drain; the 5 overflow stay dirty.
-    expect(receiver.processMessage).toHaveBeenCalledTimes(20)
+    expect(receiver.process).toHaveBeenCalledTimes(20)
     expect((driver as any).dirtyIds.size).toBe(5)
   })
 
@@ -1352,22 +1073,22 @@ describe("dirty-signal drain (Unit 3)", () => {
     try {
       const xmtp = buildFakeXmtp({
         conversations: [
-          { id: "a", messages: [transferMsg("ma", 100)] },
-          { id: "b", messages: [transferMsg("mb", 100)] },
+          { id: "a", messages: [requestMsg("ma", 100)] },
+          { id: "b", messages: [requestMsg("mb", 100)] },
         ],
       })
-      const receiver = acceptingReceiver()
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       driver.markDirty("a")
       driver.markDirty("a") // duplicate within the window
       driver.markDirty("b")
-      expect(receiver.processMessage).not.toHaveBeenCalled() // debounced, not yet
+      expect(receiver.process).not.toHaveBeenCalled() // debounced, not yet
 
       await vi.runAllTimersAsync()
 
       // One drain processed both distinct conversations.
-      expect(receiver.processMessage).toHaveBeenCalledTimes(2)
+      expect(receiver.process).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
@@ -1376,31 +1097,31 @@ describe("dirty-signal drain (Unit 3)", () => {
   it("re-runs once after an in-flight drain when a mark arrives mid-drain (trailing edge)", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
-        { id: "convA", messages: [transferMsg("ma", 100)] },
-        { id: "convB", messages: [transferMsg("mb", 100)] },
+        { id: "convA", messages: [requestMsg("ma", 100)] },
+        { id: "convB", messages: [requestMsg("mb", 100)] },
       ],
     })
-    // First processMessage signals it has started, then blocks on `gate` so a
-    // mark can be injected after the first drain's snapshot but before it finishes.
+    // First process signals it has started, then blocks on `gate` so a mark can
+    // be injected after the first drain's snapshot but before it finishes.
     let openGate!: () => void
     const gate = new Promise<void>((r) => (openGate = r))
     let signalStarted!: () => void
     const started = new Promise<void>((r) => (signalStarted = r))
     let calls = 0
-    const receiver: TransferReceiverLike = {
-      processMessage: vi.fn(async (input) => {
+    const requestReceiver: RequestReceiverLike = {
+      process: vi.fn(async () => {
         calls += 1
         if (calls === 1) {
           signalStarted()
           await gate
         }
-        return { status: "accepted" as const, txHash: input.xmtpMessageId, transaction: {} as any }
+        return { status: "accepted" as const, kind: "request" as const }
       }),
     }
-    const driver = buildDriver({ xmtp, receiver })
+    const driver = buildDriver({ xmtp, requestReceiver })
     ;(driver as any).dirtyIds.add("convA")
 
-    const first = (driver as any).drainDirty() // starts; blocks inside processMessage(convA)
+    const first = (driver as any).drainDirty() // starts; blocks inside process(convA)
     await started // snapshot of {convA} is done
 
     // A mark arrives mid-drain -> deferred via the trailing-edge flag.
@@ -1412,7 +1133,7 @@ describe("dirty-signal drain (Unit 3)", () => {
     await first
     await new Promise((r) => setTimeout(r, 0)) // let the trailing drain settle
 
-    expect(receiver.processMessage).toHaveBeenCalledTimes(2) // convA then convB
+    expect(requestReceiver.process).toHaveBeenCalledTimes(2) // convA then convB
   })
 })
 
@@ -1423,21 +1144,13 @@ describe("tiered backstop probe (Unit 5)", () => {
 
   const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
-  const acceptingReceiver = (): TransferReceiverLike => ({
-    processMessage: vi.fn(async (input) => ({
-      status: "accepted" as const,
-      txHash: input.xmtpMessageId,
-      transaction: {} as any,
-    })),
-  })
-
   it("syncs once and reads locally — no per-conversation network sync", async () => {
     const convs = Array.from({ length: 5 }, (_, i) => ({
       id: `c${i}`,
-      messages: [transferMsg(`m${i}`, 100)],
+      messages: [requestMsg(`m${i}`, 100)],
     }))
     const xmtp = buildFakeXmtp({ conversations: convs })
-    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
     await driver.probeOnce()
 
@@ -1454,7 +1167,7 @@ describe("tiered backstop probe (Unit 5)", () => {
       const xmtp = buildFakeXmtp({
         conversations: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, messages: [] })),
       })
-      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
       await driver.probeOnce()
       XmtpInboxReceiverDriver.resetInstance()
       // Count the FULL per-tick network surface: syncAllConversations (1) +
@@ -1474,29 +1187,29 @@ describe("tiered backstop probe (Unit 5)", () => {
 
   it("ingests a new message via the probe and advances the cursor", async () => {
     const xmtp = buildFakeXmtp({
-      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
     })
-    const receiver = acceptingReceiver()
+    const receiver = acceptingRequestReceiver()
     const storage = new InMemoryStorage()
-    const driver = buildDriver({ xmtp, receiver, storage })
+    const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
 
     await driver.probeOnce()
 
-    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver.process).toHaveBeenCalledTimes(1)
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(stored.cursors.convA).toBe(100)
   })
 
   it("tolerates a syncAllConversations failure and still runs the local sweep", async () => {
     const xmtp = buildFakeXmtp({
-      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       syncAllConversationsThrows: true,
     })
-    const receiver = acceptingReceiver()
-    const driver = buildDriver({ xmtp, receiver })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
     await expect(driver.probeOnce()).resolves.toBeUndefined()
-    expect(receiver.processMessage).toHaveBeenCalledTimes(1) // local sweep still ran
+    expect(receiver.process).toHaveBeenCalledTimes(1) // local sweep still ran
   })
 })
 
@@ -1507,37 +1220,29 @@ describe("characterization (U3 hoist)", () => {
 
   const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
-  const acceptingReceiver = (): TransferReceiverLike => ({
-    processMessage: vi.fn(async (input) => ({
-      status: "accepted" as const,
-      txHash: input.xmtpMessageId,
-      transaction: {} as any,
-    })),
-  })
-
   it("cursor map round-trips through storage across driver instances (no re-feed)", async () => {
     const storage = new InMemoryStorage()
-    const conversations = [{ id: "convA", messages: [transferMsg("m1", 100)] }]
+    const conversations = [{ id: "convA", messages: [requestMsg("m1", 100)] }]
 
-    const receiver1 = acceptingReceiver()
+    const receiver1 = acceptingRequestReceiver()
     const driver1 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver1,
+      requestReceiver: receiver1,
       storage,
     })
     await driver1.pollOnce()
-    expect(receiver1.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver1.process).toHaveBeenCalledTimes(1)
 
     // Fresh driver instance, same storage: the persisted cursor must prevent a re-feed.
     XmtpInboxReceiverDriver.resetInstance()
-    const receiver2 = acceptingReceiver()
+    const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver2,
+      requestReceiver: receiver2,
       storage,
     })
     await driver2.pollOnce()
-    expect(receiver2.processMessage).not.toHaveBeenCalled()
+    expect(receiver2.process).not.toHaveBeenCalled()
 
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(stored.cursors.convA).toBe(100)
@@ -1549,31 +1254,31 @@ describe("characterization (U3 hoist)", () => {
     const NS1 = 2 ** 60
     const NS2 = 2 ** 60 + 256
     const storage = new InMemoryStorage()
-    const conversations = [{ id: "convA", messages: [transferMsg("m1", NS1)] }]
+    const conversations = [{ id: "convA", messages: [requestMsg("m1", NS1)] }]
 
-    const receiver1 = acceptingReceiver()
+    const receiver1 = acceptingRequestReceiver()
     const driver1 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver1,
+      requestReceiver: receiver1,
       storage,
     })
     await driver1.pollOnce()
-    expect(receiver1.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver1.process).toHaveBeenCalledTimes(1)
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(BigInt(stored.cursors.convA)).toBe(BigInt(NS1))
 
     // Reload from storage: m1 must NOT be re-fed; a strictly-newer m2 must be.
     XmtpInboxReceiverDriver.resetInstance()
-    conversations[0].messages.push(transferMsg("m2", NS2))
-    const receiver2 = acceptingReceiver()
+    conversations[0].messages.push(requestMsg("m2", NS2))
+    const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver2,
+      requestReceiver: receiver2,
       storage,
     })
     await driver2.pollOnce()
-    expect(receiver2.processMessage).toHaveBeenCalledTimes(1)
-    expect((receiver2.processMessage as any).mock.calls[0][0].xmtpMessageId).toBe("m2")
+    expect(receiver2.process).toHaveBeenCalledTimes(1)
+    expect(fedRequestIds(receiver2)).toEqual(["m2"])
     const stored2 = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(BigInt(stored2.cursors.convA)).toBe(BigInt(NS2))
   })
@@ -1584,31 +1289,31 @@ describe("characterization (U3 hoist)", () => {
     const NS1 = 2n ** 60n + 1n
     const NS2 = 2n ** 60n + 2n
     const storage = new InMemoryStorage()
-    const conversations = [{ id: "convA", messages: [transferMsg("m1", NS1)] }]
+    const conversations = [{ id: "convA", messages: [requestMsg("m1", NS1)] }]
 
-    const receiver1 = acceptingReceiver()
+    const receiver1 = acceptingRequestReceiver()
     const driver1 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver1,
+      requestReceiver: receiver1,
       storage,
     })
     await driver1.pollOnce()
-    expect(receiver1.processMessage).toHaveBeenCalledTimes(1)
+    expect(receiver1.process).toHaveBeenCalledTimes(1)
     const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(BigInt(stored.cursors.convA)).toBe(NS1)
 
     // Reload: m1 (== cursor) must not re-feed; m2 (cursor + 1) must.
     XmtpInboxReceiverDriver.resetInstance()
-    conversations[0].messages.push(transferMsg("m2", NS2))
-    const receiver2 = acceptingReceiver()
+    conversations[0].messages.push(requestMsg("m2", NS2))
+    const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
-      receiver: receiver2,
+      requestReceiver: receiver2,
       storage,
     })
     await driver2.pollOnce()
-    expect(receiver2.processMessage).toHaveBeenCalledTimes(1)
-    expect((receiver2.processMessage as any).mock.calls[0][0].xmtpMessageId).toBe("m2")
+    expect(receiver2.process).toHaveBeenCalledTimes(1)
+    expect(fedRequestIds(receiver2)).toEqual(["m2"])
     const stored2 = JSON.parse(storage.store.get(CURSOR_KEY)!)
     expect(BigInt(stored2.cursors.convA)).toBe(NS2)
   })
@@ -1616,36 +1321,33 @@ describe("characterization (U3 hoist)", () => {
   it("full sweep admits allowed and unknown consent, and only those", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
-        { id: "convAllowed", messages: [transferMsg("ma", 100)], consent: "allowed" },
-        { id: "convUnknown", messages: [transferMsg("mu", 100)], consent: "unknown" },
-        { id: "convDenied", messages: [transferMsg("md", 100)], consent: "denied" },
+        { id: "convAllowed", messages: [requestMsg("ma", 100)], consent: "allowed" },
+        { id: "convUnknown", messages: [requestMsg("mu", 100)], consent: "unknown" },
+        { id: "convDenied", messages: [requestMsg("md", 100)], consent: "denied" },
       ],
     })
-    const receiver = acceptingReceiver()
-    const driver = buildDriver({ xmtp, receiver })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
     await driver.pollOnce()
 
-    const fed = (receiver.processMessage as any).mock.calls
-      .map((c: any) => c[0].xmtpMessageId)
-      .sort()
-    expect(fed).toEqual(["ma", "mu"])
+    expect(fedRequestIds(receiver).sort()).toEqual(["ma", "mu"])
   })
 
   it("stream fast-path feeds the receiver end to end (message -> dirty -> drain)", async () => {
     vi.useFakeTimers()
     try {
       const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const receiver = acceptingReceiver()
-      const driver = buildDriver({ xmtp, receiver })
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
       await driver.startStream()
       xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
       await vi.runAllTimersAsync()
 
-      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      expect(receiver.process).toHaveBeenCalledTimes(1)
       driver.stopStream()
     } finally {
       vi.useRealTimers()
@@ -1658,21 +1360,13 @@ describe("stream fast-path (Unit 4)", () => {
     XmtpInboxReceiverDriver.resetInstance()
   })
 
-  const acceptingReceiver = (): TransferReceiverLike => ({
-    processMessage: vi.fn(async (input) => ({
-      status: "accepted" as const,
-      txHash: input.xmtpMessageId,
-      transaction: {} as any,
-    })),
-  })
-
   it("marks the right conversation dirty from a streamed message's topic", async () => {
     vi.useFakeTimers()
     try {
       const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
       })
-      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
       await driver.startStream()
       expect(xmtp.streamActive()).toBe(true)
@@ -1692,7 +1386,7 @@ describe("stream fast-path (Unit 4)", () => {
     vi.useFakeTimers()
     try {
       const xmtp = buildFakeXmtp({ conversations: [] })
-      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
       await driver.startStream()
       expect(xmtp.streamActive()).toBe(true)
@@ -1715,7 +1409,7 @@ describe("stream fast-path (Unit 4)", () => {
 
   it("drops a streamed message with an unresolved topic without throwing", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
-    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
     await driver.startStream()
     xmtp.pushStreamMessage({ id: "x", topic: "/xmtp/mls/1/g-ghost/proto" })
@@ -1727,7 +1421,7 @@ describe("stream fast-path (Unit 4)", () => {
 
   it("stop during the startStream await leaves no dangling subscription", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
-    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
     // Kick off a start but DON'T await it, then synchronously stop before the
     // async subscribeAllMessages resolves. The post-await guard in startStream
@@ -1744,7 +1438,7 @@ describe("stream fast-path (Unit 4)", () => {
 
   it("ignores a re-entrant startStream while one is already starting", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
-    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
     // Two overlapping starts (e.g. AppState `active` racing the reconnect timer)
     // must open exactly one subscription — the streamStarting guard drops the
@@ -1760,7 +1454,9 @@ describe("stream fast-path (Unit 4)", () => {
 })
 
 describe("payment-request dispatch", () => {
-  const PAYMENT_REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
 
   it("passes the authenticated DM peer address to the request receiver", async () => {
     const xmtp = buildFakeXmtp({
@@ -1768,30 +1464,19 @@ describe("payment-request dispatch", () => {
         {
           id: "convA",
           peerAddress: "0xAuthedPeer",
-          messages: [
-            {
-              id: "r1",
-              sentNs: 100,
-              contentTypeId: PAYMENT_REQUEST_TYPE,
-              contentValue: { kind: "request", requestId: "req-1", requesterTag: "alice" },
-            },
-          ],
+          messages: [requestMsg("r1", 100)],
         },
       ],
     })
     const calls: Array<{ senderXmtpAddress: string | null }> = []
-    const driver = new XmtpInboxReceiverDriver({
+    const driver = buildDriver({
       xmtp,
-      receiver: { processMessage: async () => ({ status: "duplicate", txHash: "0x" }) },
       requestReceiver: {
         process: async (input) => {
           calls.push({ senderXmtpAddress: input.senderXmtpAddress })
           return { status: "accepted", kind: "request" }
         },
       },
-      currentAccount: async () => SAMPLE_ACCOUNT,
-      asyncStorage: new InMemoryStorage(),
-      logger: { log: () => {}, warn: () => {} },
     })
 
     await driver.pollOnce()

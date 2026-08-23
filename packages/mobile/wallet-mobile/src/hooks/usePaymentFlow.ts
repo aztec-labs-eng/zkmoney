@@ -4,7 +4,6 @@ import { Alert, AppState, type AppStateStatus } from "react-native"
 import { useFocusEffect } from "expo-router"
 import {
   TxLifecycleService,
-  TransferBroadcaster,
   TxRaceStorage,
   getEstTime,
   resolveAssetConstants,
@@ -26,13 +25,9 @@ import {
   type ParkedProveStatus as ParkedProveStatusEvent,
 } from "@obsidion/proving-progress"
 
-import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
-import { broadcastSendResult } from "../backend/xmtp/broadcastSendResult"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 import { useInFlowCancel } from "./useInFlowCancel"
-import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue"
 import { type Deferred, fingerprint } from "./lazyStart"
 import { routeConfirmDismiss, useLazyPrepare } from "./useLazyPrepare"
 import { resolveTagViaRegistry } from "../platform/oxide/registryTagResolution"
@@ -172,6 +167,7 @@ interface UsePaymentFlowArgs {
       confirmGate?: Promise<unknown>
       silent?: boolean
       requestId?: string
+      senderTag?: string
     },
   ) => Promise<
     | {
@@ -199,7 +195,7 @@ interface UsePaymentFlowArgs {
    */
   onRequestFulfilledLocal?: (requestId: string, txHash: string) => void
   /**
-   * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
+   * Current user's Aztec tag, carried in the on-chain `Transfer.meta` as the transfer
    * broadcast. The best-effort broadcast helper skips before constructing
    * XMTP content when the current-wallet identity has not hydrated a tag yet.
    */
@@ -305,12 +301,6 @@ export function usePaymentFlow({
     onSendCompleteRef.current = onSendComplete
   }, [onSendComplete])
 
-  // Memoize the broadcaster once over the XmtpClientManager singleton.
-  // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
-  const transferBroadcaster = useMemo(
-    () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
-    [],
-  )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
   const [flowStep, setFlowStep] = useState<FlowStep>("amount")
   // Live mirror of `flowStep` for timers/intervals whose closures would
@@ -993,9 +983,10 @@ export function usePaymentFlow({
           // it status-silent until the user confirms (R9).
           confirmGate: gate.promise,
           silent: true,
-          // A fulfilling send carries the request id in the on-chain `Transfer.meta`;
-          // the requester's row flips from that, nothing is signalled over XMTP.
+          // The on-chain `Transfer.meta` carries the sender identity + any request this
+          // send fulfils; the recipient's chain scan attributes and joins from it.
           requestId: flowRequestIdRef.current ?? undefined,
+          senderTag: senderTagRef.current,
         })
 
         if (!result) {
@@ -1031,57 +1022,6 @@ export function usePaymentFlow({
         if (fulfillsRequestId && txHash) {
           flowRequestIdRef.current = null
           onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
-        }
-
-        // Fire the XMTP broadcast immediately after `result.txHash` resolves
-        // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
-        // top-level field; the recipient looks up the receipt and runs
-        // `TokenService.verifyTransferClaims` once PXE has surfaced the
-        // on-chain `TransferEvent` for the recipient's scope.
-        //
-        // Fire-and-forget on the UI path — `broadcastSendResult` swallows
-        // its own errors. The mined on-chain event remains the receiver's
-        // source of truth if this skips.
-        try {
-          // Reading `amount` off `sentTx` (rather than recomputing from the
-          // user input) keeps the broadcast amount byte-equal to the
-          // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
-          // drifts vs the SDK's `parseAmount`.
-          const sentTx = (await result.sentTx) as { amount?: bigint }
-          const sentAmount = sentTx?.amount
-          if (sentAmount !== undefined) {
-            // Route through the durable queue when available so failed
-            // attempts retry on the next foreground resume. Cold-launch
-            // mount race falls back to the fire-and-forget path.
-            const accountAddress = (
-              liveAccount?.getAddress?.() as { toString?: () => string } | undefined
-            )?.toString?.()
-            const queue = peekBroadcastQueue() ?? undefined
-            broadcastSendResult({
-              broadcaster: transferBroadcaster,
-              senderTag: senderTagRef.current,
-              recipientXmtpAddress: resolveResult.xmtpAddress,
-              sendResolved: {
-                txHash,
-                amount: sentAmount,
-              },
-              token: {
-                address: tokenAddress,
-                symbol: walletAsset.symbol,
-                decimals: walletAsset.decimals,
-              },
-              networkId: rollupAddress ?? "",
-              queue,
-              accountAddress,
-            })
-          } else {
-            logger.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
-              txHash,
-            })
-          }
-        } catch (err) {
-          // Non-fatal — broadcast failures must never block the send UI.
-          logger.warn("[usePaymentFlow] early-broadcast threw:", err)
         }
 
         // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
@@ -1278,7 +1218,6 @@ export function usePaymentFlow({
       rollupAddress,
       onSendComplete,
       refreshTransactions,
-      transferBroadcaster,
       settleConfirmed,
     ],
   )

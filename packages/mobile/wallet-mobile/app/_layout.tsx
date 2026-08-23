@@ -100,7 +100,7 @@ import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PaylinkClaimReconcilerMount } from "../src/backend/paylink/PaylinkClaimReconcilerMount"
-import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { TransferScannerMount } from "../src/backend/transactions/TransferScannerMount"
 import { RegistrationResumeMount } from "../src/backend/oxide/RegistrationResumeMount"
 import { RefundFlowProvider } from "../src/refund/RefundFlowProvider"
 import { RequestResultProvider } from "../src/requests/RequestResultProvider"
@@ -485,7 +485,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <PaylinkClaimReconcilerMount />
       <RegistrationResumeMount />
-      <PendingHintPollerMount asyncStorage={asyncStorageAdapter} />
+      <TransferScannerMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />
