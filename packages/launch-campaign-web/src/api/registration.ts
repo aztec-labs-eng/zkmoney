@@ -165,13 +165,19 @@ function getJson(url: string): Promise<CheckAvailabilityResult> {
   })
 }
 
+/** The proxy's own answer when the claim server has no `/domain/available` (it 404s): a 200 so the
+ * browser console stays clean on every name pick, and a status the client already maps to
+ * "don't block the pick". */
+const AVAILABILITY_UNKNOWN: CheckAvailabilityResult = { status: 200, body: { status: "unknown" } }
+
 /**
  * Proactive name-availability check (registration-fee.md Campaign): hashes the bare tag to its wire
  * nameHash and forwards to account-service's unauthenticated `GET /domain/available?nameHash=…`,
  * relaying its `{ status: "available" | "reserved" | "blocked" }` verbatim. Unlike the reserve proxy
  * this signs nothing — it only reads a name's global policy state before the passkey ceremony. A
- * missing endpoint (404, until the claim server ships it) or an unreachable one (503) is relayed
- * as-is; the client treats both as "don't block the name pick", since reserve stays the authority.
+ * missing endpoint (404, until the claim server ships it) answers `{ status: "unknown" }`; an
+ * unreachable one is relayed as a 503. The client treats both as "don't block the name pick", since
+ * reserve stays the authority.
  */
 export async function proxyCheckAvailability(
   deps: ReserveNameDeps,
@@ -183,9 +189,10 @@ export async function proxyCheckAvailability(
   if (!req.ensDomain) return { status: 400, body: { error: "ensDomain is not configured" } }
   const nameHash = namehash(`${req.handle}.${req.ensDomain}`)
   try {
-    return await getJson(
+    const result = await getJson(
       `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
     )
+    return result.status === 404 ? AVAILABILITY_UNKNOWN : result
   } catch (err) {
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" } }

@@ -153,8 +153,8 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
 
   /** Proactive availability of a bare tag (registration-fee.md; src/api/registration.ts). No
    * session or signature — reads the name's global policy state so the UI can warn before the
-   * passkey ceremony. Relays account-service's `{ status }` and HTTP code verbatim; a 404 (endpoint
-   * not yet shipped) or 503 (unreachable) is passed through for the client to treat as "unknown". */
+   * passkey ceremony. Relays account-service's `{ status }` and HTTP code; an unshipped endpoint
+   * answers `{ status: "unknown" }` and an unreachable one a 503, both "unknown" to the client. */
   app.get("/api/registration/available", async (c) => {
     const result = await proxyCheckAvailability(
       { accountServiceUrl: ctx.accountServiceUrl },

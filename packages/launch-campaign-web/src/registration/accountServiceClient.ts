@@ -126,9 +126,9 @@ export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
 /**
  * Proactive availability of a bare tag via `/api/registration/available` (which proxies to
  * account-service `GET /domain/available`). Best-effort and NON-blocking: any non-200, a missing
- * `status`, or a network error resolves to "unknown", so a caller never blocks the name pick on it
- * — the reserve call stays the source of truth. Notably returns "unknown" while the claim server's
- * `/domain/available` is unshipped (404). Never throws.
+ * or "unknown" `status` (the proxy's answer while the claim server's endpoint is unshipped), or a
+ * network error resolves to "unknown", so a caller never blocks the name pick on it — the reserve
+ * call stays the source of truth. Never throws.
  */
 export async function checkNameAvailability(handle: string): Promise<NameAvailability> {
   try {
