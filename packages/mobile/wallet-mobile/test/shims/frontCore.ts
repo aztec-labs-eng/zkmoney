@@ -266,12 +266,15 @@ export {
 } from "../../../../front-core/src/oxide/oxideRegistrationDeps"
 
 export {
-  adoptSponsorship,
-  packedToJson,
   resumeOxideRegistration,
   startOxideRegistrationSession,
-  waitForUserOpReceipt,
 } from "../../../../front-core/src/oxide/oxideRegistration"
+export {
+  adoptSponsorship,
+  packedToJson,
+  waitForUserOpReceipt,
+} from "../../../../front-core/src/oxide/sponsoredUserOp"
+export type { OxideSponsoredOpRoutes } from "../../../../front-core/src/oxide/sponsoredUserOp"
 export type {
   OxideAccountServiceRoutes,
   OxideL1Reader,

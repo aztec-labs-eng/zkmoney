@@ -23,7 +23,7 @@ import {
   adoptSponsorship,
   packedToJson,
   waitForUserOpReceipt,
-  type OxideAccountServiceRoutes,
+  type OxideSponsoredOpRoutes,
   type OxideL1Reader,
 } from "@obsidion/front-core"
 
@@ -46,7 +46,7 @@ export interface OxideL2AddressUpdateDeps {
    * user is already in.
    */
   signUserOpHash: (userOpHash: Hex) => Promise<Hex>
-  accountService: Pick<OxideAccountServiceRoutes, "sponsor" | "bundle" | "receipt">
+  accountService: OxideSponsoredOpRoutes
   /** Registers/returns this device's account-service App-Attest keyId (gates the routes). */
   attest: { ensureRegisteredKey(): Promise<string> }
   l1: Pick<OxideL1Reader, "getAccountNonce" | "getUser" | "getUserOpHash">
