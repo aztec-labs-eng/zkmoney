@@ -1040,7 +1040,7 @@ deployment and only writes config from those supplied addresses.`)
     atomicWrite(
       resolve("account-service/.env.sandbox"),
       envFile({
-        ENABLED_SERVICES: "domain,paymaster,bundler",
+        ENABLED_SERVICES: "domain",
         IS_TEST_MODE: "true",
         PORT: port(5060),
         OXIDE_ACCOUNT_CHAIN_ID: chainId,
