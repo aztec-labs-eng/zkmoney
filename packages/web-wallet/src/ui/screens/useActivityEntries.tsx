@@ -551,6 +551,7 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
+        {registrationDeposit?.modal}
         {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
         {withdrawalDetail && (
           <WithdrawalDetailModal
