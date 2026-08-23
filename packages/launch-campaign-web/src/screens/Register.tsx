@@ -263,6 +263,8 @@ export function Register({ onClose }: { onClose: () => void }) {
             }
           >
             <span className="lcw-register__at">@</span>
+            {/* Neutral name + the per-manager opt-outs: password managers ignore autoComplete="off"
+                alone, and a login-ish field name (username/email/handle) trips their heuristics. */}
             <input
               className="lcw-field__raw"
               placeholder="yourname"
@@ -271,6 +273,11 @@ export function Register({ onClose }: { onClose: () => void }) {
               onChange={(e) => setHandle(e.target.value.toLowerCase())}
               spellCheck={false}
               maxLength={30}
+              name="tag"
+              autoComplete="off"
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-form-type="other"
             />
           </div>
           {handle && !validFormat && (
