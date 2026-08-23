@@ -57,9 +57,7 @@ export function CreateAccountModal({
         }
       >
         <OnboardingSpinnerBody
-          label={
-            claiming ? "Reserving your tag and preparing your deposit address..." : passkeyLabel
-          }
+          label={claiming ? "Preparing deposit address..." : passkeyLabel}
           cancelLabel={mode === "enter" ? "Cancel sign-in" : "Cancel sign-up"}
           onCancel={onCancel}
         />

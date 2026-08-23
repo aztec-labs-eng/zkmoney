@@ -821,8 +821,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     if (awaitingDeposit) {
       return feeWaived
-        ? `@${pendingTag} is reserved for you and the registration fee is waived. Send the minimum deposit to register it, or enter now and deposit before the reservation ends.`
-        : `@${pendingTag} is reserved for you. Send the deposit below to register it. You're in the moment it lands.`
+        ? `@${pendingTag} is reserved for you and the fee is waived. Send the minimum deposit, or enter now and deposit before the reservation ends.`
+        : `@${pendingTag} is reserved for you. Send the deposit below and it is yours as soon as it lands.`
     }
     return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
@@ -891,7 +891,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           busy={step === "create" && modalBusy}
           busyLabel={
             createBusyPhase === "claim"
-              ? "Reserving your tag and preparing your deposit address..."
+              ? "Preparing deposit address..."
               : passkeyEntry
               ? "Confirming with your passkey..."
               : "Creating your passkey..."

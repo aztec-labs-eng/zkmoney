@@ -837,10 +837,10 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await render("/claim/taga")
     await click("landing-signin")
     await click("Deposit")
-    expect(container.textContent).toContain("preparing your deposit address")
+    expect(container.textContent).toContain("Preparing deposit address")
 
     await click("Cancel")
-    expect(container.textContent).not.toContain("preparing your deposit address")
+    expect(container.textContent).not.toContain("Preparing deposit address")
 
     // The op has no client-side abort — a submission that lands anyway surfaces the true outcome.
     await act(async () =>

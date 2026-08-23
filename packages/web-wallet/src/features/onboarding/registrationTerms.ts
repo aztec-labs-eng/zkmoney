@@ -95,7 +95,7 @@ export function quotedRegistrationAmounts(): RegistrationAmounts {
 
 /** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
 export function depositChainLabel(config: WebWalletConfig): string {
-  return config.network === Network.SANDBOX ? "the local sandbox chain" : config.l1Chain.name
+  return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
 }
 
 const REGISTRY_PARAMS_ABI = parseAbi([

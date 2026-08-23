@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react"
+import type { Address } from "viem"
 import { truncateMiddle, type PendingRegistrationRecord } from "@obsidion/front-core"
+import { readFundingTransfers } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
@@ -6,7 +9,9 @@ import {
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import { whenLabel } from "../../ui/detailRows"
+import { getConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
+import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import type { RegistrationTerms } from "./registrationTerms"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
@@ -22,8 +27,34 @@ export function registrationDepositStatus(record: PendingRegistrationRecord): {
 }
 
 /**
+ * Who funded the SIPA and with which tx, read from the token's Transfer logs — the record only
+ * stamps the hash, and only once a tick has seen the deposit. Undefined while the read is out.
+ */
+function useFundingTransfer(record: PendingRegistrationRecord) {
+  const [funding, setFunding] = useState<{ from: Address; txHash: string }>()
+  useEffect(() => {
+    let live = true
+    readFundingTransfers(
+      l1PublicClient(getConfig()),
+      record.depositToken as Address,
+      record.sipaAddress as Address,
+    )
+      .then((transfers) => {
+        const first = transfers[0]
+        if (live && first) setFunding({ from: first.from, txHash: first.txHash })
+      })
+      .catch((err) => console.warn("funding transfer read failed", err))
+    return () => {
+      live = false
+    }
+  }, [record.depositToken, record.sipaAddress])
+  return funding
+}
+
+/**
  * Registration-deposit detail, the registration counterpart of DepositDetailModal: the amount and
- * where the registration stands, over the name, the address and the terms the claim carried.
+ * where the registration stands, over the same facts a deposit shows (funder, funding and sweep
+ * transactions with explorer links, the address) plus the terms the claim carried.
  */
 export function RegistrationDepositDetailModal({
   record,
@@ -44,6 +75,8 @@ export function RegistrationDepositDetailModal({
   onClose: () => void
 }) {
   const status = registrationDepositStatus(record)
+  const funding = useFundingTransfer(record)
+  const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
       <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
@@ -74,6 +107,7 @@ export function RegistrationDepositDetailModal({
         {record.sweptAt !== undefined && (
           <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
         )}
+        <ConfirmationSheetDetailRow label="Deposited" value={amount.replace(/^\+/, "")} />
         <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
         {terms && terms.deadline > 0 && (
           <ConfirmationSheetDetailRow
@@ -85,6 +119,25 @@ export function RegistrationDepositDetailModal({
           label="Deposit address"
           value={truncateMiddle(record.sipaAddress, 12)}
         />
+        {/* Where the funds came from identifies the deposit, so both rows hold their place
+            until the Transfer log read lands. */}
+        {funding ? (
+          <AddressRow label="Funder" address={funding.from} />
+        ) : (
+          <DetectingRow label="Funder" />
+        )}
+        {fundingTxHash ? (
+          <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+        ) : (
+          <DetectingRow label="Funding transaction" />
+        )}
+        {record.sweepTxHash && (
+          <HashRow
+            label="Sweep transaction"
+            hash={record.sweepTxHash}
+            url={l1TxUrl(record.sweepTxHash)}
+          />
+        )}
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           The sweep registers the name and bridges what is left after the fee into this wallet.
         </p>

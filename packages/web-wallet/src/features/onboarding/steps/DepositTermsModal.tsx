@@ -49,8 +49,8 @@ export function DepositTermsModal({
   const deadlineMs = deadline === undefined ? undefined : deadline * 1000
   const sendLine =
     total > 0n
-      ? `Send at least ${totalLabel} on ${chainLabel} and '${handle}.zk.money' is yours the moment it lands.`
-      : `Send ${terms.tokenSymbol} on ${chainLabel} and '${handle}.zk.money' is yours the moment it lands.`
+      ? `Deposit at least ${totalLabel} on ${chainLabel}. @${handle} is yours as soon as it lands.`
+      : `Deposit ${terms.tokenSymbol} on ${chainLabel}. @${handle} is yours as soon as it lands.`
   return (
     <OnboardingModal onClose={busy ? undefined : onClose} className="ww-modal--create">
       <div className="ww-invite-modal-head">
