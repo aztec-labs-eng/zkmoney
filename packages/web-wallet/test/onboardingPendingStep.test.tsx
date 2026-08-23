@@ -495,7 +495,10 @@ describe("pending step — the whole surface pins the record's tag", () => {
     expect(container.textContent).not.toContain("tagb")
 
     await click("Register @taga")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS)
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
+      credentialId: undefined,
+      pubkeyHex: undefined,
+    })
   })
 })
 
@@ -510,7 +513,10 @@ describe("pending step — no-keys retry reuses the passkey directly", () => {
       return "confirmed"
     })
     await click("Register @taga")
-    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS)
+    expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, L2_ADDRESS, {
+      credentialId: undefined,
+      pubkeyHex: undefined,
+    })
     expect(h.setObsidionAccount).toHaveBeenCalledWith(fakeAccount)
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     // Confirmed on this leg ends at the identity write + home — finishOnboarding never runs.
@@ -1079,6 +1085,54 @@ describe("pending step — log out", () => {
     expect(loadWalletIdentity()).toBeNull()
     expect(getPendingStore().current()?.fundedAt).toBeDefined()
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
+  })
+})
+
+describe("campaign hand-off — the URL's tag and passkey win", () => {
+  const auth = {
+    clear: vi.fn(),
+    rootCredentialId: vi.fn(async () => undefined as string | undefined),
+  }
+  beforeEach(() => {
+    auth.clear.mockClear()
+    auth.rootCredentialId.mockResolvedValue(undefined)
+    h.getAuthService.mockReturnValue(auth)
+  })
+
+  it("an in-flight record for another tag neither captures the wizard nor survives (no custody)", async () => {
+    await seedRecord({ tag: "oldtag" })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(container.textContent).toContain("Register @newtag")
+    expect(container.textContent).not.toContain("oldtag")
+    expect(getPendingStore().current()).toBeNull()
+  })
+
+  it("a funded record for another tag stays tracked, and the wizard still opens on the URL's tag", async () => {
+    await seedRecord({ tag: "oldtag", fundedAt: Date.now() })
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(container.textContent).toContain("Register @newtag")
+    expect(getPendingStore().current()?.tag).toBe("oldtag")
+  })
+
+  it("a different local identity or root passkey is signed out before the hand-off passkey is used", async () => {
+    saveWalletIdentity({ handle: "someoneelse", address: L2_ADDRESS, claimedAt: 1 })
+    auth.rootCredentialId.mockResolvedValue("other-cred")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(auth.clear).toHaveBeenCalledTimes(1)
+    expect(loadWalletIdentity()).toBeNull()
+    expect(container.textContent).toContain("Register @newtag")
+  })
+
+  it("the same passkey and tag leave the local session alone", async () => {
+    saveWalletIdentity({ handle: "newtag", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    auth.rootCredentialId.mockResolvedValue("c1")
+    await render("/claim/newtag?entry=passkey&cred=c1&pk=ab")
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(auth.clear).not.toHaveBeenCalled()
+    expect(loadWalletIdentity()?.handle).toBe("newtag")
   })
 })
 

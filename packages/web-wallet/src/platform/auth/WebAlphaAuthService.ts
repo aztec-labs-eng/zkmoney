@@ -208,6 +208,11 @@ export class WebAlphaAuthService implements AlphaAuthService {
     }
   }
 
+  /** The credential this origin derives its wallet key from, if one was recorded. */
+  async rootCredentialId(): Promise<string | undefined> {
+    return (await this.identityMap.getMskRoot())?.credentialId
+  }
+
   async recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void> {
     await this.identityMap.upsert(meta)
   }
@@ -262,12 +267,15 @@ export class WebAlphaAuthService implements AlphaAuthService {
       selectPubkey?: (candidates: Uint8Array[], mskCandidate: Fr) => Promise<Uint8Array | undefined>
     },
   ): Promise<RecoverPasskeyResult> {
-    const known = credentialId ? await this.identityMap.get(credentialId) : undefined
+    // A recorded root passkey is named to the authenticator, so the browser never asks the user
+    // to pick one; only a fresh device (no record) falls back to the discoverable-credential list.
+    const rootId = credentialId ?? (await this.identityMap.getMskRoot())?.credentialId
+    const known = rootId ? await this.identityMap.get(rootId) : undefined
     const challenge = await getSetupChallenge()
     const assertion = await this.ceremony.assert({
       rpId: this.rpId,
       challenge: new Uint8Array(challenge),
-      credentialIds: credentialId ? [credentialId] : undefined,
+      credentialIds: rootId ? [rootId] : undefined,
       prfFirstSalt: MSK_PRF_SALT,
     })
 

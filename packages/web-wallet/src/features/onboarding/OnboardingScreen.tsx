@@ -34,6 +34,7 @@ import {
   type OnboardingKeys,
 } from "./oxideOnboarding"
 import {
+  abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
   getPendingStore,
@@ -169,7 +170,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // the start-over. It is also where the tag surfaces link back to. Sponsored account setup is
   // deferred to the first sponsored batch (subscribeContext), so there is no L2 step to resume.
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
-  const [openRecord] = useState(() => getPendingStore().current())
+  // A hand-off names the tag and the passkey to use; a record this origin left in flight for
+  // ANOTHER tag does not capture it (the record stays tracked, and is abandoned below if it can be).
+  const [openRecord] = useState(() => {
+    const open = getPendingStore().current()
+    return passkeyEntry && open && open.tag !== routeHandle ? null : open
+  })
   const [mock] = useState(mockOnboarding)
   const [step, setStep] = useState<Step>(
     () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
@@ -449,6 +455,33 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
   const depositIntentRef = useRef(true)
 
+  // The hand-off's passkey and tag win over whatever this origin holds: a different local
+  // identity or root passkey is signed out (the passkey itself survives; /enter recovers it), and
+  // an in-flight record for another tag that holds no deposit is abandoned so nothing pins it.
+  useEffect(() => {
+    if (!passkeyEntry || !routeHandle || mock) return
+    void (async () => {
+      const auth = getAuthService()
+      const root = await auth?.rootCredentialId?.()
+      const identity = loadWalletIdentity()
+      const otherPasskey =
+        passkeyHints.credentialId !== undefined &&
+        root !== undefined &&
+        root !== passkeyHints.credentialId
+      const otherIdentity = identity !== null && identity.handle !== routeHandle
+      if (otherPasskey || otherIdentity) {
+        auth?.clear?.()
+        clearWalletIdentity()
+      }
+      const open = getPendingStore().current()
+      if (open && open.tag !== routeHandle && !hasCustody(open)) {
+        await abandonPendingRegistration()
+      }
+    })()
+    // Mount only: the hand-off is read once, like the rest of the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   /**
    * Terms accepted: the passkey ceremony runs right away (assert the campaign's existing passkey,
    * or create one), then the claim, then the address. One prompt, no explainer in between; the
@@ -625,7 +658,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           setBusyStage("passkey")
           let keys: OnboardingKeys
           try {
-            keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address)
+            keys = await reusePasskeyAccount(obsidionWallet, rec.l2Address, passkeyHints)
           } catch (err) {
             if (err instanceof PasskeyMismatchError) {
               setInlineNotice(
