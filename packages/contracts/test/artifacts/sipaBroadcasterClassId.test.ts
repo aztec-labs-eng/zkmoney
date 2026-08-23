@@ -25,9 +25,8 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-// Pinned at the vendor bump that adds `broadcast_registration_sipa` (D3a registration-broadcast rail);
-// the new function moves the class id. Verify against oxide's own #505 deploy at cutover (the live
-// instance is not up yet, so VERIFY_ONCHAIN_CLASS_ID cannot confirm it here).
+// Pinned at the vendor bump adding `broadcast_registration_sipa` (D3a); the new function moves the
+// class id. VERIFY_ONCHAIN_CLASS_ID can't confirm here yet — the #505 instance isn't deployed.
 const EXPECTED_CLASS_ID = "0x1c1e34b35d2b6addb61c3afdcf7f2d1dcb49b535336e58ad4235a2b9a2923ded"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"

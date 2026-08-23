@@ -402,10 +402,8 @@ export interface RegistrationBroadcastCall {
 
 /**
  * Pack a registration broadcast for `SIPABroadcaster.broadcast_registration_sipa` (registration-fee.md
- * §Relayers, D3a). The four sweep arguments a relayer cannot derive from the SIPA fields —
- * `registrationData`, `consentSig`, `domainAuth`, `feeWaiver` — are abi-encoded and chunked into the
- * fixed-size field array the broadcast rides, exactly the layout the relayer's decoder expects; the
- * five metadata fields come straight off the SIPA's deploy args.
+ * §Relayers, D3a): the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`,
+ * `feeWaiver` — abi-encoded and chunked into the field array, exactly the layout the relayer reverses.
  */
 export function encodeRegistrationBroadcast(input: {
   sipaArgs: SipaDeployArgs

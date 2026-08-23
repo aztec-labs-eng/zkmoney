@@ -136,13 +136,11 @@ export interface RegistrationBroadcastPayload {
 }
 
 /**
- * Publishes a registration SIPA to relayers so one can call the 7-arg registration sweep (D3a). The
- * sweep payload — `registrationData` + `consentSig` + `domainAuth` + `feeWaiver` — dwarfs the 15-field
- * private broadcast log, so it rides `SIPABroadcaster.broadcast_registration_sipa`: the four sweep
- * arguments are abi-encoded and packed into the enqueued public call's args (the L1-operation-style
- * transport), and a public `RegistrationSIPA` event signals it. A relayer decodes those args, verifies
- * the deposit on-chain, and sweeps. Platform-specific because the send rides a sponsored L2 tx: the web
- * impl is `createWebRegistrationBroadcaster`, over the encoder `encodeRegistrationBroadcast` in the sdk.
+ * Publishes a registration SIPA to relayers so one can call the registration sweep (D3a). The sweep
+ * payload dwarfs the private broadcast log, so it rides
+ * `SIPABroadcaster.broadcast_registration_sipa` — a public `RegistrationSIPA` event carries the
+ * abi-encoded args. Platform-specific (the send rides a sponsored L2 tx): web's impl is
+ * `createWebRegistrationBroadcaster`, over `encodeRegistrationBroadcast` in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
