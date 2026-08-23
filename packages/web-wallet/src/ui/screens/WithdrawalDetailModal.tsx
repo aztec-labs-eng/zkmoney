@@ -50,8 +50,11 @@ export function WithdrawalDetailModal({
   amount,
   onCheckAgain,
   onFinalize,
+  notice,
   onClose,
 }: {
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   record: WithdrawalRecord
   /** Headline figure, as the feed row shows it. */
   amount: string
@@ -85,6 +88,8 @@ export function WithdrawalDetailModal({
           </span>
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
+
+        {notice && <p className="ww-txd__notice">{notice}</p>}
 
         <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
           <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>

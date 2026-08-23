@@ -44,13 +44,13 @@ describe("notification target -> activity detail", () => {
       activityStateFor(
         entry({ type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" }),
       ),
-    ).toEqual({ openWithdrawalId: "w1" })
+    ).toMatchObject({ openWithdrawalId: "w1" })
     expect(
       activityStateFor(
         entry({ type: "bridge.txDetail", bridgeKind: "deposit", sourceId: SIPA.toLowerCase() }),
       ),
-    ).toEqual({ openDepositAddress: SIPA.toLowerCase() })
-    expect(activityStateFor(entry({ type: "transfer.txDetail", txHash: "0xt" }))).toEqual({
+    ).toMatchObject({ openDepositAddress: SIPA.toLowerCase() })
+    expect(activityStateFor(entry({ type: "transfer.txDetail", txHash: "0xt" }))).toMatchObject({
       openTxHash: "0xt",
     })
   })

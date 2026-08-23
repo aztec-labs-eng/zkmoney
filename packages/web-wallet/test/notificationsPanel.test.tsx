@@ -1,6 +1,6 @@
 /**
  * The bell panel reads the shared notification store: the "N new" badge counts unread entries, and
- * a row tap marks its entry read and hands the activity feed the router state that opens its detail.
+ * a row tap dismisses its entry and hands the activity feed the router state that opens its detail.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -75,7 +75,11 @@ describe("NotificationsPanel", () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>(".ww-notifications__row")!.click()
     })
-    expect(landed).toEqual({ openTxHash: "0xabc" })
+    expect(landed).toEqual({
+      openTxHash: "0xabc",
+      notice: "Transfer received — +1 ETH from @alice",
+    })
     expect(AppNotificationStore.get().unreadCount()).toBe(0)
+    expect(AppNotificationStore.get().get("transfer:receive:0xabc")?.dismissedAt).toBeTruthy()
   })
 })

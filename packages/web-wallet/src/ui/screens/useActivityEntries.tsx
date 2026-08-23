@@ -326,7 +326,12 @@ export function useActivityEntries(): ActivityEntriesState {
     openTxHash?: string
     openWithdrawalId?: string
     openDepositAddress?: string
+    /** Full text of the notification that opened the detail. */
+    notice?: string
   } | null
+  const routerNotice = routerState?.notice
+  // Set only when a notification opens a detail; every row tap clears it.
+  const [notice, setNotice] = useState<string>()
   const openTxHash = routerState?.openTxHash
   const openWithdrawalId = routerState?.openWithdrawalId
   const openDepositAddress = routerState?.openDepositAddress
@@ -387,15 +392,17 @@ export function useActivityEntries(): ActivityEntriesState {
     const row = rows.find((r) => r.txHash === openTxHash)
     if (!row) return
     setDetail(row)
+    setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, rows, navigate])
+  }, [openTxHash, routerNotice, rows, navigate])
   useEffect(() => {
     const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress })
     if (!hit) return
     if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetail(hit.record)
+    setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openWithdrawalId, openDepositAddress, items, navigate])
+  }, [openWithdrawalId, openDepositAddress, routerNotice, items, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
@@ -518,7 +525,10 @@ export function useActivityEntries(): ActivityEntriesState {
               />
             ) : undefined
           }
-          onClick={() => setDetail(row)}
+          onClick={() => {
+            setNotice(undefined)
+            setDetail(row)
+          }}
           ariaLabel="Open transaction details"
           actions={[
             ...(row.creatorAction
@@ -554,7 +564,10 @@ export function useActivityEntries(): ActivityEntriesState {
                 key={item.record.localId}
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
-                onOpen={() => setWithdrawalDetailId(item.record.localId)}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setWithdrawalDetailId(item.record.localId)
+                }}
                 onFinalize={() => openWithdrawalExit(item.record)}
               />
             ),
@@ -577,7 +590,10 @@ export function useActivityEntries(): ActivityEntriesState {
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
-                onOpen={() => setDepositDetail(item.record)}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setDepositDetail(item.record)
+                }}
                 onExit={() => openDepositExit(item.record)}
               />
             ),
@@ -593,11 +609,12 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
-        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {detail && <TxDetailModal row={detail} notice={notice} onClose={() => setDetail(null)} />}
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
+            notice={notice}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -626,6 +643,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
+            notice={notice}
             onClose={() => setDepositDetail(null)}
           />
         )}

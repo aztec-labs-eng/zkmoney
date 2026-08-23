@@ -62,7 +62,16 @@ function expiryLabel(untilSec: number | undefined, nowSec: number): string {
   return days <= 0 ? "Expired" : `${days} ${days === 1 ? "day" : "days"} remaining`
 }
 
-export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose: () => void }) {
+export function TxDetailModal({
+  row,
+  notice,
+  onClose,
+}: {
+  row: ActivityRowView
+  /** Full text of the notification that opened this detail. */
+  notice?: string
+  onClose: () => void
+}) {
   const { copied, copy } = useCopy()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
@@ -209,6 +218,7 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
           }
         />
 
+        {notice && <p className="ww-txd__notice">{notice}</p>}
         {isLink ? (
           <div className="ww-txd__card">
             <ConfirmationSheetDetailRow label="Type" value="Send" />
