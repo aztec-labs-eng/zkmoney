@@ -50,6 +50,7 @@ import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
 import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -205,6 +206,7 @@ function WalletGate() {
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
       <NotificationsMount />
+      {!isDemoMode() && <PaylinkClaimMount />}
       <Outlet />
     </UnlockGate>
   )
