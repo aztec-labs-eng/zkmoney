@@ -23,8 +23,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  * (`verifyTransferClaims` → `addIncomingTokenTransaction` → `incomingTransfer` → reconciler).
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
  *
- * Needs `aztec start --local-network`; run via
- * `npx vitest run -c vitest.e2e.config.ts test/e2e/requestMetaFulfillment.e2e.ts`.
+ * Needs `aztec start --local-network`; run via `pnpm test:e2e:requests`.
  */
 
 const AMOUNT_HUMAN = "25"

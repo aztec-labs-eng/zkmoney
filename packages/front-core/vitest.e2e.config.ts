@@ -1,7 +1,8 @@
 import { defineConfig } from "vitest/config"
 
-// Sandbox-driven reorg e2e — real node, real anvil rollbacks. Not part of `pnpm test`
-// (needs `aztec start --local-network`); run via `pnpm test:e2e:reorg`.
+// Sandbox e2e config — real node; each suite mutates chain state, so the scripts pin one file
+// per run (`test:e2e:reorg`, `test:e2e:requests`). Not part of `pnpm test`
+// (needs `aztec start --local-network`).
 export default defineConfig({
   test: {
     include: ["test/e2e/**/*.e2e.ts"],
