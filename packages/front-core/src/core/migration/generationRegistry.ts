@@ -136,14 +136,6 @@ export function manifestCanonicalVersion(
   return canonical.version
 }
 
-/**
- * The canonical generation's contract-service registry version — the slot its
- * deployed contracts live under. Use this instead of the static live-core
- * `CONTRACT_SERVICE_VERSION` for storage init and version-bump targets, so a
- * v4-canonical device reads the v4 slot ("0.0.2") rather than the current
- * stack's ("0.0.3"). Falls back to `CONTRACT_SERVICE_VERSION` for a manifest
- * entry that predates the field (single-generation builds).
- */
 /** True only for a rollup version the manifest lists as frozen; unknown versions (sandbox, previews) are not. */
 export function isFrozenGenerationVersion(
   version: number,
@@ -152,6 +144,14 @@ export function isFrozenGenerationVersion(
   return generations.some((g) => g.version === version && g.status === "frozen")
 }
 
+/**
+ * The canonical generation's contract-service registry version — the slot its
+ * deployed contracts live under. Use this instead of the static live-core
+ * `CONTRACT_SERVICE_VERSION` for storage init and version-bump targets, so a
+ * v4-canonical device reads the v4 slot ("0.0.2") rather than the current
+ * stack's ("0.0.3"). Falls back to `CONTRACT_SERVICE_VERSION` for a manifest
+ * entry that predates the field (single-generation builds).
+ */
 export function canonicalContractServiceVersion(
   generations: readonly GenerationManifestEntry[] = GENERATIONS,
 ): string {

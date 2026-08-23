@@ -5,7 +5,7 @@ import { useCachedRecords } from "./useCachedRecords"
 /** Live view of the in-app notification store singleton (must already be initialized). */
 export function useAppNotifications() {
   const store = AppNotificationStore.get()
-  const { records } = useCachedRecords(store)
+  const { records, hydrated } = useCachedRecords(store)
   const entries = records.filter((e) => !e.dismissedAt)
   const markRead = useCallback((id: string) => store.markRead(id).catch(console.warn), [store])
   const markAllRead = useCallback(() => store.markAllRead().catch(console.warn), [store])
@@ -13,6 +13,7 @@ export function useAppNotifications() {
   const dismissAll = useCallback(() => store.dismissAll().catch(console.warn), [store])
   return {
     entries,
+    hydrated,
     unreadCount: entries.filter((e) => !e.read).length,
     markRead,
     markAllRead,

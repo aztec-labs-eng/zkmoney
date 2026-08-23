@@ -226,33 +226,44 @@ function NotificationsBell() {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, unreadCount, dismiss, markAllRead } = useAppNotifications()
+  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications()
   const close = useCallback(() => {
     setOpen(false)
     void markAllRead()
   }, [markAllRead])
 
-  // Entries minted after mount pop a toast; the stored backlog stays behind the bell.
+  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind
+  // the bell. An id leaves the queue once its toast has shown.
   const seen = useRef<Set<string> | null>(null)
-  const [toast, setToast] = useState<AppNotificationEntry | null>(null)
+  const [queue, setQueue] = useState<AppNotificationEntry[]>([])
+  const toast = queue[0] ?? null
   useEffect(() => {
+    if (!hydrated) return
     if (!seen.current) {
       seen.current = new Set(entries.map((e) => e.id))
       return
     }
-    const fresh = entries.find((e) => !e.read && !seen.current!.has(e.id))
-    entries.forEach((e) => seen.current!.add(e.id))
-    if (fresh) setToast(fresh)
-  }, [entries])
+    const fresh = entries.filter((e) => !e.read && !seen.current!.has(e.id))
+    fresh.forEach((e) => seen.current!.add(e.id))
+    if (fresh.length) setQueue((q) => [...q, ...fresh])
+  }, [entries, hydrated])
+  const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), 8000)
+    const t = setTimeout(dropToast, 8000)
     return () => clearTimeout(t)
-  }, [toast])
+  }, [toast, dropToast])
+  // Opening the panel shows the same entries; a toast for a dismissed entry has nothing to open.
+  useEffect(() => {
+    if (open) setQueue([])
+  }, [open])
+  useEffect(() => {
+    if (toast && !entries.some((e) => e.id === toast.id)) dropToast()
+  }, [entries, toast, dropToast])
   const openToast = () => {
     if (!toast) return
     void dismiss(toast.id)
-    setToast(null)
+    dropToast()
     const state = activityStateFor(toast)
     if (state) navigate("/activity", { state })
   }
@@ -291,7 +302,7 @@ function NotificationsBell() {
           message={`${toast.title} — ${toast.description}`}
           actionLabel={activityStateFor(toast) ? "Open" : undefined}
           onAction={openToast}
-          onDismiss={() => setToast(null)}
+          onDismiss={dropToast}
         />
       )}
     </div>

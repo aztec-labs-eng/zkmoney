@@ -276,18 +276,27 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
-/** Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it checksummed. */
+/**
+ * Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it
+ * checksummed. A reorg notice carries only the tx hash, which the reorg monitor takes from the
+ * withdrawal's burn tx or the deposit's claim tx.
+ */
 export function findBridgeItem(
   items: ActivityItem[],
-  state: { openWithdrawalId?: string; openDepositAddress?: string },
+  state: { openWithdrawalId?: string; openDepositAddress?: string; openTxHash?: string },
 ): BridgeActivityItem | undefined {
   const { openWithdrawalId, openDepositAddress } = state
-  if (!openWithdrawalId && !openDepositAddress) return undefined
   const deposit = openDepositAddress?.toLowerCase()
+  const txHash = state.openTxHash?.toLowerCase()
+  if (!openWithdrawalId && !deposit && !txHash) return undefined
   return items.find(
     (item): item is BridgeActivityItem =>
-      (item.kind === "bridge.withdrawal" && item.record.localId === openWithdrawalId) ||
-      (item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === deposit),
+      (item.kind === "bridge.withdrawal" &&
+        (item.record.localId === openWithdrawalId ||
+          (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
+      (item.kind === "bridge.sipaDeposit" &&
+        (item.record.sipaAddress.toLowerCase() === deposit ||
+          (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
   )
 }
 
@@ -396,13 +405,13 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate(".", { replace: true, state: null })
   }, [openTxHash, routerNotice, rows, navigate])
   useEffect(() => {
-    const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress })
+    const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
     if (!hit) return
     if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetail(hit.record)
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openWithdrawalId, openDepositAddress, routerNotice, items, navigate])
+  }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),

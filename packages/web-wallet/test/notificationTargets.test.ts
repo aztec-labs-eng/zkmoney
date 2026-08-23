@@ -33,8 +33,8 @@ function entry(target: AppNotificationEntry["target"]): AppNotificationEntry {
 }
 
 const items = [
-  { kind: "bridge.withdrawal", record: { localId: "w1" } },
-  { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA } },
+  { kind: "bridge.withdrawal", record: { localId: "w1", l2TxHash: "0xBurn" } },
+  { kind: "bridge.sipaDeposit", record: { sipaAddress: SIPA, claimTxHash: "0xClaim" } },
   { kind: "transfer", record: { txHash: "0xt" } },
 ] as unknown as ActivityItem[]
 
@@ -61,6 +61,12 @@ describe("notification target -> activity detail", () => {
       "bridge.sipaDeposit",
     )
     expect(findBridgeItem(items, { openWithdrawalId: "nope" })).toBeUndefined()
+  })
+
+  it("resolves a reorg notice's tx hash to the bridge row it was taken from", () => {
+    expect(findBridgeItem(items, { openTxHash: "0xburn" })?.kind).toBe("bridge.withdrawal")
+    expect(findBridgeItem(items, { openTxHash: "0xclaim" })?.kind).toBe("bridge.sipaDeposit")
+    expect(findBridgeItem(items, { openTxHash: "0xt" })).toBeUndefined()
     expect(findBridgeItem(items, {})).toBeUndefined()
   })
 })

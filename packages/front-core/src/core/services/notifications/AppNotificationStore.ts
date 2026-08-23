@@ -132,6 +132,15 @@ export class AppNotificationStore {
     await this.enforceLimit()
   }
 
+  // Mutations snapshot the list then write it back; two in flight at once (a row tap's dismiss +
+  // the panel close's markAllRead) would clobber each other, so they run one at a time.
+  private opChain: Promise<unknown> = Promise.resolve()
+  private serialized<T>(op: () => Promise<T>): Promise<T> {
+    const next = this.opChain.catch(() => {}).then(op)
+    this.opChain = next
+    return next
+  }
+
   get(id: string): AppNotificationEntry | null {
     return this.store.getByKey(id)
   }
@@ -148,75 +157,85 @@ export class AppNotificationStore {
     return this.unreadCount() > 0
   }
 
-  async createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
-    await this.load()
-    const existing = this.store.getByKey(input.id)
-    if (existing) {
-      return { entry: existing, created: false }
-    }
+  createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(input.id)
+      if (existing) {
+        return { entry: existing, created: false }
+      }
 
-    const entry = normalizeEntry(input)
-    await this.store.setRecord(entry.id, entry)
-    await this.enforceLimit()
-    return { entry, created: true }
-  }
-
-  async markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
-    await this.load()
-    const existing = this.store.getByKey(id)
-    if (!existing) return null
-    if (existing.read) return existing
-
-    const next: AppNotificationEntry = {
-      ...existing,
-      read: true,
-      readAt,
-    }
-    await this.store.setRecord(id, next)
-    return next
-  }
-
-  async dismiss(id: string, dismissedAt: number = Date.now()): Promise<void> {
-    await this.load()
-    const existing = this.store.getByKey(id)
-    if (!existing || existing.dismissedAt) return
-    await this.store.setRecord(id, {
-      ...existing,
-      read: true,
-      readAt: existing.readAt ?? dismissedAt,
-      dismissedAt,
+      const entry = normalizeEntry(input)
+      await this.store.setRecord(entry.id, entry)
+      await this.enforceLimit()
+      return { entry, created: true }
     })
   }
 
-  async dismissAll(dismissedAt: number = Date.now()): Promise<void> {
-    await this.load()
-    const entries = this.store.list()
-    if (entries.every((entry) => entry.dismissedAt)) return
-    await this.store.replaceAll(
-      entries.map((entry) =>
-        entry.dismissedAt
-          ? entry
-          : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
-      ),
-    )
+  markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing) return null
+      if (existing.read) return existing
+
+      const next: AppNotificationEntry = {
+        ...existing,
+        read: true,
+        readAt,
+      }
+      await this.store.setRecord(id, next)
+      return next
+    })
   }
 
-  async markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
-    await this.load()
-    const entries = this.store.list()
-    if (entries.every((entry) => entry.read)) return entries
+  dismiss(id: string, dismissedAt: number = Date.now()): Promise<void> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing || existing.dismissedAt) return
+      await this.store.setRecord(id, {
+        ...existing,
+        read: true,
+        readAt: existing.readAt ?? dismissedAt,
+        dismissedAt,
+      })
+    })
+  }
 
-    const next = entries.map((entry) =>
-      entry.read
-        ? entry
-        : {
-            ...entry,
-            read: true,
-            readAt,
-          },
-    )
-    await this.store.replaceAll(next)
-    return this.store.list()
+  dismissAll(dismissedAt: number = Date.now()): Promise<void> {
+    return this.serialized(async () => {
+      await this.load()
+      const entries = this.store.list()
+      if (entries.every((entry) => entry.dismissedAt)) return
+      await this.store.replaceAll(
+        entries.map((entry) =>
+          entry.dismissedAt
+            ? entry
+            : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
+        ),
+      )
+    })
+  }
+
+  markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
+    return this.serialized(async () => {
+      await this.load()
+      const entries = this.store.list()
+      if (entries.every((entry) => entry.read)) return entries
+
+      const next = entries.map((entry) =>
+        entry.read
+          ? entry
+          : {
+              ...entry,
+              read: true,
+              readAt,
+            },
+      )
+      await this.store.replaceAll(next)
+      return this.store.list()
+    })
   }
 
   onListChanged(listener: (entries: AppNotificationEntry[]) => void): () => void {
