@@ -195,7 +195,7 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
-export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-3"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -228,8 +228,8 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
   Record<Network, { passwordHash: string; address: string }>
 > = {
   [Network.SANDBOX]: {
-    passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127",
+    passwordHash: "0x057a47f36dd509618a22ced57f16e642fbd6cad09ac12b463248044c71c59337",
+    address: "0x03f94693a8bb101f492725bb338f3d8085c4ea121f446f2c37ffe92dca89e35a",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this).
   [Network.TESTNET]: {
