@@ -869,15 +869,19 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
       : null,
   )
-  const depositReceived = awaitingDeposit && depositSeen > 0n
+  const depositSeenAny = awaitingDeposit && depositSeen > 0n
+  // Celebration is reserved for a deposit that covers the quote; a short one keeps the panel,
+  // which prices the top-up. The machine's own floor stays the funded authority.
+  const quotedTotal = amounts.minimum + (feeWaived ? 0n : amounts.fee)
+  const depositReceived = depositSeenAny && (quotedTotal === 0n || depositSeen >= quotedTotal)
   const nudgedRef = useRef(false)
   useEffect(() => {
-    if (!depositReceived || !record) return
+    if (!depositSeenAny || !record) return
     recordRegistrationDeposit(record.account, record.tag, depositSeen)
     if (nudgedRef.current || busy) return
     nudgedRef.current = true
     void checkPendingStatus()
-  }, [depositReceived, depositSeen, record, busy])
+  }, [depositSeenAny, depositSeen, record, busy])
   // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
   // nothing else is running, so a sweep or confirmation is noticed without a click.
   const busyRef = useRef(busy)
@@ -895,7 +899,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const reservationExpired =
     awaitingDeposit &&
     !custodyHeld &&
-    !depositReceived &&
+    !depositSeenAny &&
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
   const pendingTitle = (() => {
@@ -933,7 +937,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       return `Checked ${rel}. Your deposit is being confirmed on-chain.`
     }
     if (record.fundedAt !== undefined) return `Checked ${rel}. Deposit seen, confirming…`
-    return `Checked ${rel}. No deposit yet.`
+    // A partial deposit already has its own headline; "no deposit" would contradict it.
+    return depositSeenAny ? `Checked ${rel}.` : `Checked ${rel}. No deposit yet.`
   })()
   const enterDepositLater = () => {
     if (!record) return
@@ -1028,7 +1033,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 free={feeWaived}
                 deadline={claimDeadline}
                 funded={record.phase === "funded"}
-                received={depositReceived ? depositSeen : undefined}
+                received={depositSeenAny ? depositSeen : undefined}
               />
             )}
             {(inlineNotice || checkFeedback) && (

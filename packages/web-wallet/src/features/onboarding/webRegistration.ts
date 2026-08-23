@@ -23,6 +23,7 @@ import {
   type ResumeOptions,
 } from "@obsidion/front-core"
 import { readNameClaimLog } from "@obsidion/sdk"
+import { loadRegistrationTerms } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
@@ -93,6 +94,9 @@ export async function buildWebDetectionDeps(
     deposits: createRegistrationDepositReader({
       publicClient,
       depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
+      registry: requireTupleField(tuple, "registry") as `0x${string}`,
+      // The record holds no waiver; the saved terms are where this wallet keeps it.
+      isFeeWaived: (account) => loadRegistrationTerms(account)?.feeWaived === true,
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),

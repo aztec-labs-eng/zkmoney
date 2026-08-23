@@ -33,39 +33,50 @@ export interface RegistrationDepositPanelProps extends DepositTerms {
 export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
   const { address, token, chainId, chainLabel, deadline, funded, received, tokenSymbol } = props
   const { tokenDecimals } = props
+  const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
 
+  const total = depositTotal(props)
   const seen = received !== undefined && received > 0n ? received : undefined
-  if (funded || seen !== undefined) {
+  // `funded` is the machine's own floor check; the poll only celebrates once the quote is covered —
+  // a short deposit keeps the panel so the top-up has its address, QR and shortfall.
+  if (funded || (seen !== undefined && seen >= total)) {
     return (
       <div className="ww-deposit-panel ww-deposit-panel--funded">
         <Icon name="check-circle" size={20} color="var(--accent-green)" />
         <span>
-          Deposit received{seen ? `: ${formatTokenAmount(seen, tokenDecimals, tokenSymbol)}` : ""}.
-          Confirming your name.
+          Deposit received{seen ? `: ${fmt(seen)}` : ""}. Confirming your name.
         </span>
       </div>
     )
   }
 
-  const total = depositTotal(props)
+  const remaining = seen !== undefined && total > seen ? total - seen : undefined
 
   return (
     <div className="ww-deposit-panel">
       <div className="ww-deposit-panel__amount">
-        <span className="ww-deposit-panel__amount-label">Send at least</span>
+        <span className="ww-deposit-panel__amount-label">
+          {remaining
+            ? `${fmt(seen!).replace(` ${tokenSymbol}`, "")} of ${fmt(total)} received. Send at least`
+            : "Send at least"}
+        </span>
         <span className="ww-deposit-panel__amount-value">
-          {total > 0n
-            ? formatTokenAmount(total, tokenDecimals, tokenSymbol)
+          {remaining
+            ? fmt(remaining)
+            : total > 0n
+            ? fmt(total)
             : `Any amount of ${tokenSymbol}`}
         </span>
-        <span className="ww-deposit-panel__amount-note">on {chainLabel}</span>
+        <span className="ww-deposit-panel__amount-note">
+          {remaining ? `more on ${chainLabel}` : `on ${chainLabel}`}
+        </span>
       </div>
 
       <DepositAddressBlock
         address={address}
         token={token}
         chainId={chainId}
-        total={total}
+        total={remaining ?? total}
         tokenSymbol={tokenSymbol}
       />
 

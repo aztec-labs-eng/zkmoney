@@ -346,6 +346,13 @@ const render = (path = "/claim") =>
 
 const buttons = () => Array.from(container.querySelectorAll("button"))
 const button = (label: string) => buttons().find((b) => b.textContent === label)
+/** The terms CTA carries the quote ("Deposit 11 DAI"), so the walks click it by its verb. */
+const clickDeposit = () =>
+  act(async () => {
+    const target = buttons().find((b) => b.textContent?.startsWith("Deposit"))
+    if (!target) throw new Error(`no Deposit button — have: ${buttons().map((b) => b.textContent)}`)
+    target.click()
+  })
 const click = (label: string) =>
   act(async () => {
     const target = button(label)
@@ -803,7 +810,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     await click("landing-signin")
     expect(container.textContent).toContain("Register @taga")
     // Deposit runs the passkey ceremony itself: no explainer click in between.
-    await click("Deposit")
+    await clickDeposit()
     expect(h.createAccount).toHaveBeenCalledTimes(1)
 
     // Identity saved BEFORE the carousel: closing the tab mid-carousel loses nothing.
@@ -832,9 +839,9 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.createAccount.mockRejectedValueOnce(err)
     await render("/claim/taga")
     await click("landing-signin")
-    await click("Deposit")
+    await clickDeposit()
     expect(container.textContent).toContain("passkey prompt was closed")
-    expect(button("Deposit")).toBeTruthy()
+    expect(buttons().some((b) => b.textContent?.startsWith("Deposit"))).toBe(true)
     expect(h.showReportableError).not.toHaveBeenCalled()
 
     h.claimTag.mockResolvedValue({
@@ -843,7 +850,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       oxideAccount: ACCOUNT,
       claim: CLAIM,
     })
-    await click("Deposit")
+    await clickDeposit()
     expect(container.textContent).toContain("all-set")
   })
 
@@ -851,7 +858,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.claimTag.mockRejectedValueOnce(new Error("down"))
     await render("/claim/taga")
     await click("landing-signin")
-    await click("Deposit")
+    await clickDeposit()
     expect(container.textContent).toContain("claim-modal")
     expect(container.textContent).toContain("Couldn't claim your tag")
     expect(h.createAccount).toHaveBeenCalledTimes(1)
@@ -862,7 +869,7 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
     h.claimTag.mockImplementation(() => new Promise((resolve) => (release = resolve)))
     await render("/claim/taga")
     await click("landing-signin")
-    await click("Deposit")
+    await clickDeposit()
     expect(container.textContent).toContain("Preparing deposit address")
 
     await click("Cancel")
@@ -1014,7 +1021,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     claimWithWaiver()
     await render("/claim/taga?fee=waived")
     await click("landing-signin")
-    await click("Deposit")
+    await clickDeposit()
 
     expect(container.textContent).toContain("@taga is reserved for you")
     expect(container.textContent).toContain("Registration feeWaived")
@@ -1097,6 +1104,33 @@ describe("pending step — deposit feedback", () => {
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
+  })
+
+  it("a deposit short of the quote prices the top-up and keeps the address, no celebration", async () => {
+    vi.useFakeTimers()
+    h.amounts = { minimum: 10n * 10n ** 18n, fee: 1n * 10n ** 18n }
+    await seedRecord()
+    await render()
+
+    h.balance = 5n * 10n ** 18n
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    expect(container.textContent).toContain("5 of 11 DAI received. Send at least")
+    expect(container.textContent).toContain("6 DAI")
+    expect(container.textContent).not.toContain("Deposit received")
+    expect(container.textContent).not.toContain("Confirming your name")
+    expect(
+      container.querySelector('[aria-label="Pay DAI to the registration deposit address"]'),
+    ).toBeTruthy()
+
+    h.balance = 11n * 10n ** 18n
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    expect(container.textContent).toContain("Deposit received: 11 DAI")
+    h.balance = 0n
+    h.amounts = { minimum: 0n, fee: 0n }
   })
 })
 
@@ -1266,7 +1300,7 @@ describe("deposit terms step — before any passkey prompt", () => {
     expect(container.textContent).toContain("Register @taga")
     expect(button("Enter now, deposit later")).toBeUndefined()
 
-    await click("Deposit")
+    await clickDeposit()
     expect(h.reusePasskeyAccount).toHaveBeenCalledWith(h.aztec.obsidionWallet, undefined, {
       credentialId: "cred-1",
       pubkeyHex: "ab12",
