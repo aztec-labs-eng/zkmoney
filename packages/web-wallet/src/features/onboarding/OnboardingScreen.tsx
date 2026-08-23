@@ -711,9 +711,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
             <span style={{ fontWeight: 700 }}>Claiming @{pendingTag}…</span>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
-            {/* Reserve / instant access / free names (registration-fee.md Campaign): the deposit
-                address is always known once a record exists; the deadline/waiver only survive in
-                memory from a fresh claim (never persisted — a reload shows the terms without one). */}
             {openPending && !wrongChain && record && (
               <RegistrationDepositPanel
                 address={record.sipaAddress}
