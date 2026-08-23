@@ -2,7 +2,11 @@ import { useEffect, useState } from "react"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
 import { checkNameAvailability } from "../registration/accountServiceClient"
-import { reserveName, type ReserveOutcome } from "../registration/campaignAccount"
+import {
+  reserveName,
+  type IdentityEntry,
+  type ReserveOutcome,
+} from "../registration/campaignAccount"
 import { fetchSessionUser } from "../auth"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
@@ -100,12 +104,15 @@ export function Register({ onClose }: { onClose: () => void }) {
     setStep({ id: "explain" })
   }
 
-  const submit = async () => {
+  const submit = async (entry: IdentityEntry) => {
     if (!validFormat) return
     const normalized = normalizeHandle(handle)
-    setStep({ id: "busy", label: "Creating account with passkey…" })
+    setStep({
+      id: "busy",
+      label: entry === "create" ? "Creating account with passkey…" : "Entering with your passkey…",
+    })
     try {
-      const outcome: ReserveOutcome = await reserveName(normalized, ENS_DOMAIN)
+      const outcome: ReserveOutcome = await reserveName(normalized, ENS_DOMAIN, entry)
       if (outcome.kind === "reserved") {
         setStep({ id: "busy", label: `Reserving @${normalized}…` })
         const res = await fetch("/api/auth/update-user", {
@@ -156,7 +163,7 @@ export function Register({ onClose }: { onClose: () => void }) {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
                 <path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" />
               </svg>
-              Create your account with a passkey — no password to remember.
+              Create your account with a passkey. No password to remember.
             </li>
             <li>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
@@ -172,7 +179,10 @@ export function Register({ onClose }: { onClose: () => void }) {
             </li>
           </ul>
           <div className="lcw-verify__sign">
-            <GradientButton onClick={() => void submit()}>Create account</GradientButton>
+            <GradientButton onClick={() => void submit("create")}>Create account</GradientButton>
+            <button className="lcw-textlink lcw-verify__enter" onClick={() => void submit("passkey")}>
+              Enter with your passkey
+            </button>
           </div>
         </div>
       </Modal>

@@ -5,10 +5,10 @@
  * `siwe` plugin, over a locally-held secp256k1 key rather than an injected wallet) and produces the
  * signer `reserveName` uses to call the claim server.
  *
- * The MSK lives in memory only, mirroring the wallet's own "no at-rest MSK" model: a page reload
- * re-derives it from the passkey (one assertion) rather than persisting anything sensitive.
- * `localStorage` holds only the (non-secret) credential id, so a returning visit knows to assert
- * instead of create.
+ * The MSK lives in memory only, mirroring the wallet's own "no at-rest MSK" model: nothing about the
+ * identity is persisted. Which ceremony runs is the user's explicit choice, as in the wallet's
+ * onboarding: "Create account" always mints a new passkey, "Enter with your passkey" asserts a
+ * discoverable one under the shared rpId (so a wallet-created passkey enters too).
  */
 
 import type { PrivateKeyAccount } from "viem/accounts"
@@ -30,7 +30,6 @@ import {
   type NameClaimResponse,
 } from "./accountServiceClient"
 
-const CREDENTIAL_ID_KEY = "lcw.campaign-credential-id"
 const RP_NAME = "zk.money"
 
 function rpId(): string {
@@ -60,37 +59,25 @@ export function __setCeremonyForTests(fake: PasskeyCeremony): void {
   cached = undefined
 }
 
-function storedCredentialId(): string | null {
-  try {
-    return localStorage.getItem(CREDENTIAL_ID_KEY)
-  } catch {
-    return null
-  }
-}
-
-function storeCredentialId(id: string): void {
-  try {
-    localStorage.setItem(CREDENTIAL_ID_KEY, id)
-  } catch {
-    // Best-effort: a returning visit that can't read it back just creates a new passkey instead.
-  }
-}
+/** "create" mints a new passkey; "passkey" asserts an existing one the OS sheet lets the user pick. */
+export type IdentityEntry = "create" | "passkey"
 
 /**
- * Create (first visit) or re-derive (returning visit, same device) the campaign identity. Does
- * NOT sign in to the app's own session — call `ensureSignedIn` for that.
+ * Derive the campaign identity from a passkey. Does NOT sign in to the app's own session — call
+ * `ensureSignedIn` for that. Cached for the page's lifetime, so one ceremony covers later calls.
  */
-export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
+export async function ensureCampaignIdentity(
+  entry: IdentityEntry,
+  handle: string,
+): Promise<CampaignIdentity> {
   if (cached) return cached
 
-  const existingCredentialId = storedCredentialId()
   let prfFirst: Uint8Array | undefined
 
-  if (existingCredentialId) {
+  if (entry === "passkey") {
     const assertion = await ceremony.assert({
       rpId: rpId(),
       challenge: crypto.getRandomValues(new Uint8Array(32)),
-      credentialIds: [existingCredentialId],
       prfFirstSalt: MSK_PRF_SALT,
     })
     prfFirst = assertion.prfFirst
@@ -98,10 +85,10 @@ export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
     const created = await ceremony.create({
       rpId: rpId(),
       rpName: RP_NAME,
-      userName: "zk.money waitlist",
+      // The passkey's display name, as the wallet names its own: the tag it will register.
+      userName: handle,
       prfFirstSalt: MSK_PRF_SALT,
     })
-    storeCredentialId(created.credentialId)
     prfFirst = created.prfFirst
     if (!prfFirst) {
       // Some authenticators (security keys) only return PRF on assertion, not create.
@@ -129,8 +116,11 @@ export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
 }
 
 /** Signs the campaign identity into this app's own session via better-auth's `siwe` plugin. */
-export async function ensureSignedIn(): Promise<CampaignIdentity> {
-  const identity = await ensureCampaignIdentity()
+export async function ensureSignedIn(
+  entry: IdentityEntry,
+  handle: string,
+): Promise<CampaignIdentity> {
+  const identity = await ensureCampaignIdentity(entry, handle)
 
   const existing = await fetch("/api/auth/get-session", { headers: { accept: "application/json" } })
   if (existing.ok) {
@@ -181,8 +171,12 @@ export type ReserveOutcome =
  * — see `accountServiceClient.reservationOwnerAddress`. `ensDomain` is the wire domain the wallet
  * will register against (matches its own `oxideEnvTuple.ensDomain`).
  */
-export async function reserveName(handle: string, ensDomain: string): Promise<ReserveOutcome> {
-  const identity = await ensureSignedIn()
+export async function reserveName(
+  handle: string,
+  ensDomain: string,
+  entry: IdentityEntry,
+): Promise<ReserveOutcome> {
+  const identity = await ensureSignedIn(entry, handle)
   const nameHash = composeWireNameHash(handle, ensDomain)
   const userAddress = reservationOwnerAddress(identity.bootstrap)
   try {

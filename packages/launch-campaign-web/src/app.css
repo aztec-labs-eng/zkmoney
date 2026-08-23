@@ -1566,6 +1566,11 @@ button {
   font-size: 16px;
 }
 
+.lcw-verify__enter {
+  margin: 0 auto;
+  cursor: pointer;
+}
+
 .lcw-helper {
   margin: 0;
   display: flex;
