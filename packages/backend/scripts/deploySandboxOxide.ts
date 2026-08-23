@@ -175,6 +175,7 @@ type OxideSandboxOutputs = {
   subsidyManager: string
   withdrawalSubsidyManager: string
   operationExecutor: string
+  fpcFunder: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -834,6 +835,8 @@ async function deployLocalOxideSandbox(params: {
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
+    // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
+    fpcFunder: ZERO_L1,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -1003,6 +1006,7 @@ deployment and only writes config from those supplied addresses.`)
           depositSubsidyManager: outputs.subsidyManager,
           withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
           operationExecutor: outputs.operationExecutor,
+          fpcFunder: outputs.fpcFunder,
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
