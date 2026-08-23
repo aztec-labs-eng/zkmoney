@@ -362,7 +362,14 @@ export function Register({ onClose }: { onClose: () => void }) {
             </p>
           )}
           {live.status === "reserved" && (
-            <p className="lcw-field__error">@{normalizeHandle(handle)} is already taken.</p>
+            <p className="lcw-field__error">
+              @{normalizeHandle(handle)} is already taken.{" "}
+              {/* The holder (no session: expired, cleared, another browser) refreshes it with the
+                  same passkey; the claim server only refuses a DIFFERENT key. */}
+              <button className="lcw-field__link" onClick={() => void submit("passkey")}>
+                Yours? Enter with your passkey
+              </button>
+            </p>
           )}
           {live.status === "blocked" && (
             <p className="lcw-field__error">@{normalizeHandle(handle)} isn&rsquo;t available.</p>
