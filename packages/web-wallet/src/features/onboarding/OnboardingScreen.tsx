@@ -85,6 +85,15 @@ const passkeyErrorMessage = (err: unknown): string => {
   }. Try again.`
 }
 
+const enterErrorMessage = (err: unknown): string => {
+  if (err instanceof Error && err.name === "NotAllowedError") {
+    return "The passkey prompt was closed before it finished. Try again when you're ready."
+  }
+  return `Couldn't enter with your passkey${
+    err instanceof Error ? `. ${err.message}` : ""
+  }. Try again.`
+}
+
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
  * the signup steps as modals over it — create account (passkey, then the
@@ -130,6 +139,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
+  // Whether the create step is minting a fresh passkey or reusing the shared one — only the
+  // passkey-phase spinner label differs; both chain into the same claim.
+  const [entryMode, setEntryMode] = useState<"create" | "enter">("create")
   const [modalError, setModalError] = useState<string>()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
@@ -274,33 +286,31 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   }
 
   /**
-   * "Create account": passkey ceremony + key derivation, then the claim on the
-   * same spinner. A cancelled ceremony that completes anyway keeps its keys so
-   * the next click claims without minting a second passkey. A failed claim drops
-   * to ClaimTagModal so it can be retried independently.
+   * The shared create/enter body: acquire the account keys (mint a fresh passkey, or reuse the
+   * shared campaign one), then claim the handle on the same spinner. A cancelled ceremony that
+   * completes anyway keeps its keys so the next click claims without a second prompt. A failed
+   * claim drops to ClaimTagModal so it can be retried independently.
    */
-  const createAccountStep = async () => {
+  const acquireAndClaim = async (
+    acquire: () => Promise<OnboardingKeys>,
+    mode: "create" | "enter",
+  ) => {
     setModalError(undefined)
-    if (mock) {
-      setCreateBusyPhase("claim")
-      return mockAdvance("allset")
-    }
     if (keysRef.current) {
       setCreateBusyPhase("claim")
       return claimTagStep()
     }
     const gen = ++opGen.current
+    setEntryMode(mode)
     setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
       const elapsed = lapTimer()
-      // Fresh passkey account — same front-core path as mobile.
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
-      const keys = await collectOnboardingKeys(account)
+      const keys = await acquire()
       keysRef.current = keys
-      addressRef.current = account.getAddress().toString()
+      addressRef.current = keys.account.getAddress().toString()
       if (gen !== opGen.current) return
-      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
+      fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
       applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
@@ -312,8 +322,11 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         )
         setStep("claim")
       } else {
-        fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
-        setModalError(passkeyErrorMessage(err))
+        fireEvent("action_failed", {
+          action: mode === "create" ? "create_account" : "enter_passkey",
+          code: failureCode(err),
+        })
+        setModalError(mode === "create" ? passkeyErrorMessage(err) : enterErrorMessage(err))
       }
     } finally {
       if (gen === opGen.current) {
@@ -321,6 +334,38 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         setCreateBusyPhase("passkey")
       }
     }
+  }
+
+  /** "Create account": mint a fresh passkey — same front-core path as mobile — then claim. */
+  const createAccountStep = () => {
+    if (mock) {
+      setEntryMode("create")
+      setCreateBusyPhase("claim")
+      return mockAdvance("allset")
+    }
+    return acquireAndClaim(async () => {
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
+      return collectOnboardingKeys(account)
+    }, "create")
+  }
+
+  /**
+   * "Enter with your passkey": the campaign made a passkey on the same RP, so reusing it (one
+   * assertion) re-derives the SAME account here. Then the reserved handle is claimed by deposit
+   * exactly like a fresh account — the reservation is held under this account's own bootstrap key.
+   */
+  const enterPasskeyStep = () => {
+    if (mock) {
+      setEntryMode("enter")
+      setCreateBusyPhase("claim")
+      return mockAdvance("allset")
+    }
+    return acquireAndClaim(async () => {
+      if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+      const keys = await reusePasskeyAccount(obsidionWallet)
+      setObsidionAccount(keys.account)
+      return keys
+    }, "enter")
   }
 
   const claimWithAnalytics = (keys: OnboardingKeys) => {
@@ -691,8 +736,10 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           handle={handle}
           busy={modalBusy}
           busyPhase={createBusyPhase}
+          mode={entryMode}
           error={modalError}
           onCreate={() => void createAccountStep()}
+          onEnterPasskey={() => void enterPasskeyStep()}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
