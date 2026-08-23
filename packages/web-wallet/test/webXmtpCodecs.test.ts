@@ -44,7 +44,7 @@ describe("web XMTP codec registration", () => {
 
   it("round-trips a payment-request announce through the registered codec (U12)", () => {
     const content = buildPaymentRequest({
-      requestId: "req-1",
+      requestId: "0x" + "0c".repeat(32),
       requesterTag: "alice",
       amountAtomic: "25000000000",
       token: { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 },

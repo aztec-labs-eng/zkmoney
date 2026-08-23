@@ -149,6 +149,8 @@ export type NewIncomingTokenTx = {
   /** Mined block from the promoting receipt; the reorg watch anchor. */
   blockNumber?: number
   requestId?: string
+  /** Verifier-attested raw amount in base units. */
+  amountAtomic?: string
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@
 
 import { globalEventEmitter } from "../core/services/GlobalEventEmitter.js"
 import type { RequestStorage } from "../core/storages/RequestStorage.js"
+import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
 
 import { fulfillmentSatisfiesRequest } from "./RequestReceiver.js"
@@ -28,9 +29,15 @@ export async function reconcileRequestFulfillments(
   }
 }
 
-/** Subscribe; returns the unsubscribe. */
+/**
+ * Subscribe; returns the unsubscribe. `transfers` arms a startup sweep over already-persisted
+ * receives, so a join missed while unsubscribed (boot ordering, a transient store failure, a crash
+ * between announce and row write) heals on the next start — `incomingTransfer` fires only once per
+ * insert, so the live listener alone cannot recover a missed emit.
+ */
 export function startRequestFulfillmentReconciler(
   store: Pick<RequestStorage, "list" | "applyStatus">,
+  transfers?: Pick<TransactionStorage, "getTransactions">,
 ): () => void {
   const onTransfer = (tx: TokenTransaction): void => {
     void reconcileRequestFulfillments(store, tx).catch((err) =>
@@ -38,5 +45,23 @@ export function startRequestFulfillmentReconciler(
     )
   }
   globalEventEmitter.onIncomingTransfer(onTransfer)
+  if (transfers) void sweepPersistedReceives(store, transfers)
   return () => globalEventEmitter.offIncomingTransfer(onTransfer)
+}
+
+async function sweepPersistedReceives(
+  store: Pick<RequestStorage, "list" | "applyStatus">,
+  transfers: Pick<TransactionStorage, "getTransactions">,
+): Promise<void> {
+  try {
+    const txs = await transfers.getTransactions()
+    for (const tx of txs) {
+      if (tx.action !== "receive") continue
+      const receive = tx as TokenTransaction
+      if (!receive.requestId) continue
+      await reconcileRequestFulfillments(store, receive)
+    }
+  } catch (err) {
+    console.warn("[requestFulfillmentReconciler] startup sweep failed:", err)
+  }
 }

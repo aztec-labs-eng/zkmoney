@@ -76,6 +76,8 @@ export type TokenTransaction = BaseTransaction & {
   xmtpMessageId?: string
   /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
   requestId?: string
+  /** Verifier-attested raw amount in base units (receives only). Trusted, unlike `token.amount`'s wire-decimals display. */
+  amountAtomic?: string
 }
 
 export type ContractCallTransaction = BaseTransaction & {

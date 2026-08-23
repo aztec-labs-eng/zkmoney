@@ -103,8 +103,8 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Max accepted length of a `requestId` join key on the wire. */
-export const PAYMENT_REQUEST_ID_MAX_LEN = 128
+/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta[0]` on a fulfilling send. */
+const PaymentRequestIdSchema = z.string().regex(/^0x[0-9a-fA-F]{1,64}$/)
 
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
@@ -130,8 +130,8 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
 export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("request"),
-    /** Join key minted by the requester; echoed back on fulfill/decline. */
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    /** Join key minted by the requester (`Fr.random()` hex); echoed back on decline, rides `Transfer.meta` on fulfilment. */
+    requestId: PaymentRequestIdSchema,
     /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
     requesterTag: z.string().min(1),
     /** Raw amount in the token's base units. `"0"` = "any amount". */
@@ -154,7 +154,7 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("request-declined"),
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    requestId: PaymentRequestIdSchema,
     networkId: z.string().min(1),
   }),
 ])

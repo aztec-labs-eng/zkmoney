@@ -247,11 +247,16 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     },
   }
 
-  // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
-  startRequestFulfillmentReconciler({
-    list: () => requests.list(),
-    applyStatus: (id, status, txHash) => requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
-  })
+  // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta;
+  // the startup sweep heals joins missed while the process was down.
+  startRequestFulfillmentReconciler(
+    {
+      list: () => requests.list(),
+      applyStatus: (id, status, txHash) =>
+        requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
+    },
+    transactions,
+  )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,

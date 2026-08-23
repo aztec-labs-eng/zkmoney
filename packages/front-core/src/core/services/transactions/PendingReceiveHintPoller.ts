@@ -313,6 +313,7 @@ export class PendingReceiveHintPoller {
         xmtpMessageId: record.xmtpMessageId,
         blockNumber: receipt.blockNumber,
         requestId: verifierResult.event.requestId,
+        amountAtomic: verifierResult.event.amount,
       })
     } catch (err) {
       await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {

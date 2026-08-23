@@ -1798,4 +1798,43 @@ describe("payment-request dispatch", () => {
 
     expect(calls).toEqual([{ senderXmtpAddress: "0xAuthedPeer" }])
   })
+
+  it("skips kind-less content (old-client kind the schema dropped) and advances the cursor", async () => {
+    // The XMTP SDK swallows codec schema errors and returns undefined content — e.g. an
+    // old-version peer's `request-fulfilled` message after the kind was removed from the union.
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        {
+          id: "convA",
+          peerAddress: "0xOldPeer",
+          messages: [
+            { id: "r1", sentNs: 100, contentTypeId: PAYMENT_REQUEST_TYPE, contentValue: undefined },
+          ],
+        },
+      ],
+    })
+    let processed = 0
+    const warns: string[] = []
+    const driver = new XmtpInboxReceiverDriver({
+      xmtp,
+      receiver: { processMessage: async () => ({ status: "duplicate", txHash: "0x" }) },
+      requestReceiver: {
+        process: async () => {
+          processed++
+          return { status: "accepted", kind: "request" }
+        },
+      },
+      currentAccount: async () => SAMPLE_ACCOUNT,
+      asyncStorage: new InMemoryStorage(),
+      logger: { log: () => {}, warn: (...args: unknown[]) => warns.push(args.map(String).join(" ")) },
+    })
+
+    await driver.pollOnce()
+    await driver.pollOnce()
+
+    // Never dispatched, and skipped exactly once — the second poll read past the advanced
+    // cursor instead of re-hitting the message (not wedged).
+    expect(processed).toBe(0)
+    expect(warns.filter((w) => w.includes("undecodable payment-request content")).length).toBe(1)
+  })
 })

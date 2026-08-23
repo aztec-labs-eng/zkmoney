@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TRANSFER_META_LEN } from "@obsidion/core/constants"
-import { requestIdToTransferMeta, transferMetaRequestId } from "../src/services/transferMeta.js"
+import {
+  requestIdToTransferMeta,
+  transferMetaRequestId,
+  tryRequestIdToTransferMeta,
+} from "../src/services/transferMeta.js"
 
 describe("transferMeta", () => {
   it("round-trips a request id through meta[0]", () => {
@@ -20,5 +24,11 @@ describe("transferMeta", () => {
 
   it("rejects a non-field id", () => {
     expect(() => requestIdToTransferMeta("req-123-abc")).toThrow()
+  })
+
+  it("tolerant variant degrades a non-field id to no meta instead of throwing", () => {
+    expect(tryRequestIdToTransferMeta("req-123-abc")).toBeUndefined()
+    const id = Fr.random().toString()
+    expect(transferMetaRequestId(tryRequestIdToTransferMeta(id))).toBe(id.toLowerCase())
   })
 })

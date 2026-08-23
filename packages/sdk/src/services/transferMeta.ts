@@ -15,6 +15,19 @@ export function requestIdToTransferMeta(requestId: string): Fr[] {
   return meta
 }
 
+/**
+ * Tolerant variant for send paths: `undefined` when `requestId` is not a field (a legacy v1/v2
+ * link id or a foreign wire id), so the send degrades to zero meta — payment succeeds, join
+ * skipped — instead of aborting pre-submit.
+ */
+export function tryRequestIdToTransferMeta(requestId: string): Fr[] | undefined {
+  try {
+    return requestIdToTransferMeta(requestId)
+  } catch {
+    return undefined
+  }
+}
+
 /** The request id a received `meta` carries, or `undefined` when `meta[0]` is zero. */
 export function transferMetaRequestId(meta: readonly FieldLike[] | undefined): string | undefined {
   const first = meta?.[0]

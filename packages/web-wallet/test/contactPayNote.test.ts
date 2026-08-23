@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   requestAdd: vi.fn(async (_row: object) => {}),
   addTokenTransaction: vi.fn(async (..._args: unknown[]) => {}),
   broadcast: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m2" })),
+  markRequestPaidById: vi.fn(async (_id: string, _txHash: string) => true),
 }))
 
 vi.mock("@obsidion/front-core", () => ({
@@ -49,8 +50,7 @@ vi.mock("../src/features/contacts/registryResolution", () => ({
   }),
 }))
 vi.mock("../src/features/contacts/requestActions", () => ({
-  fulfillLinkRequestById: vi.fn(),
-  fulfillRequestById: vi.fn(),
+  markRequestPaidById: h.markRequestPaidById,
 }))
 
 const { runContactPay } = await import("../src/features/contacts/contactPay")
@@ -102,5 +102,31 @@ describe("contact pay note", () => {
     const args = h.addTokenTransaction.mock.calls[0]
     expect(args[args.length - 1]).toBe("dinner")
     expect(h.broadcast.mock.calls[0][0]).toMatchObject({ memo: "dinner" })
+  })
+
+  it("a send fulfilling a request threads its id into the send and flips the local row", async () => {
+    const REQ = "0x" + "0c".repeat(32)
+    const sendTokenSponsored = vi.fn(async (..._args: unknown[]) => ({
+      txHash: "0xhash",
+      amount: 5n,
+    }))
+    await runContactPay(
+      {
+        mode: "send",
+        deps: {
+          tokenService: { ...token, sendTokenSponsored } as never,
+          account: { makeSpendMetadataResolver: async () => () => {} } as never,
+          wallet: {} as never,
+          contractService: {} as never,
+        },
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        request: { id: REQ } as never,
+      },
+      () => {},
+    )
+    expect(sendTokenSponsored.mock.calls[0][3]).toMatchObject({ requestId: REQ })
+    await vi.waitFor(() => expect(h.markRequestPaidById).toHaveBeenCalledWith(REQ, "0xhash"))
   })
 })

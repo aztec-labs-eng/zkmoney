@@ -137,8 +137,12 @@ async function mountReceivePipeline(
     createRequestBindingResolver(),
   )
 
-  // Flip pending request rows when a verified receive carries their id in `Transfer.meta`.
-  const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get())
+  // Flip pending request rows when a verified receive carries their id in `Transfer.meta`;
+  // the startup sweep heals joins missed while unsubscribed.
+  const stopReconciler = startRequestFulfillmentReconciler(
+    RequestStorage.get(),
+    TransactionStorage.get(storage),
+  )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,

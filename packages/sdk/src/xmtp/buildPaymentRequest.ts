@@ -1,6 +1,7 @@
 /**
  * Builders for the `AztecPaymentRequestContent` payloads — one per lifecycle
- * kind (announce / fulfilled / declined).
+ * kind (announce / declined). Fulfilment has no payload: it rides the on-chain
+ * `Transfer.meta`.
  *
  * Pure functions — no side effects, no I/O — so they can be unit-tested in Node
  * without a running XMTP client. The validated content is handed to the XMTP
@@ -14,7 +15,7 @@ import {
 } from "./types.js"
 
 export interface BuildPaymentRequestArgs {
-  /** Join key minted by the requester; echoed back on fulfill/decline. */
+  /** Join key minted by the requester (`0x`-hex field); echoed back on decline, rides `Transfer.meta` on fulfilment. */
   requestId: string
   /** Requester's Aztec tag (normalized, e.g. `"alice"`) — the payee. */
   requesterTag: string

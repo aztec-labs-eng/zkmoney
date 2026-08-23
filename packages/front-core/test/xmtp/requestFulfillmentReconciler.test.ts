@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
 import type { TokenTransaction } from "../../src/types/transactions"
-import { reconcileRequestFulfillments } from "../../src/xmtp/requestFulfillmentReconciler"
+import {
+  reconcileRequestFulfillments,
+  startRequestFulfillmentReconciler,
+} from "../../src/xmtp/requestFulfillmentReconciler"
 
 function memoryAdapter(): IStorageAdapter {
   const map = new Map<string, string>()
@@ -128,5 +131,17 @@ describe("reconcileRequestFulfillments", () => {
     await store.add(pendingRow({ status: "cancelled" }))
     await reconcileRequestFulfillments(store, verifiedTx())
     expect((await store.findById(REQ))?.status).toBe("cancelled")
+  })
+})
+
+describe("startRequestFulfillmentReconciler", () => {
+  it("startup sweep flips a row from an already-persisted receive missed while unsubscribed", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const stop = startRequestFulfillmentReconciler(store, {
+      getTransactions: async () => [verifiedTx()],
+    })
+    await expect.poll(async () => (await store.findById(REQ))?.status).toBe("fulfilled")
+    stop()
   })
 })

@@ -646,6 +646,7 @@ export class TransactionStorage {
     xmtpMessageId?: string
     blockNumber?: number
     requestId?: string
+    amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
@@ -675,6 +676,7 @@ export class TransactionStorage {
           networkId: getActiveNetworkId(),
           blockNumber: input.blockNumber,
           requestId: input.requestId,
+          amountAtomic: input.amountAtomic,
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }

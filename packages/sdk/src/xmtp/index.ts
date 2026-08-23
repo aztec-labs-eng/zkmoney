@@ -36,7 +36,6 @@ export {
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
   AztecPaymentRequestContentSchema,
-  PAYMENT_REQUEST_ID_MAX_LEN,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
   type AztecSendTransferContent,
   type ConnectBackContent,

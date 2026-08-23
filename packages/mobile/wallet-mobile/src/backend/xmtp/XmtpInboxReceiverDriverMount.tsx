@@ -145,9 +145,13 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
 
-    // Flip pending request rows whose claimed fulfilment tx verifies later
-    // (driver or hint-poller path). Independent of XMTP readiness.
-    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage)
+    // Flip pending request rows when a verified receive carries their id in `Transfer.meta`
+    // (driver or hint-poller path). Independent of XMTP readiness; the startup sweep heals
+    // joins missed while unsubscribed.
+    const stopReconciler = startRequestFulfillmentReconciler(
+      RequestStorage,
+      TransactionStorage.get(asyncStorage),
+    )
 
     const ensureDriver = async (): Promise<void> => {
       if (!active) return

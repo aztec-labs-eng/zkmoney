@@ -36,6 +36,8 @@ class FakeXmtpSender implements IXmtpSender {
   }
 }
 
+const REQ = "0x" + "0c".repeat(32)
+
 const token = {
   address: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
   symbol: "DAI",
@@ -45,7 +47,7 @@ const token = {
 function announceInput(overrides: Record<string, unknown> = {}) {
   return {
     recipientXmtpAddress: PEER,
-    requestId: "req-1",
+    requestId: REQ,
     requesterTag: "alice",
     amountAtomic: "1000000",
     token,
@@ -64,7 +66,7 @@ describe("RequestBroadcaster.announce", () => {
     const { content } = fake.sendRequestCalls[0]
     expect(content.kind).toBe("request")
     if (content.kind === "request") {
-      expect(content.requestId).toBe("req-1")
+      expect(content.requestId).toBe(REQ)
       expect(content.requesterTag).toBe("alice")
       expect(content.amountAtomic).toBe("1000000")
       expect(content.note).toBe("lunch")
@@ -111,7 +113,7 @@ describe("RequestBroadcaster.signalDeclined", () => {
     const fake = new FakeXmtpSender()
     const result = await new RequestBroadcaster(fake).signalDeclined({
       recipientXmtpAddress: PEER,
-      requestId: "req-1",
+      requestId: REQ,
       networkId: "aztec-sandbox",
     })
     expect(result.status).toBe("sent")
