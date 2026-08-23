@@ -240,7 +240,7 @@ export function buildChatMessages(
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
     }
-    // cancelled (and non-pending incoming) requests don't surface in the chat.
+    // cancelled requests and declined incoming requests don't surface in the chat.
     if (!role) continue
 
     messages.push({

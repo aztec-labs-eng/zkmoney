@@ -168,6 +168,11 @@ describe("buildActivityRows — row projection", () => {
   it("marks pending and failed rows", () => {
     const [pending] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
     expect(pending.statusLabel).toBe("Pending")
+    expect(pending.timestamp).toBe("Sending…")
+    expect(pending.avatarIcon).toBe("clock-outline")
+    const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], directory([]))
+    expect(receiving.timestamp).toBe("Receiving…")
+    expect(receiving.avatarIcon).toBe("clock-outline")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
   })

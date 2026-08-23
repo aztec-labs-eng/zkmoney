@@ -250,6 +250,7 @@ export function RequestRow({
 }
 
 export interface ActivityEntry {
+  id: string
   ts: number
   direction: "in" | "out"
   pending: boolean
@@ -445,6 +446,7 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
@@ -469,6 +471,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ),
     })),
     ...paidLinkRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: "in" as const,
       pending: false,
@@ -487,6 +490,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ),
     })),
     ...rows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: row.statusLabel === "Pending",
@@ -535,6 +539,7 @@ export function useActivityEntries(): ActivityEntriesState {
       if (item.kind === "bridge.withdrawal") {
         return [
           {
+            id: item.record.localId,
             ts: bridgeItemTime(item),
             direction: "out",
             pending: item.record.phase !== "done" && item.record.phase !== "failed",
@@ -559,6 +564,7 @@ export function useActivityEntries(): ActivityEntriesState {
         }
         return [
           {
+            id: item.record.sipaAddress,
             ts: bridgeItemTime(item),
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
