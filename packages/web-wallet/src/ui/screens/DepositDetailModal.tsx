@@ -18,12 +18,12 @@ import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { l2TxUrl } from "../../lib/explorer"
 import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
 import { shortAddr, usdFigure } from "../format"
-import { depositAttribution, depositHeadline } from "./activityView"
+import { depositAttribution, depositHeadline, neverCreditsL2 } from "./activityView"
 import { DepositFact } from "./DepositFact"
 import { DepositHashFact } from "./DepositHashFact"
 import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Sheet status follows the Figma activity tracker: Receiving / Completed / Canceled. */
+/** Per-phase sheet status: a pending label while in flight, then Completed / Canceled / Recovered. */
 const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
   resolved: { label: "Awaiting funds", badge: "pending" },
   funding: { label: "Waiting for L1 confirmation", badge: "pending" },
@@ -56,6 +56,8 @@ export function DepositDetailModal({
 }) {
   const config = getConfig()
   const amounts = depositAmounts(record)
+  // A deposit that never credits L2 was charged no fee and receives nothing.
+  const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
   const status = depositStatus(record)
   const { fundingTxHash } = depositAttribution(record)
   const { title, address } = depositHeadline(record)
@@ -125,13 +127,12 @@ export function DepositDetailModal({
           <DepositFact label="Sent">
             <b>{amount}</b>
           </DepositFact>
-          {amounts.feeKnown && (
+          {showBreakdown && (
             <DepositFact label="Fee">
               <b>{usdFigure(amounts.feeDisplay)}</b>
             </DepositFact>
           )}
           <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
-          {/* TODO: Keeping the sweep, recovery and claim legs in for now for testing. */}
           {record.sweepTxHash && (
             <DepositHashFact
               label="Sweep tx"
@@ -154,7 +155,7 @@ export function DepositDetailModal({
             />
           )}
           <hr className="ww-divider" />
-          {amounts.feeKnown && (
+          {showBreakdown && (
             <DepositFact label="Received">
               <b>{usdFigure(amounts.netDisplay)}</b>
             </DepositFact>

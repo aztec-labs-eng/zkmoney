@@ -18,8 +18,8 @@ export interface DepositTokenOption {
 /**
  * Picker entries per network. The first entry is always the manifest token the pool settles in: DAI
  * on mainnet, the registry's deployed test ERC-20 elsewhere. USDC/USDT are swapped to DAI via the
- * Curve 3pool in `Pool.sol` on `chainid == 1` only — on Sepolia the stables are the standard
- * faucet deployments (Circle USDC, Aave v3 DAI/USDT) and strand until `recoverERC20`.
+ * Curve 3pool in `Pool.sol` on `chainid == 1` only, so no other network offers them — a non-manifest
+ * token sent anywhere else strands until `recoverERC20`.
  */
 export function depositTokensFor(network: Network): DepositTokenOption[] {
   switch (network) {
@@ -34,28 +34,6 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
         },
         {
           address: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-          symbol: "USDT",
-          decimals: 6,
-          icon: usdtIcon,
-        },
-      ]
-    case Network.TESTNET:
-      return [
-        { symbol: "TEST", decimals: 18, icon: testIcon },
-        {
-          address: "0xFF34B3d4Aee8ddCd6F9AFFFB6Fe49bD371b8a357",
-          symbol: "DAI",
-          decimals: 18,
-          icon: daiIcon,
-        },
-        {
-          address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
-          symbol: "USDC",
-          decimals: 6,
-          icon: usdcIcon,
-        },
-        {
-          address: "0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0",
           symbol: "USDT",
           decimals: 6,
           icon: usdtIcon,

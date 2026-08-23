@@ -17,11 +17,11 @@ vi.mock("../src/features/deposit/wagmi", () => ({ wagmiConfig: () => ({}) }))
 
 const { getL1Clients } = await import("../src/features/deposit/l1Wallet")
 
-/** Only the three methods the connection path calls; anything else is a test bug, not a fallback. */
+/** Only the methods the injected path calls; anything else is a test bug, not a fallback. */
 function injectWallet(accounts: Hex[]) {
   const request = vi.fn(async ({ method }: { method: string }) => {
     if (method === "eth_chainId") return `0x${CHAIN_ID.toString(16)}`
-    if (method === "eth_accounts") return accounts
+    if (method === "eth_requestAccounts" || method === "eth_accounts") return accounts
     throw new Error(`unexpected request: ${method}`)
   })
   window.ethereum = { request } as never

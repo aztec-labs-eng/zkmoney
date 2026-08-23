@@ -28,6 +28,7 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { useL1Wallet } from "./l1Wallet"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -70,8 +71,8 @@ function pendingDepositRecord(sent: SentDeposit, l1ChainId: number): SIPADeposit
 
 /**
  * Deposit: generate a single-use SIPA address for THIS wallet's `<tag>.<ensDomain>` and hand it to
- * the user (copy / QR). Anything sent there is discovered and credited automatically (the Home
- * sync loop).
+ * the user (copy / QR) or funds it from a connected wallet. Anything sent there is discovered and
+ * credited automatically by the SIPA sync loop mounted in WalletGate.
  */
 export function ReceiveScreen() {
   const navigate = useNavigate()
@@ -90,6 +91,9 @@ export function ReceiveScreen() {
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
   const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
+  // Desktop launcher: no wallet extension, the transfer is approved in the default browser.
+  const bridgeMode = isDesktopL1SubmitActive()
+  const canFund = bridgeMode || !!l1.account
   // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
   // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
   const [warning, setWarning] = useState<"copy" | "qr">()
@@ -118,14 +122,16 @@ export function ReceiveScreen() {
         setFee(fee)
         setManifestToken(token)
       })
-      .catch(() => {})
+      // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the
+      // pool still takes the real fee. Show/Copy/Deposit stay disabled until it loads.
+      .catch((e) => showReportableError(e, "deposit:facts"))
   }, [])
 
   // Always behind a click: every derivation costs an in-browser proof and one sponsored-broadcast
   // slot, and a first-ever publish batches the account-setup passkey assertion, which browsers only
   // honour inside a live user-activation window.
-  const resolveAddress = useCallback(() => {
-    if (!handle || !obsidionWallet || !contractService) return
+  const resolveAddress = useCallback((): Promise<boolean> => {
+    if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
     setGenerating(true)
     const elapsed = lapTimer()
     const stageLap = lapTimer()
@@ -138,7 +144,7 @@ export function ReceiveScreen() {
     }
     // The address is held back until the publish lands: only a broadcast address is sweepable, so
     // showing it earlier invites a deposit that can strand.
-    gateway
+    return gateway
       .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
       .then(async (next) => {
         fireEvent("address_resolve_succeeded", {
@@ -157,10 +163,12 @@ export function ReceiveScreen() {
           }
         }
         setDeposit(next)
+        return true
       })
       .catch((e) => {
         fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
         showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+        return false
       })
       .finally(() => {
         setGenerating(false)
@@ -168,12 +176,13 @@ export function ReceiveScreen() {
       })
   }, [gateway, handle, obsidionWallet, contractService])
 
-  const ready = !!deposit && !generating
+  const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
 
+  // The warning gates first use: the clipboard is written on "Got it", not before.
   const copyAddress = () => {
-    void copy(deposit!.address)
-    if (!isOneTimeAddressWarningHidden()) setWarning("copy")
+    if (isOneTimeAddressWarningHidden()) void copy(deposit!.address)
+    else setWarning("copy")
   }
 
   const showQrCode = () => {
@@ -320,19 +329,30 @@ export function ReceiveScreen() {
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
         onClick={() => {
-          if (!l1.account) return void l1.connect()
-          // Funding needs the address the user is shown; generate it on the way in.
-          if (!deposit && !generating) resolveAddress()
-          setFundOpen(true)
+          if (!canFund) return void l1.connect()
+          if (fee == null) return
+          if (deposit) return setFundOpen(true)
+          // Funding needs the address the user is shown; the sheet opens once it exists.
+          if (!generating) void resolveAddress().then((ok) => ok && setFundOpen(true))
         }}
       >
         <span className="ww-deposit__connect-icon">
           <img src={connectIcon} alt="" width={24} height={24} />
         </span>
         <span className="ww-deposit__connect-text">
-          <b>{l1.account ? "Wallet connected" : "Connect your wallet"}</b>
+          <b>
+            {canFund
+              ? bridgeMode
+                ? "Deposit from your browser"
+                : "Wallet connected"
+              : "Connect your wallet"}
+          </b>
           <span>
-            {l1.account ? shortAddr(l1.account) : "Use WalletConnect, Rainbow, or MetaMask"}
+            {l1.account
+              ? shortAddr(l1.account)
+              : bridgeMode
+              ? "Approve the transfer in your regular browser"
+              : "Use WalletConnect, Rainbow, or MetaMask"}
           </span>
         </span>
         <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
@@ -347,11 +367,12 @@ export function ReceiveScreen() {
         </button>
       )}
 
-      {fundOpen && deposit && l1.account && (
+      {fundOpen && deposit && canFund && (
         <DepositFromWalletModal
           l1={l1}
           deposit={deposit}
-          token={token}
+          // The gateway only transfers the manifest token; the picker is for the copy/QR path.
+          token={tokens[0]}
           fee={fee}
           onClose={() => setFundOpen(false)}
           onSent={(next) => {
@@ -360,12 +381,11 @@ export function ReceiveScreen() {
             // The address was spent; the next visit derives a fresh one.
             setDeposit(undefined)
           }}
+          onSendFailed={() => setSent(undefined)}
         />
       )}
 
-      {sentRecord && (
-        <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />
-      )}
+      {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
 
       {warning && (
         <OneTimeAddressWarning
@@ -373,6 +393,7 @@ export function ReceiveScreen() {
           onClose={() => setWarning(undefined)}
           onGotIt={() => {
             if (warning === "qr") setShowQr(true)
+            else if (deposit) void copy(deposit.address)
             setWarning(undefined)
           }}
         />

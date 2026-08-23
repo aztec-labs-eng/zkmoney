@@ -21,9 +21,7 @@ import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
- * the shared front-core asset layer (same as mobile); the SIPA sync loop runs
- * here while the page is open and refreshes that layer when a deposit is
- * claimed.
+ * the shared front-core asset layer (same as mobile).
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 

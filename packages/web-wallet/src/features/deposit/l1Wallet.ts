@@ -74,7 +74,10 @@ export async function getL1Clients(
   const transport = custom(provider)
   const publicClient = createPublicClient({ chain, transport })
   const walletClient = createWalletClient({ chain, transport })
-  const addresses = await walletClient.getAddresses()
+  // A wagmi connector already holds permission; the bare injected fallback must still prompt.
+  const addresses = getAccount(wagmiConfig()).connector
+    ? await walletClient.getAddresses()
+    : await walletClient.requestAddresses()
   const account = from
     ? addresses.find((a) => a.toLowerCase() === from.toLowerCase())
     : addresses[0]

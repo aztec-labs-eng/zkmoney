@@ -1,8 +1,8 @@
 /**
- * The status a bridge record shows on its feed row and in its detail modal. The sheet uses Figma's
- * Receiving / Completed / Canceled; the row keeps Pending / Failed so the design-system badge still
- * draws. What is pinned is that a row and its sheet never contradict on the phases the row names
- * outright (Needs recovery / Recovered), plus the withdrawal legs that wait on the same thing.
+ * The status a bridge record shows on its feed row and in its detail modal. The sheet names each
+ * in-flight phase; the row collapses them to Pending so the design-system badge still draws. What
+ * is pinned is that a row and its sheet never contradict on the phases the row names outright
+ * (Needs recovery / Recovered / Canceled), plus the withdrawal legs that wait on the same thing.
  */
 import { describe, expect, it } from "vitest"
 import type { Hex } from "viem"
@@ -26,7 +26,7 @@ const deposit = (phase: SIPADepositPhase, sweepTxHash?: Hex): SIPADepositRecord 
     phase,
     startTime: 1,
     sweepTxHash,
-  }) as SIPADepositRecord
+  } as SIPADepositRecord)
 
 const DEPOSIT_PHASES: SIPADepositPhase[] = [
   "resolved",
@@ -84,15 +84,15 @@ describe("depositRowStatusLabel", () => {
   it("names each settled phase that never credited, and badges the one that did with nothing", () => {
     expect(depositRowStatusLabel(deposit("claimed"))).toBeUndefined()
     expect(depositRowStatusLabel(deposit("recovered"))).toBe("Recovered")
-    expect(depositRowStatusLabel(deposit("failed"))).toBe("Failed")
+    expect(depositRowStatusLabel(deposit("failed"))).toBe("Canceled")
   })
 
   it("never contradicts the sheet: a badged phase reads the same word in both", () => {
-    // The sheet refines the row on in-flight and failed phases (Receiving under Pending, Canceled
-    // under Failed), so what has to match is every phase the row names outright.
+    // The sheet refines the row on in-flight phases (a named step under Pending), so what has to
+    // match is every phase the row names outright.
     for (const phase of DEPOSIT_PHASES) {
       const row = depositRowStatusLabel(deposit(phase))
-      if (!row || row === "Pending" || row === "Failed") continue
+      if (!row || row === "Pending") continue
       expect(depositStatus(deposit(phase)).label, phase).toBe(row)
     }
   })

@@ -35,6 +35,7 @@ import {
   parseUnits,
   type Address,
   type Hex,
+  type PublicClient,
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -655,7 +656,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       })
       onStage("confirming")
       params.onSubmitted?.(txHash)
-      await this.publicClient.waitForTransactionReceipt({ hash: txHash })
+      await confirmed(this.publicClient, txHash)
       await this.stampFunding(address, {
         fundingTxHash: txHash,
         walletName: params.walletName,
@@ -700,7 +701,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     onStage("confirming")
     params.onSubmitted?.(txHash)
-    await publicClient.waitForTransactionReceipt({ hash: txHash })
+    await confirmed(publicClient, txHash)
     await this.stampFunding(address, {
       fundingTxHash: txHash,
       walletName: params.walletName,
@@ -778,6 +779,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   subscribe(listener: (records: SIPADepositRecord[]) => void): () => void {
     return this.store.onListChanged(listener)
   }
+}
+
+/** A mined-but-reverted transfer funded nothing; it must never be stamped as a deposit. */
+async function confirmed(publicClient: PublicClient, hash: Hex): Promise<void> {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash })
+  if (receipt.status !== "success") throw new Error(`Funding transfer ${hash} reverted`)
 }
 
 type FundingTxStore = Pick<SIPADepositStore, "load" | "get" | "upsert">

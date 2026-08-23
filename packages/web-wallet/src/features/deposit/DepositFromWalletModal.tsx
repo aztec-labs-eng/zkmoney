@@ -5,9 +5,15 @@ import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@ob
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { shortAddr } from "../../ui/format"
+import { shortAddr, usdFigure } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTokenBalance"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { useCopy } from "../../ui/hooks"
+import {
+  amountExceedsBalance,
+  InsufficientL1BalanceError,
+  type L1TokenBalance,
+} from "./l1DepositTokenBalance"
 import type { useL1Wallet } from "./l1Wallet"
 import type { DepositTokenOption } from "./loadDepositFacts"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
@@ -15,11 +21,12 @@ import ethIcon from "../../assets/deposit/ethereum.webp"
 import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
-  connecting: "Connecting your wallet",
-  minting: "Minting test tokens",
-  sending: "Approve the transfer in your wallet",
-  confirming: "Waiting for L1 confirmation",
-  done: "Done",
+  "connecting": "Connecting your wallet",
+  "minting": "Minting test tokens",
+  "sending": "Approve the transfer in your wallet",
+  "awaiting-browser": "Approve the transfer in your browser",
+  "confirming": "Waiting for L1 confirmation",
+  "done": "Done",
 }
 
 /** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
@@ -31,12 +38,11 @@ export function chargedAmount(amount: string, fee: string, decimals: number): st
   }
 }
 
-const fmt = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`
-
 /**
- * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet to the generated
- * deposit address. `onSent` fires as soon as the wallet has broadcast the transfer, with what the
- * caller needs to show the deposit's progress before the store has a record for it.
+ * Amount entry → confirmation → ERC-20 transfer from the connected L1 wallet (or, on the desktop
+ * launcher, a helper page in the user's default browser) to the generated deposit address. `onSent`
+ * fires as soon as the transfer is broadcast, with what the caller needs to show the deposit's
+ * progress before the store has a record for it; `onSendFailed` fires if it then fails to confirm.
  */
 export interface SentDeposit {
   address: DepositAddress["address"]
@@ -57,36 +63,51 @@ export function DepositFromWalletModal({
   fee,
   onClose,
   onSent,
+  onSendFailed,
 }: {
   l1: ReturnType<typeof useL1Wallet>
   deposit: DepositAddress
+  /** The manifest token — the only one the gateway transfers. */
   token: DepositTokenOption
+  /** Protocol fee in display units; the modal cannot submit until it is known. */
   fee?: string
   onClose: () => void
   onSent: (sent: SentDeposit) => void
+  onSendFailed: () => void
 }) {
   const config = getConfig()
   const isSandbox = config.network === Network.SANDBOX
   const [amount, setAmount] = useState("")
   const [phase, setPhase] = useState<"form" | "confirm" | "depositing">("form")
   const [stage, setStage] = useState<DepositStage>()
+  // Wallet balance reported by a rejected transfer; fresher than the mount-time read.
+  const [shortfall, setShortfall] = useState<L1TokenBalance>()
+  const [submitUrl, setSubmitUrl] = useState<string>()
+  const { copied, copy } = useCopy()
+  // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
+  // browser, so there is no connected account to screen or to check a balance against.
+  const bridgeMode = isDesktopL1SubmitActive()
   const balance = useL1TokenBalance({ account: l1.account, wrongChain: l1.wrongChain })
   const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
 
   const parsed = Number.parseFloat(amount)
-  const feeNum = Number.parseFloat(fee ?? "") || 0
   const minimum = 1
   const valid = Number.isFinite(parsed) && parsed >= minimum
   // The typed amount is what lands; the wallet is charged that plus the fee.
-  const charged = valid ? chargedAmount(amount, fee ?? "0", token.decimals) : undefined
+  const charged = valid && fee != null ? chargedAmount(amount, fee, token.decimals) : undefined
   // ponytail: sandbox always mints (TestERC20 faucet); the deployer account must be the one connected.
-  const overspent = !isSandbox && !!charged && !!balance && amountExceedsBalance(charged, balance)
-  const canSubmit = !!charged && !overspent && cleared && !l1.wrongChain
+  const ceiling = shortfall ?? balance
+  const overspent =
+    !isSandbox && !bridgeMode && !!charged && !!ceiling && amountExceedsBalance(charged, ceiling)
+  const canSubmit = !!charged && !overspent && (bridgeMode || (cleared && !l1.wrongChain))
 
   const run = async () => {
     if (!canSubmit) return
     setPhase("depositing")
+    setSubmitUrl(undefined)
     const elapsed = lapTimer()
+    // Once the transfer is broadcast the caller owns the UI; this modal is gone.
+    let submitted = false
     try {
       await getSipaDepositGateway().deposit({
         target: deposit,
@@ -94,85 +115,105 @@ export function DepositFromWalletModal({
         from: l1.account ?? undefined,
         walletName: l1.walletName ?? undefined,
         tokenSymbol: token.symbol,
-        mint: isSandbox,
+        mint: isSandbox && !bridgeMode,
         onStage: setStage,
-        onSubmitted: (txHash) =>
+        onBrowserSubmit: setSubmitUrl,
+        onSubmitted: (txHash) => {
+          submitted = true
           onSent({
             address: deposit.address,
             txHash,
             amount: charged!,
-            fee: fee ?? "0",
+            fee: fee!,
             tokenSymbol: token.symbol,
             walletName: l1.walletName ?? undefined,
             walletAddress: l1.account ?? undefined,
-          }),
+          })
+        },
       })
       fireEvent("deposit_funded", {
         duration_ms: elapsed(),
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
     } catch (e) {
-      setPhase("confirm")
-      if (e instanceof InsufficientL1BalanceError) return
       fireEvent("action_failed", { action: "deposit:send", code: failureCode(e) })
+      if (submitted) {
+        onSendFailed()
+        showReportableError(e, "deposit:confirm")
+        return
+      }
+      if (e instanceof InsufficientL1BalanceError) {
+        setShortfall(e.balance)
+        setPhase("form")
+        return
+      }
+      setPhase("confirm")
       showReportableError(e, "deposit:send")
     }
   }
 
-  const from = `${l1.walletName ?? "Wallet"} · ${l1.account ? shortAddr(l1.account) : ""}`
+  // No dismissing mid-transfer: the address is single-use and a second sheet could fund it twice.
+  const dismiss = () => {
+    if (phase !== "depositing") onClose()
+  }
+
+  const from = bridgeMode
+    ? "Your browser wallet"
+    : `${l1.walletName ?? "Wallet"} · ${l1.account ? shortAddr(l1.account) : ""}`
   const breakdown = (
     <>
       <div className="ww-deposit__fact">
         <span>Sent</span>
-        <b>{charged ? fmt(Number(charged)) : "$--"}</b>
+        <b>{charged ? usdFigure(charged) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>{fee ? fmt(feeNum) : "—"}</b>
+        <b>{fee != null ? usdFigure(fee) : "—"}</b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
         <span>Received</span>
-        <b>{valid ? fmt(parsed) : "$--"}</b>
+        <b>{valid ? usdFigure(amount) : "$--"}</b>
       </div>
     </>
   )
-  const button = l1.wrongChain ? (
-    <PrimaryGradientButton
-      title={
-        l1.connecting
-          ? "Switching…"
-          : `Switch to ${isSandbox ? "the sandbox network" : config.l1Chain.name}`
-      }
-      isLoading={l1.connecting}
-      onClick={l1.switchNetwork}
-      style={{ width: "100%", height: 48 }}
-    />
-  ) : phase === "form" ? (
-    <PrimaryGradientButton
-      title="Deposit money"
-      isDisabled={!canSubmit}
-      onClick={() => setPhase("confirm")}
-      style={{ width: "100%", height: 48 }}
-    />
-  ) : (
-    <PrimaryGradientButton
-      title={
-        phase === "depositing"
-          ? STAGE_LABEL[stage ?? "connecting"] ?? "Working…"
-          : "Confirm deposit"
-      }
-      isLoading={phase === "depositing"}
-      onClick={run}
-      style={{ width: "100%", height: 48 }}
-    />
-  )
+  const button =
+    !bridgeMode && l1.wrongChain ? (
+      <PrimaryGradientButton
+        title={
+          l1.connecting
+            ? "Switching…"
+            : `Switch to ${isSandbox ? "the sandbox network" : config.l1Chain.name}`
+        }
+        isLoading={l1.connecting}
+        onClick={l1.switchNetwork}
+        style={{ width: "100%", height: 48 }}
+      />
+    ) : phase === "form" ? (
+      <PrimaryGradientButton
+        title="Deposit money"
+        isDisabled={!canSubmit}
+        onClick={() => setPhase("confirm")}
+        style={{ width: "100%", height: 48 }}
+      />
+    ) : (
+      <PrimaryGradientButton
+        title={
+          phase === "depositing"
+            ? STAGE_LABEL[stage ?? "connecting"] ?? "Working…"
+            : "Confirm deposit"
+        }
+        isLoading={phase === "depositing"}
+        onClick={run}
+        style={{ width: "100%", height: 48 }}
+      />
+    )
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
+    <div className="ww-modal-overlay" onClick={dismiss}>
       <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
         <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
         </div>
         <span className="ww-deposit__connect-icon">
           <Icon name="coins" size={24} color="#fff" />
@@ -182,7 +223,7 @@ export function DepositFromWalletModal({
           <>
             <div>
               <GradientText size={24} weight={700}>
-                Deposit from {l1.walletName ?? "wallet"}
+                Deposit from {bridgeMode ? "your browser" : l1.walletName ?? "wallet"}
               </GradientText>
               <div className="ww-fund__addr">{l1.account ? shortAddr(l1.account) : ""}</div>
             </div>
@@ -192,13 +233,13 @@ export function DepositFromWalletModal({
                 <span>
                   <input
                     inputMode="decimal"
-                    placeholder={`Minimum ${fmt(minimum)}`}
+                    placeholder={`Minimum ${usdFigure(String(minimum))}`}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                   />
                   <small>
                     {overspent
-                      ? `Not enough funds — your wallet holds ${balance!.display}`
+                      ? `Not enough funds — your wallet holds ${ceiling!.display}`
                       : `$${valid ? parsed : 0}`}
                   </small>
                 </span>
@@ -223,7 +264,7 @@ export function DepositFromWalletModal({
           <>
             <div>
               <GradientText size={32} weight={700}>
-                {fmt(parsed)}
+                {usdFigure(amount)}
               </GradientText>
               <div className="ww-fund__addr">Deposit</div>
             </div>
@@ -249,6 +290,19 @@ export function DepositFromWalletModal({
                 </div>
                 {breakdown}
               </div>
+              {stage === "awaiting-browser" && submitUrl && (
+                <p className="ww-deposit__note">
+                  A page opened in your regular browser at <code>{submitUrl}</code> —{" "}
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__link"
+                    onClick={() => copy(submitUrl)}
+                  >
+                    {copied ? "copied" : "copy link"}
+                  </button>{" "}
+                  and open it there yourself if nothing appeared.
+                </p>
+              )}
             </div>
           </>
         )}

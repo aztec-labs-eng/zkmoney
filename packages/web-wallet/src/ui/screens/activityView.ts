@@ -31,6 +31,7 @@ import {
   creatorLinkAction,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
+import { usdFigure } from "../format"
 
 export interface ActivityRowView {
   id: string
@@ -135,12 +136,6 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
   return phase === "recoverable" || phase === "recovered"
 }
 
-function usdList(display: string, sign: "" | "+" = ""): string {
-  const n = Number(display)
-  if (!Number.isFinite(n)) return display
-  return `${sign}$${n.toFixed(2)}`
-}
-
 /**
  * The figure a deposit shows in the feed and in its detail modal. The leading "+" is what renders
  * an amount as a credit, so only a deposit whose net is on its way into the L2 balance carries one —
@@ -149,9 +144,9 @@ function usdList(display: string, sign: "" | "+" = ""): string {
  */
 export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
   const amounts = depositAmounts(record)
-  const gross = usdList(amounts.grossDisplay)
+  const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  if (amounts.netAtomic > 0n) return usdList(amounts.netDisplay, "+")
+  if (amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
   // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable ? gross : "Detecting amount…"
 }
@@ -171,7 +166,7 @@ export function depositRowStatusLabel(
   if (record.phase === "recoverable") return "Needs recovery"
   if (!isSettledSipaPhase(record.phase)) return "Pending"
   if (record.phase === "recovered") return "Recovered"
-  if (record.phase === "failed") return "Failed"
+  if (record.phase === "failed") return "Canceled"
   return undefined
 }
 
