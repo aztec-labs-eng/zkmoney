@@ -15,9 +15,9 @@ export interface ClaimFpcPin {
 
 export function resolveClaimFpcPin(
   network: Network,
-  tuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt"> | undefined,
+  tuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
 ): ClaimFpcPin {
-  if (tuple?.fpcBeneficiary && tuple.fpcBeneficiarySalt) {
+  if (tuple.fpcBeneficiary && tuple.fpcBeneficiarySalt) {
     return {
       salt: tuple.fpcBeneficiarySalt,
       address: tuple.fpcBeneficiary,
@@ -31,5 +31,10 @@ export function resolveClaimFpcPin(
         `CLAIM_FPC_ADDRESS_PINS has no entry`,
     )
   }
+  // A silent fallback would deploy against a stale constant on a manifest read that came back empty.
+  console.warn(
+    `ClaimFPC: ${network} manifest carries no (fpcBeneficiary, fpcBeneficiarySalt) pair — falling back to ` +
+      `CLAIM_FPC_ADDRESS_PINS salt ${pin.salt} at ${pin.address}. Expected only on manifests predating the pair.`,
+  )
   return { salt: pin.salt, address: pin.address, source: "CLAIM_FPC_ADDRESS_PINS" }
 }

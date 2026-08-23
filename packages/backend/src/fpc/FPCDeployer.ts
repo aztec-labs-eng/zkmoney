@@ -297,20 +297,23 @@ export class FPCDeployer {
    * Deploy + configure ClaimFPC — campaign sponsorship for clients that cannot do App Attest.
    *
    * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
-   * our config exists): a universal deploy at a fixed salt whose only initializer arg is the
+   * our config exists): a universal deploy at oxide's salt whose only initializer arg is the
    * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
    * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
    * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means moving the
-   * network's pinned salt (or password) for a fresh address.
+   * against the intended config and a mismatch fails loudly — changing config means oxide seeding a
+   * new salt for a fresh address.
+   *
+   * `oxideTuple` is required: it carries the salt and address pair, and defaulting it would silently
+   * deploy against a fallback constant.
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
     password: string,
     config: unknown,
     network: Network,
+    oxideTuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
     deployOptions?: SendInteractionOptions,
-    oxideTuple?: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
