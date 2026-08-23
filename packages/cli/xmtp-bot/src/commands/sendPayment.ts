@@ -12,6 +12,7 @@ export interface SendPaymentOptions {
   recipient: string
   /** Human-readable amount, e.g. "10" for 10 DAI. Decimals OK. */
   amount: string
+  note?: string
   config: ResolvedConfig
 }
 
@@ -64,6 +65,7 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     recipientL2Address: recipient.l2Address,
     amount: opts.amount,
     senderTag: identity.persisted.tag,
+    memo: opts.note,
   })
   log.info("transfer confirmed", { txHash, amountAtomic: amountAtomic.toString() })
 }
