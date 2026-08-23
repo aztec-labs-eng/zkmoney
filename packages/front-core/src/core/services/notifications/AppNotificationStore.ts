@@ -61,6 +61,8 @@ export interface AppNotificationEntry {
   severity: AppNotificationSeverity
   read: boolean
   readAt?: number
+  /** Hidden from the list. Kept (not deleted) so producer replays cannot re-mint it. */
+  dismissedAt?: number
   target: AppNotificationTarget
 }
 
@@ -172,6 +174,31 @@ export class AppNotificationStore {
     }
     await this.store.setRecord(id, next)
     return next
+  }
+
+  async dismiss(id: string, dismissedAt: number = Date.now()): Promise<void> {
+    await this.load()
+    const existing = this.store.getByKey(id)
+    if (!existing || existing.dismissedAt) return
+    await this.store.setRecord(id, {
+      ...existing,
+      read: true,
+      readAt: existing.readAt ?? dismissedAt,
+      dismissedAt,
+    })
+  }
+
+  async dismissAll(dismissedAt: number = Date.now()): Promise<void> {
+    await this.load()
+    const entries = this.store.list()
+    if (entries.every((entry) => entry.dismissedAt)) return
+    await this.store.replaceAll(
+      entries.map((entry) =>
+        entry.dismissedAt
+          ? entry
+          : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
+      ),
+    )
   }
 
   async markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {

@@ -3,6 +3,7 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
+  Toast,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -13,8 +14,12 @@ import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
-import { NotificationsPanel } from "./NotificationsPanel"
-import { useAccountContext, useAppNotifications } from "@obsidion/front-core"
+import { NotificationsPanel, activityStateFor } from "./NotificationsPanel"
+import {
+  useAccountContext,
+  useAppNotifications,
+  type AppNotificationEntry,
+} from "@obsidion/front-core"
 import { isDemoMode } from "../dev/demoFlag"
 import "./shell.css"
 
@@ -218,13 +223,39 @@ export function SidebarLayout() {
 
 /** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
 function NotificationsBell() {
+  const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { unreadCount, markAllRead } = useAppNotifications()
+  const { entries, unreadCount, dismiss, markAllRead } = useAppNotifications()
   const close = useCallback(() => {
     setOpen(false)
     void markAllRead()
   }, [markAllRead])
+
+  // Entries minted after mount pop a toast; the stored backlog stays behind the bell.
+  const seen = useRef<Set<string> | null>(null)
+  const [toast, setToast] = useState<AppNotificationEntry | null>(null)
+  useEffect(() => {
+    if (!seen.current) {
+      seen.current = new Set(entries.map((e) => e.id))
+      return
+    }
+    const fresh = entries.find((e) => !e.read && !seen.current!.has(e.id))
+    entries.forEach((e) => seen.current!.add(e.id))
+    if (fresh) setToast(fresh)
+  }, [entries])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 8000)
+    return () => clearTimeout(t)
+  }, [toast])
+  const openToast = () => {
+    if (!toast) return
+    void dismiss(toast.id)
+    setToast(null)
+    const state = activityStateFor(toast)
+    if (state) navigate("/activity", { state })
+  }
 
   useEffect(() => {
     if (!open) return
@@ -253,6 +284,16 @@ function NotificationsBell() {
         {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
       </button>
       {open && <NotificationsPanel onClose={close} />}
+      {toast && !open && (
+        <Toast
+          className="ww-notifications__toast"
+          kind={toast.severity === "error" ? "error" : "success"}
+          message={`${toast.title} — ${toast.description}`}
+          actionLabel={activityStateFor(toast) ? "Open" : undefined}
+          onAction={openToast}
+          onDismiss={() => setToast(null)}
+        />
+      )}
     </div>
   )
 }

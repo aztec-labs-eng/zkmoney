@@ -216,9 +216,7 @@
   font-weight: 500;
 }
 .ww-shell .ww-search:focus-within {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-    0 0 8px 2px rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 0 8px 2px rgba(255, 255, 255, 0.15);
 }
 .ww-shell .ww-search input {
   flex: 1;
@@ -1863,6 +1861,16 @@
   gap: 24px;
   padding: 32px;
 }
+.ww-txd__notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
 .ww-txd__card {
   display: flex;
   flex-direction: column;
@@ -1932,7 +1940,7 @@
 .ww-shell .ww-notifications {
   position: absolute;
   top: calc(100% + 12px);
-  right: 0;
+  left: 0;
   z-index: 20;
   width: 344px;
   max-height: 420px;
@@ -2014,4 +2022,54 @@
   height: 8px;
   border-radius: 9999px;
   background: var(--accent-green, #4ade80);
+}
+.ww-shell .ww-notifications__toast {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  max-width: min(420px, calc(100vw - 32px));
+  animation: ww-fade-in 160ms ease-out;
+}
+.ww-shell .ww-notifications__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ww-shell .ww-notifications__item .ww-notifications__row {
+  flex: 1;
+  min-width: 0;
+}
+.ww-shell .ww-notifications__dismiss {
+  flex: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  color: var(--text-secondary);
+  opacity: 0;
+}
+.ww-shell .ww-notifications__item:hover .ww-notifications__dismiss,
+.ww-shell .ww-notifications__item:focus-within .ww-notifications__dismiss {
+  opacity: 1;
+}
+.ww-shell .ww-notifications__dismiss:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+.ww-shell .ww-notifications__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ww-shell .ww-notifications__clear {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-shell .ww-notifications__clear:hover {
+  color: var(--text-primary);
 }
