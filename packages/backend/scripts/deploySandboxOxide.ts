@@ -1,3 +1,4 @@
+import { execFileSync } from "child_process"
 import { createHash } from "crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs"
 import { dirname, resolve } from "path"
@@ -31,6 +32,7 @@ import {
   TestERC20Abi,
   TestERC20Bytecode,
   PoolContract,
+  OxidePortalContract,
   AccountRegistryAbi,
   EntryPointAbi,
   deployDepositFeeStore,
@@ -106,6 +108,30 @@ const CAPS_GLOBAL_LIMIT = 500_000n * ONE_TOKEN
 // than each defining their own copy (a mismatch here fails registration with UnapprovedTEEPcr0).
 const LOCAL_DEV_PCR0 = createHash("sha384").update("oxide-sandbox-pcr0").digest()
 
+// --- Forge-driven L1 (opt-in) ------------------------------------------------
+// When OXIDE_SANDBOX_L1_VIA_FORGE is set, the per-generation L1 tuple (pool, portal, refund
+// verifiers, deposit-subsidy-manager, operation-executor, fpc-funder) is deployed by running oxide's
+// own DeployOxide.s.sol against the sandbox anvil and reading back its address manifest — the same
+// forge script oxide runs for its real deploys — instead of the hand-rolled viem deploys. The forge
+// project is already built earlier in the sandbox deploy flow by scripts/build-oxide-tee.mjs (yarn
+// install + forge build), so no extra build step is introduced. Default off until live-validated.
+const L1_CONTRACTS_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../vendor/oxide/l1-contracts",
+)
+const DEPLOY_OXIDE_FORGE_SCRIPT = "script/DeployOxide.s.sol:DeployOxide"
+// Where DeployOxide.s.sol writes its address manifest (relative to L1_CONTRACTS_DIR, the forge cwd).
+const DEPLOY_OXIDE_MANIFEST_REL = "out/oxide-deploy-manifest.json"
+// FPCFunderTestnet rejects a zero L2 beneficiary. Sandbox keeps the funding cut at zero (deposits
+// arrive whole), so the funder is never invoked and this beneficiary is inert — any non-zero 32-byte
+// value satisfies the constructor. Overridable for parity with a real ClaimFPC beneficiary.
+const DEFAULT_SANDBOX_FPC_BENEFICIARY =
+  "0x0000000000000000000000000000000000000000000000000000000000000001"
+
+function forgeL1Enabled(): boolean {
+  return /^(1|true|yes)$/i.test(env("OXIDE_SANDBOX_L1_VIA_FORGE"))
+}
+
 type RequiredSpec = {
   env: string
   field: string
@@ -179,6 +205,42 @@ type OxideSandboxOutputs = {
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
+}
+
+/**
+ * The raw-string per-version manifest shape the relayer strict-parses from `versions.<v>.current`.
+ * Mirror of `VersionEntry` in
+ * `vendor/oxide/yarn-project/oxide-relayer/src/config/deployment_env_manifest.ts` — that interface is
+ * not exported, so it is mirrored rather than imported. Typing the sandbox manifest's `current`
+ * against this turns a dropped required field (the fpcFunder omission this guards) into a compile
+ * error here instead of a relayer boot crash. Keep in sync when the vendor/oxide pin moves.
+ */
+interface RelayerVersionEntry {
+  portal: string
+  l2Token: string
+  rollupVersion: string
+  enclaveUrl: string
+  l2SipaBroadcaster: string
+  depositSubsidyManager?: string
+  withdrawalSubsidyManager?: string
+  operationExecutor: string
+  fpcFunder: string
+}
+
+/** The sandbox `versions.<v>.current`: every relayer-required field (via `RelayerVersionEntry`) plus
+ *  the sandbox-only extras. Annotating the built object with this is what enforces the relayer fields. */
+interface SandboxManifestVersionCurrent extends RelayerVersionEntry {
+  version: string
+  gitSha: string
+  timestamp: string
+  pool: string
+  pcr0: string
+  frozenNotesRefundVerifier?: string
+  frozenDepositRefundVerifier?: string
+  unprocessedDepositRefundVerifier?: string
+  frozenNotesRefundVkSha256?: string
+  frozenDepositRefundVkSha256?: string
+  unprocessedDepositRefundVkSha256?: string
 }
 
 function env(name: string, fallback = ""): string {
@@ -639,6 +701,247 @@ async function deploySharedContracts(c: {
   }
 }
 
+/**
+ * The subset of DeployOxide.s.sol's address manifest (out/oxide-deploy-manifest.json) the sandbox
+ * per-generation deploy reads back. Keys mirror `DeployOxide._writeManifest`; firstProverProofSubmitter
+ * is serialized there too but the sandbox does not consume it.
+ */
+interface DeployOxideManifest {
+  portal: string
+  pool: string
+  depositSubsidyManager: string
+  frozenNotes: string
+  frozenDeposit: string
+  unprocessedDeposit: string
+  operationExecutor: string
+  fpcFunder: string
+}
+
+/** The per-generation L1 tuple, produced identically by the forge and the hand-rolled paths. */
+interface PerGenerationL1 {
+  portalContract: OxidePortalContract
+  pool: string
+  frozenNotesRefundVerifier: string
+  frozenDepositRefundVerifier: string
+  unprocessedDepositRefundVerifier: string
+  subsidyManager: string
+  withdrawalSubsidyManager: string
+  operationExecutor: string
+  fpcFunder: string
+  /** Zero on sandbox: MockNitroValidator never reaches ICertManager (see the portal deploy notes). */
+  certManager: string
+}
+
+/** Everything a per-generation path returns except the two the orchestrator adds in TS for both paths. */
+type PerGenerationL1Core = Omit<PerGenerationL1, "withdrawalSubsidyManager" | "certManager">
+
+type PerGenerationL1Inputs = {
+  extendedClient: ExtendedViemWalletClient
+  relayerKey: Hex
+  l1RpcUrl: string
+  deployer: Address
+  owner: EthAddress
+  token: string
+  nitroValidator: string
+  /** The oxide AccountRegistry the Pool binds as its sole SIPA issuer. */
+  accountRegistry: string
+  /** The Aztec registry the portal/funder resolve the rollup from. */
+  registry: string
+  rollupAddress: string
+  rollupVersion: bigint
+  priceFeed: EthAddress
+}
+
+function ensureForgeL1Built(): void {
+  const outDir = resolve(L1_CONTRACTS_DIR, "out")
+  const generated = resolve(L1_CONTRACTS_DIR, "src/generated/FrozenNotesRefundVerifier.sol")
+  if (!existsSync(outDir) || !existsSync(generated)) {
+    throw new Error(
+      `Forge L1 project not built at ${L1_CONTRACTS_DIR} (missing out/ or generated verifiers). ` +
+        "Run `node scripts/build-oxide-tee.mjs` first (the sandbox deploy runs it automatically).",
+    )
+  }
+}
+
+function readDeployOxideManifest(): DeployOxideManifest {
+  const manifestPath = resolve(L1_CONTRACTS_DIR, DEPLOY_OXIDE_MANIFEST_REL)
+  let parsed: Partial<DeployOxideManifest>
+  try {
+    parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as Partial<DeployOxideManifest>
+  } catch (error) {
+    throw new Error(
+      `could not read DeployOxide manifest at ${manifestPath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    )
+  }
+  const fields: (keyof DeployOxideManifest)[] = [
+    "portal",
+    "pool",
+    "depositSubsidyManager",
+    "frozenNotes",
+    "frozenDeposit",
+    "unprocessedDeposit",
+    "operationExecutor",
+    "fpcFunder",
+  ]
+  for (const field of fields) {
+    const value = parsed[field]
+    if (!value || !L1_ADDRESS.test(value)) {
+      throw new Error(`DeployOxide manifest ${manifestPath} missing/invalid '${field}': ${value}`)
+    }
+  }
+  return parsed as DeployOxideManifest
+}
+
+/**
+ * Deploy the per-generation L1 tuple by broadcasting oxide's DeployOxide.s.sol against the sandbox
+ * anvil, then read its address manifest. Passes the sandbox's mock validator + test token + mock price
+ * feed as inputs, holds the FPC funding cut at zero (so the real FPCFunderTestnet the script always
+ * deploys stays inert — never invoked, so its hardcoded Uniswap route is never touched — and deposits
+ * arrive whole), and lifts the deposit caps to the sandbox values. The script deploys + registers the
+ * portal and renounces pool ownership; it does NOT call `portal.initialize` (that binds the L2 token,
+ * deployed later in TS), so the returned wrapper is left un-initialized for the caller.
+ */
+function deployPerGenerationL1ViaForge(i: PerGenerationL1Inputs): PerGenerationL1Core {
+  ensureForgeL1Built()
+  const forgeEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    L1_RPC_URL: i.l1RpcUrl,
+    OXIDE_OWNER: i.deployer,
+    OXIDE_TOKEN: i.token,
+    OXIDE_CERT_MANAGER: ZERO_L1,
+    OXIDE_NITRO_VALIDATOR: i.nitroValidator,
+    OXIDE_PRICE_FEED: i.priceFeed.toString(),
+    OXIDE_REGISTRY: i.registry,
+    OXIDE_ROLLUP_VERSION: i.rollupVersion.toString(),
+    OXIDE_ACCOUNT_REGISTRY: i.accountRegistry,
+    OXIDE_FPC_BENEFICIARY: env("OXIDE_SANDBOX_FPC_BENEFICIARY", DEFAULT_SANDBOX_FPC_BENEFICIARY),
+    OXIDE_FPC_FUNDING_CUT: "0",
+    // Sandbox caps in raw 18-dp TestERC20 units (1 token/s refill, 500k global). DeployOxide's own
+    // 50k default reverts realistic deposits (Caps__GlobalLimitSurpassed).
+    OXIDE_RATE: CAPS_RATE.toString(),
+    OXIDE_GLOBAL_LIMIT: CAPS_GLOBAL_LIMIT.toString(),
+    OXIDE_MANIFEST_PATH: DEPLOY_OXIDE_MANIFEST_REL,
+  }
+  console.log("Deploying per-generation L1 via forge (DeployOxide.s.sol)...")
+  // --sender pins msg.sender in the broadcast frame to the deployer so the script's owner-only
+  // DepositSubsidyManager.setDepositConfig passes (owner defaults to msg.sender). `l1` is the
+  // foundry.toml rpc alias that reads L1_RPC_URL from the env above.
+  execFileSync(
+    "forge",
+    [
+      "script",
+      DEPLOY_OXIDE_FORGE_SCRIPT,
+      "--rpc-url",
+      "l1",
+      "--broadcast",
+      "--private-key",
+      i.relayerKey,
+      "--sender",
+      i.deployer,
+    ],
+    { cwd: L1_CONTRACTS_DIR, env: forgeEnv, stdio: "inherit" },
+  )
+  const m = readDeployOxideManifest()
+  return {
+    portalContract: new OxidePortalContract(i.extendedClient, m.portal as Hex),
+    pool: m.pool,
+    frozenNotesRefundVerifier: m.frozenNotes,
+    frozenDepositRefundVerifier: m.frozenDeposit,
+    unprocessedDepositRefundVerifier: m.unprocessedDeposit,
+    subsidyManager: m.depositSubsidyManager,
+    operationExecutor: m.operationExecutor,
+    fpcFunder: m.fpcFunder,
+  }
+}
+
+/** The hand-rolled viem per-generation deploy (the default until the forge path is live-validated). */
+async function deployPerGenerationL1HandRolled(i: PerGenerationL1Inputs): Promise<PerGenerationL1Core> {
+  console.log("Deploying L1 token/portal/pool stack (per-generation)...")
+  // The Pool binds the AccountRegistry immutably as the sole issuer of SIPAs it will admit deposits
+  // from, so the shared set must already exist here (it does — adopted or deployed above).
+  const pool = await deployPool(
+    i.extendedClient,
+    EthAddress.fromString(i.rollupAddress),
+    i.owner,
+    EthAddress.fromString(i.accountRegistry),
+  )
+  const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(i.extendedClient)
+  const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(i.extendedClient)
+  const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
+    i.extendedClient,
+  )
+  // MockNitroValidator ignores attestation content entirely and returns pre-configured pointers (set
+  // at registration time) rather than parsing a real Nitro attestation — so registerTee never reaches
+  // ICertManager and certManager stays unused/zero. nitroValidator is shared; the portal binds to it.
+  const portalContract = await deployOxidePortal(i.extendedClient, {
+    owner: i.owner,
+    pool,
+    // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
+    // Sandbox refuels the FPC directly, so the funder is an unused EOA and the cut stays zero --
+    // deposited amounts arrive whole, matching what the sandbox suites assert.
+    fpcFunder: EthAddress.fromString(ZERO_L1),
+    fpcFundingCut: 0n,
+    certManager: EthAddress.fromString(ZERO_L1),
+    nitroValidator: EthAddress.fromString(i.nitroValidator),
+    underlying: EthAddress.fromString(i.token),
+    registry: EthAddress.fromString(i.registry),
+    rollupVersion: i.rollupVersion,
+    verifiers: {
+      frozenNotes: frozenNotesRefundVerifier,
+      frozenDeposit: frozenDepositRefundVerifier,
+      unprocessedDeposit: unprocessedDepositRefundVerifier,
+    },
+    rate: CAPS_RATE,
+    globalLimit: CAPS_GLOBAL_LIMIT,
+  })
+  await new PoolContract(i.extendedClient, pool).registerPortal(portalContract.address, {
+    waitForReceipt: true,
+  })
+  // The Pool draws deposit and withdrawal subsidies from distinct manager contracts; both stay
+  // unfunded on sandbox (the relayer runs --allow-unprofitable and eats the gas itself).
+  const subsidyManager = await deployDepositSubsidyManager(
+    i.extendedClient,
+    i.owner,
+    portalContract.address,
+    i.priceFeed,
+  )
+  // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its manifest
+  // entry at boot.
+  const operationExecutor = await deployOperationExecutor(i.extendedClient)
+  return {
+    portalContract,
+    pool: pool.toString(),
+    frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
+    frozenDepositRefundVerifier: frozenDepositRefundVerifier.toString(),
+    unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
+    subsidyManager: subsidyManager.toString(),
+    operationExecutor: operationExecutor.toString(),
+    fpcFunder: ZERO_L1,
+  }
+}
+
+/**
+ * Deploy the per-generation L1 tuple via forge (opt-in, see forgeL1Enabled) or the hand-rolled viem
+ * path (default). The withdrawal subsidy manager is a TS deploy for both paths — DeployOxide.s.sol
+ * deploys it in a separate script the sandbox does not run.
+ */
+async function deployPerGenerationL1(
+  i: PerGenerationL1Inputs & { useForge: boolean },
+): Promise<PerGenerationL1> {
+  const core = i.useForge
+    ? deployPerGenerationL1ViaForge(i)
+    : await deployPerGenerationL1HandRolled(i)
+  const withdrawalSubsidyManager = await deployWithdrawalSubsidyManager(
+    i.extendedClient,
+    i.owner,
+    core.portalContract.address,
+    i.priceFeed,
+  )
+  return { ...core, withdrawalSubsidyManager: withdrawalSubsidyManager.toString(), certManager: ZERO_L1 }
+}
+
 async function deployLocalOxideSandbox(params: {
   l1RpcUrl: string
   aztecNodeUrl: string
@@ -721,67 +1024,26 @@ async function deployLocalOxideSandbox(params: {
   }
   const token = shared.token
 
-  console.log("Deploying L1 token/portal/pool stack (per-generation)...")
-  // The Pool binds the AccountRegistry immutably as the sole issuer of SIPAs it will admit
-  // deposits from, so the shared set must already exist here (it does — adopted or deployed above).
-  const pool = await deployPool(
-    extendedClient,
-    EthAddress.fromString(l1.rollupAddress.toString()),
-    owner,
-    EthAddress.fromString(shared.registry),
-  )
-  const frozenNotesRefundVerifier = await deployFrozenNotesRefundVerifier(extendedClient)
-  const frozenDepositRefundVerifier = await deployFrozenDepositRefundVerifier(extendedClient)
-  const unprocessedDepositRefundVerifier = await deployUnprocessedDepositRefundVerifier(
-    extendedClient,
-  )
-  // MockNitroValidator ignores attestation content entirely and returns pre-configured pointers
-  // (set at registration time) rather than parsing a real Nitro attestation — so registerTee never
-  // reaches ICertManager and certManager stays unused/zero. nitroValidator is shared (adopted or
-  // deployed above); the portal binds to it.
-  const certManager = EthAddress.fromString(ZERO_L1)
-  const portalContract = await deployOxidePortal(extendedClient, {
-    owner,
-    pool,
-    // The portal skims a cut of deposits/withdrawals to an L1 FPCFunder that tops up the ClaimFPC.
-    // Sandbox refuels the FPC directly, so the funder is an unused EOA and the cut stays zero --
-    // deposited amounts arrive whole, matching what the sandbox suites assert.
-    fpcFunder: EthAddress.fromString(ZERO_L1),
-    fpcFundingCut: 0n,
-    certManager,
-    nitroValidator: EthAddress.fromString(shared.nitroValidator),
-    underlying: EthAddress.fromString(token),
-    registry: EthAddress.fromString(l1.registryAddress.toString()),
-    rollupVersion: BigInt(nodeInfo.rollupVersion),
-    verifiers: {
-      frozenNotes: frozenNotesRefundVerifier,
-      frozenDeposit: frozenDepositRefundVerifier,
-      unprocessedDeposit: unprocessedDepositRefundVerifier,
-    },
-    rate: CAPS_RATE,
-    globalLimit: CAPS_GLOBAL_LIMIT,
-  })
-  await new PoolContract(extendedClient, pool).registerPortal(portalContract.address, {
-    waitForReceipt: true,
-  })
+  // Per-generation L1 (pool, portal, refund verifiers, subsidy managers, operation executor, fpc
+  // funder). The price feed is deployed here because both the forge and hand-rolled paths consume it
+  // (forge as OXIDE_PRICE_FEED; TS for the deposit/withdrawal subsidy managers).
   const priceFeed = await deployMockPriceFeed(extendedClient)
-  // The Pool draws deposit and withdrawal subsidies from distinct manager contracts; both stay
-  // unfunded on sandbox (the relayer runs --allow-unprofitable and eats the gas itself).
-  const subsidyManager = await deployDepositSubsidyManager(
+  const l1Gen = await deployPerGenerationL1({
+    useForge: forgeL1Enabled(),
     extendedClient,
+    relayerKey,
+    l1RpcUrl: params.l1RpcUrl,
+    deployer: deployer.address,
     owner,
-    portalContract.address,
+    token,
+    nitroValidator: shared.nitroValidator,
+    accountRegistry: shared.registry,
+    registry: l1.registryAddress.toString(),
+    rollupAddress: l1.rollupAddress.toString(),
+    rollupVersion: BigInt(nodeInfo.rollupVersion),
     priceFeed,
-  )
-  const withdrawalSubsidyManager = await deployWithdrawalSubsidyManager(
-    extendedClient,
-    owner,
-    portalContract.address,
-    priceFeed,
-  )
-  // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
-  // manifest entry at boot.
-  const operationExecutor = await deployOperationExecutor(extendedClient)
+  })
+  const portalContract = l1Gen.portalContract
 
   console.log("Deploying L2 AssertedToken and SIPABroadcaster...")
   const {
@@ -825,18 +1087,19 @@ async function deployLocalOxideSandbox(params: {
     depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
-    certManager: certManager.toString(),
+    certManager: l1Gen.certManager,
     nitroValidator: shared.nitroValidator,
-    frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
-    frozenDepositRefundVerifier: frozenDepositRefundVerifier.toString(),
-    unprocessedDepositRefundVerifier: unprocessedDepositRefundVerifier.toString(),
+    frozenNotesRefundVerifier: l1Gen.frozenNotesRefundVerifier,
+    frozenDepositRefundVerifier: l1Gen.frozenDepositRefundVerifier,
+    unprocessedDepositRefundVerifier: l1Gen.unprocessedDepositRefundVerifier,
     portal: portalContract.address.toString(),
-    pool: pool.toString(),
-    subsidyManager: subsidyManager.toString(),
-    withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
-    operationExecutor: operationExecutor.toString(),
-    // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
-    fpcFunder: ZERO_L1,
+    pool: l1Gen.pool,
+    subsidyManager: l1Gen.subsidyManager,
+    withdrawalSubsidyManager: l1Gen.withdrawalSubsidyManager,
+    operationExecutor: l1Gen.operationExecutor,
+    // Relayer manifest requires fpcFunder. Hand-rolled path uses a zero funder; the forge path binds
+    // a real (inert, zero-cut) FPCFunderTestnet.
+    fpcFunder: l1Gen.fpcFunder,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -975,6 +1238,31 @@ deployment and only writes config from those supplied addresses.`)
   // script (manifest, read at registration time) must agree on the exact same hex value.
   const pcr0Hex = env("OXIDE_SANDBOX_PCR0", `0x${LOCAL_DEV_PCR0.toString("hex")}`)
 
+  // Annotated against the relayer's per-version shape: a dropped required field (e.g. fpcFunder)
+  // fails to compile here rather than crashing the relayer at boot.
+  const current: SandboxManifestVersionCurrent = {
+    version,
+    gitSha: env("OXIDE_SANDBOX_GIT_SHA", "local"),
+    timestamp: new Date().toISOString(),
+    portal: outputs.portal,
+    pool: outputs.pool,
+    depositSubsidyManager: outputs.subsidyManager,
+    withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
+    operationExecutor: outputs.operationExecutor,
+    fpcFunder: outputs.fpcFunder,
+    l2Token: outputs.l2Token,
+    l2SipaBroadcaster: outputs.l2SipaBroadcaster,
+    enclaveUrl,
+    pcr0: pcr0Hex,
+    rollupVersion: outputs.rollupVersion,
+    frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier,
+    frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier,
+    unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier,
+    frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
+    frozenDepositRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
+    unprocessedDepositRefundVkSha256: env("OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256"),
+  }
+
   const manifest = {
     schemaVersion: "3",
     shared: {
@@ -997,30 +1285,7 @@ deployment and only writes config from those supplied addresses.`)
     },
     versions: {
       [version]: {
-        current: {
-          version,
-          gitSha: env("OXIDE_SANDBOX_GIT_SHA", "local"),
-          timestamp: new Date().toISOString(),
-          portal: outputs.portal,
-          pool: outputs.pool,
-          depositSubsidyManager: outputs.subsidyManager,
-          withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
-          operationExecutor: outputs.operationExecutor,
-          fpcFunder: outputs.fpcFunder,
-          l2Token: outputs.l2Token,
-          l2SipaBroadcaster: outputs.l2SipaBroadcaster,
-          enclaveUrl,
-          pcr0: pcr0Hex,
-          rollupVersion: outputs.rollupVersion,
-          frozenNotesRefundVerifier: outputs.frozenNotesRefundVerifier,
-          frozenDepositRefundVerifier: outputs.frozenDepositRefundVerifier,
-          unprocessedDepositRefundVerifier: outputs.unprocessedDepositRefundVerifier,
-          frozenNotesRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_NOTES_REFUND_VK_SHA256"),
-          frozenDepositRefundVkSha256: env("OXIDE_SANDBOX_FROZEN_DEPOSIT_REFUND_VK_SHA256"),
-          unprocessedDepositRefundVkSha256: env(
-            "OXIDE_SANDBOX_UNPROCESSED_DEPOSIT_REFUND_VK_SHA256",
-          ),
-        },
+        current,
         history: [],
       },
     },
