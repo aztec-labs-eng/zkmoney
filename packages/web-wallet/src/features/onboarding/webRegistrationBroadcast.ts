@@ -1,0 +1,157 @@
+/**
+ * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). A registration SIPA
+ * rides the same ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a
+ * fresh account, initializes it, subscribes it against the NameClaim, and emits the `RegistrationSIPA`
+ * event whose enqueued public-call args carry the sweep payload (`registrationData` + `consentSig` +
+ * `domainAuth` + `feeWaiver`) a relayer needs to call the 7-arg registration sweep. The NameClaim
+ * authorizes the subscription before the name is on-chain, so the broadcast pays for itself.
+ *
+ * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; the only differences are the inner call
+ * (`broadcast_registration_sipa` vs `broadcast_sipa`) and that the fresh claim is cached here so the
+ * sponsor context's subscribe leg can find it (recovery from the `NameClaimed` log is impossible
+ * before registration).
+ */
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import {
+  buildAccountBatchCall,
+  buildClaimSponsorPayload,
+  buildClaimSubscribePayload,
+  claimFpcSponsoredFee,
+  computeIntentsOnlySignatureHash,
+  encodeRegistrationBroadcast,
+  getSipaBroadcasterArtifact,
+  ContractService,
+  SIPABroadcasterContract,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import {
+  composeWireNameHash,
+  NameClaimStore,
+  type RegistrationBroadcaster,
+  type RegistrationBroadcastPayload,
+} from "@obsidion/front-core"
+
+import { claimSponsorContext } from "./accountSetup"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
+import type { WebWalletConfig } from "../../config/env"
+
+export interface WebRegistrationBroadcasterDeps {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  contractService: ContractService
+  config: WebWalletConfig
+  /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
+  handle: string
+}
+
+/**
+ * A {@link RegistrationBroadcaster} bound to this session's wallet + account. Returns after the
+ * broadcast tx is submitted; the session machine treats a throw as resumable (the deposit address
+ * stays valid and a later tick re-broadcasts), so this never swallows failures.
+ */
+export function createWebRegistrationBroadcaster(
+  deps: WebRegistrationBroadcasterDeps,
+): RegistrationBroadcaster {
+  const { wallet, account, contractService, config, handle } = deps
+  return async (payload: RegistrationBroadcastPayload) => {
+    const tuple = await getOxideTuple(config)
+    const address = account.getAddress()
+
+    // Cache the fresh claim so `claimSponsorContext`'s subscribe leg finds it: the name is not yet
+    // registered, so it cannot be recovered from the Registry's NameClaimed log.
+    await NameClaimStore.get().put({
+      address: address.toString(),
+      handle,
+      nameHash: composeWireNameHash(handle, requireTupleField(tuple, "ensDomain")),
+      nonce: String(payload.domainAuth.nonce),
+      deadline: String(payload.domainAuth.deadline),
+      signature: payload.domainAuth.signature,
+    })
+
+    const { fpcAddress, fpcArtifact, policy, subscribe } = await claimSponsorContext({
+      wallet,
+      account,
+      contractService,
+    })
+
+    // First-ever broadcast on an uninitialized account folds its setup call; later ones ride sponsor.
+    const setup = subscribe?.setupPubkey
+      ? await buildSetupLeg(wallet, contractService, account, subscribe.setupPubkey)
+      : undefined
+
+    const broadcaster = SIPABroadcasterContract.at(
+      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
+      await getSipaBroadcasterArtifact(),
+      wallet as never,
+    )
+    const call = encodeRegistrationBroadcast({
+      sipaArgs: payload.sipaArgs,
+      registrationData: payload.registrationData,
+      consentSig: payload.consentSig,
+      domainAuth: payload.domainAuth,
+      feeWaiver: payload.feeWaiver,
+    })
+    const broadcastCall = (
+      await broadcaster.methods
+        .broadcast_registration_sipa(
+          call.recipientCommitment,
+          call.recoveryAddress,
+          call.depositPool,
+          call.depositFeeStore,
+          call.resweepable,
+          call.payloadBytesLen,
+          call.payloadFields,
+        )
+        .request()
+    ).calls[0]!
+
+    const common = {
+      fpcAddress,
+      fpcArtifact,
+      policy,
+      user: address,
+      innerCalls: [...(setup ? [setup.call] : []), broadcastCall],
+      classWitnesses: setup ? [setup.classWitness] : [],
+      combinedAuthWitness: setup?.authWitness,
+    }
+    const txPayload = subscribe
+      ? await buildClaimSubscribePayload({ ...common, claim: subscribe.claim })
+      : await buildClaimSponsorPayload(common)
+
+    // NO_FROM: eligibility is the entrypoint's subscription, not a user signature over the broadcast.
+    // The event is public (no self-tagged note), but the subscribe/setup legs read this account's notes.
+    await wallet.sendTx(txPayload, {
+      from: NO_FROM,
+      sendMessagesAs: address,
+      additionalScopes: [address],
+      fee: claimFpcSponsoredFee(policy, common.innerCalls),
+    })
+  }
+}
+
+/** The account's `entrypoint_setup_intents_only` leg — its passkey authorizes its own init, over the
+ *  empty intents-only hash (no execution intents ride the broadcast batch). Mirror of the gateway's. */
+async function buildSetupLeg(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  account: ObsidionAccount,
+  setupPubkey: { x: number[]; y: number[] },
+) {
+  const authProvider = await getAuthService().getAuthProvider()
+  if (!authProvider) throw new Error("wallet is locked — cannot set the account up")
+  const { call, classWitness } = await buildAccountBatchCall(
+    wallet,
+    contractService,
+    account.getAddress(),
+    [],
+    setupPubkey,
+  )
+  return {
+    call,
+    classWitness,
+    authWitness: await authProvider.createAuthWit(await computeIntentsOnlySignatureHash([])),
+  }
+}

@@ -34,7 +34,11 @@ import type {
   PendingRegistrationPhase,
   PendingRegistrationRecord,
 } from "../core/services/registration"
-import type { AccountServiceClient, FeeWaiverResponse, NameClaimResponse } from "./accountServiceClient"
+import type {
+  AccountServiceClient,
+  FeeWaiverResponse,
+  NameClaimResponse,
+} from "./accountServiceClient"
 import {
   AccountServiceError,
   isClaimAttemptsExhausted,
@@ -132,13 +136,13 @@ export interface RegistrationBroadcastPayload {
 }
 
 /**
- * Publishes the registration SIPA + payload to relayers.
- *
- * D3a: the plain `broadcast_sipa` L2 note carries only the 6 SIPA fields, so conveying
- * `registrationData` + `consentSig` + `domainAuth` + `feeWaiver` to relayers needs the (vendored,
- * oxide-owned) SIPABroadcaster note/log extended AND the oxide-hosted relayer taught to call the
- * 7-arg sweep — a cross-repo change out of this repo's editable reach. The broadcaster the web wires
- * publishes the SIPA for discovery and stashes the payload; the extended transport is the follow-up.
+ * Publishes a registration SIPA to relayers so one can call the 7-arg registration sweep (D3a). The
+ * sweep payload — `registrationData` + `consentSig` + `domainAuth` + `feeWaiver` — dwarfs the 15-field
+ * private broadcast log, so it rides `SIPABroadcaster.broadcast_registration_sipa`: the four sweep
+ * arguments are abi-encoded and packed into the enqueued public call's args (the L1-operation-style
+ * transport), and a public `RegistrationSIPA` event signals it. A relayer decodes those args, verifies
+ * the deposit on-chain, and sweeps. Platform-specific because the send rides a sponsored L2 tx: the web
+ * impl is `createWebRegistrationBroadcaster`, over the encoder `encodeRegistrationBroadcast` in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
@@ -163,7 +167,11 @@ export const AWAITING_SWEEP_WINDOW_MS = 3 * 60_000
 
 const feeWaiverStruct = (waiver?: FeeWaiverResponse): SweepSigStruct =>
   waiver
-    ? { nonce: BigInt(waiver.nonce), deadline: BigInt(waiver.deadline), signature: waiver.signature }
+    ? {
+        nonce: BigInt(waiver.nonce),
+        deadline: BigInt(waiver.deadline),
+        signature: waiver.signature,
+      }
     : EMPTY_FEE_WAIVER
 
 function assemblePayload(
@@ -191,7 +199,12 @@ function consentFor(
   derivation: RegistrationDerivation,
   env: OxideRegistrationEnv,
 ): Promise<Hex> {
-  return signRegistrationConsent(masterSecret, derivation.registrationData, env.l1ChainId, env.registry)
+  return signRegistrationConsent(
+    masterSecret,
+    derivation.registrationData,
+    env.l1ChainId,
+    env.registry,
+  )
 }
 
 // ── Store surface + detection collaborators ─────────────────────────────────────
@@ -565,7 +578,10 @@ async function resumeTickBody(
   // ── Re-broadcast branch: the relayer never heard about the SIPA, or the funded deposit is not
   //    getting swept. Needs sign deps (re-derive consent, re-request the claim). ──
   const fundedTooLong =
-    funded && !swept && record.fundedAt !== undefined && now() - record.fundedAt > AWAITING_SWEEP_WINDOW_MS
+    funded &&
+    !swept &&
+    record.fundedAt !== undefined &&
+    now() - record.fundedAt > AWAITING_SWEEP_WINDOW_MS
   const needsBroadcast = !record.broadcast || fundedTooLong
   if (!needsBroadcast) return backoff(RESUME_DETECT_POLL_MS)
   if (escalated && !opts.force) return backoff(RESUME_TRANSIENT_RETRY_MS)

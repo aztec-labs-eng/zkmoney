@@ -21,7 +21,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import type { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { ExecutionPayload, TxStatus } from "@aztec/stdlib/tx"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { secp256k1 } from "@noble/curves/secp256k1"
@@ -46,6 +46,8 @@ import {
   readDepositFee,
   readDepositMessageKey,
   readSweepEvents,
+  EMPTY_FEE_WAIVER,
+  encodeRegistrationBroadcast,
   type SipaK1Point,
 } from "../../src/index.js"
 import {
@@ -268,6 +270,59 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       // The subscribe minted `max_daily_tx - 1` accounting for its own tx, and the broadcast riding
       // that same tx consumed nothing further — one tx, one use, not two.
       expect(await subscriptionUses()).toBe(fpc.config.max_daily_tx - 1)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "accepts a registration-SIPA broadcast on the deployed contract (D3a transport)",
+    async () => {
+      // The D3a rail: a registration SIPA carries the full sweep payload over
+      // `broadcast_registration_sipa`. A landing tx proves the deployed #505 contract accepts the
+      // client's field packing — a wrong field count or type would fail to prove — closing the loop
+      // the round-trip codec test opens on the bytes. Admin-paid to isolate the transport from the
+      // sponsored-batch gas caps (the registration circuit is materially larger than a plain broadcast).
+      const day = epochDay(await getChainTimestamp(sandbox.node))
+      const res = await resolver.resolve(user.getAddress(), day, NONCE + 9)
+      const registrationData = `0x${"de".repeat(256)}` as Hex
+      const call = encodeRegistrationBroadcast({
+        sipaArgs: {
+          recipientCommitment: res.recipientHash.toString() as Hex,
+          recoveryAddress: res.recoveryAddress.toString() as Address,
+          rollupVersion: sandbox.rollupVersion,
+          depositPool: pool,
+          depositFeeStore: feeStore,
+          resweepable: false,
+          registration: keccak256(registrationData),
+        },
+        registrationData,
+        consentSig: `0x${"cd".repeat(65)}` as Hex,
+        domainAuth: {
+          nonce: 1n,
+          deadline: 9_999_999_999n,
+          signature: `0x${"ab".repeat(65)}` as Hex,
+        },
+        feeWaiver: EMPTY_FEE_WAIVER,
+      })
+
+      const tx = await broadcaster.methods.broadcast_registration_sipa!(
+        call.recipientCommitment,
+        call.recoveryAddress,
+        call.depositPool,
+        call.depositFeeStore,
+        call.resweepable,
+        call.payloadBytesLen,
+        call.payloadFields,
+      ).send({
+        from: admin.getAddress(),
+        fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
+      })
+
+      // A proved + submitted tx means the deployed #505 contract accepted the client's field packing;
+      // a wrong field count or type would have failed in witness gen before this resolves.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const status = (tx as any)?.receipt?.status ?? (tx as any)?.status
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(status)
     },
     TIMEOUT,
   )
