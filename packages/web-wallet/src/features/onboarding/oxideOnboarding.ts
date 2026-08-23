@@ -32,25 +32,17 @@ import {
   type OxideSignDeps,
   type RegistrationBroadcaster,
 } from "@obsidion/front-core"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { SIPADepositStore, type RegistrationDerivation } from "@obsidion/front-core"
-import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
-  MAX_NONCE,
-  SipaSelfResolver,
-  fetchSipaResolverRecords,
-  resolverSelectionPolicy,
-  selectManifestSipaResolver,
   type ObsidionWallet,
   type ObsidionAccount,
   type AlphaAuthProvider,
   type NameClaimWitness,
   type RecoverPasskeyResult,
 } from "@obsidion/sdk"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   getOxideTuple,
   l1PublicClient,
@@ -281,72 +273,6 @@ function broadcasterFor(
     : registrationBroadcastSeam
 }
 
-/** The derivation a session ran, kept so the deposit rail can be handed the same SIPA. */
-interface CapturedDerivation {
-  nameHash: Hex
-  derivation: RegistrationDerivation
-}
-
-/** Mirrors the registration deriver's `(day, nonce)` for a name, so the secrets re-resolve to the same SIPA. */
-function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
-  const n = BigInt(nameHash)
-  return { day: Number((n / BigInt(MAX_NONCE)) % 100_000n), nonce: Number(n % BigInt(MAX_NONCE)) }
-}
-
-/**
- * Hand the registration SIPA to the SIPA deposit rail as the record a discovered note would have
- * produced (secret, commitment, recovery address, token). The registration broadcast carries no
- * recipient note, so until the broadcaster emits one the rail advances nothing here; with the
- * record in place it takes over from the sweep the moment it does. The re-resolved commitment must
- * equal the derived one, or nothing is written.
- */
-async function recordRegistrationSipaDeposit(
-  config: WebWalletConfig,
-  keys: OnboardingKeys,
-  captured: CapturedDerivation,
-  depositToken: Hex,
-): Promise<void> {
-  const { tuple, publicClient } = await oxideEnvFor(config)
-  const records = await fetchSipaResolverRecords(
-    publicClient,
-    requireTupleField(tuple, "registry") as Hex,
-  )
-  const resolver = selectManifestSipaResolver(records, {
-    pool: requireTupleField(tuple, "pool"),
-    depositFeeStore: requireTupleField(tuple, "depositFeeStore"),
-    resolverGatewayUrl: tuple.resolverGatewayUrl,
-    ...resolverSelectionPolicy(config.network),
-  })
-  const { derivation, nameHash } = captured
-  const { day, nonce } = registrationDayNonce(nameHash)
-  const user = keys.account.getAddress()
-  const resolution = await new SipaSelfResolver(
-    derivation.stealthScalar,
-    resolver.resolverPublicKey,
-  ).resolve(AztecAddress.fromStringUnsafe(user.toString()), day, nonce)
-  if (resolution.recipientHash.toString() !== derivation.sipaArgs.recipientCommitment) {
-    throw new Error("registration SIPA re-resolution does not reproduce the derived commitment")
-  }
-  const store = SIPADepositStore.get(webStorage)
-  await store.load()
-  if (store.get(derivation.sipaAddress)) return
-  await store.upsert(
-    derivation.sipaAddress,
-    { phase: "broadcast" },
-    {
-      recipientL2Address: user.toString(),
-      messageSecret: resolution.messageSecret.toString(),
-      recipientHash: resolution.recipientHash.toString(),
-      recoveryAddress: resolution.recoveryAddress.toString(),
-      l1ChainId: config.l1ChainId,
-      amount: "0",
-      tokenSymbol: WALLET_TOKEN_SYMBOL,
-      startTime: Date.now(),
-      tokenAddress: depositToken,
-    },
-  )
-}
-
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 async function registrationSessionDeps(
   handle: string,
@@ -354,15 +280,8 @@ async function registrationSessionDeps(
   config: WebWalletConfig,
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
-  capture?: (captured: CapturedDerivation) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
-  const deriveRegistrationSipa = createRegistrationSipaDeriver({
-    publicClient,
-    env,
-    tuple,
-    network: config.network,
-  })
   return {
     tag: handle,
     env,
@@ -372,11 +291,12 @@ async function registrationSessionDeps(
     beneficiaryId: Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
-    deriveRegistrationSipa: async (input) => {
-      const derivation = await deriveRegistrationSipa(input)
-      capture?.({ nameHash: input.nameHash, derivation })
-      return derivation
-    },
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      network: config.network,
+    }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
     pendingStore: getPendingStore(),
     onStage,
@@ -390,18 +310,8 @@ export async function claimTag(
   wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
-  let captured: CapturedDerivation | undefined
-  const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage, (c) => {
-    captured = c
-  })
+  const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   const result = await startOxideRegistrationSession(deps)
-  if (result.status === "awaiting_deposit" && captured) {
-    const record = getPendingStore().get(result.oxideAccount)
-    await recordRegistrationSipaDeposit(config, keys, captured, record?.depositToken ?? "0x").catch(
-      (err) =>
-        console.warn("[oxideOnboarding] deposit rail record for the registration SIPA failed", err),
-    )
-  }
   switch (result.status) {
     case "taken":
       throw new Error(`@${handle} is already taken`)
