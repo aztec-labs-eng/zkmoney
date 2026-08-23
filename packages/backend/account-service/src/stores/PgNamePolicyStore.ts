@@ -106,9 +106,10 @@ export class PgNamePolicyStore {
 
       // Either lost the race for the SAME name (re-check picks up the winner's nonce) or the cap
       // was already full when the WHERE clause evaluated.
-      const recheck = await this.pool.query(`SELECT nonce FROM waiver_grants WHERE name_hash = $1`, [
-        buf,
-      ])
+      const recheck = await this.pool.query(
+        `SELECT nonce FROM waiver_grants WHERE name_hash = $1`,
+        [buf],
+      )
       if (recheck.rows.length > 0) return { kind: "eligible", nonce: BigInt(recheck.rows[0].nonce) }
       return { kind: "cap-reached" }
     }

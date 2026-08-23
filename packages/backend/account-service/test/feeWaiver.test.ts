@@ -32,7 +32,8 @@ const NONCE = 42n
 const DEADLINE = 1_900_000_000n
 
 // Copied verbatim from AccountRegistry.sol's FEE_WAIVER_TYPEHASH constant (oxide PR #504).
-const CONTRACT_TYPE_STRING = "FeeWaiver(bytes32 nameHash,address owner,uint256 nonce,uint256 deadline)"
+const CONTRACT_TYPE_STRING =
+  "FeeWaiver(bytes32 nameHash,address owner,uint256 nonce,uint256 deadline)"
 const EIP712_DOMAIN_TYPE_STRING =
   "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
 

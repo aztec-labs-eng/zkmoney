@@ -103,7 +103,12 @@ describe("PgClaimStore", () => {
 
     // Lease lapsed (t0+5 < t0+10) but deadline (t0+3600) still in window.
     const redrive = await store.reserve(
-      params({ freshNonce: 999n, nowSeconds: t0 + 10, validityWindowSeconds: 3600, leaseSeconds: 5 }),
+      params({
+        freshNonce: 999n,
+        nowSeconds: t0 + 10,
+        validityWindowSeconds: 3600,
+        leaseSeconds: 5,
+      }),
     )
     expect(redrive.kind).toBe("reserved")
     if (redrive.kind !== "reserved") throw new Error("expected reserved")
@@ -124,7 +129,12 @@ describe("PgClaimStore", () => {
 
     // Jump past both lease and deadline -> post-expiry reissue with a fresh nonce.
     const reissue = await store.reserve(
-      params({ freshNonce: 200n, nowSeconds: t0 + 100, validityWindowSeconds: 10, leaseSeconds: 5 }),
+      params({
+        freshNonce: 200n,
+        nowSeconds: t0 + 100,
+        validityWindowSeconds: 10,
+        leaseSeconds: 5,
+      }),
     )
     expect(reissue.kind).toBe("reserved")
     if (reissue.kind !== "reserved") throw new Error("expected reserved")
@@ -156,14 +166,18 @@ describe("PgClaimStore", () => {
   it("a repeat reserve with a different userAddress conflicts while the window is live", async () => {
     // reserved row
     await store.reserve(params({ freshNonce: 400n, userAddress: ADDR_A }))
-    expect((await store.reserve(params({ freshNonce: 401n, userAddress: ADDR_B }))).kind).toBe("conflict")
+    expect((await store.reserve(params({ freshNonce: 401n, userAddress: ADDR_B }))).kind).toBe(
+      "conflict",
+    )
 
     // issued row
     await pool.query("TRUNCATE domain_claims")
     const res = await store.reserve(params({ freshNonce: 402n, userAddress: ADDR_A }))
     if (res.kind !== "reserved") throw new Error("expected reserved")
     await store.finalize(KEY, NAME, res.nonce, res.deadline, SIG)
-    expect((await store.reserve(params({ freshNonce: 403n, userAddress: ADDR_B }))).kind).toBe("conflict")
+    expect((await store.reserve(params({ freshNonce: 403n, userAddress: ADDR_B }))).kind).toBe(
+      "conflict",
+    )
   })
 
   it("a different userAddress takes over an EXPIRED row — the wallet-reset unwedge", async () => {
@@ -171,7 +185,9 @@ describe("PgClaimStore", () => {
     // against the new address would only wedge the (device, name) pair until the retention sweep.
     const t0 = 6_000_000
     const win = { validityWindowSeconds: 10, leaseSeconds: 5 }
-    const first = await store.reserve(params({ freshNonce: 404n, userAddress: ADDR_A, nowSeconds: t0, ...win }))
+    const first = await store.reserve(
+      params({ freshNonce: 404n, userAddress: ADDR_A, nowSeconds: t0, ...win }),
+    )
     if (first.kind !== "reserved") throw new Error("expected reserved")
     await store.finalize(KEY, NAME, first.nonce, first.deadline, SIG)
 
@@ -184,16 +200,20 @@ describe("PgClaimStore", () => {
 
     // The row now belongs to B: B finalizes + replays; A is the conflicting subject while live.
     const freshSig = ("0x" + "dd".repeat(65)) as Hex
-    expect((await store.finalize(KEY, NAME, takeover.nonce, takeover.deadline, freshSig)).kind).toBe(
-      "finalized",
-    )
+    expect(
+      (await store.finalize(KEY, NAME, takeover.nonce, takeover.deadline, freshSig)).kind,
+    ).toBe("finalized")
     const replay = await store.reserve(
       params({ freshNonce: 406n, userAddress: ADDR_B, nowSeconds: t0 + 101, ...win }),
     )
     expect(replay.kind).toBe("issued")
     if (replay.kind === "issued") expect(replay.signature).toBe(freshSig)
     expect(
-      (await store.reserve(params({ freshNonce: 407n, userAddress: ADDR_A, nowSeconds: t0 + 101, ...win }))).kind,
+      (
+        await store.reserve(
+          params({ freshNonce: 407n, userAddress: ADDR_A, nowSeconds: t0 + 101, ...win }),
+        )
+      ).kind,
     ).toBe("conflict")
   })
 
@@ -338,7 +358,10 @@ describe("migration 008 predicate", () => {
       .split("\n")
       .filter((line) => !line.trim().startsWith("--"))
       .join("\n")
-    for (const statement of withoutComments.split(";").map((s) => s.trim()).filter(Boolean)) {
+    for (const statement of withoutComments
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean)) {
       await pool.query(statement).catch((err: unknown) => {
         if (err instanceof Error && err.message.includes("does not exist")) return
         throw err

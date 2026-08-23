@@ -15,7 +15,10 @@ import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
 import { DomainService } from "../src/services/domain/domain_service.js"
 import { DOMAIN_SIGN_PREIMAGE, createDomainRouter } from "../src/services/domain/router.js"
-import { BOOTSTRAP_SIGNATURE_HEADER, BootstrapKeyCredential } from "../src/gating/bootstrapKeyCredential.js"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  BootstrapKeyCredential,
+} from "../src/gating/bootstrapKeyCredential.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import { disabledLimiters } from "./harness/limiters.js"
 import { withServer } from "./harness/withServer.js"

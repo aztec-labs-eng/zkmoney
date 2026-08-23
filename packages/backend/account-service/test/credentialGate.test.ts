@@ -9,7 +9,10 @@ import { privateKeyToAccount } from "viem/accounts"
 import type { Hex } from "viem"
 
 import { requireCredential, type CredentialVerifier } from "../src/gating/credential.js"
-import { BOOTSTRAP_SIGNATURE_HEADER, BootstrapKeyCredential } from "../src/gating/bootstrapKeyCredential.js"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  BootstrapKeyCredential,
+} from "../src/gating/bootstrapKeyCredential.js"
 import { CredentialStoreUnavailable } from "../src/stores/storeUnavailable.js"
 import { withServer } from "./harness/withServer.js"
 
@@ -18,14 +21,10 @@ const PREIMAGE = (req: express.Request) => `TEST_PREIMAGE:${req.body.nameHash}`
 function buildApp(verifiers: CredentialVerifier[], testMode = false): Express {
   const app = express()
   app.use(express.json())
-  app.post(
-    "/sign",
-    requireCredential({ testMode, verifiers, preimage: PREIMAGE }),
-    (req, res) => {
-      const ctx = req as express.Request & { credentialKind?: string; credentialSubject?: string }
-      res.json({ ok: true, kind: ctx.credentialKind, subject: ctx.credentialSubject })
-    },
-  )
+  app.post("/sign", requireCredential({ testMode, verifiers, preimage: PREIMAGE }), (req, res) => {
+    const ctx = req as express.Request & { credentialKind?: string; credentialSubject?: string }
+    res.json({ ok: true, kind: ctx.credentialKind, subject: ctx.credentialSubject })
+  })
   return app
 }
 
@@ -46,7 +45,10 @@ describe("requireCredential — bootstrap-key", () => {
     await withServer(buildApp([new BootstrapKeyCredential()]), async (base) => {
       const res = await fetch(`${base}/sign`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(await bootstrapHeaders(clientDataHash())) },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await bootstrapHeaders(clientDataHash())),
+        },
         body: JSON.stringify({ keyId: account.address.toLowerCase(), nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(200)
@@ -61,7 +63,10 @@ describe("requireCredential — bootstrap-key", () => {
     await withServer(buildApp([new BootstrapKeyCredential()]), async (base) => {
       const res = await fetch(`${base}/sign`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(await bootstrapHeaders(clientDataHash())) },
+        headers: {
+          "Content-Type": "application/json",
+          ...(await bootstrapHeaders(clientDataHash())),
+        },
         body: JSON.stringify({ keyId: "0x" + "99".repeat(20), nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(401)
@@ -157,7 +162,10 @@ describe("requireCredential — an unreachable store is not a bad credential", (
     await withServer(buildApp([new BootstrapKeyCredential()]), async (base) => {
       const res = await fetch(`${base}/sign`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: "0xnotasignature" },
+        headers: {
+          "Content-Type": "application/json",
+          [BOOTSTRAP_SIGNATURE_HEADER]: "0xnotasignature",
+        },
         body: JSON.stringify({ keyId: account.address.toLowerCase(), nameHash: NAME_HASH }),
       })
       expect(res.status).toBe(401)

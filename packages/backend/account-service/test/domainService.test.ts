@@ -7,7 +7,11 @@ import { DomainService } from "../src/services/domain/domain_service.js"
 import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
-import type { PgNamePolicyStore, ReservationOutcome, WaiverGrant } from "../src/stores/PgNamePolicyStore.js"
+import type {
+  PgNamePolicyStore,
+  ReservationOutcome,
+  WaiverGrant,
+} from "../src/stores/PgNamePolicyStore.js"
 import { HttpError } from "../src/httpError.js"
 import { createApp } from "../app.js"
 import { domainOnlyConfig } from "./harness/config.js"
@@ -28,7 +32,11 @@ const SIG = `0x${"cc".repeat(65)}` as Hex
 function makeService(
   nowSeconds?: () => Promise<number>,
   reserveResult?: ReserveResult,
-  opts?: { checkAndReserve?: ReservationOutcome; tryGrantWaiver?: WaiverGrant; config?: DomainConfig },
+  opts?: {
+    checkAndReserve?: ReservationOutcome
+    tryGrantWaiver?: WaiverGrant
+    config?: DomainConfig
+  },
 ) {
   // reserve() returns 'reserved' so signName reaches the sign+finalize path; the deadline it
   // computes from nowSeconds() is captured off the reserve params.
@@ -45,12 +53,17 @@ function makeService(
   )
   const finalize = vi.fn(async () => ({ kind: "finalized" as const }))
   const claims = { reserve, finalize } as unknown as PgClaimStore
-  const checkAndReserve = vi.fn(async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok")
+  const checkAndReserve = vi.fn(
+    async (): Promise<ReservationOutcome> => opts?.checkAndReserve ?? "ok",
+  )
   const tryGrantWaiver = vi.fn(
     async (): Promise<WaiverGrant> => opts?.tryGrantWaiver ?? { kind: "cap-reached" },
   )
   const policy = { checkAndReserve, tryGrantWaiver } as unknown as PgNamePolicyStore
-  const signer = { signTypedData: vi.fn(async () => SIG), address: USER } as unknown as OperatorSigner
+  const signer = {
+    signTypedData: vi.fn(async () => SIG),
+    address: USER,
+  } as unknown as OperatorSigner
   const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
   return { service, reserve, checkAndReserve, tryGrantWaiver }
 }

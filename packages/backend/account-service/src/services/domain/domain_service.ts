@@ -124,7 +124,9 @@ export class DomainService {
       throw new HttpError(503, "name policy store unavailable")
     }
     if (availability === "blocked") {
-      throw new HttpError(403, "this name is not available", { details: { reason: "name_blocked" } })
+      throw new HttpError(403, "this name is not available", {
+        details: { reason: "name_blocked" },
+      })
     }
     if (availability === "held-by-other") {
       throw new HttpError(409, "this name is reserved by another user", {
@@ -225,7 +227,11 @@ export class DomainService {
     if (this.config.freeWaiverMax <= 0) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-      const grant = await this.policy.tryGrantWaiver(nameHash, freshNonce, this.config.freeWaiverMax)
+      const grant = await this.policy.tryGrantWaiver(
+        nameHash,
+        freshNonce,
+        this.config.freeWaiverMax,
+      )
       if (grant.kind === "cap-reached") return undefined
       const typedData = buildFeeWaiverTypedData({
         chainId: this.config.chainId,
