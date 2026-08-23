@@ -53,6 +53,20 @@ describe("paylinkInlineCodec", () => {
     expect(decoded.commitment?.toString()).toBe(commitment.toString())
   })
 
+  it("round-trips the escrow tag secret, and omits it when absent", () => {
+    const escrowTagSecret = TAGGING_PUBLIC_KEY // any Grumpkin point serialises the same way
+    const withSecret = expectRoundTrip(makeParams({ escrowTagSecret }))
+    expect(withSecret.escrowTagSecret?.equals(escrowTagSecret)).toBe(true)
+    // Self-tagged links carry no point; a decoded `undefined` is what keeps claim from registering one.
+    expect(expectRoundTrip(makeParams()).escrowTagSecret).toBeUndefined()
+  })
+
+  it("keeps a tag-secret-bearing link inside the fragment cap", () => {
+    expect(encodePaylinkInline(makeParams({ escrowTagSecret: TAGGING_PUBLIC_KEY })).length).toBeLessThan(
+      512,
+    )
+  })
+
   it("round-trips amount boundaries (0, typical, max u128)", () => {
     for (const amount of [0n, 1n, 1_000_000n, (1n << 128n) - 1n]) {
       expect(decodePaylinkInline(encodePaylinkInline(makeParams({ amount }))).amount).toBe(amount)

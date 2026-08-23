@@ -55,6 +55,8 @@ export interface ActivityRowView {
   status: TransactionStatus
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
+  /** Sender-attached memo, when the stored row carries one. */
+  note?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
   /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
@@ -209,7 +211,7 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 function paylinkLabel(action: string): string {
-  return action === PaylinkActionEnum.PAY ? "Sent via link" : "Received via link"
+  return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
@@ -286,6 +288,7 @@ export function buildActivityRows(
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         txHash: tx.txHash || undefined,
+        note: "memo" in tx && typeof tx.memo === "string" ? tx.memo : undefined,
         paylink,
         paylinkStatus,
         refundTxHash:

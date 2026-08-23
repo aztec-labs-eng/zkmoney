@@ -14,7 +14,6 @@ import {
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
 import { usdBalance } from "../format"
-import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
@@ -78,7 +77,6 @@ export function HomeScreen() {
   const escalated = useRegistrationEscalated()
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
-  const [picker, setPicker] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(true)
   const { entries, hydrated, detailModals } = useActivityEntries()
 
@@ -131,7 +129,7 @@ export function HomeScreen() {
           <HomeQuickActionsRow
             actions={[
               { title: "Deposit", icon: "coins", onClick: () => navigate("/receive") },
-              { title: "Send", icon: "send", onClick: () => setPicker(true) },
+              { title: "Send", icon: "send", onClick: () => navigate("/send") },
               {
                 title: "Receive",
                 icon: "arrow-down",
@@ -232,7 +230,6 @@ export function HomeScreen() {
         </aside>
       </div>
 
-      {picker && <PickRecipientModal mode="send" onClose={() => setPicker(false)} />}
       {detailModals}
     </>
   )

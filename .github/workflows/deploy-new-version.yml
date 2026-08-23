@@ -3,9 +3,10 @@
 # aztec pool, images build one per runner, the contracts job deploys the graph, a web job builds
 # the wallet bundle, and a single finalize job rolls the services and performs the deploy's one
 # config-service store write with `current` promoted. Each layer — infra, contracts, backend, web
-# wallet — is a tick-what-you-ship input, all on by default; the gates refuse a selection whose
-# promote would carry no slice. The composed profile document travels between jobs as a workflow
-# artifact, so a failed layer still cannot leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
+# wallet — is a tick-what-you-ship input, all on by default; when no slice layer (infra or
+# contracts) is ticked, finalize skips the promote and the store is untouched. The composed
+# profile document travels between jobs as a workflow artifact, so a failed layer still cannot
+# leave a torn document in the store. Dispatch-only; every credentialed job sits behind the tier's GH environment (prod
 # additionally behind required reviewers — expect up to three approval waves: prepare, the
 # build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
@@ -107,6 +108,8 @@ jobs:
         env:
           DEPLOY_INFRA: ${{ inputs.infra }}
           DEPLOY_CONTRACTS: ${{ inputs.contracts }}
+          DEPLOY_BACKEND: ${{ inputs.backend }}
+          DEPLOY_WEB: ${{ inputs.web_wallet }}
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
           PAYLINK_DOMAIN: ${{ vars.PAYLINK_DOMAIN }}
           OXIDE_MANIFEST_URL: ${{ vars.OXIDE_MANIFEST_URL }}
@@ -265,6 +268,11 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+
       - name: Build workspace packages
         run: pnpm --filter @obsidion/sdk build
 
@@ -345,11 +353,16 @@ jobs:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
 
+      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
+      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
+      - name: Install Foundry
+        run: .github/scripts/install-foundry.sh
+
       - name: Build @obsidion deps
         run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
 
       # The Predicate API key is NOT baked — the CDN's /svc proxy injects it from SSM;
-      # /svc/analytics is the same-origin zkmoney-api path the CDN serves.
+      # /svc/usage is the same-origin zkmoney-api path the CDN serves.
       - name: Build web wallet
         env:
           VITE_NETWORK: ${{ vars.WEB_WALLET_NETWORK }}
@@ -359,7 +372,7 @@ jobs:
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          VITE_ZKMONEY_API_URL: /svc/analytics
+          VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.sha }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
@@ -423,7 +436,10 @@ jobs:
           name: profile-infra
           path: packages/backend/config-service/profiles
 
+      # Only slice layers write the store; a backend- or wallet-only run leaves the profile
+      # document untouched.
       - name: Promote — the single store write
+        if: ${{ inputs.infra || inputs.contracts }}
         env:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"

@@ -10,6 +10,7 @@
   display: flex;
   min-height: 100vh;
   min-height: 100dvh;
+  background: var(--surface-dark);
   font-family: var(--font-body);
   isolation: isolate;
 }
@@ -998,7 +999,7 @@
   text-align: center;
 }
 .zkm-btn-reset.ww-invite-pill {
-  padding: 8px 24px;
+  padding: 12px 36px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   color: var(--text-primary);
@@ -1334,6 +1335,10 @@
   border-radius: var(--radius-16);
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+/* Send: Figma wallet card is 434×content, not the 560 contacts panel. */
+.ww-panel--send .ww-panel__scroll {
+  gap: 24px;
 }
 .ww-panel__head {
   padding: 40px 40px 0;
@@ -2031,3 +2036,314 @@
 .ww-fund__amount small {
   font-size: 11px;
 }
+
+/* Activity panel: filter chips over day-grouped rows. */
+.ww-chip-row .ww-activity__chip {
+  padding: 10px 32px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 0 10.9px 3px rgba(0, 0, 0, 0.1);
+}
+.ww-chip-row .ww-activity__chip[data-active] {
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--gradient-brand);
+}
+.ww-activity__list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ww-activity__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Send panel: paylink option row + "or select a contact" divider. */
+.ww-send-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+}
+.ww-send-option__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.ww-send-option__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  box-shadow: 0 0 17px 5px rgba(0, 0, 0, 0.1);
+}
+.ww-send-option__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.ww-send-option__text > span:first-child {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.ww-send-option__text > span:last-child {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 14px;
+  color: var(--text-secondary);
+}
+.ww-send-or {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.ww-send-all {
+  padding: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+/* Contact pay modal: amount / confirm / working over the Send page. */
+.ww-pay {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px;
+}
+.ww-pay__close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+}
+.ww-pay__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-top: 8px;
+}
+.ww-pay__head > :first-child {
+  margin-bottom: 16px;
+}
+.ww-pay__title {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-pay__handle,
+.ww-pay__available {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+.ww-pay__form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ww-pay__field {
+  position: relative;
+}
+.ww-pay__available {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.ww-pay__available b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-pay__max {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--surface-strong);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+.ww-pay__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.ww-pay__back {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.ww-select {
+  position: relative;
+}
+.ww-select select {
+  flex: 1;
+  height: 100%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.ww-select select:focus {
+  outline: none;
+}
+.ww-pay__protect {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.ww-pay__error {
+  font-size: 13px;
+  color: var(--accent-pink);
+}
+.ww-pay__working {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  text-align: center;
+}
+.ww-pay__percent {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-pay__stage {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-pay__bar {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+.ww-pay__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  transition: width 0.4s ease;
+}
+.ww-pay__cancel {
+  width: 100%;
+  height: 48px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-pay__cancel:disabled {
+  opacity: 0.4;
+}
+.ww-pay__warn {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #f5d547;
+}
+
+/* Transaction detail modal. */
+.ww-txd {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px;
+}
+.ww-txd__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.ww-txd__hash {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.ww-txd__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-txd__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ww-txd__info {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-txd__info-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-txd__all {
+  align-self: center;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
