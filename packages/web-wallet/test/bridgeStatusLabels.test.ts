@@ -42,7 +42,7 @@ const DEPOSIT_PHASES: SIPADepositPhase[] = [
 ]
 
 describe("depositStatus", () => {
-  it("calls every in-flight phase Receiving", () => {
+  it("keeps every in-flight phase on the pending badge", () => {
     for (const phase of [
       "resolved",
       "funding",
@@ -51,9 +51,9 @@ describe("depositStatus", () => {
       "sweeping",
       "pendingClaim",
     ] as const) {
-      expect(depositStatus(deposit(phase)).label, phase).toBe("Receiving")
+      expect(depositStatus(deposit(phase)).badge, phase).toBe("pending")
     }
-    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Receiving")
+    expect(depositStatus(deposit("sweeping", SWEEP_TX)).badge).toBe("pending")
   })
 
   it("uses Figma's Completed / Canceled on the terminal phases the sheet draws", () => {

@@ -59,6 +59,15 @@ describe("stampFundingTx", () => {
     expect(pending.size).toBe(0)
   })
 
+  it("never blanks a stored field with an undefined stamp value", async () => {
+    const store = makeStore()
+    store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
+
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH, tokenSymbol: undefined })
+
+    expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
+  })
+
   it("carries the record's reorg epoch, so the store's fence cannot silently drop the stamp", async () => {
     const store = makeStore()
     store.records.set(SIPA, { sipaAddress: SIPA, phase: "pendingClaim", reorgEpoch: 2 })

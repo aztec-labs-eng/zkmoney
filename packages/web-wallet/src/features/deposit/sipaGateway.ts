@@ -804,8 +804,10 @@ async function patchFundingTx(
   await store.load()
   const record = store.get(sipa)
   if (!record) return false
+  // Upsert spreads the patch over the record, so an undefined field here would blank a stored one.
+  const defined = Object.fromEntries(Object.entries(stamp).filter(([, v]) => v !== undefined))
   await store.upsert(record.sipaAddress, {
-    ...stamp,
+    ...defined,
     phase: record.phase,
     reorgEpoch: record.reorgEpoch,
   })

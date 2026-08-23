@@ -13,7 +13,6 @@ import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
-import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
@@ -83,7 +82,6 @@ export function HomeScreen() {
   const [hideBal, setHideBal] = useHideBalances()
   const [picker, setPicker] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(true)
-  useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
 
   // ponytail: placeholder until the referral programme ships its real link format

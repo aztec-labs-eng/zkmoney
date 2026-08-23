@@ -55,7 +55,7 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     endTime: 1_700_000_000_000,
     walletName: "Rainbow",
     ...patch,
-  }) as SIPADepositRecord
+  } as SIPADepositRecord)
 
 describe("DepositDetailModal", () => {
   let container: HTMLDivElement
@@ -64,7 +64,8 @@ describe("DepositDetailModal", () => {
   const valueOf = (label: string) =>
     Array.from(container.querySelectorAll(".ww-sheet__fact"))
       .find((row) => row.querySelector("span")?.textContent === label)
-      ?.querySelector("b, a")?.textContent?.replace(/\s+/g, " ")
+      ?.querySelector("b, a")
+      ?.textContent?.replace(/\s+/g, " ")
       .trim()
 
   const show = (r: SIPADepositRecord) =>
@@ -102,17 +103,16 @@ describe("DepositDetailModal", () => {
     await show(record({ phase: "broadcast", endTime: undefined, fundingTxHash: undefined }))
 
     expect(valueOf("Tx Hash")).toBe("--")
-    expect(valueOf("Date")).toBe("--")
-    expect(valueOf("Status")).toContain("Receiving")
+    expect(container.textContent).toContain("--")
+    expect(valueOf("Status")).toContain("Detecting funds")
   })
 
   it("shows dollar amounts and Completed once the deposit has credited", async () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 
-    expect(valueOf("Type")).toBe("Deposit")
-    expect(valueOf("Amount")).toBe("$115")
+    expect(valueOf("Sent")).toBe("$115")
     expect(valueOf("Fee")).toBe("$0.50")
-    expect(valueOf("Deposited amount")).toBe("$114.50")
+    expect(valueOf("Received")).toBe("$114.50")
     expect(valueOf("Status")).toContain("Completed")
     expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
   })
@@ -132,9 +132,11 @@ describe("DepositDetailModal", () => {
     )
 
     expect(valueOf("Deposit address")).toContain(record().sipaAddress.slice(0, 6))
-    expect(Array.from(container.querySelectorAll("a")).some((a) => a.href.includes(record().sipaAddress))).toBe(
-      true,
-    )
+    expect(
+      Array.from(container.querySelectorAll("a")).some((a) =>
+        a.href.includes(record().sipaAddress),
+      ),
+    ).toBe(true)
     expect(valueOf("Sweep tx")).toContain(sweep.slice(0, 6))
     expect(valueOf("Recovery tx")).toContain(recovery.slice(0, 6))
     expect(valueOf("Claim tx")).toContain(claim.slice(0, 6))

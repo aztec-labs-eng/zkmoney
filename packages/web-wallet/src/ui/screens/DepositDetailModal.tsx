@@ -11,6 +11,8 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import walletLineIcon from "../../assets/deposit/wallet-line.svg"
+import ethIcon from "../../assets/deposit/ethereum.webp"
+import { depositTokensFor } from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { l2TxUrl } from "../../lib/explorer"
@@ -32,7 +34,7 @@ const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadge
   claimed: { label: "Completed", badge: "awaitingClaim" },
   recovered: { label: "Recovered", badge: "cancelled" },
   recoverable: { label: "Needs recovery", badge: "failed" },
-  failed: { label: "Failed", badge: "failed" },
+  failed: { label: "Canceled", badge: "failed" },
 }
 
 export function depositStatus(record: Pick<SIPADepositRecord, "phase">): {
@@ -60,6 +62,9 @@ export function DepositDetailModal({
   const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
   const funderUrl = address ? l1AddressUrl(address) : undefined
   const sipaUrl = l1AddressUrl(record.sipaAddress)
+  const tokenIcon = depositTokensFor(config.network).find(
+    (t) => t.symbol === record.tokenSymbol,
+  )?.icon
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -74,26 +79,50 @@ export function DepositDetailModal({
           <img src={walletLineIcon} alt="" width={32} height={29} />
         </span>
         <div className="ww-sheet__title">
-          <GradientText size={24} weight={700}>
-            {title}
+          <GradientText size={32} weight={700}>
+            {amount}
           </GradientText>
-          {address &&
-            (funderUrl ? (
-              <small>
-                <a href={funderUrl} target="_blank" rel="noreferrer">
-                  {shortAddr(address)}
-                </a>
-              </small>
-            ) : (
-              <small>{shortAddr(address)}</small>
-            ))}
+          <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
         </div>
 
         <div className="ww-sheet__facts">
-          <DepositFact label="Type">
-            <b>Deposit</b>
+          <DepositFact label="Status">
+            <DepositStatusValue {...status} />
           </DepositFact>
-          <DepositFact label="Amount">
+          <DepositFact label="From">
+            <b>
+              {title}
+              {address && " · "}
+              {address &&
+                (funderUrl ? (
+                  <a href={funderUrl} target="_blank" rel="noreferrer">
+                    {shortAddr(address)}
+                  </a>
+                ) : (
+                  shortAddr(address)
+                ))}
+            </b>
+          </DepositFact>
+          {fundingTxHash ? (
+            <DepositHashFact label="Tx Hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+          ) : (
+            <DepositFact label="Tx Hash">
+              <b>--</b>
+            </DepositFact>
+          )}
+          <DepositFact label="Token">
+            <b>
+              {tokenIcon && <img src={tokenIcon} alt="" width={16} height={16} />}
+              {record.tokenSymbol}
+            </b>
+          </DepositFact>
+          <DepositFact label="Network">
+            <b>
+              <img src={ethIcon} alt="" width={16} height={16} />
+              Ethereum (ERC20)
+            </b>
+          </DepositFact>
+          <DepositFact label="Sent">
             <b>{amount}</b>
           </DepositFact>
           {amounts.feeKnown && (
@@ -102,14 +131,7 @@ export function DepositDetailModal({
             </DepositFact>
           )}
           <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
-          {fundingTxHash ? (
-            <DepositHashFact label="Tx Hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
-          ) : (
-            <DepositFact label="Tx Hash">
-              <b>--</b>
-            </DepositFact>
-          )}
-          {/* TODO: Keeping the send, deploy and sweep information in for now for testing. */}
+          {/* TODO: Keeping the sweep, recovery and claim legs in for now for testing. */}
           {record.sweepTxHash && (
             <DepositHashFact
               label="Sweep tx"
@@ -131,18 +153,12 @@ export function DepositDetailModal({
               url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
             />
           )}
-          <DepositFact label="Date">
-            <b>{record.endTime ? whenLabel(record.endTime) : "--"}</b>
-          </DepositFact>
           <hr className="ww-divider" />
           {amounts.feeKnown && (
-            <DepositFact label="Deposited amount">
+            <DepositFact label="Received">
               <b>{usdFigure(amounts.netDisplay)}</b>
             </DepositFact>
           )}
-          <DepositFact label="Status">
-            <DepositStatusValue {...status} />
-          </DepositFact>
         </div>
 
         {record.phase === "recoverable" && (
