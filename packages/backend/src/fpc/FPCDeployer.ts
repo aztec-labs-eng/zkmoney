@@ -16,7 +16,7 @@ import {
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
-import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -33,6 +33,8 @@ import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { resolveClaimFpcPin } from "../claimFpcPin.js"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
@@ -308,18 +310,15 @@ export class FPCDeployer {
     config: unknown,
     network: Network,
     deployOptions?: SendInteractionOptions,
+    oxideTuple?: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
-    // The pin carries the salt AND the address oxide's skim pool deposits to; deploying anywhere
-    // else would fund nothing. A divergence means the artifact, salt, or password moved — update
-    // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
-    // address with oxide before deploying.
-    const pin = CLAIM_FPC_ADDRESS_PINS[network]
-    if (!pin) {
-      throw new Error(`no ClaimFPC pin for ${network} — CLAIM_FPC_ADDRESS_PINS holds its salt`)
-    }
+    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
+    // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
+    // or password that drifted from what oxide seeded.
+    const pin = resolveClaimFpcPin(network, oxideTuple)
     const salt = Fr.fromHexString(pin.salt)
 
     const passwordHash = await claimFpcPasswordHash(password)
@@ -328,8 +327,8 @@ export class FPCDeployer {
 
     if (fpcAddress.toString() !== pin.address) {
       throw new Error(
-        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
-          `address ${pin.address}`,
+        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the ${network} ` +
+          `address ${pin.address} (${pin.source}, salt ${pin.salt})`,
       )
     }
 

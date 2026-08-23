@@ -69,7 +69,6 @@ import {
 import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
-  CLAIM_FPC_ADDRESS_PINS,
   L1_CHAIN_ID,
   SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
@@ -96,6 +95,7 @@ import {
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "./manifestSlice.js"
+import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
   DEFAULT_REGISTRY_PATH,
@@ -422,14 +422,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
-  // The pin carries the salt AND the address oxide's skim pool deposits to; deploying anywhere
-  // else would fund nothing. A divergence means the artifact, salt, or password moved — update
-  // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
-  // address with oxide before deploying.
-  const claimFpcPin = CLAIM_FPC_ADDRESS_PINS[network]
-  if (!claimFpcPin) {
-    throw new Error(`no ClaimFPC pin for ${network} — CLAIM_FPC_ADDRESS_PINS holds its salt`)
-  }
+  // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
+  // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
+  // that drifted from what oxide seeded.
+  const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
     claimFpcArtifact,
@@ -439,7 +435,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
     throw new Error(
       `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
-        `pinned ${network} address ${claimFpcPin.address}`,
+        `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
     )
   }
 
