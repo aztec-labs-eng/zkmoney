@@ -5,7 +5,9 @@ name: CI — Reorg E2E
 #
 # Not a PR gate: the suite is reliable against a warmed local network but has three
 # deterministic failure modes on a virgin chain (docs/reorg-verification.md, "Known
-# fresh-chain instability"), and a CI runner is always one.
+# fresh-chain instability"), and a CI runner is always one. The test step is
+# continue-on-error so a failure annotates and uploads the sandbox log without
+# failing the check.
 
 on:
   workflow_dispatch:
@@ -153,13 +155,19 @@ jobs:
         if: steps.cache-sdk-build.outputs.cache-hit != 'true'
         run: cd packages/front-core && pnpm build:sdk
 
-      - name: Run reorg e2e
+      - name: Run reorg e2e (non-gating)
+        id: reorg-e2e
+        continue-on-error: true
         run: cd packages/front-core && pnpm test:e2e:reorg
+
+      - name: Flag non-gating failure
+        if: steps.reorg-e2e.outcome == 'failure'
+        run: echo "::warning::Reorg e2e failed (non-gating; see the workflow header and the aztec-sandbox-log artifact)"
 
       # The sequencer's own view of a stall (checkpoint publishing, publisher nonce, reorg
       # handling) is only in this file — keep it whenever the suite goes red.
       - name: Sandbox log (on failure)
-        if: failure()
+        if: always() && steps.reorg-e2e.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: aztec-sandbox-log
