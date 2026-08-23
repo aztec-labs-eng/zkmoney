@@ -16,35 +16,24 @@
  * `transactions[]` for `action === "receive"` rows from the last 24h
  * and replays `createIfAbsent` for each. Catches the failure mode
  * where a receive landed in the store but the prior `createIfAbsent`
- * call rejected (AsyncStorage full / IPC error / app suspended
- * mid-write). The bridge producer gets equivalent reconciliation
- * implicitly from snapshot replay on subscribe; the event-driven
- * shape needs this explicit catch-up.
- *
- * The `transfer.txDetail` resolver is colocated in this file —
- * three-line projection from `TokenTransaction` to `NativeTxDetailDTO`,
- * not worth a separate file or unifying with the duplicated private
- * `buildTxDetailDTO` functions in the tab layouts.
+ * call rejected (storage full / IPC error / app suspended mid-write).
+ * The bridge producer gets equivalent reconciliation implicitly from
+ * snapshot replay on subscribe; the event-driven shape needs this
+ * explicit catch-up.
  */
 
-import { globalEventEmitter, isZeroAddress } from "@obsidion/front-core"
-import type { TokenTransaction, Transaction } from "@obsidion/front-core"
-import type { NativeTxDetailDTO } from "../../../modules/native-ui"
-import { truncateMiddle } from "../../utils/helpers"
+import { globalEventEmitter } from "../GlobalEventEmitter"
+import { isZeroAddress } from "src/utils/validate"
+import { truncateMiddle } from "src/utils/shortenAddr"
+import type { TokenTransaction, Transaction } from "src/types/transactions"
 
 import {
   AppNotificationStore,
-  type AppNotificationEntry,
   type CreateAppNotificationInput,
   type TransferNotificationTarget,
 } from "./AppNotificationStore"
 import type { NotificationProducer } from "./NotificationProducer"
-import {
-  notificationTargetRegistry,
-  type NotificationTargetRegistry,
-  type ResolvedNotificationTarget,
-} from "./notificationTargetRegistry"
-import { logger } from "@/utils/logger"
+import { logger } from "src/utils/logger"
 
 const PRODUCER_ID = "transferReceive"
 const RECONCILIATION_WINDOW_MS = 24 * 60 * 60 * 1000
@@ -75,12 +64,16 @@ function isAddress(value: string | undefined | null): boolean {
  * else truncate the L2 address with the same helper the activity feed uses, so
  * the notification and the row label agree.
  */
-function displayFrom(tx: TokenTransaction): string {
+export function displayReceiveFrom(tx: TokenTransaction): string {
   if (isZeroAddress(tx.from) || isZeroAddress(tx.senderL2Address)) return "Faucet"
   const from = tx.from
   if (from && !isAddress(from)) return from
   const addr = tx.senderL2Address ?? from
   return addr ? truncateMiddle(addr, 15) : "Unknown"
+}
+
+export function isReceiveTransaction(tx: Transaction): tx is TokenTransaction {
+  return "action" in tx && (tx as TokenTransaction).action === "receive"
 }
 
 function notificationInputForReceive(tx: TokenTransaction): CreateAppNotificationInput {
@@ -94,17 +87,13 @@ function notificationInputForReceive(tx: TokenTransaction): CreateAppNotificatio
     domain: "transfer",
     sourceId: tx.txHash.toLowerCase(),
     title: "Transfer received",
-    description: `+${tx.token.amount} ${tx.token.symbol} from ${displayFrom(tx)}`,
+    description: `+${tx.token.amount} ${tx.token.symbol} from ${displayReceiveFrom(tx)}`,
     timestampMs: tx.timestamp,
     systemIcon: "arrow.down.left",
     severity: "success",
     target,
   }
 }
-
-// ───────────────────────────────────────────────────────────────────────────
-// Producer
-// ───────────────────────────────────────────────────────────────────────────
 
 export class TransferReceiveNotificationProducer implements NotificationProducer {
   readonly id = PRODUCER_ID
@@ -165,8 +154,6 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     await this.processChain
   }
 
-  // ── Internal ────────────────────────────────────────────────────────────
-
   private enqueue(task: () => Promise<void>): void {
     this.processChain = this.processChain.catch(() => undefined).then(task)
   }
@@ -191,79 +178,8 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     if (!transactions || transactions.length === 0) return
 
     const cutoff = this.now() - RECONCILIATION_WINDOW_MS
-    const recentReceives = transactions.filter(
-      (tx): tx is TokenTransaction =>
-        "action" in tx && (tx as TokenTransaction).action === "receive" && tx.timestamp >= cutoff,
-    )
-
-    for (const tx of recentReceives) {
-      await this.mintFromTransaction(tx)
+    for (const tx of transactions.filter(isReceiveTransaction)) {
+      if (tx.timestamp >= cutoff) await this.mintFromTransaction(tx)
     }
   }
-}
-
-// ───────────────────────────────────────────────────────────────────────────
-// transfer.txDetail resolver (colocated)
-// ───────────────────────────────────────────────────────────────────────────
-
-function isTransferTarget(
-  target: AppNotificationEntry["target"],
-): target is TransferNotificationTarget {
-  return target.type === "transfer.txDetail"
-}
-
-function formatTokenAmount(tx: TokenTransaction): string {
-  return `+${tx.token.amount} ${tx.token.symbol}`
-}
-
-function formatCreatedOn(ms: number): string {
-  return new Date(ms).toLocaleString()
-}
-
-/**
- * Direct `TokenTransaction → NativeTxDetailDTO` projection for
- * `kind: "transferReceived"`. Doesn't reuse the private
- * `buildTxDetailDTO` functions in the tab layouts (they take
- * `NativeHomeTransactionDTO`, not `TokenTransaction`, and unifying
- * them is out of scope). Implementation kept minimal — the Swift
- * detail sheet pulls richer fields from native models if needed.
- */
-export function buildReceiveTxDetailDTO(tx: TokenTransaction): NativeTxDetailDTO {
-  return {
-    id: tx.txHash,
-    kind: "transferReceived",
-    counterparty: displayFrom(tx),
-    amountFormatted: formatTokenAmount(tx),
-    createdOn: formatCreatedOn(tx.timestamp),
-    transactionId: tx.txHash,
-    state: { kind: "completed" },
-    steps: [],
-    bottomAction: "none",
-  }
-}
-
-export function resolveTransferNotificationTarget(
-  notification: AppNotificationEntry,
-  transactions: Transaction[],
-): ResolvedNotificationTarget | null {
-  if (!isTransferTarget(notification.target)) return null
-  const txHash = notification.target.txHash
-  // Narrow the union to TokenTransaction with action: "receive" — the
-  // only shape this resolver knows how to project.
-  const tx = transactions.find(
-    (t): t is TokenTransaction =>
-      "action" in t &&
-      (t as TokenTransaction).action === "receive" &&
-      (t as TokenTransaction).txHash === txHash,
-  )
-  if (!tx) return null
-  return { type: "txDetail", detail: buildReceiveTxDetailDTO(tx) }
-}
-
-export function registerTransferNotificationTargets(
-  registry: NotificationTargetRegistry = notificationTargetRegistry,
-): void {
-  registry.register("transfer.txDetail", (notification, context) =>
-    resolveTransferNotificationTarget(notification, context.transactions ?? []),
-  )
 }
