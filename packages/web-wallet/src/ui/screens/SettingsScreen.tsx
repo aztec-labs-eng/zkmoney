@@ -18,7 +18,7 @@ import { useHideBalances } from "../prefs"
 
 // ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
 const FAQ_URL = "https://obsidion.xyz/support"
-const X_URL = "https://x.com/obsidionlabs"
+const X_URL = "https://x.com/AztecLabs_"
 
 function Trailing({ children }: { children: string }) {
   return <span className="ww-settings__trailing">{children}</span>
