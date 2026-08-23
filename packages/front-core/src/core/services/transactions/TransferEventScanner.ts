@@ -8,13 +8,16 @@
  * contact is auto-added. Every downstream consumer (`incomingTransfer` → notifications, balance
  * refresh, request reconciler, reorg anchoring via `blockNumber`) hangs off the store insert.
  *
- * Cursor: advanced to the scanned head only when every event in the range landed or was already
- * present; a registry outage holds it so the range is retried. Each tick rescans `REORG_MARGIN`
- * blocks behind the cursor — the store's txHash dedup makes that free.
+ * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
+ * so a failure retries only its own chunk, never the whole history. A registry outage holds the
+ * chunk's cursor so the range is retried. Each tick rescans `REORG_MARGIN` blocks behind the
+ * cursor — the store's txHash dedup makes that free. Every source call is bounded by a timeout so
+ * a hung RPC cannot wedge the tick latch, and consecutive failed ticks back off exponentially.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { TokenInTxService } from "../../../types/tokens"
+import type { ScannedTransferEvent, TransferEventSource } from "@obsidion/sdk"
 import type {
   ContactsByL2,
   ITagForwardResolver,
@@ -22,31 +25,15 @@ import type {
 } from "../../../xmtp/receiverTypes"
 import { logger } from "src/utils/logger"
 
+export type { ScannedTransferEvent, TransferEventSource }
+
 const LOG_PREFIX = "[TransferEventScanner]"
 export const TRANSFER_SCAN_POLL_INTERVAL_MS = 5_000
 export const TRANSFER_SCAN_REORG_MARGIN = 64
+export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
+export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
+const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
-
-/** One decoded `Transfer` event addressed to the scanned account. */
-export interface ScannedTransferEvent {
-  txHash: string
-  from: string
-  to: string
-  /** Raw base-unit amount. */
-  amount: string
-  blockNumber: number
-  requestId?: string
-  senderTag?: string
-  memo?: string
-}
-
-export interface TransferEventSource {
-  headBlock(): Promise<number>
-  /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
-  listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
-  /** Block timestamp (ms); `undefined` falls back to the scan time. */
-  blockTimestampMs?(blockNumber: number): Promise<number | undefined>
-}
 
 export interface TransferScanContext {
   accountAddress: string
@@ -63,6 +50,7 @@ export interface TransferEventScannerOptions {
   contacts: ContactsByL2
   token: { address: string; symbol: string; decimals: number }
   pollIntervalMs?: number
+  sourceTimeoutMs?: number
   scheduler?: {
     setTimeout: (cb: () => void, ms: number) => unknown
     clearTimeout: (handle: unknown) => void
@@ -73,16 +61,19 @@ export interface TransferEventScannerOptions {
 export class TransferEventScanner {
   private readonly opts: TransferEventScannerOptions
   private readonly pollIntervalMs: number
+  private readonly sourceTimeoutMs: number
   private readonly scheduler: NonNullable<TransferEventScannerOptions["scheduler"]>
   private readonly now: () => number
   private context: TransferScanContext | undefined
   private running = false
   private tickInFlight = false
+  private consecutiveFailures = 0
   private timer: unknown
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
     this.pollIntervalMs = options.pollIntervalMs ?? TRANSFER_SCAN_POLL_INTERVAL_MS
+    this.sourceTimeoutMs = options.sourceTimeoutMs ?? TRANSFER_SCAN_SOURCE_TIMEOUT_MS
     this.scheduler = options.scheduler ?? {
       setTimeout: (cb, ms) => setTimeout(cb, ms),
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -109,38 +100,81 @@ export class TransferEventScanner {
     this.tickInFlight = true
     this.clearTimer()
     const ctx = this.context
+    let ok = false
     try {
-      await this.scan(ctx)
+      ok = await this.scan(ctx)
     } catch (err) {
       logger.warn(`${LOG_PREFIX} scan failed:`, err)
     } finally {
       this.tickInFlight = false
-      if (this.running && this.context === ctx) {
-        this.timer = this.scheduler.setTimeout(() => void this.tickNow(), this.pollIntervalMs)
+      this.consecutiveFailures = ok ? 0 : this.consecutiveFailures + 1
+      // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
+      // object) must still get its next tick, else the scanner silently stops.
+      if (this.running && this.context !== undefined) {
+        this.timer = this.scheduler.setTimeout(() => void this.tickNow(), this.nextDelayMs())
       }
     }
   }
 
-  private async scan(ctx: TransferScanContext): Promise<void> {
-    const head = await this.opts.source.headBlock()
-    const cursor = await this.loadCursor(ctx)
-    const from = Math.max(1, (cursor ?? 1) - TRANSFER_SCAN_REORG_MARGIN)
-    if (head < from) return
-    const events = await this.opts.source.listIncoming(from, head + 1)
+  private nextDelayMs(): number {
+    if (this.consecutiveFailures === 0) return this.pollIntervalMs
+    return Math.min(this.pollIntervalMs * 2 ** this.consecutiveFailures, MAX_BACKOFF_MS)
+  }
 
+  /** Returns true when every chunk up to head completed (cursor at head). */
+  private async scan(ctx: TransferScanContext): Promise<boolean> {
+    const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
+    const cursor = await this.loadCursor(ctx)
+    let from = Math.max(1, (cursor ?? 1) - TRANSFER_SCAN_REORG_MARGIN)
+    if (head < from) return true
+
+    while (from <= head) {
+      // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
+      if (!this.running || this.context !== ctx) return true
+      const chunkEnd = Math.min(from + TRANSFER_SCAN_MAX_BLOCKS_PER_TICK - 1, head)
+      const complete = await this.scanChunk(ctx, from, chunkEnd)
+      if (!this.running || this.context !== ctx) return true
+      if (!complete) return false
+      await this.saveCursor(ctx, chunkEnd)
+      from = chunkEnd + 1
+    }
+    return true
+  }
+
+  private async scanChunk(ctx: TransferScanContext, from: number, to: number): Promise<boolean> {
+    const events = await this.bounded(this.opts.source.listIncoming(from, to + 1), "listIncoming")
     let complete = true
     for (const event of events) {
-      if (!this.running || this.context !== ctx) return
+      if (!this.running || this.context !== ctx) return false
       if (!this.isIncoming(event, ctx)) continue
       try {
         await this.ingest(event, ctx)
       } catch (err) {
-        // Transient (registry / store); hold the cursor so the range is retried.
+        // Transient (registry / store); hold the cursor so the chunk is retried.
         complete = false
         logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash}:`, err)
       }
     }
-    if (complete) await this.saveCursor(ctx, head)
+    return complete
+  }
+
+  private bounded<T>(promise: Promise<T>, label: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${this.sourceTimeoutMs}ms`)),
+        this.sourceTimeoutMs,
+      )
+      promise.then(
+        (v) => {
+          clearTimeout(timer)
+          resolve(v)
+        },
+        (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      )
+    })
   }
 
   private isIncoming(event: ScannedTransferEvent, ctx: TransferScanContext): boolean {
@@ -153,7 +187,12 @@ export class TransferEventScanner {
 
     const displayFrom = await this.attributeSender(event, ctx)
     const timestamp =
-      (await this.opts.source.blockTimestampMs?.(event.blockNumber)) ?? this.now()
+      (await this.bounded(
+        Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),
+        "blockTimestampMs",
+      )) ?? this.now()
+    // The awaits above can outlive a stop/restart or network switch; never write under a stale ctx.
+    if (!this.running || this.context !== ctx) return
     const { inserted } = await this.opts.transactionStore.addIncomingTokenTransaction({
       txHash: event.txHash,
       from: displayFrom,
@@ -164,6 +203,7 @@ export class TransferEventScanner {
       memo: event.memo,
       blockNumber: event.blockNumber,
       requestId: event.requestId,
+      networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} receive ${event.txHash} from ${displayFrom}`)
   }
@@ -183,7 +223,9 @@ export class TransferEventScanner {
 
     const resolved = await this.opts.tags.resolveL2(event.senderTag, ctx.networkId)
     if (!resolved || resolved.l2Address.toLowerCase() !== event.from.toLowerCase()) {
-      logger.warn(`${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`)
+      logger.warn(
+        `${LOG_PREFIX} tag "${event.senderTag}" does not resolve to sender; using address`,
+      )
       return event.from
     }
     await this.opts.contacts

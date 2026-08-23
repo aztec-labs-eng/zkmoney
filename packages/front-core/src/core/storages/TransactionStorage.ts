@@ -621,8 +621,26 @@ export class TransactionStorage {
   }
 
   /**
+   * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
+   * request-fulfilment reconciler's reverse join when the request row lands after the receive.
+   */
+  public async findReceiveByRequestId(requestId: string): Promise<TokenTransaction | null> {
+    const target = requestId.toLowerCase()
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const match = transactions.find(
+          (tx) =>
+            tx.action === TokenActionEnum.RECEIVE && (tx.requestId ?? "").toLowerCase() === target,
+        )
+        return (match as TokenTransaction | undefined) ?? null
+      },
+      () => false,
+    )
+  }
+
+  /**
    * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
-   * XMTP transfer receiver. `from` is the sender's tag or raw L2 address
+   * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
    * (display value); `senderL2Address` is the proven on-chain sender; `to`
    * is the current account. The row carries `status: "success"` because the
    * verifier confirmed on-chain inclusion before this is called.
@@ -645,6 +663,8 @@ export class TransactionStorage {
     memo?: string
     blockNumber?: number
     requestId?: string
+    /** Network the receive was scanned on; defaults to the active network at write time. */
+    networkId?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
@@ -654,7 +674,8 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) =>
+            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -670,7 +691,7 @@ export class TransactionStorage {
           to: input.to,
           senderL2Address: input.senderL2Address,
           memo: input.memo,
-          networkId: getActiveNetworkId(),
+          networkId: input.networkId ?? getActiveNetworkId(),
           blockNumber: input.blockNumber,
           requestId: input.requestId,
         }

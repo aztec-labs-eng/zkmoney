@@ -1,5 +1,5 @@
 /**
- * Adapter from `@obsidion/sdk`'s `AztecSendTransferCodec` (implemented against
+ * Adapters from `@obsidion/sdk`'s XMTP codecs (implemented against
  * `@xmtp/content-type-primitives`) to `@xmtp/react-native-sdk`'s
  * `JSContentCodec<T>` shape.
  *
@@ -10,7 +10,7 @@
  *   - nominal types (`ContentTypeId` as class vs proto type) that resolve to
  *     the same wire format
  *
- * This adapter is a thin pass-through with the RN SDK-shaped signatures.
+ * Each adapter is a thin pass-through with the RN SDK-shaped signatures.
  */
 
 import type { JSContentCodec } from "@xmtp/react-native-sdk"

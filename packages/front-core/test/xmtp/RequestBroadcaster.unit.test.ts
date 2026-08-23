@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import type { AztecPaymentRequestContent, AztecSendTransferContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import { RequestBroadcaster } from "../../src/xmtp/RequestBroadcaster"
 import type { IXmtpSender } from "../../src/xmtp/types"
@@ -23,10 +23,6 @@ class FakeXmtpSender implements IXmtpSender {
     this.canMessageCalls.push(addresses)
     if (this.canMessageImpl) return this.canMessageImpl(addresses)
     return Object.fromEntries(addresses.map((a) => [a.toLowerCase(), true]))
-  }
-
-  async sendTransfer(_peer: string, _content: AztecSendTransferContent): Promise<string> {
-    throw new Error("not used")
   }
 
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {

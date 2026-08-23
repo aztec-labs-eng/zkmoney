@@ -25,6 +25,8 @@ export function subscribeToRequestChanges(listener: () => void): () => void {
 export const RequestStorage = {
   list: (): Promise<PaymentRequest[]> => store.list(),
 
+  subscribe: (listener: () => void): (() => void) => store.subscribe(listener),
+
   listForContact: (contactTag: string): Promise<PaymentRequest[]> =>
     store.listForContact(contactTag),
 

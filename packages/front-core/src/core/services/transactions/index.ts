@@ -6,4 +6,4 @@ export * from "./TxRaceStorage"
 export * from "./types"
 
 export * from "./TransferEventScanner"
-export * from "./transferEventSource"
+export { createTransferEventSource } from "@obsidion/sdk"

@@ -13,13 +13,13 @@ import {
   TransferEventScanner,
   createTagForwardResolver,
   createTransferEventSource,
-  type ContactsByL2,
   type IStorageAdapter,
   useAccountContext,
   useAssetContext,
   useAztecContext,
 } from "@obsidion/front-core"
 
+import { createContactsByL2FromStorage } from "./contactsByL2"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { resolveTagViaRegistry } from "../../platform/oxide/registryTagResolution"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
@@ -54,36 +54,7 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
         ])
         if (cancelled || !identity.tag) return
 
-        const contactStorage = ContactStorage.get(asyncStorage)
-        const contacts: ContactsByL2 = {
-          findByL2Address: async (addr) => {
-            try {
-              const needle = addr.toLowerCase()
-              const match = (await contactStorage.getEntries()).find(
-                (e) =>
-                  e.tag &&
-                  (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-                  e.address.toLowerCase() === needle,
-              )
-              return match?.tag ? { tag: match.tag } : null
-            } catch {
-              return null
-            }
-          },
-          registerL2: async ({ tag, l2Address }) => {
-            try {
-              await contactStorage.addEntry({
-                name: tag,
-                address: l2Address,
-                addressKind: "aztec-l2",
-                tag,
-                verified: true,
-              })
-            } catch {
-              // duplicate etc, no op
-            }
-          },
-        }
+        const contacts = createContactsByL2FromStorage(ContactStorage.get(asyncStorage))
 
         const scanner = new TransferEventScanner({
           source: createTransferEventSource({

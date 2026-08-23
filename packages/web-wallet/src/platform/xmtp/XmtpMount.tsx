@@ -20,7 +20,6 @@ import {
   XmtpInboxReceiverDriver,
   flushPendingConnectBacks,
   getActiveNetworkId,
-  startRequestFulfillmentReconciler,
 } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
@@ -106,9 +105,6 @@ async function mountReceivePipeline(
     createRequestBindingResolver(),
   )
 
-  // Flip pending request rows when a verified receive carries their id in `Transfer.meta`.
-  const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get())
-
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp: client,
     connectBackReceiver,
@@ -152,7 +148,6 @@ async function mountReceivePipeline(
       disposed = true
       setXmtpSender(null)
       setXmtpInboxState("idle")
-      stopReconciler()
       XmtpInboxReceiverDriver.resetInstance()
       client.close()
     },

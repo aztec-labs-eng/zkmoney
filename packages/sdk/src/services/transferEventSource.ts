@@ -1,0 +1,75 @@
+/**
+ * Chain-native source of the wallet's incoming `Transfer` events: reads the account-scoped private
+ * events of the asserted token and decodes their `meta`. `ObsidionWallet.getPrivateEvents` syncs
+ * PXE first, so each scan is also the note-discovery trigger. Consumed by front-core's
+ * `TransferEventScanner`.
+ */
+
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { BlockNumber } from "@aztec/foundation/branded-types"
+import { AssertedTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
+import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { decodeTransferMeta } from "./transferMeta.js"
+
+/** One decoded `Transfer` event addressed to the scanned account. */
+export interface ScannedTransferEvent {
+  txHash: string
+  from: string
+  to: string
+  /** Raw base-unit amount. */
+  amount: string
+  blockNumber: number
+  requestId?: string
+  senderTag?: string
+  memo?: string
+}
+
+export interface TransferEventSource {
+  headBlock(): Promise<number>
+  /** Events in `[fromBlock, toBlockExclusive)` scoped to the account. */
+  listIncoming(fromBlock: number, toBlockExclusive: number): Promise<ScannedTransferEvent[]>
+  /** Block timestamp (ms); `undefined` falls back to the scan time. */
+  blockTimestampMs?(blockNumber: number): Promise<number | undefined>
+}
+
+export function createTransferEventSource(deps: {
+  wallet: ObsidionWallet
+  tokenAddress: string
+  accountAddress: string
+}): TransferEventSource {
+  const contractAddress = AztecAddress.fromStringUnsafe(deps.tokenAddress)
+  const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
+  return {
+    headBlock: async () => Number(await deps.wallet.node.getBlockNumber()),
+    async listIncoming(fromBlock, toBlockExclusive) {
+      const events = await deps.wallet.getPrivateEvents<TransferEvent>(
+        AssertedTokenContract.events.Transfer,
+        {
+          contractAddress,
+          fromBlock: BlockNumber(fromBlock),
+          toBlock: BlockNumber(toBlockExclusive),
+          scopes: [scope],
+        },
+      )
+      return events.map(
+        ({ event, metadata }): ScannedTransferEvent => ({
+          txHash: metadata.txHash.toString(),
+          from: event.from.toString(),
+          to: event.to.toString(),
+          amount: BigInt(event.amount).toString(),
+          blockNumber: Number(metadata.l2BlockNumber),
+          ...decodeTransferMeta(event.meta),
+        }),
+      )
+    },
+    async blockTimestampMs(blockNumber) {
+      try {
+        const block = await deps.wallet.node.getBlockData(BlockNumber(blockNumber))
+        const ts = block?.header.globalVariables.timestamp
+        return ts === undefined ? undefined : Number(ts) * 1000
+      } catch {
+        return undefined
+      }
+    },
+  }
+}

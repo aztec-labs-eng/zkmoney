@@ -141,6 +141,129 @@ describe("TransferEventScanner", () => {
     h.scanner.stop()
   })
 
+  it("stamps rows with the scan context's networkId", async () => {
+    const h = harness({ events: [event()] })
+    await h.scanner.start(h.ctx)
+    expect(h.adds[0]!.networkId).toBe("net")
+    h.scanner.stop()
+  })
+
+  it("reschedules after a restart with a new context object mid-tick", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const h = harness({ events: [] })
+    const slowSource = h.scanner as unknown as {
+      opts: { source: { listIncoming: (a: number, b: number) => Promise<ScannedTransferEvent[]> } }
+    }
+    slowSource.opts.source.listIncoming = async () => {
+      await gate
+      return []
+    }
+    const first = h.scanner.start(h.ctx)
+    // Restart with a FRESH context object while the first tick is still awaiting the source.
+    h.scanner.stop()
+    const second = h.scanner.start({ ...h.ctx })
+    release()
+    await Promise.all([first, second])
+    // The finishing stale tick must still schedule the next one for the new context.
+    expect(h.scheduler.pendingCount()).toBe(1)
+    await h.scheduler.advance(5_000)
+    h.scanner.stop()
+  })
+
+  it("times out a hung source call instead of wedging the tick latch", async () => {
+    const h = harness({ events: [] })
+    const hung = h.scanner as unknown as {
+      opts: { source: { headBlock: () => Promise<number> } }
+      sourceTimeoutMs: number
+    }
+    Object.defineProperty(hung, "sourceTimeoutMs", { value: 20 })
+    hung.opts.source.headBlock = () => new Promise<number>(() => {})
+    await h.scanner.start(h.ctx) // resolves via the timeout rejection
+    // The latch cleared and the next tick was scheduled — the scanner is not wedged.
+    expect(h.scheduler.pendingCount()).toBe(1)
+    h.scanner.stop()
+  })
+
+  it("scans history in bounded chunks and persists the cursor per completed chunk", async () => {
+    const calls: Array<[number, number]> = []
+    const h = harness({ head: 25_000, events: [] })
+    const src = h.scanner as unknown as {
+      opts: { source: { listIncoming: (a: number, b: number) => Promise<ScannedTransferEvent[]> } }
+    }
+    src.opts.source.listIncoming = async (a, b) => {
+      calls.push([a, b])
+      return []
+    }
+    await h.scanner.start(h.ctx)
+    expect(calls).toEqual([
+      [1, 10_001],
+      [10_001, 20_001],
+      [20_001, 25_001],
+    ])
+    h.scanner.stop()
+  })
+
+  it("keeps completed-chunk progress when a later chunk fails", async () => {
+    const h = harness({
+      head: 15_000,
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
+    const src = h.scanner as unknown as {
+      opts: { source: { listIncoming: (a: number, b: number) => Promise<ScannedTransferEvent[]> } }
+    }
+    const calls: Array<[number, number]> = []
+    // Chunk 1 is clean; chunk 2 carries an event whose ingest fails (registry down).
+    src.opts.source.listIncoming = async (a, b) => {
+      calls.push([a, b])
+      return a > 10_000 ? [event({ blockNumber: 10_500 })] : []
+    }
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    calls.length = 0
+    await h.scanner.tickNow()
+    // Resumes from the persisted chunk-1 cursor (minus the reorg margin), not from block 1.
+    expect(calls[0]![0]).toBe(10_000 - TRANSFER_SCAN_REORG_MARGIN)
+    h.scanner.stop()
+  })
+
+  it("backs off after consecutive failed ticks and recovers on success", async () => {
+    let failing = true
+    let ticks = 0
+    const h = harness({ events: [] })
+    const src = h.scanner as unknown as {
+      opts: { source: { headBlock: () => Promise<number> } }
+    }
+    src.opts.source.headBlock = async () => {
+      ticks++
+      if (failing) throw new Error("node down")
+      return 100
+    }
+    // The source-timeout wrapper adds real-timer microtask hops, so let each tick fully settle
+    // (reschedule registered) before moving the fake clock again.
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    await h.scanner.start(h.ctx) // failure #1 -> next delay 10s
+    await settle()
+    expect(ticks).toBe(1)
+    await h.scheduler.advance(5_000)
+    await settle()
+    // Not yet due: the failed tick doubled the delay.
+    expect(ticks).toBe(1)
+    await h.scheduler.advance(5_000) // fires; failure #2 -> next delay 20s
+    await settle()
+    expect(ticks).toBe(2)
+    failing = false
+    await h.scheduler.advance(20_000) // fires; success resets the delay
+    await settle()
+    expect(ticks).toBe(3)
+    await h.scheduler.advance(5_000)
+    await settle()
+    expect(ticks).toBe(4)
+    h.scanner.stop()
+  })
+
   it("rescans the reorg margin without double-inserting", async () => {
     const h = harness({ events: [event()] })
     await h.scanner.start(h.ctx)

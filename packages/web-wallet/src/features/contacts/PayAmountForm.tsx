@@ -1,7 +1,8 @@
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
+import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 
-/** XMTP transfer/request content types reject longer memos. */
-const NOTE_MAX_CHARS = 500
+/** Request notes ride XMTP, not the on-chain 124-byte memo lane. */
+const REQUEST_NOTE_MAX_CHARS = 500
 
 export function PayAmountForm({
   amount,
@@ -61,7 +62,11 @@ export function PayAmountForm({
         label="Add note (optional)"
         placeholder="e.g. dinner"
         value={note}
-        onChange={(v) => onNote(v.slice(0, NOTE_MAX_CHARS))}
+        onChange={(v) =>
+          onNote(
+            isSend ? truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES) : v.slice(0, REQUEST_NOTE_MAX_CHARS),
+          )
+        }
         onSubmit={go}
       />
       <PrimaryGradientButton

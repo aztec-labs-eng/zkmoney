@@ -16,7 +16,7 @@ import type {
   NewIncomingTokenTx,
 } from "@obsidion/front-core/dist/xmtp/receiverTypes.js"
 import { TransferEventScanner } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
-import { createTransferEventSource } from "@obsidion/front-core/dist/core/services/transactions/transferEventSource.js"
+import { createTransferEventSource } from "@obsidion/sdk"
 import type {
   IncomingRequestInput,
   RequestStoreWrites,
@@ -196,7 +196,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
   startRequestFulfillmentReconciler({
     list: () => requests.list(),
-    applyStatus: (id, status, txHash) => requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
+    applyStatus: (id, status, txHash) =>
+      requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
   })
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

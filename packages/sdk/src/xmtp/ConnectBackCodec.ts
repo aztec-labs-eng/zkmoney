@@ -9,7 +9,7 @@
  * opaque redeemed UUID; the authenticated sender is recovered from the XMTP
  * conversation on the receiving side.
  *
- * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferCodec`).
+ * Payload encoding: UTF-8 JSON.
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"

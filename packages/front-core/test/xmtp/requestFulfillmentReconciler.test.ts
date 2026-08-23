@@ -8,7 +8,10 @@ import { describe, expect, it } from "vitest"
 import type { IStorageAdapter } from "../../src/core/storages/adapter"
 import { RequestStorage, type PaymentRequest } from "../../src/core/storages/RequestStorage"
 import type { TokenTransaction } from "../../src/types/transactions"
-import { reconcileRequestFulfillments } from "../../src/xmtp/requestFulfillmentReconciler"
+import {
+  reconcileRequestFulfillments,
+  startRequestFulfillmentReconciler,
+} from "../../src/xmtp/requestFulfillmentReconciler"
 
 function memoryAdapter(): IStorageAdapter {
   const map = new Map<string, string>()
@@ -128,5 +131,57 @@ describe("reconcileRequestFulfillments", () => {
     await store.add(pendingRow({ status: "cancelled" }))
     await reconcileRequestFulfillments(store, verifiedTx())
     expect((await store.findById(REQ))?.status).toBe("cancelled")
+  })
+})
+
+describe("startRequestFulfillmentReconciler reverse join", () => {
+  const receivesWith = (tx: TokenTransaction | null) => ({
+    findReceiveByRequestId: async (id: string) =>
+      tx && tx.requestId?.toLowerCase() === id.toLowerCase() ? tx : null,
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it("flips a pending row already fulfilled by a stored receive at start", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const stop = startRequestFulfillmentReconciler(store, receivesWith(verifiedTx()))
+    await settle()
+    const row = await store.findById(REQ)
+    expect(row?.status).toBe("fulfilled")
+    expect(row?.fulfillmentTxHash).toBe(TX)
+    stop()
+  })
+
+  it("flips a request row added after its receive was scanned", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    const stop = startRequestFulfillmentReconciler(store, receivesWith(verifiedTx()))
+    await settle()
+    // The request lands late (storage replay / multi-device sync) — the store-change sweep joins it.
+    await store.add(pendingRow())
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("fulfilled")
+    stop()
+  })
+
+  it("keeps the contact gate on the reverse join", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    const stop = startRequestFulfillmentReconciler(
+      store,
+      receivesWith(verifiedTx({}, { from: "mallory" })),
+    )
+    await settle()
+    await store.add(pendingRow())
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("pending")
+    stop()
+  })
+
+  it("does nothing without a receives reader", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const stop = startRequestFulfillmentReconciler(store)
+    await settle()
+    expect((await store.findById(REQ))?.status).toBe("pending")
+    stop()
   })
 })

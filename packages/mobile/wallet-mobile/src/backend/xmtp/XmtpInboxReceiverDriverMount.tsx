@@ -25,6 +25,7 @@ import {
   PendingConnectBackStorage,
   RequestBroadcaster,
   RequestReceiver,
+  TransactionStorage,
   flushPendingConnectBacks,
   startRequestFulfillmentReconciler,
   useAccountContext,
@@ -136,8 +137,12 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let unregisterCatchUp: (() => void) | null = null
 
     // Flip pending request rows when a verified receive carries their id in
-    // `Transfer.meta`. Independent of XMTP readiness.
-    const stopReconciler = startRequestFulfillmentReconciler(RequestStorage)
+    // `Transfer.meta`. Independent of XMTP readiness. The store reader enables the
+    // reverse join when a request row lands after its receive was scanned.
+    const stopReconciler = startRequestFulfillmentReconciler(
+      RequestStorage,
+      TransactionStorage.get(asyncStorage),
+    )
 
     const ensureDriver = async (): Promise<void> => {
       if (!active) return
@@ -214,7 +219,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       const requestReceiver = new RequestReceiver(createRequestStoreWrites(), receiverLogger, {
         resolveXmtpBinding: async (tag: string) => {
           const resolution = await resolveTagViaRegistry(tag)
-          return resolution.status === "resolved" ? (resolution.xmtpAddress ?? null) : null
+          return resolution.status === "resolved" ? resolution.xmtpAddress ?? null : null
         },
       })
       const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))

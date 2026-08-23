@@ -4,6 +4,7 @@ import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 import {
   buildTransferMeta,
   decodeTransferMeta,
+  truncateUtf8,
   TRANSFER_MEMO_MAX_BYTES,
 } from "../src/services/transferMeta.js"
 
@@ -30,10 +31,35 @@ describe("transferMeta", () => {
     expect(decodeTransferMeta(short).senderTag).toBe("b".repeat(31))
   })
 
-  it("caps the memo at TRANSFER_MEMO_MAX_BYTES", () => {
+  it("caps the memo at TRANSFER_MEMO_MAX_BYTES by truncating, never throwing", () => {
     const max = "m".repeat(TRANSFER_MEMO_MAX_BYTES)
     expect(decodeTransferMeta(buildTransferMeta({ memo: max })).memo).toBe(max)
-    expect(() => buildTransferMeta({ memo: max + "x" })).toThrow()
+    expect(decodeTransferMeta(buildTransferMeta({ memo: max + "x" })).memo).toBe(max)
+  })
+
+  it("truncates an over-cap memo at a codepoint boundary", () => {
+    // 123 ASCII bytes + one 3-byte codepoint straddling the cap: the whole codepoint is dropped.
+    const memo = "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1) + "✓"
+    expect(decodeTransferMeta(buildTransferMeta({ memo })).memo).toBe(
+      "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1),
+    )
+  })
+
+  it("truncateUtf8 keeps in-budget strings intact", () => {
+    expect(truncateUtf8("héllo", 6)).toBe("héllo")
+    expect(truncateUtf8("héllo", 5)).toBe("héll")
+  })
+
+  it("keeps the throw for an oversized tag lane", () => {
+    expect(() => buildTransferMeta({ senderTag: "t".repeat(63) })).toThrow()
+    const maxTag = "t".repeat(62)
+    expect(decodeTransferMeta(buildTransferMeta({ senderTag: maxTag })).senderTag).toBe(maxTag)
+  })
+
+  it("round-trips content NUL bytes in full non-final chunks", () => {
+    // A NUL at the start of a non-final 31-byte chunk must not be eaten as structural pad.
+    const memo = "a".repeat(31) + "\0" + "b".repeat(30) + "c"
+    expect(decodeTransferMeta(buildTransferMeta({ memo })).memo).toBe(memo)
   })
 
   it("reads absent fields as undefined and never throws on junk", () => {

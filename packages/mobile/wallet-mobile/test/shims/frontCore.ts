@@ -315,7 +315,7 @@ export type {
   ScannedTransferEvent,
   TransferEventSource,
 } from "../../../../front-core/src/core/services/transactions/TransferEventScanner"
-export { createTransferEventSource } from "../../../../front-core/src/core/services/transactions/transferEventSource"
+export { createTransferEventSource } from "../../../../sdk/src/services/transferEventSource"
 export type { BroadcastStatus } from "../../../../front-core/src/xmtp/types"
 
 export {

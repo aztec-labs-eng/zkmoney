@@ -28,8 +28,20 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
   const meta: Fr[] = new Array<Fr>(TRANSFER_META_LEN).fill(Fr.ZERO)
   if (input.requestId) meta[0] = Fr.fromHexString(input.requestId)
   if (input.senderTag) packString(meta, TAG_SLOTS, input.senderTag, "ascii")
-  if (input.memo) packString(meta, MEMO_SLOTS, input.memo, "utf8")
+  // The memo lane truncates instead of throwing: a display note must never fail the payment.
+  if (input.memo)
+    packString(meta, MEMO_SLOTS, truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
   return meta
+}
+
+/** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
+export function truncateUtf8(value: string, maxBytes: number): string {
+  const bytes = Buffer.from(value, "utf8")
+  if (bytes.length <= maxBytes) return value
+  let end = maxBytes
+  // Walk back over continuation bytes (0b10xxxxxx) to the previous codepoint start.
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--
+  return bytes.subarray(0, end).toString("utf8")
 }
 
 /** Soft decode: a malformed slot yields an absent field, never a throw. */
@@ -64,7 +76,19 @@ function packString(
 }
 
 function unpackString(fields: Fr[], slots: readonly number[]): string | undefined {
-  const bytes = Buffer.concat(slots.map((slot) => stripLeadingZeros(fields[slot]!.toBuffer())))
+  // The encoder fills slots sequentially, so every slot before the last non-zero one carries a
+  // full 31-byte chunk — take it fixed-width so a content 0x00 byte survives. Only the final
+  // chunk's structural left-pad is stripped (a leading NUL there is the one unsupported shape).
+  let last = -1
+  slots.forEach((slot, i) => {
+    if (!fields[slot]!.isZero()) last = i
+  })
+  if (last < 0) return undefined
+  const parts: Buffer[] = []
+  for (let i = 0; i < last; i++)
+    parts.push(fields[slots[i]!]!.toBuffer().subarray(32 - BYTES_PER_FIELD))
+  parts.push(stripLeadingZeros(fields[slots[last]!]!.toBuffer()))
+  const bytes = Buffer.concat(parts)
   if (bytes.length === 0) return undefined
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
