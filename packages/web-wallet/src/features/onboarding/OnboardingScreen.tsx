@@ -53,6 +53,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
 import {
   depositChainLabel,
+  loadRegistrationTerms,
   recordRegistrationDeposit,
   saveRegistrationTerms,
   useRegistrationAmounts,
@@ -574,6 +575,24 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   }
 
   const takenNotice = (tag: string): InviteNotice => ({ kind: "taken", handle: tag })
+
+  /**
+   * The name went to someone else: nothing of this attempt carries over. Keys and identity leave
+   * the session so the next tag starts from a fresh passkey, and the landing says what happened.
+   */
+  const lossHandledFor = useRef<string | undefined>(undefined)
+  const restartAfterLoss = (tag: string) => {
+    // The direct path and the store listener can both see the same loss; one restart is enough.
+    if (lossHandledFor.current === tag) return
+    lossHandledFor.current = tag
+    opGen.current++
+    setModalBusy(false)
+    keysRef.current = undefined
+    recoveredRef.current = false
+    getAuthService()?.clear?.()
+    clearWalletIdentity()
+    steerToInvite(takenNotice(tag))
+  }
   const failedNotice: InviteNotice = {
     kind: "error",
     message: "The claim could not be completed. Unlock access to try again.",
@@ -594,8 +613,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       go("/enter")
       return true
     }
-    if (outcome === "taken" || outcome === "failed") {
-      steerToInvite(outcome === "taken" ? takenNotice(pinned.tag) : failedNotice)
+    if (outcome === "taken") {
+      restartAfterLoss(pinned.tag)
+      return true
+    }
+    if (outcome === "failed") {
+      steerToInvite(failedNotice)
       return true
     }
     const latest = getPendingStore().get(pinned.account)
@@ -604,8 +627,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       else enterWithRecordIdentity(latest ?? pinned)
       return true
     }
-    if (latest?.phase === "failed_taken" || latest?.phase === "failed_terminal") {
-      steerToInvite(latest.phase === "failed_taken" ? takenNotice(pinned.tag) : failedNotice)
+    if (latest?.phase === "failed_taken") {
+      restartAfterLoss(pinned.tag)
+      return true
+    }
+    if (latest?.phase === "failed_terminal") {
+      steerToInvite(failedNotice)
       return true
     }
     if (latest?.phase === "confirmed") {
@@ -626,10 +653,28 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const forcedTick = async (rec: PendingRegistrationRecord) => {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
-      getSignDeps: async () =>
-        keysRef.current
-          ? buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
-          : null,
+      getSignDeps: async () => {
+        if (!keysRef.current) return null
+        const signDeps = await buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
+        // A re-issued claim carries a new deadline (and maybe a waiver); the terms shown follow it.
+        const { accountService } = signDeps
+        return {
+          ...signDeps,
+          accountService: {
+            signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
+              const claim = await accountService.signDomain(...args)
+              saveRegistrationTerms({
+                account: rec.account,
+                tag: rec.tag,
+                deadline: Number(claim.deadline),
+                feeWaived: Boolean(claim.waiver),
+                depositAmount: loadRegistrationTerms(rec.account)?.depositAmount,
+              })
+              return claim
+            },
+          },
+        }
+      },
     })
     const outcome = await runDetectionTick(deps, {
       force: true,
@@ -687,6 +732,30 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }, "pending_retry")
   }
 
+  /**
+   * The reservation lapsed before any deposit. A name the registry already shows as someone
+   * else's is a loss; otherwise the record is marked un-broadcast so the forced tick re-signs a
+   * fresh claim (the claim server lets the same key take over its own lapsed reservation) and
+   * re-publishes the same address. A reservation another key holds surfaces as `taken` from that tick.
+   */
+  const reregisterAfterExpiry = () => {
+    const rec = getPendingStore().current()
+    if (!rec || retryInFlight.current) return
+    return run(async () => {
+      setInlineNotice(undefined)
+      setBusyStage("checking")
+      const status = await getClaimStatus(rec.tag)
+      if (status === "claimed") {
+        await getPendingStore().close(rec.account, "failed_taken")
+        restartAfterLoss(rec.tag)
+        return
+      }
+      await getPendingStore().upsert(rec.account, { broadcast: false })
+    }, "reregister_check")?.then(() => {
+      if (getPendingStore().current()?.broadcast === false) return retryClaim()
+    })
+  }
+
   /** Secondary: a forced detection tick (no sign half) settles what the chain and bundler know. */
   const checkPendingStatus = () => {
     // The pin is captured at click time — deps construction awaits network work, and a record
@@ -722,8 +791,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // sweep. Skipped in a dev preview (`mock`), which must never navigate the screen it demonstrates.
   useEffect(() => {
     if (step !== "pending" || !record || mock) return
-    if (record.phase === "failed_taken" || record.phase === "failed_terminal") {
-      steerToInvite(record.phase === "failed_taken" ? takenNotice(record.tag) : failedNotice)
+    if (record.phase === "failed_taken") {
+      restartAfterLoss(record.tag)
+      return
+    }
+    if (record.phase === "failed_terminal") {
+      steerToInvite(failedNotice)
       return
     }
     if (record.phase !== "confirmed" && record.phase !== "funded") return
@@ -803,9 +876,17 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     nudgedRef.current = true
     void checkPendingStatus()
   }, [depositReceived, depositSeen, record, busy])
+  // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
+  const reservationExpired =
+    awaitingDeposit &&
+    !custodyHeld &&
+    !depositReceived &&
+    claimDeadline !== undefined &&
+    nowMs > claimDeadline * 1000
   const pendingTitle = (() => {
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
+    if (reservationExpired && !wrongChain) return "Reservation expired"
     if (awaitingDeposit && !wrongChain) return `Register @${pendingTag}`
     return `Claiming @${pendingTag}…`
   })()
@@ -818,6 +899,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     if (custodyHeld || depositReceived) {
       return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
+    }
+    if (reservationExpired) {
+      return `The reservation for @${pendingTag} ended before a deposit arrived. If it is still free you can reserve it again; if someone else took it, you start over with a new tag.`
     }
     if (awaitingDeposit) {
       return feeWaived
@@ -916,7 +1000,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
-            {openPending && !wrongChain && record && (
+            {openPending && !wrongChain && !reservationExpired && record && (
               <RegistrationDepositPanel
                 address={record.sipaAddress as Address}
                 token={record.depositToken as Address}
@@ -937,14 +1021,23 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
             )}
             {openPending && !wrongChain && (
               <div className="ww-deposit-actions">
-                {showRetry && (
+                {reservationExpired && (
+                  <PrimaryGradientButton
+                    title={
+                      busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
+                    }
+                    isDisabled={busy}
+                    onClick={reregisterAfterExpiry}
+                  />
+                )}
+                {!reservationExpired && showRetry && (
                   <PrimaryGradientButton
                     title={retryTitle}
                     isDisabled={busy}
                     onClick={retryClaim}
                   />
                 )}
-                {!showRetry && awaitingDeposit && feeWaived && (
+                {!reservationExpired && !showRetry && awaitingDeposit && feeWaived && (
                   <PrimaryGradientButton
                     title="Enter now, deposit later"
                     isDisabled={busy}

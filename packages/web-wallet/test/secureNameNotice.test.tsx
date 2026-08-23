@@ -155,6 +155,26 @@ describe("SecureNameNoticeCard", () => {
   })
 })
 
+describe("SecureNameNoticeCard — expired reservation", () => {
+  it("says the reservation expired and leads to registering again", async () => {
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) - 60,
+      feeWaived: true,
+    })
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, {}, record())
+    })
+    await render()
+    expect(container.textContent).toContain("Your reservation for @taga has expired")
+    expect(container.querySelector("button")?.textContent).toBe("Register again")
+    await act(async () => container.querySelector("button")!.click())
+    expect(h.navigate).toHaveBeenCalledWith("/claim/taga")
+  })
+})
+
 describe("formatRemaining", () => {
   it("picks the unit by scale and goes empty past the deadline", () => {
     const now = 1_000_000_000_000

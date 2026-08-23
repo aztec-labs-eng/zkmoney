@@ -53,9 +53,12 @@ export function SecureNameNoticeCard() {
           WALLET_TOKEN_SYMBOL,
         )}`
       : `some ${WALLET_TOKEN_SYMBOL}`
+  const expired = terms !== null && terms.deadline > 0 && nowMs > terms.deadline * 1000
   const remaining = terms ? formatRemaining(terms.deadline * 1000, nowMs) : ""
   const window = remaining ? ` within ${remaining}` : " before your reservation ends"
-  const body = feeWaived
+  const body = expired
+    ? `Your reservation for @${record.tag} has expired. If it is still free you can reserve it again.`
+    : feeWaived
     ? `Deposit ${amount}${window} to keep @${record.tag}. The registration fee is waived.`
     : `Deposit ${amount}${window} to register @${record.tag}.`
 
@@ -72,7 +75,7 @@ export function SecureNameNoticeCard() {
           {body}
         </span>
         <PrimaryGradientButton
-          title="Show deposit address"
+          title={expired ? "Register again" : "Show deposit address"}
           onClick={() => navigate(`/claim/${record.tag}`)}
         />
       </div>

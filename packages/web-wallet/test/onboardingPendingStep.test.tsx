@@ -306,7 +306,7 @@ const fakeKeys = {
   authProvider: {},
   pubkeyHex: `0x${"22".repeat(64)}`,
 }
-const CLAIM = { signature: "0x", nonce: "1", deadline: "2" }
+const CLAIM = { signature: "0x", nonce: "1", deadline: "4102444800" }
 
 let container: HTMLDivElement
 let root: Root
@@ -419,7 +419,7 @@ describe("pending step — retry with keys in memory", () => {
     // The sign half builds only when invoked, from the in-memory keys — so a claim that reverted
     // (e.g. an expired NameClaim deadline) can still re-sign and retry.
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
-    expect(await deps.getSignDeps()).toEqual({ sign: true })
+    expect(await deps.getSignDeps()).toMatchObject({ sign: true })
     // (tag, keys, config, wallet) — the broadcaster the retry wires needs the wallet + the record's tag.
     const retryCall = h.buildRetrySignDeps.mock.calls[0]
     expect(retryCall[1]).toBe(fakeKeys)
@@ -988,7 +988,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag }))
       return {
         kind: "pending",
-        claim: { ...CLAIM, deadline: "1700000000", waiver: WAIVER },
+        claim: { ...CLAIM, deadline: "4102444800", waiver: WAIVER },
         oxideAccount: ACCOUNT,
       }
     })
@@ -1021,7 +1021,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
     expect(loadRegistrationTerms(ACCOUNT)).toEqual({
       account: ACCOUNT,
       tag: "taga",
-      deadline: 1700000000,
+      deadline: 4102444800,
       feeWaived: true,
     })
   })
@@ -1049,7 +1049,7 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
 
   it("a waived reload shows the fee as waived and can enter now, deposit later", async () => {
     await seedRecord()
-    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 1700000000, feeWaived: true })
+    saveRegistrationTerms({ account: ACCOUNT, tag: "taga", deadline: 4102444800, feeWaived: true })
     await render()
     expect(container.textContent).toContain("Registration feeWaived")
     expect(container.textContent).toContain("enter now and deposit before the reservation ends")
@@ -1080,6 +1080,76 @@ describe("pending step — deposit feedback", () => {
     expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
     expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
     h.balance = 0n
+  })
+})
+
+describe("pending step — an expired reservation", () => {
+  const auth = {
+    clear: vi.fn(),
+    rootCredentialId: vi.fn(async () => undefined as string | undefined),
+  }
+  const expiredTerms = () =>
+    saveRegistrationTerms({
+      account: ACCOUNT,
+      tag: "taga",
+      deadline: Math.floor(Date.now() / 1000) - 60,
+      feeWaived: false,
+    })
+  beforeEach(() => {
+    auth.clear.mockClear()
+    h.getAuthService.mockReturnValue(auth)
+  })
+
+  it("says so, hides the address, and leads with registering again", async () => {
+    await seedRecord()
+    expiredTerms()
+    await render()
+    expect(container.textContent).toContain("Reservation expired")
+    expect(container.textContent).toContain("ended before a deposit arrived")
+    expect(container.textContent).not.toContain("Send at least")
+    expect(button("Register @taga again")).toBeTruthy()
+    expect(button("Register @taga")).toBeUndefined()
+  })
+
+  it("a still-free name is re-claimed through the re-broadcast branch, with the new deadline kept", async () => {
+    await seedRecord()
+    expiredTerms()
+    await render()
+    h.getClaimStatus.mockResolvedValue("reserved")
+    const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
+    h.buildRetrySignDeps.mockReturnValue({
+      accountService: { signDomain: vi.fn(async () => ({ ...CLAIM, deadline: freshDeadline })) },
+    })
+    h.runDetectionTick.mockImplementation(async (deps: { getSignDeps: () => Promise<any> }) => {
+      const sign = await deps.getSignDeps()
+      await sign.accountService.signDomain({ nameHash: NAME_HASH, userAddress: ACCOUNT })
+      await getPendingStore().upsert(ACCOUNT, { broadcast: true })
+      return "pending"
+    })
+
+    await click("Register @taga again")
+    expect(h.runDetectionTick).toHaveBeenCalledTimes(1)
+    expect(h.runDetectionTick.mock.calls[0][1]).toMatchObject({ force: true })
+    expect(loadRegistrationTerms(ACCOUNT)?.deadline).toBe(Number(freshDeadline))
+    expect(getPendingStore().current()?.broadcast).toBe(true)
+    expect(container.textContent).not.toContain("Reservation expired")
+    expect(container.textContent).toContain("Send at least")
+  })
+
+  it("a name the registry now shows as someone else's ends the attempt: record closed, fresh start", async () => {
+    await seedRecord()
+    expiredTerms()
+    saveWalletIdentity({ handle: "taga", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await render()
+    h.getClaimStatus.mockResolvedValue("claimed")
+
+    await click("Register @taga again")
+    expect(getPendingStore().current()).toBeNull()
+    expect(getPendingStore().list()[0]?.phase).toBe("failed_taken")
+    expect(auth.clear).toHaveBeenCalledTimes(1)
+    expect(loadWalletIdentity()).toBeNull()
+    expect(container.textContent).toContain("taken:taga")
+    expect(h.runDetectionTick).not.toHaveBeenCalled()
   })
 })
 
