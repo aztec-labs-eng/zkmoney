@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import type { Address } from "viem"
 import { Card, Icon } from "@obsidion/web-ds"
 import { DepositAddressBlock } from "./DepositAddressBlock"
@@ -9,6 +10,10 @@ import {
 } from "./DepositTermsRows"
 
 export interface RegistrationDepositPanelProps extends DepositTerms {
+  /** Compact check control, shown beside the address. */
+  checkStatus?: ReactNode
+  /** Small line under the address ("Checked just now"). */
+  checkNote?: ReactNode
   /** The registration SIPA a sender funds to register the name. */
   address: Address
   /** The fee token the deposit is paid in, on `chainId`. */
@@ -32,6 +37,7 @@ export interface RegistrationDepositPanelProps extends DepositTerms {
  */
 export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
   const { address, token, chainId, chainLabel, deadline, funded, received, tokenSymbol } = props
+  const { checkStatus, checkNote } = props
   const { tokenDecimals } = props
   const fmt = (v: bigint) => formatTokenAmount(v, tokenDecimals, tokenSymbol)
 
@@ -54,23 +60,22 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
 
   return (
     <div className="ww-deposit-panel">
-      <div className="ww-deposit-panel__amount">
-        <span className="ww-deposit-panel__amount-label">
-          {remaining
-            ? `${fmt(seen!).replace(` ${tokenSymbol}`, "")} of ${fmt(total)} received. Send at least`
-            : "Send at least"}
-        </span>
-        <span className="ww-deposit-panel__amount-value">
-          {remaining
-            ? fmt(remaining)
-            : total > 0n
-            ? fmt(total)
-            : `Any amount of ${tokenSymbol}`}
-        </span>
-        <span className="ww-deposit-panel__amount-note">
-          {remaining ? `more on ${chainLabel}` : `on ${chainLabel}`}
-        </span>
-      </div>
+      <p className="ww-deposit-panel__lead">
+        {remaining ? (
+          <>
+            {fmt(seen!).replace(` ${tokenSymbol}`, "")} of {fmt(total)} received. Send at least{" "}
+            <strong>{fmt(remaining)}</strong> more to
+          </>
+        ) : total > 0n ? (
+          <>
+            Send at least <strong>{fmt(total)}</strong> on {chainLabel} to
+          </>
+        ) : (
+          <>
+            Send any amount of <strong>{tokenSymbol}</strong> on {chainLabel} to
+          </>
+        )}
+      </p>
 
       <DepositAddressBlock
         address={address}
@@ -78,6 +83,8 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
         chainId={chainId}
         total={remaining ?? total}
         tokenSymbol={tokenSymbol}
+        status={checkStatus}
+        statusNote={checkNote}
       />
 
       <Card radius={12} padding="8px 14px" style={{ alignSelf: "stretch" }}>

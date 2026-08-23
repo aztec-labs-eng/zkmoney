@@ -12,7 +12,7 @@ import {
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
@@ -66,8 +66,9 @@ type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "p
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
-/** The pending step re-checks the claim on its own at this cadence; Check status stays for "now". */
-const AUTO_CHECK_MS = 15_000
+/** The pending step re-checks the claim on its own at this cadence; the address-side spinner
+ *  wakes with each check and pauses in between (tap it to check now). */
+const AUTO_CHECK_MS = 24_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
 // discriminating on identity presence.
@@ -929,16 +930,28 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
     return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
-  const checkFeedback = (() => {
-    if (lastCheckedAt === undefined || record === null) return null
+  // The live check, beside the address: the spinner says the step is watching and tapping it
+  // checks now; the last check sits as small text under the address. No standalone button.
+  const checkStatus =
+    record === null ? undefined : (
+      <button
+        type="button"
+        className={`zkm-btn-reset zkm-pressable ww-deposit-address-block__check${
+          busy ? "" : " ww-deposit-address-block__check--idle"
+        }`}
+        aria-label="Check again"
+        onClick={checkPendingStatus}
+        disabled={busy}
+      >
+        <Spinner size={12} />
+      </button>
+    )
+  const checkNote = (() => {
+    if (record === null) return undefined
+    if (busy) return "Checking…"
+    if (lastCheckedAt === undefined) return undefined
     const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)
-    const rel = minutes < 1 ? "just now" : `${minutes}m ago`
-    if (record.sweptAt !== undefined) {
-      return `Checked ${rel}. Your deposit is being confirmed on-chain.`
-    }
-    if (record.fundedAt !== undefined) return `Checked ${rel}. Deposit seen, confirming…`
-    // A partial deposit already has its own headline; "no deposit" would contradict it.
-    return depositSeenAny ? `Checked ${rel}.` : `Checked ${rel}. No deposit yet.`
+    return `Checked ${minutes < 1 ? "just now" : `${minutes}m ago`}`
   })()
   const enterDepositLater = () => {
     if (!record) return
@@ -1034,11 +1047,11 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 deadline={claimDeadline}
                 funded={record.phase === "funded"}
                 received={depositSeenAny ? depositSeen : undefined}
+                checkStatus={checkStatus}
+                checkNote={checkNote}
               />
             )}
-            {(inlineNotice || checkFeedback) && (
-              <span className="ww-deposit-feedback">{inlineNotice ?? checkFeedback}</span>
-            )}
+            {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
             {openPending && !wrongChain && (
               <div className="ww-deposit-actions">
                 {reservationExpired && (
@@ -1057,18 +1070,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                     onClick={enterDepositLater}
                   />
                 )}
-                {!reservationExpired && (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-invite-pill"
-                    onClick={checkPendingStatus}
-                    disabled={busy}
-                  >
-                    Check status
-                  </button>
-                )}
                 {/* Deliberately secondary: the deposit address stays valid across a failed
-                    broadcast, and the retry costs a passkey prompt when no keys are in memory. */}
+                    broadcast, and the retry costs a passkey prompt when no keys are in memory.
+                    The check lives beside the address as the clickable spinner. */}
                 {!reservationExpired && showRetry && (
                   <button
                     type="button"

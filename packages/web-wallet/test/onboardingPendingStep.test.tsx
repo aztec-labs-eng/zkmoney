@@ -345,6 +345,15 @@ const render = (path = "/claim") =>
   })
 
 const buttons = () => Array.from(container.querySelectorAll("button"))
+/** The clickable spinner beside the address — the step's manual check. */
+const checkControl = () =>
+  container.querySelector('button[aria-label="Check again"]') as HTMLButtonElement | null
+const clickCheck = () =>
+  act(async () => {
+    const target = checkControl()
+    if (!target) throw new Error("no check control beside the address")
+    target.click()
+  })
 const button = (label: string) => buttons().find((b) => b.textContent === label)
 /** The terms CTA carries the quote ("Deposit 11 DAI"), so the walks click it by its verb. */
 const clickDeposit = () =>
@@ -431,8 +440,8 @@ describe("pending step — retry with keys in memory", () => {
     const retryCall = h.buildRetrySignDeps.mock.calls[0]
     expect(retryCall[1]).toBe(fakeKeys)
     expect(retryCall[2]).toBe(h.config)
-    // Feedback, not a dead CTA: pending renders the persistent status line.
-    expect(container.textContent).toContain("No deposit yet")
+    // Feedback, not a dead CTA: the check state sits beside the address.
+    expect(container.textContent).toContain("Checked just now")
     expect(h.createAccount).toHaveBeenCalledTimes(1) // the walk only — never the pending step
   })
 
@@ -443,7 +452,7 @@ describe("pending step — retry with keys in memory", () => {
       return "pending"
     })
     await click("Register @taga")
-    expect(container.textContent).toContain("Deposit seen, confirming…")
+    expect(container.textContent).toContain("Deposit received for @taga")
   })
 
   it("the sweep-confirming window renders its own copy", async () => {
@@ -652,7 +661,7 @@ describe("pending step — escape, custody, and background closes", () => {
       await getPendingStore().close(ACCOUNT, "failed_terminal")
       return "failed"
     })
-    await click("Check status")
+    await clickCheck()
 
     const input = container.querySelector("input")
     expect(input).toBeTruthy()
@@ -673,11 +682,11 @@ describe("pending step — the status check runs itself", () => {
     await render()
     const calls = h.runDetectionTick.mock.calls.length
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_050)
+      await vi.advanceTimersByTimeAsync(24_050)
     })
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 1)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(24_000)
     })
     expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
   })
@@ -688,7 +697,7 @@ describe("pending step — retry prominence is keyed on record state", () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
     expect(button("Register @taga")).toBeUndefined()
-    expect(button("Check status")).toBeTruthy()
+    expect(checkControl()).toBeTruthy()
     expect(container.textContent).toContain("Your deposit is in")
   })
 
@@ -696,14 +705,14 @@ describe("pending step — retry prominence is keyed on record state", () => {
     await seedRecord()
     await render()
     expect(button("Register @taga")).toBeUndefined()
-    expect(button("Check status")).toBeTruthy()
+    expect(checkControl()).toBeTruthy()
   })
 
   it("an unbroadcast record offers the retry beside the status check, never as the lead", async () => {
     await seedRecord({ broadcast: false })
     await render()
     expect(button("Register @taga")).toBeTruthy()
-    expect(button("Check status")).toBeTruthy()
+    expect(checkControl()).toBeTruthy()
   })
 
   it("escalation offers the retry", async () => {
@@ -760,7 +769,7 @@ describe("pending step — urgency and wrong-chain states", () => {
     await render()
     expect(container.textContent).toContain("different network")
     expect(button("Register @taga")).toBeUndefined()
-    expect(button("Check status")).toBeUndefined()
+    expect(checkControl()).toBeNull()
   })
 })
 
@@ -773,7 +782,7 @@ describe("check status — ordering fix and custody heuristic", () => {
       await getPendingStore().close(ACCOUNT, "failed_taken")
       return "pending"
     })
-    await click("Check status")
+    await clickCheck()
 
     expect(h.navigate).toHaveBeenCalledWith("/claim", { replace: true })
     expect(loadWalletIdentity()).toBeNull()
@@ -783,7 +792,7 @@ describe("check status — ordering fix and custody heuristic", () => {
   it("custody on a reloaded tab enters on the record's identity, marked pending", async () => {
     await seedRecord({ fundedAt: Date.now() })
     await render()
-    await click("Check status")
+    await clickCheck()
 
     expect(h.runDetectionTick.mock.calls[0][1]).toEqual({
       force: true,
@@ -1057,12 +1066,12 @@ describe("pending step — the deposit gate (registration-fee.md Campaign)", () 
       await settleReads()
       const text = container.textContent!
       expect(text).toContain("@taga is reserved for you")
-      expect(text).toContain("Send at least15 DAIon Sepolia")
+      expect(text).toContain("Send at least 15 DAI on Sepolia to")
       expect(text).toContain("Minimum deposit5 DAI")
       expect(text).toContain("Registration fee10 DAI")
       expect(text).toContain("Total to send15 DAI")
       expect(text).toContain("Reserved until")
-      expect(button("Check status")).toBeTruthy()
+      expect(checkControl()).toBeTruthy()
       expect(button("Register @taga")).toBeUndefined()
       expect(button("Enter now, deposit later")).toBeUndefined()
       expect(loadRegistrationTerms(ACCOUNT)?.feeWaived).toBe(false)
