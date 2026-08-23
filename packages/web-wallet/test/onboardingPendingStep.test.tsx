@@ -377,7 +377,10 @@ describe("pending step — retry with keys in memory", () => {
     // (e.g. an expired NameClaim deadline) can still re-sign and retry.
     expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
     expect(await deps.getSignDeps()).toEqual({ sign: true })
-    expect(h.buildRetrySignDeps).toHaveBeenCalledWith(fakeKeys, h.config)
+    // (tag, keys, config, wallet) — the broadcaster the retry wires needs the wallet + the record's tag.
+    const retryCall = h.buildRetrySignDeps.mock.calls[0]
+    expect(retryCall[1]).toBe(fakeKeys)
+    expect(retryCall[2]).toBe(h.config)
     // Feedback, not a dead CTA: pending renders the persistent status line.
     expect(container.textContent).toContain("waiting for your deposit")
     expect(h.createAccount).toHaveBeenCalledTimes(1) // the walk only — never the pending step
@@ -930,7 +933,11 @@ describe("reusePasskeyAccount — pre-commit expectedL2Address verification", ()
 
 describe("buildRetrySignDeps — re-broadcast half", () => {
   it("arms on any deployment (bootstrap-key gated), with the deriver + broadcast wired", async () => {
-    const deps = await realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, h.config as never)
+    const deps = await realOxideOnboarding.buildRetrySignDeps(
+      "alice",
+      fakeKeys as never,
+      h.config as never,
+    )
     expect(typeof deps.deriveRegistrationSipa).toBe("function")
     expect(typeof deps.broadcast).toBe("function")
     expect(deps.accountService).toBeDefined()
@@ -938,10 +945,14 @@ describe("buildRetrySignDeps — re-broadcast half", () => {
   })
 
   it("builds against a test-mode account-service too", async () => {
-    const deps = await realOxideOnboarding.buildRetrySignDeps(fakeKeys as never, {
-      ...h.config,
-      accountServiceTestMode: true,
-    } as never)
+    const deps = await realOxideOnboarding.buildRetrySignDeps(
+      "alice",
+      fakeKeys as never,
+      {
+        ...h.config,
+        accountServiceTestMode: true,
+      } as never,
+    )
     expect(deps.accountService).toBeDefined()
   })
 })

@@ -151,13 +151,19 @@ export async function deploySandboxOxidePortalStack(
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
   // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits
   // from — and reads `sipaImplementation()` off it in its constructor, so a real registry has to
-  // exist first. Nothing here resolves a name, so the verifier slot takes the owner address; the
-  // registry mints its own SIPA implementation.
+  // exist first. Nothing here resolves a name or REGISTERS one, so the verifier / factory /
+  // beneficiary / fee-token slots all take the owner address (the constructor only rejects a zero
+  // factory or fee token) and the min/fee are zero; the registry mints its own SIPA implementation.
   const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
     walletClient,
     publicClient,
     account.address,
     account.address,
+    account.address,
+    account.address,
+    account.address,
+    0n,
+    0n,
   )
   const poolEth = await deployPool(
     extendedClient,
