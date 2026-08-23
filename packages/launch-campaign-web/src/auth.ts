@@ -1,5 +1,6 @@
-// Real backend calls for the Sign in with X flow. Everything else on the
-// joined screens still comes from src/mocks until ULT-453 lands.
+// Real backend calls for the campaign account (src/registration/campaignAccount.ts signs in via
+// better-auth's siwe plugin — no OAuth redirect, so there is no return-leg URL to build here).
+// Everything else on the joined screens still comes from src/mocks until ULT-453 lands.
 import { mockUser, tagForHandle, type WaitlistUser } from "./mocks"
 
 interface SessionResponse {
@@ -10,29 +11,6 @@ interface SessionResponse {
     inviteCountGeneral?: number | null
     inviteCountShareOnX?: number | null
   }
-}
-
-/**
- * Starts the X OAuth flow: asks the backend for the authorization URL and
- * navigates to it. Resolves only on failure paths (the success path unloads
- * the page); throws when the backend is unreachable or rejects.
- */
-export async function startSignInWithX(): Promise<void> {
-  const res = await fetch("/api/auth/sign-in/social", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      provider: "twitter",
-      // ?joined=1 marks the successful return leg so the boot session check
-      // shows the signing-in state instead of flashing the landing page.
-      callbackURL: "/?joined=1",
-      errorCallbackURL: "/?join-error=1",
-    }),
-  })
-  if (!res.ok) throw new Error(`sign-in failed: ${res.status}`)
-  const { url } = (await res.json()) as { url?: string }
-  if (!url) throw new Error("sign-in response missing redirect url")
-  window.location.assign(url)
 }
 
 /** Saves the notification contact email on the signed-in user (the

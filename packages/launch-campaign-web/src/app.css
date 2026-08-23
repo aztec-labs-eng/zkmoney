@@ -1127,7 +1127,7 @@ button {
   }
 }
 
-/* Return leg from X OAuth (see SigningIn in screens/Landing.tsx). */
+/* Boot-time session check (see SigningIn in screens/Landing.tsx). */
 .lcw-signing-in {
   position: absolute;
   inset: 0;
@@ -1370,6 +1370,14 @@ button {
 .lcw-field__raw::placeholder {
   color: var(--text-secondary);
   opacity: 0.5;
+}
+
+/* The fixed "@" prefix on the name field (src/screens/Register.tsx) — same muted weight as the
+   address field's "0x" prefix. */
+.lcw-register__at {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* Form fields lock while their submission is in flight. */

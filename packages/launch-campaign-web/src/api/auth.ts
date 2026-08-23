@@ -1,6 +1,9 @@
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
 import { customSession } from "better-auth/plugins"
+import { siwe } from "better-auth/plugins/siwe"
+import { recoverMessageAddress } from "viem"
+import { CAMPAIGN_SIWE_CHAIN_ID } from "../registration/siweMessage"
 import type { CryptoAdapter } from "./crypto"
 import type { Db } from "./db"
 import { createDb } from "./db"
@@ -21,12 +24,39 @@ export interface AuthConfig {
   /** Extra origins accepted beyond baseURL (wildcards ok; Vercel preview URLs). */
   trustedOrigins?: string[]
   secret: string
-  x: { clientId: string; clientSecret: string }
-  /** Encrypts the X OAuth tokens before they hit the account table (KMS deployed, AES locally). */
+  /** Encrypts the (now dormant — no OAuth provider mints `account` rows anymore) tokens the
+   * `account` table's hooks still guard; kept wired rather than ripped out with the X provider. */
   crypto: CryptoAdapter
   /** Runs after a first sign-up creates the user row (invite attribution, invite links, OG
    * card). Failures are logged and never block the sign-up. */
   onUserCreated?: (user: SignedUpUser, requestHeaders: Headers | null) => Promise<void>
+}
+
+/** better-auth's `walletAddress` (siwe plugin) column names, snake_cased like every other table. */
+const WALLET_ADDRESS_FIELDS = {
+  userId: "user_id",
+  chainId: "chain_id",
+  isPrimary: "is_primary",
+  createdAt: "created_at",
+} as const
+
+/**
+ * Verifies a campaign-account sign-in (registration-fee.md; src/registration/campaignAccount.ts):
+ * a plain EIP-191 personal-sign recovery, since the signer is always a locally-held secp256k1 key,
+ * never a smart-contract wallet — no ERC-1271 / RPC call needed.
+ */
+async function verifyCampaignSiweMessage(args: {
+  message: string
+  signature: string
+  address: string
+  chainId: number
+}): Promise<boolean> {
+  if (args.chainId !== CAMPAIGN_SIWE_CHAIN_ID) return false
+  const recovered = await recoverMessageAddress({
+    message: args.message,
+    signature: args.signature as `0x${string}`,
+  })
+  return recovered.toLowerCase() === args.address.toLowerCase()
 }
 
 export type Auth = ReturnType<typeof createAuth>
@@ -35,24 +65,13 @@ export type Auth = ReturnType<typeof createAuth>
 // schema-completeness test so the checked-in SQL always covers it. Column
 // names are snake_case (the `fields` maps for better-auth's core camelCase
 // fields, `fieldName` for our additions); the API keys stay camelCase.
-//
-// user.additionalFields is everything the X profile shows us under the
-// granted scopes, snapshotted at account creation (values drift on X
-// afterwards; a later re-read needs the stored tokens). Input must stay
-// enabled: better-auth funnels provider-profile fields through the same
-// parser as client input and would drop input:false fields; the update hook
-// in createAuth keeps clients from rewriting them instead. Not persisted:
-// confirmed_email (needs the users.email scope), the self-relative relation
-// fields (connection_status, receives_your_dm, subscribes_to_you), entities
-// (derived from description/url), and withheld (non-scalar moderation edge).
 export const authSchemaOptions = {
   user: {
     fields: {
-      // better-auth requires a non-null unique email as the account
-      // identifier; ours is synthetic (<x-id>@x.invalid, see getUserInfo), so
-      // it lives under sign_in_identifier. The real `email` column belongs to
-      // contactEmail below: user-entered via the notifications modal, NULL
-      // until then.
+      // better-auth requires a non-null unique email as the account identifier; the siwe plugin
+      // synthesizes one from the wallet address (`emailDomainName` below), so it lives under
+      // sign_in_identifier. The real `email` column belongs to contactEmail: user-entered via the
+      // notifications modal, NULL until then.
       email: "sign_in_identifier",
       emailVerified: "email_verified",
       createdAt: "created_at",
@@ -60,27 +79,9 @@ export const authSchemaOptions = {
     },
     additionalFields: {
       contactEmail: { type: "string", required: false, fieldName: "email" },
+      // The picked name (registration-fee.md Campaign); client-settable via update-user once a
+      // reservation succeeds — see the update hook below.
       handle: { type: "string", required: false },
-      xVerified: { type: "boolean", required: false, fieldName: "x_verified" },
-      xVerifiedType: { type: "string", required: false, fieldName: "x_verified_type" },
-      xIdentityVerified: { type: "boolean", required: false, fieldName: "x_identity_verified" },
-      xParody: { type: "boolean", required: false, fieldName: "x_parody" },
-      xSubscriptionType: { type: "string", required: false, fieldName: "x_subscription_type" },
-      xProtected: { type: "boolean", required: false, fieldName: "x_protected" },
-      xCreatedAt: { type: "date", required: false, fieldName: "x_created_at" },
-      xDescription: { type: "string", required: false, fieldName: "x_description" },
-      xLocation: { type: "string", required: false, fieldName: "x_location" },
-      xUrl: { type: "string", required: false, fieldName: "x_url" },
-      xBannerUrl: { type: "string", required: false, fieldName: "x_banner_url" },
-      xFollowersCount: { type: "number", required: false, fieldName: "x_followers_count" },
-      xFollowingCount: { type: "number", required: false, fieldName: "x_following_count" },
-      xPostCount: { type: "number", required: false, fieldName: "x_post_count" },
-      xListedCount: { type: "number", required: false, fieldName: "x_listed_count" },
-      xVerifiedFollowersCount: {
-        type: "number",
-        required: false,
-        fieldName: "x_verified_followers_count",
-      },
       // Set by the eligibility claim endpoint (raw SQL, server/eligibility.ts) when a verified
       // proof awards the category; the update hook below freezes them against client writes.
       pastZkmoneyUser: { type: "boolean", required: false, fieldName: "past_zkmoney_user" },
@@ -153,27 +154,29 @@ async function encryptOAuthTokens<T extends { accessToken?: unknown; refreshToke
   return out
 }
 
-const X_USER_FIELDS = [
-  "profile_image_url",
-  "verified",
-  "verified_type",
-  "is_identity_verified",
-  "parody",
-  "subscription_type",
-  "protected",
-  "created_at",
-  "description",
-  "location",
-  "url",
-  "profile_banner_url",
-  "public_metrics",
-  "verified_followers_count",
-].join(",")
+/**
+ * The campaign's `siwe` plugin instance (registration-fee.md): the caller signs in with the
+ * locally-held key `src/registration/campaignAccount.ts` derives from a passkey, never an injected
+ * wallet. Exported (not inlined in `createAuth`) so `tests/migrations.test.ts` can run better-auth's
+ * own migration planner over the identical plugin config — otherwise its `walletAddress` table's
+ * field mapping would be invisible to the schema-completeness check.
+ */
+export function createCampaignSiwePlugin(baseURL: string) {
+  return siwe({
+    domain: new URL(baseURL).host,
+    // No email collected (mirrors the old "we only collect your handle" promise) and no injected
+    // wallet to look up an ENS name for.
+    anonymous: true,
+    emailDomainName: "wallet.invalid",
+    getNonce: async () => crypto.randomUUID(),
+    verifyMessage: verifyCampaignSiweMessage,
+    schema: { walletAddress: { fields: WALLET_ADDRESS_FIELDS } },
+  })
+}
 
-// Sign in with X only (better-auth's provider id for X is "twitter").
-// Sessions are better-auth defaults: opaque tokens stored in the session
-// table, sent as an HTTP-only cookie (Secure on https baseURLs); no cookie
-// cache, so sign-out revokes server-side immediately.
+// Sessions are better-auth defaults: opaque tokens stored in the session table, sent as an
+// HTTP-only cookie (Secure on https baseURLs); no cookie cache, so sign-out revokes server-side
+// immediately.
 export function createAuth(config: AuthConfig) {
   return betterAuth({
     baseURL: config.baseURL,
@@ -183,10 +186,11 @@ export function createAuth(config: AuthConfig) {
     database: config.db.kind === "postgres" ? config.db.pool : config.db.database,
     ...authSchemaOptions,
     plugins: [
+      createCampaignSiwePlugin(config.baseURL),
       // get-session (the HTTP endpoint and server-side auth.api.getSession alike) answers with
       // only what is consumed: the app shell reads name/image/handle and the invite counters,
-      // our endpoints read id and handle. The session record (token included), the synthetic
-      // email, and the X profile snapshot never leave the server.
+      // our endpoints read id and handle. The session record (token included) never leaves the
+      // server.
       customSession(async ({ user }) => {
         const u = user as typeof user & {
           handle?: string | null
@@ -205,86 +209,6 @@ export function createAuth(config: AuthConfig) {
         }
       }),
     ],
-    socialProviders: {
-      twitter: {
-        clientId: config.x.clientId,
-        clientSecret: config.x.clientSecret,
-        // users.read + tweet.read are the floor for X's /2/users/me.
-        // offline.access adds the refresh token the share-verification job
-        // needs to read posts after the 2h access token expires ("Share your
-        // tag" queue jump, ULT-453). users.email stays excluded: we only
-        // collect the handle, so the username doubles as the email value.
-        disableDefaultScope: true,
-        scope: ["users.read", "tweet.read", "offline.access"],
-        // Replaces the provider's default userinfo fetch (which only asks for
-        // profile_image_url) so one request captures the whole snapshot in
-        // userModel. Keeps the default's email fallback semantics.
-        getUserInfo: async (token) => {
-          const res = await fetch(`https://api.x.com/2/users/me?user.fields=${X_USER_FIELDS}`, {
-            headers: { Authorization: `Bearer ${token.accessToken}` },
-          })
-          if (!res.ok) return null
-          const profile = (await res.json()) as {
-            data: {
-              id: string
-              name: string
-              username: string
-              profile_image_url?: string
-              verified?: boolean
-              verified_type?: string
-              is_identity_verified?: boolean
-              parody?: boolean
-              subscription_type?: string
-              protected?: boolean
-              created_at?: string
-              description?: string
-              location?: string
-              url?: string
-              profile_banner_url?: string
-              public_metrics?: {
-                followers_count?: number
-                following_count?: number
-                tweet_count?: number
-                listed_count?: number
-              }
-              verified_followers_count?: number
-            }
-          }
-          const u = profile.data
-          return {
-            user: {
-              id: u.id,
-              name: u.name,
-              // Synthetic identifier from the immutable numeric X id (.invalid
-              // is the RFC-reserved TLD): X never discloses the real email
-              // under our scopes, and handles are mutable/recyclable so they
-              // would collide here eventually.
-              email: `${u.id}@x.invalid`,
-              emailVerified: false,
-              image: u.profile_image_url,
-              handle: u.username,
-              xVerified: u.verified ?? false,
-              xVerifiedType: u.verified_type,
-              xIdentityVerified: u.is_identity_verified ?? false,
-              xParody: u.parody ?? false,
-              xSubscriptionType: u.subscription_type,
-              xProtected: u.protected ?? false,
-              xCreatedAt: u.created_at ? new Date(u.created_at) : undefined,
-              xDescription: u.description,
-              xLocation: u.location,
-              xUrl: u.url,
-              xBannerUrl: u.profile_banner_url,
-              xFollowersCount: u.public_metrics?.followers_count,
-              xFollowingCount: u.public_metrics?.following_count,
-              xPostCount: u.public_metrics?.tweet_count,
-              xListedCount: u.public_metrics?.listed_count,
-              xVerifiedFollowersCount: u.verified_followers_count,
-            },
-            data: profile,
-          }
-        },
-      },
-    },
     databaseHooks: {
       account: {
         // Tokens are written on account creation and refreshed on every repeat sign-in; both
@@ -317,13 +241,14 @@ export function createAuth(config: AuthConfig) {
           },
         },
         update: {
-          // The X snapshot comes only from the OAuth profile at account
-          // creation; reject any update that touches it (hook results merge,
-          // so stripping keys here would not remove them). contactEmail is
-          // the exception: the notifications modal sets it via update-user.
+          // Everything but contactEmail (the notifications modal) and handle (the reserve flow,
+          // once a name clears the claim server) is server-derived — eligibility flags and invite
+          // attribution/tallies — and must reject a client write (hook results merge, so stripping
+          // keys here would not remove them).
           before: async (user) => {
+            const CLIENT_SETTABLE = new Set(["contactEmail", "handle"])
             const frozen = Object.keys(authSchemaOptions.user.additionalFields).filter(
-              (key) => key !== "contactEmail" && key in user,
+              (key) => !CLIENT_SETTABLE.has(key) && key in user,
             )
             if (frozen.length > 0) {
               throw new APIError("BAD_REQUEST", {
@@ -363,6 +288,8 @@ export interface CampaignContext {
   pushPublicKey: string | null
   /** Off-request work (OG card generation): in-process locally, async self-invoke on Lambda. */
   background: BackgroundTasks
+  /** The claim server `/api/registration/reserve` proxies to (src/api/registration.ts). */
+  accountServiceUrl: string
 }
 
 export interface ServerContext {
@@ -392,7 +319,6 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     baseURL: env.baseURL,
     trustedOrigins: env.trustedOrigins,
     secret: env.authSecret,
-    x: { clientId: env.xClientId, clientSecret: env.xClientSecret },
     crypto: deps.crypto(env),
     onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
@@ -404,6 +330,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     ogImagesDir: env.og.localDir ?? null,
     pushPublicKey: env.push.vapidPublicKey ?? null,
     background,
+    accountServiceUrl: env.accountServiceUrl,
   }
   return { auth, db, campaign }
 }
