@@ -238,8 +238,9 @@ export interface RegistrationDepositReader {
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
-  /** The registration floor (min + fee + bridge) in `token` base units a deposit must clear. */
-  floor(token: Address): Promise<bigint>
+  /** The floor `account`'s deposit must clear in `token` base units: the registry's min (+ fee
+   *  unless the claim is waived), never below the bridge skim. */
+  floor(token: Address, account: string): Promise<bigint>
 }
 
 /** What a re-broadcast cycle needs — loaded lazily, only when a tick actually enters that branch. */
@@ -565,7 +566,7 @@ async function resumeTickBody(
   const [funding, sweeps, floor] = await Promise.all([
     deposits.readFunding(sipa, record.depositToken as Address),
     deposits.readSweeps(sipa),
-    deposits.floor(record.depositToken as Address),
+    deposits.floor(record.depositToken as Address, record.account),
   ])
   const total = funding.reduce((sum, f) => sum + f.amount, 0n)
   const funded = total > 0n && total >= floor

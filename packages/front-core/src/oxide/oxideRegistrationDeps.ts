@@ -215,16 +215,61 @@ export function createRegistrationSipaDeriver(deps: {
   }
 }
 
+const REGISTRATION_IMMUTABLES_ABI = [
+  {
+    name: "REGISTRATION_MIN",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "REGISTRATION_FEE",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+  },
+] as const
+
 /**
- * L1 deposit/sweep reads for the detection tick. The `floor` mirrors the contract's
- * `REGISTRATION_MIN + REGISTRATION_FEE + minBridge`, approximating `minBridge` by the token's deposit
- * fee; it is only a progress signal (the Registry read is the authoritative confirmation), so the
- * mirrored constants suffice.
+ * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
+ * (`REGISTRATION_MIN` + `REGISTRATION_FEE` unless the account's claim carries a waiver), never below
+ * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
+ * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
+ * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
  */
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
   depositFeeStore: Address
+  /** AccountRegistry whose immutables price the floor. */
+  registry: Address
+  /** Whether this account's claim waives the fee (the record holds no bearer material). */
+  isFeeWaived?: (account: string) => boolean
 }): RegistrationDepositReader {
+  let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
+  const registrationImmutables = () =>
+    (immutables ??= Promise.all([
+      deps.publicClient.readContract({
+        address: deps.registry,
+        abi: REGISTRATION_IMMUTABLES_ABI,
+        functionName: "REGISTRATION_MIN",
+      }),
+      deps.publicClient.readContract({
+        address: deps.registry,
+        abi: REGISTRATION_IMMUTABLES_ABI,
+        functionName: "REGISTRATION_FEE",
+      }),
+    ]).then(
+      ([min, fee]) => ({ min, fee }),
+      (err) => {
+        immutables = undefined
+        logger.warn("registration immutables read failed; floor falls back to mirrored constants", {
+          error: String(err),
+        })
+        return { min: REGISTRATION_MIN, fee: REGISTRATION_FEE }
+      },
+    ))
   return {
     readFunding: async (sipa, token) =>
       (await readFundingTransfers(deps.publicClient, token, sipa)).map((t) => ({
@@ -233,8 +278,14 @@ export function createRegistrationDepositReader(deps: {
       })),
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
-    floor: async (token) =>
-      REGISTRATION_MIN + REGISTRATION_FEE + (await readDepositFee(deps.publicClient, deps.depositFeeStore, token)),
+    floor: async (token, account) => {
+      const [{ min, fee }, skim] = await Promise.all([
+        registrationImmutables(),
+        readDepositFee(deps.publicClient, deps.depositFeeStore, token),
+      ])
+      const owed = min + (deps.isFeeWaived?.(account) ? 0n : fee)
+      return owed > skim ? owed : skim
+    },
   }
 }
 

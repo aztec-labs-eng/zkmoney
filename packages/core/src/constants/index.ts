@@ -285,11 +285,11 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
  * Client-quote defaults for the registration floor + fee, in the fee token's base units. These are
  * on-chain IMMUTABLES (`AccountRegistry.REGISTRATION_MIN` / `REGISTRATION_FEE`) set per deployment,
  * so the AUTHORITATIVE value is the on-chain read (sdk `readRegistrationParams`); these constants
- * are only the fallback the deposit-quote UI shows before that read resolves. The sandbox deploy
- * sets both to 0 (registration is never floor-blocked there); mainnet carries real DAI amounts.
+ * only answer before that read resolves or when it fails. Held to the sandbox deploy profile
+ * (`OXIDE_SANDBOX_REGISTRATION_MIN`/`_FEE`: 10 / 1 DAI) so every fallback agrees with the chain.
  */
-export const REGISTRATION_MIN = 0n
-export const REGISTRATION_FEE = 0n
+export const REGISTRATION_MIN = 10n * 10n ** 18n
+export const REGISTRATION_FEE = 1n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
