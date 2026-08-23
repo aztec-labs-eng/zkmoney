@@ -83,3 +83,7 @@ export const Loading: Story = {
 export const Disabled: Story = {
   args: { title: "Continue", trailingIcon: "arrow-right", isDisabled: true },
 }
+
+export const Danger: Story = {
+  args: { title: "Cancel paylink", buttonStyle: "danger" },
+}

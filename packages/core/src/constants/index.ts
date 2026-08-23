@@ -177,6 +177,8 @@ export enum Visibility {
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
+/** Unix-time day length. Paylink claim windows and the circuit `day` are both this unit. */
+export const SECONDS_IN_A_DAY = 86400n
 
 /**
  * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
