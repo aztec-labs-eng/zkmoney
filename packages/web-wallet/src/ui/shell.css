@@ -274,11 +274,12 @@
   cursor: pointer;
   text-align: left;
 }
+/* One line, "@handle" leading and ".zk.money" trailing; a long handle ellipsizes, never wraps. */
 .ww-account__meta {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
   min-width: 0;
+  white-space: nowrap;
 }
 .ww-account__meta span:first-child {
   color: var(--text-primary);
@@ -289,10 +290,10 @@
   text-overflow: ellipsis;
 }
 .ww-account__meta span:last-child {
+  flex: none;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  letter-spacing: 1px;
 }
 
 /* Home: 434px wallet card beside a 346px banner rail; the rail hides ≤1180px. */
