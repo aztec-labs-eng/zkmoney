@@ -326,7 +326,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const claimWithAnalytics = (keys: OnboardingKeys) => {
     const elapsed = lapTimer()
     const lap = lapTimer()
-    return claimTag(handle, keys, config, (stage) =>
+    return claimTag(handle, keys, config, obsidionWallet, (stage) =>
       fireEvent("onboarding_oxide_stage", { stage, prev_stage_ms: lap() }),
     ).then((outcome) => {
       // `onboarding_tag_claimed` means CONFIRMED on-chain — an already-registered name proves it
@@ -488,7 +488,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setBusyStage("checking")
     const deps = await buildWebDetectionDeps(config, {
       getSignDeps: async () =>
-        keysRef.current ? buildRetrySignDeps(keysRef.current, config) : null,
+        keysRef.current
+          ? buildRetrySignDeps(rec.tag, keysRef.current, config, obsidionWallet)
+          : null,
     })
     const outcome = await runDetectionTick(deps, {
       force: true,

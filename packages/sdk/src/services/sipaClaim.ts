@@ -14,17 +14,20 @@ import type { Address, Hex, PublicClient } from "viem"
 import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import {
   DepositFeeStoreAbi,
   SIPAAbi,
   OxidePortalEventsAbi,
   encodeDeploySIPAContract,
+  encodeRegistrationSweepPayload,
   encodeSweep,
   type DomainAuthArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
+import { packRegistrationPayload } from "@oxide/oxide-lib/registration_broadcast.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
@@ -415,6 +418,49 @@ export function buildRegistrationSweepCall(params: {
   return {
     to: params.multicall3 ?? MULTICALL3_ADDRESS,
     data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
+  }
+}
+
+/** The arguments `SIPABroadcaster.broadcast_registration_sipa` takes: the five plain SIPA metadata
+ *  fields a relayer predicts the address from, plus the packed registration sweep payload. */
+export interface RegistrationBroadcastCall {
+  recipientCommitment: Fr
+  recoveryAddress: EthAddress
+  depositPool: EthAddress
+  depositFeeStore: EthAddress
+  resweepable: boolean
+  payloadBytesLen: number
+  payloadFields: Fr[]
+}
+
+/**
+ * Pack a registration broadcast for `SIPABroadcaster.broadcast_registration_sipa` (registration-fee.md
+ * §Relayers, D3a): the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`,
+ * `feeWaiver` — abi-encoded and chunked into the field array, exactly the layout the relayer reverses.
+ */
+export function encodeRegistrationBroadcast(input: {
+  sipaArgs: SipaDeployArgs
+  registrationData: Hex
+  consentSig: Hex
+  domainAuth: SweepSigStruct
+  feeWaiver: SweepSigStruct
+}): RegistrationBroadcastCall {
+  const blob = encodeRegistrationSweepPayload({
+    registrationData: input.registrationData,
+    consentSig: input.consentSig,
+    domainAuth: input.domainAuth,
+    feeWaiver: input.feeWaiver,
+  })
+  const { bytesLen, fields } = packRegistrationPayload(Buffer.from(blob.slice(2), "hex"))
+  const a = input.sipaArgs
+  return {
+    recipientCommitment: Fr.fromString(a.recipientCommitment),
+    recoveryAddress: EthAddress.fromString(a.recoveryAddress),
+    depositPool: EthAddress.fromString(a.depositPool),
+    depositFeeStore: EthAddress.fromString(a.depositFeeStore),
+    resweepable: a.resweepable,
+    payloadBytesLen: bytesLen,
+    payloadFields: fields,
   }
 }
 

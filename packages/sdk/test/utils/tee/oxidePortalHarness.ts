@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
@@ -10,6 +11,8 @@ import {
   deployOxidePortal,
   deployPool,
   deployUnprocessedDepositRefundVerifier,
+  OxideAccountFactoryAbi,
+  OxideAccountFactoryBytecode,
   OxidePortalAbi,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -80,6 +83,19 @@ export interface TEEDraftKeys {
   encryptionPublicKey: P256PublicKey
 }
 
+/**
+ * Real `AccountRegistry` register() args (registration-by-deposit). Given, the harness deploys a
+ * fresh `OxideAccountFactory` and a registry bound to it + these args (feeToken = the test token),
+ * so `register()` actually runs; omitted, the registry keeps the zero/placeholder args that only the
+ * plain deposit + broadcast paths need.
+ */
+export type RegistrationDeployOpts = {
+  domainOwner: Address
+  feeBeneficiary: Address
+  registrationMin: bigint
+  registrationFee: bigint
+}
+
 export interface DeploymentResultWithNitro {
   tokenPortal: Address
   testToken: Address
@@ -90,6 +106,8 @@ export interface DeploymentResultWithNitro {
    * use this one, or the Pool rejects its deposit with `Pool__CallerNotSIPA`.
    */
   accountRegistry: Address
+  /** The `OxideAccountFactory` register() predicts owners from + deploys — present only with `registration`. */
+  accountFactory?: Address
   pool: Address
   portal: OxidePortalContract
   nitroValidatorAddress: Address
@@ -113,6 +131,9 @@ export async function deploySandboxOxidePortalStack(
     // Bind the portal to an already-deployed underlying ERC20 (cross-generation
     // reclaim tests) instead of deploying a fresh one.
     existingTestToken?: Address
+    // Deploy a real register()-capable registry (+ a fresh OxideAccountFactory) instead of the
+    // placeholder-arg one; feeToken is the test token so a funded SIPA can pay the registration fee.
+    registration?: RegistrationDeployOpts
   },
 ): Promise<DeploymentResultWithNitro> {
   const account = walletClient.account!
@@ -149,15 +170,39 @@ export async function deploySandboxOxidePortalStack(
 
   const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
-  // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits
-  // from — and reads `sipaImplementation()` off it in its constructor, so a real registry has to
-  // exist first. Nothing here resolves a name, so the verifier slot takes the owner address; the
-  // registry mints its own SIPA implementation.
+  // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits from —
+  // and reads `sipaImplementation()` off it in its constructor, so a real registry has to exist
+  // first. Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
+  // factory / beneficiary / fee-token slots all take the owner address (the constructor only rejects
+  // a zero factory or fee token) and the min/fee are zero. With them, deploy a real register()-capable
+  // registry over a fresh OxideAccountFactory, with the test token as the fee token.
+  // Deploy through `extendedClient`, the same relayer-key client the surrounding stack deploys use;
+  // a `walletClient` tx here would advance the relayer nonce out from under it (later txs revert
+  // "nonce too low").
+  let accountFactory: Address | undefined
+  if (options.registration) {
+    accountFactory = String(
+      (
+        await deployL1Contract(
+          extendedClient,
+          OxideAccountFactoryAbi,
+          OxideAccountFactoryBytecode,
+          [],
+        )
+      ).address,
+    ) as Address
+  }
+  const reg = options.registration
   const { accountRegistry } = await deployAccountRegistryAndSIPAFactory(
     walletClient,
     publicClient,
     account.address,
-    account.address,
+    reg?.domainOwner ?? account.address,
+    accountFactory ?? account.address,
+    reg?.feeBeneficiary ?? account.address,
+    reg ? testToken : account.address,
+    reg?.registrationMin ?? 0n,
+    reg?.registrationFee ?? 0n,
   )
   const poolEth = await deployPool(
     extendedClient,
@@ -200,6 +245,7 @@ export async function deploySandboxOxidePortalStack(
     testToken,
     registryAddress: aztec.registry.toString() as Address,
     accountRegistry,
+    accountFactory,
     pool: poolEth.toString() as Address,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,

@@ -34,6 +34,7 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { getPendingStore } from "./webRegistration"
+import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
   ContractService,
   type ObsidionWallet,
@@ -223,20 +224,35 @@ function accountServiceFor(config: WebWalletConfig, keys: OnboardingKeys): Accou
 }
 
 /**
- * D3a / E-track seam. The registration SIPA + payload must reach relayers so one calls the 7-arg
- * sweep. The plain `broadcast_sipa` L2 note carries only the 6 SIPA fields; conveying
- * `registrationData` + `consentSig` + `domainAuth` + `feeWaiver` needs the (oxide-owned)
- * SIPABroadcaster note/log extended AND the oxide-hosted relayer taught to call the registration
- * sweep — out of this repo's editable reach. Until that lands this is a no-op stub: the deposit
- * address is valid (funds wait at the counterfactual address), the session returns
- * `awaiting_deposit`, and the E-track deposit screen wires the real broadcast over `sipaGateway`.
+ * The broadcast leg when no wallet is in hand — the machine still returns `awaiting_deposit` (the
+ * deposit address is valid; funds wait at the counterfactual address) and a later tick re-broadcasts
+ * once the wallet is unlocked. The real rail is {@link createWebRegistrationBroadcaster} (D3a).
  */
 const registrationBroadcastSeam: RegistrationBroadcaster = async (payload) => {
   console.warn(
-    "[oxideOnboarding] registration broadcast not yet wired (D3a) — SIPA",
+    "[oxideOnboarding] no wallet wired for the registration broadcast — SIPA",
     payload.sipaAddress,
-    "will not be swept until the relayer rail carries the registration payload",
+    "will be re-broadcast by a later tick once the wallet is available",
   )
+}
+
+/** The registration broadcaster for this session: the real ClaimFPC-sponsored rail when the wallet
+ *  is unlocked, else the deposit-address-only fallback a later tick re-broadcasts. */
+function broadcasterFor(
+  handle: string,
+  keys: OnboardingKeys,
+  config: WebWalletConfig,
+  wallet?: ObsidionWallet,
+): RegistrationBroadcaster {
+  return wallet
+    ? createWebRegistrationBroadcaster({
+        wallet,
+        account: keys.account,
+        contractService: ContractService.getInstance(),
+        config,
+        handle,
+      })
+    : registrationBroadcastSeam
 }
 
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
@@ -244,6 +260,7 @@ async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
@@ -262,7 +279,7 @@ async function registrationSessionDeps(
       tuple,
       network: config.network,
     }),
-    broadcast: registrationBroadcastSeam,
+    broadcast: broadcasterFor(handle, keys, config, wallet),
     pendingStore: getPendingStore(),
     onStage,
   }
@@ -272,9 +289,10 @@ export async function claimTag(
   handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  wallet?: ObsidionWallet,
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<ClaimTagOutcome> {
-  const deps = await registrationSessionDeps(handle, keys, config, onStage)
+  const deps = await registrationSessionDeps(handle, keys, config, wallet, onStage)
   const result = await startOxideRegistrationSession(deps)
   switch (result.status) {
     case "taken":
@@ -297,13 +315,16 @@ export async function claimTag(
 
 /**
  * Sign half of the pending step's forced resume tick — the collaborators the machine's re-broadcast
- * branch needs (re-derive the SIPA, re-request the claim, re-publish). The bootstrap key now gates
- * `/domain/sign` directly, so this arms on any deployment with an unlocked wallet, not just test
- * mode. The broadcast leg is still the D3a seam until the relayer rail carries the payload.
+ * branch needs (re-derive the SIPA, re-request the claim, re-publish). The bootstrap key gates
+ * `/domain/sign` directly, so this arms on any deployment with an unlocked wallet. With the wallet in
+ * hand the re-broadcast rides the real ClaimFPC-sponsored rail; without it the deposit address stays
+ * valid and a still-later tick retries.
  */
 export async function buildRetrySignDeps(
+  handle: string,
   keys: OnboardingKeys,
   config: WebWalletConfig,
+  wallet?: ObsidionWallet,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await oxideEnvFor(config)
   return {
@@ -316,7 +337,7 @@ export async function buildRetrySignDeps(
       tuple,
       network: config.network,
     }),
-    broadcast: registrationBroadcastSeam,
+    broadcast: broadcasterFor(handle, keys, config, wallet),
   }
 }
 
