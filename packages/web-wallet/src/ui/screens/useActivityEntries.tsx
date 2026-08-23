@@ -38,6 +38,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
+import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -242,7 +243,7 @@ export function RequestRow({
       }
       actions={actions}
       onClick={onOpen}
-      ariaLabel={onOpen ? "Open request link details" : undefined}
+      ariaLabel={onOpen ? "Open request details" : undefined}
     />
   )
   return content
@@ -252,6 +253,8 @@ export interface ActivityEntry {
   ts: number
   direction: "in" | "out"
   pending: boolean
+  /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
+  incomingRequest?: boolean
   node: ReactNode
 }
 
@@ -298,6 +301,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
@@ -437,6 +441,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
+      incomingRequest: row.kind === "incoming",
       node: (
         <RequestRow
           key={row.id}
@@ -446,7 +451,13 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
-          onOpen={row.kind === "outgoingLink" ? () => openLinkDetail(row.id) : undefined}
+          onOpen={
+            row.kind === "outgoingLink"
+              ? () => openLinkDetail(row.id)
+              : row.kind === "incoming"
+              ? () => setIncomingDetail(requestsById.get(row.id) ?? null)
+              : undefined
+          }
         />
       ),
     })),
@@ -621,6 +632,21 @@ export function useActivityEntries(): ActivityEntriesState {
         )}
         {exit?.kind === "withdrawal" && (
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
+        )}
+        {incomingDetail && (
+          <IncomingRequestDetailModal
+            request={incomingDetail}
+            onClose={() => setIncomingDetail(null)}
+            onDecline={() => {
+              setIncomingDetail(null)
+              onDecline(incomingDetail.id)
+            }}
+            onSend={() => {
+              const row = requestRows.find((r) => r.id === incomingDetail.id)
+              setIncomingDetail(null)
+              if (row) onSend(row)
+            }}
+          />
         )}
         {requestLinkDetail && (
           <RequestLinkDetailModal

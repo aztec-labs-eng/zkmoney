@@ -142,6 +142,14 @@ export function HomeScreen() {
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
+          {hydrated &&
+            entries
+              .filter((e) => e.incomingRequest)
+              .map((e) => (
+                <div key={e.ts} className="ww-home__request">
+                  {e.node}
+                </div>
+              ))}
           {hydrated && entries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
@@ -149,7 +157,7 @@ export function HomeScreen() {
             </div>
           ) : (
             <HomeTransactions
-              entries={entries}
+              entries={entries.filter((e) => !e.incomingRequest)}
               hydrated={hydrated}
               onViewAll={() => navigate("/activity")}
             />
