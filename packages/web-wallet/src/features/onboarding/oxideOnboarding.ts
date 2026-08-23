@@ -164,11 +164,32 @@ export class PasskeyMismatchError extends Error {
  * `deriveAccountAddress` BEFORE any commit: a mismatched assertion throws
  * `PasskeyMismatchError` having mutated nothing.
  */
+/**
+ * What a hand-off can tell the wallet about an existing passkey so the assertion is a single
+ * prompt: the credential to assert with, and its public key (raw 64-byte `x||y`, hex), which picks
+ * the right one of the two keys a lone signature recovers to. Wrong hints fall back to the
+ * two-assertion recovery; they never select a key the signature doesn't match.
+ */
+export interface PasskeyHints {
+  credentialId?: string
+  pubkeyHex?: string
+}
+
 export async function reusePasskeyAccount(
   wallet: ObsidionWallet,
   expectedL2Address?: string,
+  hints?: PasskeyHints,
 ): Promise<OnboardingKeys> {
-  const recovered = await getAuthService().recoverPasskey()
+  const wanted = hints?.pubkeyHex?.toLowerCase()
+  const recovered = await getAuthService().recoverPasskey(
+    hints?.credentialId,
+    wanted
+      ? {
+          selectPubkey: async (candidates) =>
+            candidates.find((c) => Buffer.from(c).toString("hex") === wanted),
+        }
+      : undefined,
+  )
   const secretKey = recovered.candidates.first
   if (!secretKey) throw new Error("the passkey returned no key material — cannot reuse it")
   if (expectedL2Address !== undefined) {

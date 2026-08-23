@@ -9,6 +9,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -92,6 +93,7 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
+      <SecureNameNoticeCard />
       {claiming && identity && (
         // The only place web offers the manual completion path — unreachable from here
         // otherwise, and an escalated claim has no background driver left behind it.
@@ -105,7 +107,7 @@ export function HomeScreen() {
           }}
           onClick={() => navigate(`/claim/${identity.handle}`)}
         >
-          @{identity.handle} · {escalated ? "still claiming — check" : "claiming…"}
+          @{identity.handle} · {escalated ? "still claiming, check" : "claiming…"}
         </button>
       )}
 

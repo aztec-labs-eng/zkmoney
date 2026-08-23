@@ -46,7 +46,7 @@ export function CreateAccountModal({
   if (busy) {
     const claiming = busyPhase === "claim"
     const passkeyLabel =
-      mode === "enter" ? "Signing in with your passkey..." : "Creating account with passkey..."
+      mode === "enter" ? "Confirming with your passkey..." : "Creating account with passkey..."
     return (
       <OnboardingModal
         className="ww-modal--create"
@@ -57,7 +57,9 @@ export function CreateAccountModal({
         }
       >
         <OnboardingSpinnerBody
-          label={claiming ? "Claiming your tag..." : passkeyLabel}
+          label={
+            claiming ? "Reserving your tag and preparing your deposit address..." : passkeyLabel
+          }
           cancelLabel={mode === "enter" ? "Cancel sign-in" : "Cancel sign-up"}
           onCancel={onCancel}
         />
@@ -137,7 +139,11 @@ export function CreateAccountModal({
         </>
       ) : (
         <>
-          <PrimaryGradientButton title="Create account" isDisabled={!supported} onClick={onCreate} />
+          <PrimaryGradientButton
+            title="Create account"
+            isDisabled={!supported}
+            onClick={onCreate}
+          />
           {onEnterPasskey && (
             <button
               type="button"

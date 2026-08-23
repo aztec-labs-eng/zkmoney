@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import {
   isRegistrationEscalated,
   useAccountContext,
@@ -11,18 +11,18 @@ import {
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import {
-  REGISTRATION_FEE,
-  REGISTRATION_MIN,
-  WALLET_TOKEN_SYMBOL,
-  tokenDecimalsForNetwork,
-} from "@obsidion/core/constants"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
-import { loadWalletIdentity, saveWalletIdentity } from "../identity/walletIdentity"
+import {
+  clearWalletIdentity,
+  loadWalletIdentity,
+  saveWalletIdentity,
+} from "../identity/walletIdentity"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   buildRetrySignDeps,
   claimTag,
@@ -34,7 +34,6 @@ import {
   type OnboardingKeys,
 } from "./oxideOnboarding"
 import {
-  abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
   getPendingStore,
@@ -46,15 +45,23 @@ import { InvitationChrome } from "./InvitationChrome"
 import { LostRegistrationNoticeCard } from "./LostRegistrationNoticeCard"
 import { OnboardingModal } from "./OnboardingModal"
 import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
-import { CreateAccountModal } from "./steps/CreateAccountModal"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
+import { DepositTermsModal } from "./steps/DepositTermsModal"
+import { useDepositWatch } from "./useDepositWatch"
 import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
+import {
+  depositChainLabel,
+  saveRegistrationTerms,
+  useRegistrationAmounts,
+  useRegistrationTerms,
+} from "./registrationTerms"
 
-type Step = "invite" | "create" | "claim" | "allset" | "carousel" | "pending"
+type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "pending"
 
-// Age past which a stuck claim warrants the retry lead and the urgency copy. Presentation only —
-// the machine guards the claim budget.
+// Age past which a funded-but-unconfirmed claim warrants the retry lead and the urgency copy.
+// Presentation only; the machine guards the claim budget. A record still waiting for its deposit
+// is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
@@ -70,11 +77,12 @@ const BUSY_LABELS = {
 
 const subscribePendingStore = (onChange: () => void) => getPendingStore().onListChanged(onChange)
 
-/** A re-broadcast could help: no deposit landed yet, escalation, or expiry-scale age. */
+/** A re-broadcast could help: the relayers never heard the SIPA, escalation, or a funded record
+ *  left unconfirmed past the urgency age. */
 const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boolean =>
-  !hasCustody(record) ||
+  !record.broadcast ||
   isRegistrationEscalated(record, nowMs) ||
-  nowMs - record.startTime > PENDING_URGENCY_MS
+  (hasCustody(record) && nowMs - record.startTime > PENDING_URGENCY_MS)
 
 /**
  * One-line cause for the modal error. viem errors carry the whole call (args, docs link,
@@ -137,6 +145,16 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // user already holds the shared passkey, so the wizard opens on the create step with entering
   // as the lead instead of asking them to "unlock access" and create.
   const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
+  // The rest of the hand-off contract, all optional: `fee=waived` (the campaign's reservation
+  // carried a fee waiver; a hint for the terms step, the claim after the passkey decides),
+  // `until=<unix s>` (the reservation deadline), and `cred`/`pk` (the credential id and its raw
+  // public key) so the assertion is one prompt instead of the two-assertion key recovery.
+  const freeHint = params.get("fee") === "waived"
+  const untilHint = Number(params.get("until")) || undefined
+  const passkeyHints = {
+    credentialId: params.get("cred") ?? undefined,
+    pubkeyHex: params.get("pk") ?? undefined,
+  }
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -153,16 +171,13 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [openRecord] = useState(() => getPendingStore().current())
   const [mock] = useState(mockOnboarding)
   const [step, setStep] = useState<Step>(
-    () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "create" : "invite"),
+    () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "terms" : "invite"),
   )
   const [handle, setHandle] = useState(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "")
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
   const [modalBusy, setModalBusy] = useState(mock?.busy ?? false)
   const [createBusyPhase, setCreateBusyPhase] = useState<"passkey" | "claim">("passkey")
-  // Whether the create step is minting a fresh passkey or reusing the shared one — only the
-  // passkey-phase spinner label differs; both chain into the same claim.
-  const [entryMode, setEntryMode] = useState<"create" | "enter">("create")
   const [modalError, setModalError] = useState<string>()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
@@ -266,7 +281,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const unlockAccess = async (chosenHandle: string) => {
     if (mock) {
       setHandle(chosenHandle)
-      setStep("create")
+      setStep("terms")
       return
     }
     setInviteNotice(undefined)
@@ -285,7 +300,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         setModalBusy(true)
         setStep("create")
         void claimTagStep()
-      } else setStep("create")
+      } else setStep("terms")
     } catch (err) {
       if (gen !== inviteGen.current) return
       fireEvent("action_failed", { action: "unlock_access", code: failureCode(err) })
@@ -322,7 +337,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       return claimTagStep()
     }
     const gen = ++opGen.current
-    setEntryMode(mode)
     setCreateBusyPhase("passkey")
     setModalBusy(true)
     try {
@@ -358,7 +372,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   /** "Create account": mint a fresh passkey — same front-core path as mobile — then claim. */
   const createAccountStep = () => {
     if (mock) {
-      setEntryMode("create")
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
@@ -375,13 +388,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    */
   const enterPasskeyStep = () => {
     if (mock) {
-      setEntryMode("enter")
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
     return acquireAndClaim(async () => {
       if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
-      const keys = await reusePasskeyAccount(obsidionWallet)
+      const keys = await reusePasskeyAccount(obsidionWallet, undefined, passkeyHints)
       setObsidionAccount(keys.account)
       return keys
     }, "enter")
@@ -432,15 +444,46 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setStep("allset")
   }
 
-  /** Route a claim outcome: custody completes the signup; pending is resumable, never failure copy. */
+  // Whether the user asked for the deposit address on the terms step. A waived claim skips the
+  // gate only when they chose to enter first (registration-fee.md Campaign: Free names).
+  const depositIntentRef = useRef(true)
+
+  /**
+   * Terms accepted: the passkey ceremony runs right away (assert the campaign's existing passkey,
+   * or create one), then the claim, then the address. One prompt, no explainer in between; the
+   * create modal only shows again if the ceremony fails and needs a retry.
+   */
+  const leaveTerms = (wantsDeposit: boolean) => {
+    depositIntentRef.current = wantsDeposit
+    setStep("create")
+    if (mock) return
+    if (passkeyEntry) void enterPasskeyStep()
+    else void createAccountStep()
+  }
+
+  /**
+   * Route a claim outcome: custody completes the signup; pending is resumable, never failure copy.
+   * A waived fee with no deposit intent has no gate: the wallet opens now and reminds the user to
+   * deposit the minimum before the claim deadline.
+   */
   const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
       completeSignup()
-    } else {
-      setFreshClaim(outcome.claim)
-      setStep("pending")
+      return
     }
+    saveRegistrationTerms({
+      account: outcome.oxideAccount,
+      tag: handle,
+      deadline: Number(outcome.claim.deadline),
+      feeWaived: Boolean(outcome.claim.waiver),
+    })
+    setFreshClaim(outcome.claim)
+    if (outcome.claim.waiver && !depositIntentRef.current) {
+      completeSignup()
+      return
+    }
+    setStep("pending")
   }
 
   /**
@@ -637,19 +680,6 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }, "check_pending")
   }
 
-  /**
-   * Abandon the open claim and start fresh. Refused while the op may still land — that record is
-   * the only thing watching a name about to become the user's, so the step stays put and the status
-   * check settles it instead.
-   */
-  const startOver = () =>
-    run(async () => {
-      if (!(await abandonPendingRegistration())) {
-        throw new Error(`@${record?.tag ?? handle} may still be landing — check the status first.`)
-      }
-      steerToInvite()
-    }, "start_over")
-
   // Background closes (the detection loop or a concurrent tick) land here; our own tick routes
   // first, and the step change clears the settle timer. `confirmed` covers needs_recovery too, so
   // without wizard keys the branch discriminates on identity presence — never a fabricated one.
@@ -703,32 +733,95 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const openPending =
     record !== null && (record.phase === "awaiting_deposit" || record.phase === "funded")
   const custodyHeld = openPending && hasCustody(record)
-  const pendingUrgent = openPending && nowMs - record.startTime > PENDING_URGENCY_MS
+  const awaitingDeposit = openPending && record.phase === "awaiting_deposit"
+  const pendingUrgent =
+    openPending &&
+    (custodyHeld || !record.broadcast) &&
+    nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
   // gets the status check, not a retry that would visibly do nothing.
   const showRetry = openPending && retryWarranted(record, nowMs)
+  // The deadline and waiver outlive the in-memory claim through the persisted terms, so a reload
+  // still shows them. Amounts are the registry's own, read once the step is on screen.
+  const terms = useRegistrationTerms(record?.account)
+  const feeWaived = Boolean(freshClaim?.waiver) || terms?.feeWaived === true
+  const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
+  const chainAmounts = useRegistrationAmounts(
+    config,
+    (step === "terms" || step === "pending") && !mock,
+  )
+  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : chainAmounts
+  const chainLabel = depositChainLabel(config)
+  // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
+  // promotes the record right away instead of waiting for the detection cadence.
+  const depositSeen = useDepositWatch(
+    config,
+    awaitingDeposit && !wrongChain && !mock && record
+      ? { token: record.depositToken as Address, address: record.sipaAddress as Address }
+      : null,
+  )
+  const depositReceived = awaitingDeposit && depositSeen > 0n
+  const nudgedRef = useRef(false)
+  useEffect(() => {
+    if (!depositReceived || nudgedRef.current || busy) return
+    nudgedRef.current = true
+    void checkPendingStatus()
+  }, [depositReceived, busy])
+  const pendingTitle = (() => {
+    if ((custodyHeld || depositReceived) && !wrongChain)
+      return `Deposit received for @${pendingTag}`
+    if (awaitingDeposit && !wrongChain) return `Register @${pendingTag}`
+    return `Claiming @${pendingTag}…`
+  })()
   const pendingBody = (() => {
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
     }
     if (pendingUrgent) {
-      return `@${pendingTag} has been waiting longer than expected — retry below to give it another push. Nothing is lost.`
+      return `@${pendingTag} has been waiting longer than expected. Retry below to give it another push. Nothing is lost.`
     }
-    return "Your claim is still being submitted. This can take a moment — nothing is lost, and you can check again any time."
+    if (custodyHeld || depositReceived) {
+      return "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now."
+    }
+    if (awaitingDeposit) {
+      return feeWaived
+        ? `@${pendingTag} is reserved for you and the registration fee is waived. Send the minimum deposit to register it, or enter now and deposit before the reservation ends.`
+        : `@${pendingTag} is reserved for you. Send the deposit below to register it. You're in the moment it lands.`
+    }
+    return "Your claim is being confirmed. This can take a moment. Nothing is lost, and you can check again any time."
   })()
   const checkFeedback = (() => {
     if (lastCheckedAt === undefined || record === null) return null
     const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)
     const rel = minutes < 1 ? "just now" : `${minutes}m ago`
     if (record.sweptAt !== undefined) {
-      return `Checked ${rel} — your deposit is being confirmed on-chain`
+      return `Checked ${rel}. Your deposit is being confirmed on-chain.`
     }
-    if (record.fundedAt !== undefined) return `Checked ${rel} — deposit seen — confirming…`
-    return `Checked ${rel} — waiting for your deposit`
+    if (record.fundedAt !== undefined) return `Checked ${rel}. Deposit seen, confirming…`
+    return `Checked ${rel}. No deposit yet.`
   })()
+  const enterDepositLater = () => {
+    if (!record) return
+    if (keysRef.current) completeSignup()
+    else enterWithRecordIdentity(record)
+  }
+  /**
+   * The way out of the deposit screen that abandons nothing: keys and identity leave this session
+   * (the passkey and the record survive, so the watcher keeps running and /enter or a later visit
+   * resumes), and the invitation landing is back for another tag or another passkey.
+   */
+  const logOut = () => {
+    opGen.current++
+    setModalBusy(false)
+    keysRef.current = undefined
+    recoveredRef.current = false
+    getAuthService()?.clear?.()
+    clearWalletIdentity()
+    steerToInvite()
+  }
   const retryTitle = (() => {
     if (busy && busyStage) return BUSY_LABELS[busyStage]
-    return keysRef.current ? `Retry claiming @${pendingTag}` : "Use your passkey to finish"
+    return `Register @${pendingTag}`
   })()
   const pendingLinkStyle = {
     background: "none",
@@ -748,16 +841,28 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           }}
         />
       )}
-      {step === "create" && (
-        <CreateAccountModal
+      {/* One frame from the terms through the ceremony + claim: the spinner sits under the terms. */}
+      {(step === "terms" || step === "create") && (
+        <DepositTermsModal
           handle={handle}
-          busy={modalBusy}
-          busyPhase={createBusyPhase}
-          mode={entryMode}
-          lead={passkeyEntry ? "enter" : "create"}
-          error={modalError}
-          onCreate={() => void createAccountStep()}
-          onEnterPasskey={() => void enterPasskeyStep()}
+          minimum={amounts.minimum}
+          fee={amounts.fee}
+          tokenSymbol={WALLET_TOKEN_SYMBOL}
+          tokenDecimals={tokenDecimalsForNetwork(config.network)}
+          chainLabel={chainLabel}
+          free={freeHint || Boolean(mock?.free)}
+          deadline={untilHint}
+          busy={step === "create" && modalBusy}
+          busyLabel={
+            createBusyPhase === "claim"
+              ? "Reserving your tag and preparing your deposit address..."
+              : passkeyEntry
+              ? "Confirming with your passkey..."
+              : "Creating your passkey..."
+          }
+          error={step === "create" ? modalError : undefined}
+          onDeposit={() => leaveTerms(true)}
+          onEnterLater={() => leaveTerms(false)}
           onCancel={cancelModalOp}
           onClose={() => steerToInvite()}
         />
@@ -774,20 +879,29 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       )}
       {step === "allset" && <AllSetModal />}
       {step === "pending" && (
-        <OnboardingModal>
+        <OnboardingModal className="ww-modal--create">
+          <div className="ww-invite-modal-head">
+            <span className="ww-invite-modal-badge">
+              <Icon name="at" size={28} color="#fff" />
+            </span>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{pendingTitle}</h2>
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
-            <span style={{ fontWeight: 700 }}>Claiming @{pendingTag}…</span>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
             {openPending && !wrongChain && record && (
               <RegistrationDepositPanel
-                address={record.sipaAddress}
-                minimum={REGISTRATION_MIN}
-                fee={REGISTRATION_FEE}
+                address={record.sipaAddress as Address}
+                token={record.depositToken as Address}
+                chainId={record.l1ChainId}
+                minimum={amounts.minimum}
+                fee={amounts.fee}
                 tokenSymbol={WALLET_TOKEN_SYMBOL}
                 tokenDecimals={tokenDecimalsForNetwork(config.network)}
-                free={Boolean(freshClaim?.waiver)}
-                deadline={freshClaim?.deadline}
+                chainLabel={chainLabel}
+                free={feeWaived}
+                deadline={claimDeadline}
                 funded={record.phase === "funded"}
+                received={depositReceived ? depositSeen : undefined}
               />
             )}
             {inlineNotice && (
@@ -797,8 +911,15 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
               <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{checkFeedback}</span>
             )}
             {openPending && !wrongChain && showRetry && (
+              <PrimaryGradientButton title={retryTitle} isDisabled={busy} onClick={retryClaim} />
+            )}
+            {openPending && !wrongChain && !showRetry && awaitingDeposit && feeWaived && (
               <>
-                <PrimaryGradientButton title={retryTitle} isDisabled={busy} onClick={retryClaim} />
+                <PrimaryGradientButton
+                  title="Enter now, deposit later"
+                  isDisabled={busy}
+                  onClick={enterDepositLater}
+                />
                 <button
                   type="button"
                   onClick={checkPendingStatus}
@@ -809,24 +930,16 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 </button>
               </>
             )}
-            {openPending && !wrongChain && !showRetry && (
+            {openPending && !wrongChain && !showRetry && !(awaitingDeposit && feeWaived) && (
               <PrimaryGradientButton
                 title="Check status"
                 isDisabled={busy}
                 onClick={checkPendingStatus}
               />
             )}
-            {/* Withheld (not offered-then-refused) while custody means the op may still land. */}
-            {openPending && !custodyHeld && (
-              <button type="button" onClick={startOver} disabled={busy} style={pendingLinkStyle}>
-                Start over
-              </button>
-            )}
-            {custodyHeld && (
-              <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                Start over isn't available while your earlier submission may still land.
-              </span>
-            )}
+            <button type="button" onClick={logOut} disabled={busy} style={pendingLinkStyle}>
+              Log out
+            </button>
           </div>
         </OnboardingModal>
       )}

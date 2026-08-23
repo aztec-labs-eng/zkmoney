@@ -23,6 +23,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import {
+  canonicalGenerationStack,
   composeWireNameHash,
   NameClaimStore,
   type RegistrationBroadcaster,
@@ -78,11 +79,26 @@ export function createWebRegistrationBroadcaster(
       ? await buildSetupLeg(wallet, contractService, account, subscribe.setupPubkey)
       : undefined
 
-    const broadcaster = SIPABroadcasterContract.at(
-      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2SipaBroadcaster")),
-      await getSipaBroadcasterArtifact(),
-      wallet as never,
+    // The PXE only simulates calls into contracts it holds an instance + artifact for, and at
+    // onboarding nothing else has registered the broadcaster yet (the deposit-discovery mount does,
+    // but only once the wallet is open). Upserts, so a repeat is free.
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(
+      requireTupleField(tuple, "l2SipaBroadcaster"),
     )
+    const artifact = await getSipaBroadcasterArtifact()
+    const instance = await wallet.node.getContract(broadcasterAddress)
+    if (!instance) throw new Error(`SIPABroadcaster instance not found at ${broadcasterAddress}`)
+    const pxe = wallet.pxe as never as {
+      registerContractClass: (a: unknown) => Promise<unknown>
+      registerContract: (c: unknown) => Promise<unknown>
+    }
+    if (canonicalGenerationStack() === "v4") {
+      await pxe.registerContract({ instance, artifact })
+    } else {
+      await pxe.registerContractClass(artifact)
+      await pxe.registerContract(instance)
+    }
+    const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
     const call = encodeRegistrationBroadcast({
       sipaArgs: payload.sipaArgs,
       registrationData: payload.registrationData,
