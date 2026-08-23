@@ -1517,6 +1517,10 @@
   color: #eed04e;
   background: rgba(238, 208, 78, 0.03);
 }
+.ww-bubble__pill[data-settled] {
+  color: #2ecc71;
+  background: rgba(46, 204, 113, 0.08);
+}
 .ww-bubble__amount {
   font-size: 24px;
   font-weight: 500;

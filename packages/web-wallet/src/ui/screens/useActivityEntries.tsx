@@ -341,14 +341,25 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
   const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
       navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: { request: { id: row.id, tag: row.contactTag, amount: row.amountValue } },
+        state: {
+          request: {
+            id: row.id,
+            tag: row.contactTag,
+            amount: row.amountValue,
+            note: requestsById.get(row.id)?.note,
+          },
+        },
       }),
-    [navigate],
+    [navigate, requestsById],
   )
   const onRemind = useCallback(
     (id: string) => {
@@ -372,10 +383,6 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate(".", { replace: true, state: null })
   }, [openTxHash, rows, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
-  const requestsById = useMemo(
-    () => new Map(requests.map((request) => [request.id, request])),
-    [requests],
-  )
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
