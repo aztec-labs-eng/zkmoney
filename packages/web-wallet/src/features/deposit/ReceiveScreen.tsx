@@ -19,7 +19,7 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { useL1Wallet } from "./l1Wallet"
-import { OneTimeAddressWarning } from "./OneTimeAddressWarning"
+import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/wallet-connect.svg"
@@ -61,8 +61,8 @@ export function ReceiveScreen() {
   const [generating, setGenerating] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
   const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
-  // The one-time-address warning fronts every copy / QR; "Got it" continues to the QR when that
-  // was the intent, otherwise just dismisses.
+  // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
+  // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
   const [warning, setWarning] = useState<"copy" | "qr">()
   const [showQr, setShowQr] = useState(false)
   const tokens = depositTokensFor(getConfig().network)
@@ -134,7 +134,12 @@ export function ReceiveScreen() {
 
   const copyAddress = () => {
     void copy(deposit!.address)
-    setWarning("copy")
+    if (!isOneTimeAddressWarningHidden()) setWarning("copy")
+  }
+
+  const showQrCode = () => {
+    if (isOneTimeAddressWarningHidden()) setShowQr(true)
+    else setWarning("qr")
   }
 
   return (
@@ -241,7 +246,7 @@ export function ReceiveScreen() {
                   .filter(Boolean)
                   .join(" ")}
                 disabled={!ready}
-                onClick={() => setWarning("qr")}
+                onClick={showQrCode}
               >
                 Show <Icon name="qr-code" size={24} />
               </button>

@@ -1,4 +1,15 @@
+import { useState } from "react"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+
+const HIDE_KEY = "webwallet.hide-one-time-address-warning"
+
+export function isOneTimeAddressWarningHidden(): boolean {
+  return localStorage.getItem(HIDE_KEY) === "true"
+}
+
+export function hideOneTimeAddressWarning(): void {
+  localStorage.setItem(HIDE_KEY, "true")
+}
 
 const WARNING_POINTS = (symbol: string) => [
   {
@@ -27,6 +38,8 @@ export function OneTimeAddressWarning({
   onClose: () => void
   onGotIt: () => void
 }) {
+  const [dontShowAgain, setDontShowAgain] = useState(false)
+
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
       <div className="ww-modal ww-deposit-warning" onClick={(e) => e.stopPropagation()}>
@@ -54,11 +67,24 @@ export function OneTimeAddressWarning({
             </div>
           ))}
         </div>
-        <PrimaryGradientButton
-          title="Got it!"
-          onClick={onGotIt}
-          style={{ width: 166, height: 48 }}
-        />
+        <div className="ww-deposit-warning__actions">
+          <label className="ww-deposit-warning__again">
+            <input
+              type="checkbox"
+              checked={dontShowAgain}
+              onChange={(e) => setDontShowAgain(e.target.checked)}
+            />
+            Don't show this again
+          </label>
+          <PrimaryGradientButton
+            title="Got it!"
+            onClick={() => {
+              if (dontShowAgain) hideOneTimeAddressWarning()
+              onGotIt()
+            }}
+            style={{ width: 166, height: 48 }}
+          />
+        </div>
       </div>
     </div>
   )
