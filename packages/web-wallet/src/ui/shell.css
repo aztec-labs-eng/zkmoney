@@ -1871,6 +1871,19 @@
 .ww-bubble[data-error] {
   background: rgba(254, 112, 139, 0.1);
 }
+.ww-bubble__body {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 8px;
+  width: 100%;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ww-bubble__body:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 4px;
+}
 .ww-bubble__pill {
   display: inline-flex;
   align-items: center;

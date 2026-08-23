@@ -137,7 +137,7 @@ export function RequestPaylinkModal({
     : "Connecting…"
 
   return (
-    <Modal variant="create" label="Request via paylink" onClose={onClose}>
+    <Modal variant="create" label="Request via paylink" onClose={busy ? undefined : onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <span className="ww-create-modal__badge">

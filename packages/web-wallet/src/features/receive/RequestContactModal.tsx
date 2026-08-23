@@ -62,7 +62,7 @@ export function RequestContactModal({
   }
 
   return (
-    <Modal variant="create" label="Request" onClose={onClose}>
+    <Modal variant="create" label="Request" onClose={busy ? undefined : onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <GradientInitialAvatar name={tag} size={64} />

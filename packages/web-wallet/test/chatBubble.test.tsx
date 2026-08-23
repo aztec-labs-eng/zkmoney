@@ -1,4 +1,4 @@
-import React, { act } from "react"
+import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -57,7 +57,8 @@ describe("ChatBubble", () => {
       )
     })
     const bubble = container.querySelector<HTMLElement>('[role="button"]')!
-    expect(container.querySelectorAll("button button")).toHaveLength(0)
+    // The detail control has no interactive descendants: the actions are its siblings.
+    expect(bubble.querySelectorAll("button, a, [role='button'], [tabindex]")).toHaveLength(0)
     expect(bubble.textContent).toContain("Owes you")
     expect(bubble.textContent).toContain("$45.00")
 
@@ -70,6 +71,12 @@ describe("ChatBubble", () => {
 
     await act(async () => bubble.click())
     expect(onOpen).toHaveBeenCalledOnce()
+    for (const key of ["Enter", " "]) {
+      await act(async () => {
+        bubble.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }))
+      })
+    }
+    expect(onOpen).toHaveBeenCalledTimes(3)
   })
 
   it("opens a settled transfer's sheet instead of linking out to the explorer", async () => {

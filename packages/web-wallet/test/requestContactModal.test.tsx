@@ -82,10 +82,10 @@ describe("RequestContactModal", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }))
   }
 
-  async function render(onRequested = () => {}) {
+  async function render(onRequested = () => {}, onClose = () => {}) {
     await act(async () => {
       root.render(
-        <RequestContactModal tag="cyphergirl" onClose={() => {}} onRequested={onRequested} />,
+        <RequestContactModal tag="cyphergirl" onClose={onClose} onRequested={onRequested} />,
       )
     })
   }
@@ -134,6 +134,29 @@ describe("RequestContactModal", () => {
       { tokenService: {} },
       expect.objectContaining({ note: undefined }),
     )
+  })
+
+  it("cannot be dismissed while the request is in flight", async () => {
+    let finish!: () => void
+    requestFromContact.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    )
+    const onClose = vi.fn()
+    await render(undefined, onClose)
+    await fill("Amount", "10")
+    await act(async () => button("Request money")?.click())
+    expect(container.querySelector("[aria-label='Close']")).not.toBeNull()
+
+    await act(async () => button("Confirm request")?.click())
+    expect(container.querySelector("[aria-label='Close']")).toBeNull()
+    const dialog = container.querySelector<HTMLElement>("[role='dialog']")!
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    })
+    expect(onClose).not.toHaveBeenCalled()
+
+    await act(async () => finish())
+    expect(container.querySelector("[aria-label='Close']")).not.toBeNull()
   })
 
   it("stays open and skips onRequested when delivery fails", async () => {

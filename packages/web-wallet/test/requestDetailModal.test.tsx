@@ -24,7 +24,7 @@ vi.mock("@obsidion/front-core", () => ({
   formatTimeLabel: () => "14:32",
 }))
 
-const cancelRequestById = vi.fn(async () => true)
+const cancelRequestById = vi.fn(async (_id: string) => true)
 vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),
 }))

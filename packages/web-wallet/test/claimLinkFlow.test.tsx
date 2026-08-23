@@ -61,17 +61,23 @@ vi.mock("@obsidion/front-core", () => ({
   useContractServiceContext: () => ({}),
 }))
 
+type Stage = (s: string) => void
 const decodeLink = vi.fn()
 const viewLink = vi.fn()
-const claimSponsoredLink = vi.fn(async () => {})
+const claimSponsoredLink = vi.fn(
+  async (_deps: unknown, _fragment: string, _setStage: Stage, _proof?: unknown) => {},
+)
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (f: string) => decodeLink(f),
   viewLink: (...a: unknown[]) => viewLink(...a),
-  claimSponsoredLink: (...a: unknown[]) => claimSponsoredLink(...a),
+  claimSponsoredLink: (...a: Parameters<typeof claimSponsoredLink>) => claimSponsoredLink(...a),
 }))
-const obtainEmailClaimProof = vi.fn(async () => "proof")
+const obtainEmailClaimProof = vi.fn(
+  async (_account: unknown, _params: unknown, _s: Stage) => "proof",
+)
 vi.mock("../src/features/paylink/emailClaim", () => ({
-  obtainEmailClaimProof: (...a: unknown[]) => obtainEmailClaimProof(...a),
+  obtainEmailClaimProof: (...a: Parameters<typeof obtainEmailClaimProof>) =>
+    obtainEmailClaimProof(...a),
 }))
 let paylinkDeps: unknown
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
@@ -99,7 +105,9 @@ vi.mock("../src/errors/errorModal", () => ({
 }))
 vi.mock("../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
 
-const { useClaimLinkFlow } = await import("../src/features/paylink/useClaimLinkFlow")
+const { useClaimLinkFlow, resetRunningClaimsForTests } = await import(
+  "../src/features/paylink/useClaimLinkFlow"
+)
 
 declare global {
   // eslint-disable-next-line no-var
@@ -138,6 +146,7 @@ describe("useClaimLinkFlow", () => {
     root = createRoot(container)
     decodeLink.mockReturnValue(directLink)
     paylinkDeps = undefined
+    resetRunningClaimsForTests()
   })
 
   afterEach(() => {
@@ -195,8 +204,7 @@ describe("useClaimLinkFlow", () => {
     paylinkDeps = { account: { getAddress: () => "0xme" } }
     let resolveClaim!: () => void
     claimSponsoredLink.mockImplementation(
-      async (_deps: unknown, _fragment: unknown, setStage: unknown) => {
-        const advance = setStage as (s: string) => void
+      async (_deps: unknown, _fragment: string, advance: Stage) => {
         advance("building")
         advance("proving")
         await new Promise<void>((r) => {
@@ -248,6 +256,39 @@ describe("useClaimLinkFlow", () => {
     })
     expect(claimSponsoredLink).toHaveBeenCalledOnce()
     await act(async () => resolveClaim())
+    expect(toast()?.dataset.toast).toBe("success")
+  })
+
+  it("a remount during an in-flight claim attaches to it instead of re-prompting", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    let resolveClaim!: () => void
+    let advance!: Stage
+    claimSponsoredLink.mockImplementation(
+      (_deps: unknown, _fragment: string, onStage: Stage) =>
+        new Promise<void>((r) => {
+          advance = onStage
+          resolveClaim = r
+        }),
+    )
+    await render()
+    await act(async () => button("Accept")?.click())
+    await act(async () => advance("building"))
+    expect(button("Cancel")).toBeDefined()
+
+    // Leave Home and come back while the stash still holds the fragment.
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    await render()
+    expect(button("Accept")).toBeUndefined()
+    expect(toast()?.dataset.toast).toBe("progress")
+    expect(container.textContent).toContain("Receiving via paylink")
+
+    // The new mount follows the stages and the outcome of the original call.
+    await act(async () => advance("submitting"))
+    await act(async () => button("Open")?.click())
+    expect(container.textContent).toContain("Submitting to the network")
+    await act(async () => resolveClaim())
+    expect(claimSponsoredLink).toHaveBeenCalledOnce()
     expect(toast()?.dataset.toast).toBe("success")
   })
 

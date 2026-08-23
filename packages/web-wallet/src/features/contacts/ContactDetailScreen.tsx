@@ -48,7 +48,12 @@ import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
 import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
-import { buildContactChat, selectedContactOf, type ContactChatSources } from "./contactChat"
+import {
+  buildContactChat,
+  chatMessageSource,
+  selectedContactOf,
+  type ContactChatSources,
+} from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -234,19 +239,22 @@ export function ContactDetailScreen() {
       .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
       .catch(console.warn)
 
-  // Every bubble opens its own sheet, keyed by the message id its source record gave it: request
-  // id, tx hash / queue id, SIPA address, or withdrawal hash / local id.
+  // Every bubble opens its own sheet.
   const openMessage = (m: ChatMessage) => {
-    if (m.role.startsWith("request-")) return setRequestDetail({ id: m.id, step: "detail" })
-    const row = buildActivityRows(sources.transactions ?? [], directory).find((r) => r.id === m.id)
-    if (row && entry && isPaymentContactEntry(entry)) {
-      const withContact = { ...row, contact: row.contact ?? contactRowFromEntry(entry) }
-      return setTxDetail({ row: withContact, note: txNoteFor(row, sources.requests ?? []) })
-    }
-    const deposit = sources.sipaDeposits?.find((d) => d.sipaAddress === m.id)
-    if (deposit) return setDepositDetail({ record: deposit, amount: m.amount })
-    const withdrawal = sources.withdrawals?.find((w) => (w.l2TxHash ?? w.localId) === m.id)
-    if (withdrawal) setWithdrawalDetail({ record: withdrawal, amount: m.amount })
+    const source = chatMessageSource(m, sources)
+    if (!source) return
+    if (source.kind === "request") return setRequestDetail({ id: source.id, step: "detail" })
+    if (source.kind === "deposit")
+      return setDepositDetail({ record: source.record, amount: m.amount })
+    if (source.kind === "withdrawal")
+      return setWithdrawalDetail({ record: source.record, amount: m.amount })
+    if (!entry || !isPaymentContactEntry(entry)) return
+    const row = buildActivityRows([source.transaction], directory)[0]
+    if (!row) return
+    setTxDetail({
+      row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
+      note: txNoteFor(row, sources.requests ?? []),
+    })
   }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs

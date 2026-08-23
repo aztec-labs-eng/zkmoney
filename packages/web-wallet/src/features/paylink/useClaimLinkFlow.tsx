@@ -7,7 +7,13 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { ClaimLinkModal, ClaimProvingModal, type ClaimStage } from "./ClaimLinkModal"
 import { clearClaimStash } from "./claimStash"
 import { obtainEmailClaimProof } from "./emailClaim"
-import { claimSponsoredLink, decodeLink, viewLink, type ViewLinkDeps } from "./sponsoredPaylink"
+import {
+  claimSponsoredLink,
+  decodeLink,
+  viewLink,
+  type SponsoredPaylinkDeps,
+  type ViewLinkDeps,
+} from "./sponsoredPaylink"
 import type { PaymentLink } from "./types"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
@@ -25,9 +31,54 @@ export interface ClaimLinkFlow {
  * proving sheet; when the long proving stage starts the sheet collapses to a rail toast ("Open"
  * re-expands it) and a pending feed row. Success and failure also surface as rail toasts. The
  * stash clears on decline or success, so only an unresolved claim re-prompts. A claim keeps
- * running after the prompt's fragment changes or Home unmounts; it then only clears its own
- * stash entry and leaves the screen alone.
+ * running after the prompt's fragment changes or Home unmounts; a mount that shows the same
+ * fragment attaches to it (collapsed, with its stage) instead of offering a second Accept.
  */
+
+interface RunningClaim {
+  promise: Promise<void>
+  startedTs: number
+  stage?: ClaimStage
+  listeners: Set<(stage: ClaimStage) => void>
+}
+
+/** Claims in flight, by fragment. Module-level so they outlive the mount that started them. */
+const running = new Map<string, RunningClaim>()
+
+/** Test seam. */
+export function resetRunningClaimsForTests(): void {
+  running.clear()
+}
+
+async function runClaim(
+  deps: SponsoredPaylinkDeps,
+  fragment: string,
+  link: PaymentLink,
+  onStage: (stage: ClaimStage) => void,
+): Promise<void> {
+  try {
+    let zkProof
+    if (link.flavor === "email") {
+      const params = decodePaylinkInline(fragment)
+      zkProof = await obtainEmailClaimProof(
+        deps.account.getAddress(),
+        { ...params, email: params.email ?? link.email },
+        onStage,
+      )
+    }
+    await claimSponsoredLink(deps, fragment, onStage, zkProof)
+    clearClaimStash(fragment)
+  } catch (e) {
+    if (!(e instanceof EmailMismatchError)) {
+      console.error("paylink claim failed", e)
+      fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+    }
+    throw e
+  } finally {
+    running.delete(fragment)
+  }
+}
+
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
   const { obsidionWallet } = useAztecContext()
   const { contractService } = useContractServiceContext()
@@ -42,7 +93,53 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const autoCollapsed = useRef(false)
   // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
   const shown = useRef<string | null>(null)
-  const inFlight = useRef(new Set<string>())
+
+  // Collapse once when the long stage starts; a later manual Open stays open.
+  const advance = (s: ClaimStage) => {
+    setStage(s)
+    if (!autoCollapsed.current && (s === "proving" || s === "proving-jwt")) {
+      autoCollapsed.current = true
+      setExpanded(false)
+    }
+  }
+
+  // Mirror a claim onto this mount until it settles. A fresh claim opens the proving sheet; an
+  // attach after a remount lands collapsed on the rail toast.
+  const follow = (owned: string, claim: RunningClaim, fresh: boolean) => {
+    const live = () => shown.current === owned
+    setPhase("claiming")
+    setStage(claim.stage)
+    setExpanded(fresh)
+    setFailed(false)
+    autoCollapsed.current = !fresh
+    setStartedTs(claim.startedTs)
+    const onStage = (s: ClaimStage) => live() && advance(s)
+    claim.listeners.add(onStage)
+    claim.promise
+      .then(
+        () => {
+          if (!live()) return
+          setPhase("done")
+          setExpanded(false)
+        },
+        (e: unknown) => {
+          if (!live()) return
+          setPhase("view")
+          setExpanded(true)
+          if (e instanceof EmailMismatchError) {
+            showErrorModal({
+              title: "Email mismatch",
+              message: e.message,
+              context: "paylink:claim",
+            })
+          } else {
+            // The rail toast is the failure surface; the reopened prompt is the retry.
+            setFailed(true)
+          }
+        },
+      )
+      .finally(() => claim.listeners.delete(onStage))
+  }
 
   useEffect(() => {
     shown.current = fragment
@@ -62,7 +159,10 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       setLink(null)
       clearClaimStash(fragment)
       onDone()
+      return
     }
+    const claim = running.get(fragment)
+    if (claim) follow(fragment, claim, false)
     return () => {
       shown.current = null
     }
@@ -93,17 +193,8 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     }
   }, [statusDeps, fragment])
 
-  // Collapse once when the long stage starts; a later manual Open stays open.
-  const advance = (s: ClaimStage) => {
-    setStage(s)
-    if (!autoCollapsed.current && (s === "proving" || s === "proving-jwt")) {
-      autoCollapsed.current = true
-      setExpanded(false)
-    }
-  }
-
-  const claim = async () => {
-    if (!fragment || !link || inFlight.current.has(fragment)) return
+  const claim = () => {
+    if (!fragment || !link || running.has(fragment)) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -112,46 +203,21 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       return
     }
     const owned = fragment
-    const live = () => shown.current === owned
-    inFlight.current.add(owned)
-    setPhase("claiming")
-    setStage(undefined)
-    setExpanded(true)
-    setFailed(false)
-    autoCollapsed.current = false
-    setStartedTs(Date.now())
-    try {
-      let zkProof
-      if (link.flavor === "email") {
-        const params = decodePaylinkInline(owned)
-        zkProof = await obtainEmailClaimProof(
-          claimDeps.account.getAddress(),
-          { ...params, email: params.email ?? link.email },
-          (s) => live() && advance(s),
-        )
-      }
-      await claimSponsoredLink(claimDeps, owned, (s) => live() && advance(s), zkProof)
-      clearClaimStash(owned)
-      if (!live()) return
-      setPhase("done")
-      setExpanded(false)
-    } catch (e) {
-      if (!(e instanceof EmailMismatchError)) {
-        console.error("paylink claim failed", e)
-        fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
-      }
-      if (!live()) return
-      setPhase("view")
-      setExpanded(true)
-      if (e instanceof EmailMismatchError) {
-        showErrorModal({ title: "Email mismatch", message: e.message, context: "paylink:claim" })
-      } else {
-        // The rail toast is the failure surface; the reopened prompt is the retry.
-        setFailed(true)
-      }
-    } finally {
-      inFlight.current.delete(owned)
+    // Subscribe before the run starts so no stage fires into an empty listener set.
+    let start!: () => void
+    const entry: RunningClaim = {
+      promise: new Promise<void>((r) => (start = r)).then(() =>
+        runClaim(claimDeps, owned, link, (s) => {
+          entry.stage = s
+          entry.listeners.forEach((l) => l(s))
+        }),
+      ),
+      startedTs: Date.now(),
+      listeners: new Set(),
     }
+    running.set(owned, entry)
+    follow(owned, entry, true)
+    start()
   }
 
   const claimWithApple = () => {
@@ -171,12 +237,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     !fragment || !link ? null : phase === "claiming" && expanded ? (
       <ClaimProvingModal stage={stage} onCancel={() => setExpanded(false)} />
     ) : phase === "view" && expanded ? (
-      <ClaimLinkModal
-        link={link}
-        onClose={dismiss}
-        onClaim={() => void claim()}
-        onClaimApple={claimWithApple}
-      />
+      <ClaimLinkModal link={link} onClose={dismiss} onClaim={claim} onClaimApple={claimWithApple} />
     ) : null
 
   const toast =

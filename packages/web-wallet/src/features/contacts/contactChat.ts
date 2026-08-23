@@ -59,6 +59,35 @@ export function buildContactChat(
   )
 }
 
+/** The record a chat bubble opens. */
+export type ChatMessageSource =
+  | { kind: "request"; id: string }
+  | { kind: "transaction"; transaction: Transaction }
+  | { kind: "deposit"; record: SIPADepositRecord }
+  | { kind: "withdrawal"; record: WithdrawalRecord }
+
+/**
+ * Resolves a bubble to its record by id, never by role: a fulfilled request stands in as a
+ * `received-confirmed` bubble until its transfer row arrives, so the role alone would send it
+ * looking for a transaction that doesn't exist.
+ */
+export function chatMessageSource(
+  message: ChatMessage,
+  sources: ContactChatSources,
+): ChatMessageSource | undefined {
+  const id = message.id
+  if (sources.requests?.some((r) => r.id === id)) return { kind: "request", id }
+  const transaction = sources.transactions?.find(
+    (tx) => (tx.txHash || tx.queueId || String(tx.timestamp)) === id,
+  )
+  if (transaction) return { kind: "transaction", transaction }
+  const deposit = sources.sipaDeposits?.find((d) => d.sipaAddress === id)
+  if (deposit) return { kind: "deposit", record: deposit }
+  const withdrawal = sources.withdrawals?.find((w) => (w.l2TxHash ?? w.localId) === id)
+  if (withdrawal) return { kind: "withdrawal", record: withdrawal }
+  return undefined
+}
+
 /** Bubble presentation for a chat role, mirroring mobile's `ContactChatBubble` treatments. */
 export interface BubbleView {
   side: "left" | "right"

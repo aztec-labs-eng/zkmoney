@@ -3,7 +3,8 @@ import { GradientInitialAvatar, Icon, avatarColors } from "@obsidion/web-ds"
 import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
- *  or right (outgoing). The bubble body opens the message's detail sheet; `actions` stay separate. */
+ *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
+ *  sit beside it as siblings, never inside it. */
 export function ChatBubble({
   message,
   leftName,
@@ -26,41 +27,39 @@ export function ChatBubble({
   return (
     <div className="ww-chat__row" data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
-      <div
-        className="ww-bubble"
-        data-side={view.side}
-        data-error={view.error || undefined}
-        role="button"
-        aria-label={view.request ? "Request details" : "Transaction details"}
-        tabIndex={0}
-        style={{ cursor: "pointer" }}
-        onClick={onOpen}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault()
-            onOpen()
-          }
-        }}
-      >
-        <span className="ww-bubble__pill" data-gold={view.request || undefined}>
-          {view.label}
-          <Icon name={view.icon} size={12} color="currentColor" />
-        </span>
-        <span
-          className="ww-bubble__amount"
-          style={{ textDecoration: view.struck ? "line-through" : undefined }}
+      <div className="ww-bubble" data-side={view.side} data-error={view.error || undefined}>
+        <div
+          className="ww-bubble__body"
+          role="button"
+          aria-label={view.request ? "Request details" : "Transaction details"}
+          tabIndex={0}
+          onClick={onOpen}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault()
+              onOpen()
+            }
+          }}
         >
-          {view.request ? message.amount.replace(/^[+-]/, "") : message.amount}
-        </span>
-        {!view.request && (
-          <span className="ww-bubble__time">
-            {message.timeLabel}
-            {view.confirmed && (
-              <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
-            )}
+          <span className="ww-bubble__pill" data-gold={view.request || undefined}>
+            {view.label}
+            <Icon name={view.icon} size={12} color="currentColor" />
           </span>
-        )}
+          <span
+            className="ww-bubble__amount"
+            style={{ textDecoration: view.struck ? "line-through" : undefined }}
+          >
+            {view.request ? message.amount.replace(/^[+-]/, "") : message.amount}
+          </span>
+          {!view.request && (
+            <span className="ww-bubble__time">
+              {message.timeLabel}
+              {view.confirmed && (
+                <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
+              )}
+            </span>
+          )}
+        </div>
         {actions && actions.length > 0 && (
           <span className="ww-bubble__actions">
             {actions.map((a, i) => (
@@ -70,10 +69,7 @@ export function ChatBubble({
                 className="zkm-btn-reset ww-bubble__btn"
                 data-primary={i === actions.length - 1 || undefined}
                 disabled={a.disabled}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  a.onClick()
-                }}
+                onClick={a.onClick}
               >
                 {a.label}
               </button>
