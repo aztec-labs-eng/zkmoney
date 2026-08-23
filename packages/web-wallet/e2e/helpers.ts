@@ -112,9 +112,10 @@ export async function hasCachedNameClaim(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const cached = await page.evaluate((addr) => {
-      // WebStorageAdapter scopes account keys as `obsidion.<storageId>.<key>`.
+      // WebStorageAdapter scopes account keys as `obsidion.<storageId>.<key>`; an entered
+      // account always has an id, so never fall back to the unscoped key.
       const id = localStorage.getItem("webwallet.storageId")
-      const raw = localStorage.getItem(`obsidion.${id ? `${id}.` : ""}obsidion_name_claims`)
+      const raw = id && localStorage.getItem(`obsidion.${id}.obsidion_name_claims`)
       if (!raw) return false
       return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
     }, address)

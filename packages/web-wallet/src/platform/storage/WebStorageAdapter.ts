@@ -42,10 +42,11 @@ export class WebStorageAdapter implements IStorageAdapter {
     localStorage.removeItem(this.scoped(key))
   }
 
-  /** Wipes the active account's namespace, not other accounts' or the global keys. */
+  /** Wipes the active account's namespace, not other accounts' or the global keys. No-op without an account. */
   async clear(): Promise<void> {
     const id = getActiveStorageId()
-    const prefix = WEB_STORAGE_PREFIX + (id ? `${id}.` : "")
+    if (!id) return
+    const prefix = `${WEB_STORAGE_PREFIX}${id}.`
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(prefix)) localStorage.removeItem(key)
     }

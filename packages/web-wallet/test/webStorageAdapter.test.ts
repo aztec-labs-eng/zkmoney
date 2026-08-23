@@ -9,7 +9,11 @@ import { clearActiveStorage, setActiveStorageId } from "../src/platform/storage/
 describe("WebStorageAdapter", () => {
   const adapter = new WebStorageAdapter()
 
-  beforeEach(() => localStorage.clear())
+  // Tests run as an entered account; the global-key and no-account cases set their own id.
+  beforeEach(() => {
+    localStorage.clear()
+    setActiveStorageId("t")
+  })
 
   it("round-trips values", async () => {
     await adapter.setItem("k", "v")
@@ -33,7 +37,7 @@ describe("WebStorageAdapter", () => {
   it("namespaces its keys and clear() leaves foreign keys alone", async () => {
     await adapter.setItem("mine", "1")
     localStorage.setItem("webwallet.identity", "keep")
-    expect(localStorage.getItem(`${WEB_STORAGE_PREFIX}mine`)).toBe("1")
+    expect(localStorage.getItem(`${WEB_STORAGE_PREFIX}t.mine`)).toBe("1")
     await adapter.clear()
     expect(await adapter.getItem("mine")).toBeNull()
     expect(localStorage.getItem("webwallet.identity")).toBe("keep")
@@ -57,6 +61,16 @@ describe("WebStorageAdapter", () => {
     expect(await adapter.getItem("obsidion_contacts")).toBeNull()
   })
 
+  it("clear() without an active account touches nothing", async () => {
+    setActiveStorageId("aaa")
+    await adapter.setItem("obsidion_contacts", "A")
+    await adapter.setItem(PASSKEY_IDENTITY_MAP_KEY, "shared")
+    clearActiveStorage()
+    await adapter.clear()
+    expect(localStorage.getItem("obsidion.aaa.obsidion_contacts")).toBe("A")
+    expect(await adapter.getItem(PASSKEY_IDENTITY_MAP_KEY)).toBe("shared")
+  })
+
   describe("watch", () => {
     // jsdom never fires cross-tab storage events, so simulate the browser
     // dispatching one for a write made by another tab.
@@ -78,6 +92,15 @@ describe("WebStorageAdapter", () => {
       dispatchStorageEvent("unrelated.key")
       dispatchStorageEvent(null)
       expect(seen).toEqual([])
+      unwatch()
+    })
+
+    it("strips the account namespace from scoped keys", () => {
+      const seen: string[] = []
+      const unwatch = adapter.watch!("obsidion_contacts", (key) => seen.push(key))
+      dispatchStorageEvent(`${WEB_STORAGE_PREFIX}t.obsidion_contacts`)
+      dispatchStorageEvent(`${WEB_STORAGE_PREFIX}other.obsidion_contacts`)
+      expect(seen).toEqual(["obsidion_contacts"])
       unwatch()
     })
 

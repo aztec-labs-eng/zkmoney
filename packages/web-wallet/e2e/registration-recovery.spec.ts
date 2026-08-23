@@ -35,7 +35,7 @@ interface StoredRecord {
 function pendingRecord(page: Page): Promise<StoredRecord | null> {
   return page.evaluate((key) => {
     const id = localStorage.getItem("webwallet.storageId")
-    const raw = localStorage.getItem(`obsidion.${id ? `${id}.` : ""}${key}`)
+    const raw = id && localStorage.getItem(`obsidion.${id}.${key}`)
     if (!raw) return null
     const records = Object.values(JSON.parse(raw) as Record<string, unknown>)
     return (records[0] as StoredRecord | undefined) ?? null

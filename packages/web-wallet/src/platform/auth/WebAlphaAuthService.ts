@@ -60,9 +60,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? "zk.money"
   }
 
+  /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
+  private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
   private buildProvider(pubkey: Uint8Array, credentialId: string): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    return new WebAuthnAlphaAuthProvider(
+    const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),
       makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
@@ -70,6 +73,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         onPrf: (prfFirst) => this.absorbPrf(prfFirst),
       }),
     )
+    this.providerCredential.set(provider, credentialId)
+    return provider
   }
 
   /**
@@ -157,7 +162,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     const secretKey = rotating ? this.msk! : deriveMskFromPrfOutput(prfOutput!)
     const authProvider = this.buildProvider(created.pubkey, created.credentialId)
     this.authProvider = authProvider
-    setActiveCredentialId(created.credentialId)
 
     return {
       authProvider,
@@ -179,6 +183,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
     setActiveStorageId(await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer())))
+    const credentialId = this.providerCredential.get(input.authProvider)
+    if (credentialId) setActiveCredentialId(credentialId)
   }
 
   isUnlocked(): boolean {
@@ -207,7 +213,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
   private async runUnlock(): Promise<void> {
     // The session's own passkey first: `getMskRoot()` is the newest root on the device, which is
     // another account's when several share this browser.
-    const credentialId = getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
+    const credentialId =
+      getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
     if (!credentialId) throw new Error("no passkey on this device — enter with your passkey first")
     const recovered = await this.recoverPasskey(credentialId)
     const msk = recovered.candidates.first
@@ -236,7 +243,6 @@ export class WebAlphaAuthService implements AlphaAuthService {
     })
 
     const record = known ?? (await this.identityMap.get(assertion.credentialId))
-    setActiveCredentialId(assertion.credentialId)
     if (record && !record.isMskRoot) {
       throw new Error(
         "This passkey is a rotated signing credential; its PRF does not reproduce the account key. " +
