@@ -659,6 +659,23 @@ describe("pending step — escape, custody, and background closes", () => {
   })
 })
 
+describe("pending step — the status check runs itself", () => {
+  it("re-checks the claim every interval without a click", async () => {
+    vi.useFakeTimers()
+    await seedRecord()
+    await render()
+    const calls = h.runDetectionTick.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_050)
+    })
+    expect(h.runDetectionTick.mock.calls.length).toBe(calls + 1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(h.runDetectionTick.mock.calls.length).toBe(calls + 2)
+  })
+})
+
 describe("pending step — retry prominence is keyed on record state", () => {
   it("a healthy custody-held record leads with the status check, not a dead retry", async () => {
     await seedRecord({ fundedAt: Date.now() })

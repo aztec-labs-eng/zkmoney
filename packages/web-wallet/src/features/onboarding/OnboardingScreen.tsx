@@ -66,6 +66,8 @@ type Step = "invite" | "terms" | "create" | "claim" | "allset" | "carousel" | "p
 // Presentation only; the machine guards the claim budget. A record still waiting for its deposit
 // is never "stuck": the user has to send it.
 const PENDING_URGENCY_MS = 5 * 60_000
+/** The pending step re-checks the claim on its own at this cadence; Check status stays for "now". */
+const AUTO_CHECK_MS = 15_000
 const URGENCY_TICK_MS = 30_000
 // A background confirm writes the identity moments after the record close — wait it out before
 // discriminating on identity presence.
@@ -876,6 +878,19 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     nudgedRef.current = true
     void checkPendingStatus()
   }, [depositReceived, depositSeen, record, busy])
+  // The step checks itself: the same tick the Check status pill runs, every AUTO_CHECK_MS while
+  // nothing else is running, so a sweep or confirmation is noticed without a click.
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+  useEffect(() => {
+    if (step !== "pending" || !openPending || wrongChain || mock) return
+    const timer = setInterval(() => {
+      if (busyRef.current) return
+      void checkPendingStatus()
+    }, AUTO_CHECK_MS)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
+  }, [step, openPending, wrongChain, mock])
   // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
   const reservationExpired =
     awaitingDeposit &&
