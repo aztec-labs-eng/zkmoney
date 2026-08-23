@@ -90,6 +90,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
   }, [navigate, routerState, entry, idOrTag])
 
+  // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
+  useEffect(() => {
+    if (phase !== "sent") return
+    const timer = setTimeout(finish, 1500)
+    return () => clearTimeout(timer)
+  }, [phase, finish])
+
   const submit = async () => {
     setPhase("working")
     setStage("resolving")
@@ -139,9 +146,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
         })
       }
-      // Brief success beat before the chat takes over.
       setPhase("sent")
-      setTimeout(finish, 1500)
     } catch (e) {
       if (cancelled.current) {
         setPhase("confirm")

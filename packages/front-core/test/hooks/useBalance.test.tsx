@@ -18,6 +18,7 @@ const asset = (over: Partial<Asset>): Asset => ({
   balance: 0,
   publicBalance: 0,
   privateBalance: 0,
+  balanceAtomic: 0n,
   price: 1,
   change: 0,
   changeAmount: 0,

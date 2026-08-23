@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useBalance } from "@obsidion/front-core"
+import { useBalance, parseEscrowAmount } from "@obsidion/front-core"
+import { formatUnits } from "viem"
 import {
   ConfirmationSheetDetailRow,
   GradientToggle,
@@ -64,7 +65,11 @@ export function NewLinkScreen() {
   // parked deposits are spendable here without ever reaching `assets` (create redeems them itself).
   // Past those, a $0 account blocks too — the escrow it can't fund reverts a minute into proving,
   // after the passkey prompt, and the link never exists.
-  const overspent = assetsLoaded && !hasPendingDeposits() && parsed > (walletAsset?.balance ?? 0)
+  const overspent =
+    assetsLoaded &&
+    !hasPendingDeposits() &&
+    (validAmount ? parseEscrowAmount(amount, walletAsset?.decimals ?? 0).atomic : 0n) >
+      (walletAsset?.balanceAtomic ?? 0n)
   const canNext = validAmount && !overspent
   const canConfirm = !protectEnabled || validEmail
   // The asset layer connects async after mount; the CTA waits for the full deps set.
@@ -155,7 +160,8 @@ export function NewLinkScreen() {
                           type="button"
                           className="zkm-btn-reset ww-pay__max"
                           onClick={() =>
-                            walletAsset?.balance != null && setAmount(String(walletAsset.balance))
+                            walletAsset &&
+                            setAmount(formatUnits(walletAsset.balanceAtomic, walletAsset.decimals))
                           }
                         >
                           MAX

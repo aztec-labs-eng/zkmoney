@@ -271,14 +271,6 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 onClick={() => void copy(row.paylink!)}
               />
             </div>
-            {recovery && (
-              <PrimaryGradientButton
-                title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
-                buttonStyle="danger"
-                isDisabled={checking}
-                onClick={() => setRecovering(recovery)}
-              />
-            )}
             <div className="ww-txd__info">
               <span className="ww-txd__info-title">Additional information</span>
               <div className="ww-send-option">
@@ -292,6 +284,14 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
                 </span>
               </div>
             </div>
+            {recovery && (
+              <PrimaryGradientButton
+                title={recovery === "reclaim" ? "Reclaim funds" : "Cancel paylink"}
+                buttonStyle="danger"
+                isDisabled={checking}
+                onClick={() => setRecovering(recovery)}
+              />
+            )}
           </>
         ) : (
           // ponytail: cancellation is out of scope; a pending row shows no footer action.

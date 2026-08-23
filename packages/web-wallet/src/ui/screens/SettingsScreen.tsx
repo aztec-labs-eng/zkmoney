@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
 import {
   DestructiveActionButton,
   GradientInitialAvatar,
   GradientText,
   GradientToggle,
-  PrimaryGradientButton,
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
@@ -13,7 +11,9 @@ import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { useAccountContext } from "@obsidion/front-core"
 import { accountNeedsInit } from "../../features/onboarding/accountSetup"
-import { clearWalletIdentity, loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { logout } from "../../features/identity/logout"
+import { LogoutModal } from "../LogoutModal"
 import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
 import { shortAddr } from "../format"
 import { useCopy } from "../hooks"
@@ -25,7 +25,6 @@ function TrailingText({ children }: { children: string }) {
 
 /** Settings: identity header, privacy/security/general groups, log out. */
 export function SettingsScreen() {
-  const navigate = useNavigate()
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
@@ -46,13 +45,6 @@ export function SettingsScreen() {
       cancelled = true
     }
   }, [obsidionAccount])
-
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so
-    // /enter recovers this account on the next visit.
-    clearWalletIdentity()
-    navigate("/claim")
-  }
 
   return (
     <>
@@ -103,9 +95,7 @@ export function SettingsScreen() {
             <SettingsRow
               icon="eye"
               label="Share anonymous usage data"
-              trailing={
-                <GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />
-              }
+              trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
             />
           </div>
           <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
@@ -199,27 +189,13 @@ export function SettingsScreen() {
           </div>
         </div>
 
-        {confirmingLogout ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-              Log out on this device? Your passkey and claimed tag stay intact — you can re-enter
-              any time with your passkey.
-            </span>
-            <div style={{ display: "flex", gap: 12 }}>
-              <DestructiveActionButton title="Log out" icon="arrow-right" onClick={logout} />
-              <PrimaryGradientButton
-                title="Cancel"
-                buttonStyle="dark"
-                onClick={() => setConfirmingLogout(false)}
-              />
-            </div>
-          </div>
-        ) : (
-          <DestructiveActionButton
-            title="Log out"
-            icon="arrow-right"
-            onClick={() => setConfirmingLogout(true)}
-          />
+        <DestructiveActionButton
+          title="Log out"
+          icon="arrow-right"
+          onClick={() => setConfirmingLogout(true)}
+        />
+        {confirmingLogout && (
+          <LogoutModal onClose={() => setConfirmingLogout(false)} onConfirm={logout} />
         )}
       </div>
     </>
