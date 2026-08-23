@@ -52,16 +52,24 @@ permissions:
   id-token: write
   contents: read
 
-# Shares the tier-wide deploy mutex: a wallet publish must never race an `all deploy --web`.
+# A staging push is a UI iteration loop, so it gets its own group and a newer commit supersedes
+# the one in flight. Dispatch keeps the tier-wide mutex: a deliberate publish must never race an
+# `all deploy --web`.
 concurrency:
-  group: deploy-${{ github.event_name == 'push' && 'staging' || inputs.target }}
-  cancel-in-progress: false
+  group:
+    ${{ github.event_name == 'push' && 'deploy-web-wallet-staging' || format('deploy-{0}',
+    inputs.target) }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   # Ungated and credential-free, so the refusal lands BEFORE anyone approves the environment.
+  # Also probes the contract-artifacts cache, so a hit skips the compile job entirely.
   guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      contracts-key: ${{ steps.key.outputs.value }}
+      contracts-cached: ${{ steps.probe.outputs.cache-hit }}
     steps:
       # Same tip-of-main rule as deploy-new-version: the production environment's branch policy
       # admits main AND v*-named refs, so the policy alone is not the invariant.
@@ -78,11 +86,32 @@ jobs:
                 `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
             }
 
+      - uses: actions/checkout@v4
+
+      # Byte-identical to the key every other workflow saves under — this reads their pool, so a
+      # divergence here silently forks it and nothing ever hits.
+      - id: key
+        env:
+          NOIR_HASH:
+            ${{ hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+        run: echo "value=contract-artifacts-${AZTEC_VERSION}-${NOIR_HASH}" >> "$GITHUB_OUTPUT"
+
+      - id: probe
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key: ${{ steps.key.outputs.value }}
+          lookup-only: true
+
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
-  # compile costs a cache lookup here instead of a toolchain download on a hosted runner.
+  # compile costs a cache lookup here instead of a toolchain download on a hosted runner. Only
+  # reached on a cache miss — `target/` is the sole build input this produces that the checkout
+  # doesn't already carry, and publish restores it straight from the cache when it is warm.
   toolchain:
     name: Compile contracts
     needs: guard
+    if: needs.guard.outputs.contracts-cached != 'true'
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -110,10 +139,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          key: ${{ needs.guard.outputs.contracts-key }}
 
       - name: Build contracts + codegen
         run: |
@@ -134,6 +160,10 @@ jobs:
   publish:
     name: Build + publish (${{ github.event_name == 'push' && 'staging' || inputs.target }})
     needs: [guard, toolchain]
+    # `toolchain` is skipped on a cache hit, and a skipped need would otherwise skip this too.
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success' && needs.toolchain.result != 'failure' &&
+      needs.toolchain.result != 'cancelled' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ github.event_name == 'push' && 'staging' || (inputs.target == 'prod' && 'production' || 'staging') }}
@@ -172,7 +202,18 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm
 
+      # The committed lazy/*.ts statically import ../target/*.json and target/ is the only
+      # gitignored half, so a warm cache plus the checkout is the whole artifact.
+      - name: Restore compiled Noir contracts
+        if: needs.toolchain.result == 'skipped'
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key: ${{ needs.guard.outputs.contracts-key }}
+          fail-on-cache-miss: true
+
       - uses: actions/download-artifact@v4
+        if: needs.toolchain.result == 'success'
         with:
           name: contract-artifacts
           path: packages/contracts/src/artifacts
