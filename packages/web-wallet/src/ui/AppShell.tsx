@@ -11,7 +11,6 @@ import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
-import { PickRecipientModal } from "./PickRecipientModal"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -64,13 +63,13 @@ export function BrandLockup() {
   )
 }
 
-type NavItem = { label: string; icon: string; path?: string; action?: "send" }
+type NavItem = { label: string; icon: string; path: string }
 
 const NAV_MAIN: NavItem[] = [
   { label: "Home", icon: "home", path: "/" },
   { label: "Contacts", icon: "person", path: "/contacts" },
   { label: "Deposit", icon: "coins", path: "/receive" },
-  { label: "Send", icon: "send", action: "send" },
+  { label: "Send", icon: "send", path: "/send" },
   { label: "Receive", icon: "arrow-down", path: "/contacts/my-code" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
@@ -80,7 +79,7 @@ const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/set
 function activePath(pathname: string): string {
   if (pathname.startsWith("/contacts/my-code")) return "/contacts/my-code"
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
-  for (const p of ["/activity", "/settings", "/receive", "/withdraw"]) {
+  for (const p of ["/activity", "/settings", "/receive", "/withdraw", "/send", "/links"]) {
     if (pathname.startsWith(p)) return p
   }
   return "/"
@@ -97,14 +96,12 @@ export function SidebarLayout() {
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
-  const [sendPicker, setSendPicker] = useState(false)
 
   useEffect(() => setOpen(false), [location.pathname])
 
   const go = (item: NavItem) => {
     setOpen(false)
-    if (item.action === "send") setSendPicker(true)
-    else if (item.path) navigate(item.path)
+    navigate(item.path)
   }
   const logout = () => {
     // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
@@ -116,10 +113,7 @@ export function SidebarLayout() {
     <button
       key={item.label}
       type="button"
-      className={[
-        "zkm-btn-reset ww-nav-item",
-        item.path && active === item.path ? "ww-nav-item--active" : "",
-      ]
+      className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
         .filter(Boolean)
         .join(" ")}
       onClick={() => go(item)}
@@ -216,7 +210,6 @@ export function SidebarLayout() {
           <Outlet />
         </div>
       </main>
-      {sendPicker && <PickRecipientModal mode="send" onClose={() => setSendPicker(false)} />}
     </div>
   )
 }
