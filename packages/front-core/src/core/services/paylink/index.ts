@@ -11,6 +11,7 @@ export { isRefundInFlight, markRefundInFlight, clearRefundInFlight } from "./ref
 export { isPaylinkAlreadySpentRevert, PAYLINK_ALREADY_SPENT_MESSAGE } from "./refundRevert"
 export {
   PaylinkClaimReconciler,
+  checkSpentViaPaylinkService,
   demotePaylinkClaim,
   markPaylinkMigrated,
 } from "./PaylinkClaimReconciler"
