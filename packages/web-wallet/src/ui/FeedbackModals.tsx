@@ -1,0 +1,105 @@
+import { useState, type ReactNode } from "react"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+
+// ponytail: UI-only placeholders — submit just closes. Wire to zkmoney-api when the endpoint lands.
+
+function Sheet({
+  title,
+  onClose,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  return (
+    <div className="ww-modal-overlay" onClick={onClose}>
+      <div className="ww-modal ww-modal--create ww-feedback" onClick={(e) => e.stopPropagation()}>
+        <div className="ww-modal__close">
+          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        </div>
+        <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
+          {title}
+        </GradientText>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="ww-feedback__field">
+      <span>{label}</span>
+      {children}
+    </label>
+  )
+}
+
+export function FeedbackModal({ onClose }: { onClose: () => void }) {
+  const [rating, setRating] = useState<"good" | "bad">()
+  const [text, setText] = useState("")
+  return (
+    <Sheet title="Help us improve zk.money" onClose={onClose}>
+      <div className="ww-feedback__body">
+        <Field label="How do you find the wallet?">
+          <div className="ww-feedback__rate">
+            {(["good", "bad"] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                className="zkm-btn-reset ww-feedback__rate-btn"
+                data-active={rating === r || undefined}
+                onClick={() => setRating(r)}
+              >
+                <Icon name={r === "good" ? "thumb-up" : "thumb-down"} size={16} />
+                {r === "good" ? "Good" : "Bad"}
+              </button>
+            ))}
+          </div>
+        </Field>
+        <Field label="Anything else you'd like to share?">
+          <textarea
+            className="ww-feedback__textarea"
+            placeholder="e.g. Request a feature"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </Field>
+      </div>
+      <PrimaryGradientButton title="Send feedback" onClick={onClose} />
+    </Sheet>
+  )
+}
+
+export function BugReportModal({ onClose }: { onClose: () => void }) {
+  const [text, setText] = useState("")
+  const [file, setFile] = useState<File>()
+  return (
+    <Sheet title="Report a bug" onClose={onClose}>
+      <div className="ww-feedback__body">
+        <Field label="Describe the bug">
+          <textarea
+            className="ww-feedback__textarea"
+            placeholder="e.g. Balance not updating"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </Field>
+        <Field label="Attach file">
+          <span className="ww-feedback__file">
+            <Icon name="image-upload" size={16} />
+            {file?.name ?? "Select file"}
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => setFile(e.target.files?.[0])}
+          />
+        </Field>
+      </div>
+      <PrimaryGradientButton title="Submit" onClick={onClose} />
+    </Sheet>
+  )
+}
