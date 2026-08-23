@@ -1,8 +1,15 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
+import {
+  SIPADepositStore,
+  type SIPADepositRecord,
+  useAztecContext,
+  useCachedRecords,
+  useContractServiceContext,
+} from "@obsidion/front-core"
 import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
-import type { Address } from "viem"
+import { parseUnits, type Address } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
@@ -11,8 +18,10 @@ import { shortAddr } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
-import { ConnectWalletSheet } from "./ConnectWalletSheet"
+import { DepositFromWalletModal, type SentDeposit } from "./DepositFromWalletModal"
 import { DepositQrSheet } from "./DepositQrSheet"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import {
   depositTokensFor,
   loadDepositDisplayFacts,
@@ -22,7 +31,7 @@ import { useL1Wallet } from "./l1Wallet"
 import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import connectIcon from "../../assets/deposit/wallet-connect.svg"
+import connectIcon from "../../assets/deposit/eth-fill.svg"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   resolving: "Deriving your deposit address",
@@ -36,6 +45,27 @@ function friendlyError(e: unknown): string {
     return "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again."
   }
   return msg
+}
+
+/** Display-only stand-in for the record note discovery has not created yet. */
+function pendingDepositRecord(sent: SentDeposit, l1ChainId: number): SIPADepositRecord {
+  return {
+    sipaAddress: sent.address,
+    phase: "funding",
+    amount: sent.amount,
+    fee: parseUnits(sent.fee, DEFAULT_DECIMALS).toString(),
+    tokenSymbol: sent.tokenSymbol,
+    l1ChainId,
+    startTime: Date.now(),
+    fundingTxHash: sent.txHash,
+    walletName: sent.walletName,
+    walletAddress: sent.walletAddress,
+    // Note fields are unknown until discovery; this view never reaches the store.
+    recipientL2Address: "",
+    messageSecret: "",
+    recipientHash: "",
+    recoveryAddress: "",
+  }
 }
 
 /**
@@ -59,12 +89,21 @@ export function ReceiveScreen() {
   // Covers the gap between the click and the first gateway stage event, so a second click can't
   // buy a second derivation.
   const [generating, setGenerating] = useState(false)
-  const [connectOpen, setConnectOpen] = useState(false)
   const l1 = useL1Wallet({ expectedChainId: getConfig().l1ChainId, rpcUrl: getConfig().l1RpcUrl })
   // The one-time-address warning fronts every copy / QR until the user checks "Don't show this
   // again" and confirms. "Got it" continues to the QR when that was the intent, otherwise dismisses.
   const [warning, setWarning] = useState<"copy" | "qr">()
   const [showQr, setShowQr] = useState(false)
+  const [fundOpen, setFundOpen] = useState(false)
+  // After the wallet broadcasts a deposit the detail sheet tracks it: a client-side `funding` view
+  // until note discovery creates the store record, then that record as it advances.
+  const [sent, setSent] = useState<SentDeposit>()
+  const depositStore = useMemo(() => SIPADepositStore.get(webStorage), [])
+  const { records } = useCachedRecords(depositStore)
+  const sentRecord = sent
+    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase()) ??
+      pendingDepositRecord(sent, getConfig().l1ChainId)
+    : undefined
   const tokens = depositTokensFor(getConfig().network)
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [manifestToken, setManifestToken] = useState<Address>()
@@ -280,7 +319,12 @@ export function ReceiveScreen() {
       <button
         type="button"
         className="zkm-btn-reset zkm-pressable ww-deposit__connect"
-        onClick={() => setConnectOpen(true)}
+        onClick={() => {
+          if (!l1.account) return void l1.connect()
+          // Funding needs the address the user is shown; generate it on the way in.
+          if (!deposit && !generating) resolveAddress()
+          setFundOpen(true)
+        }}
       >
         <span className="ww-deposit__connect-icon">
           <img src={connectIcon} alt="" width={24} height={24} />
@@ -293,14 +337,34 @@ export function ReceiveScreen() {
         </span>
         <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
       </button>
+      {l1.account && (
+        <button
+          type="button"
+          className="zkm-btn-reset ww-deposit__disconnect"
+          onClick={l1.disconnect}
+        >
+          Disconnect
+        </button>
+      )}
 
-      {connectOpen && (
-        <ConnectWalletSheet
-          symbol={token.symbol}
-          connecting={l1.connecting}
-          onClose={() => setConnectOpen(false)}
-          onMetaMask={() => l1.connect().then(() => setConnectOpen(false))}
+      {fundOpen && deposit && l1.account && (
+        <DepositFromWalletModal
+          l1={l1}
+          deposit={deposit}
+          token={token}
+          fee={fee}
+          onClose={() => setFundOpen(false)}
+          onSent={(next) => {
+            setFundOpen(false)
+            setSent(next)
+            // The address was spent; the next visit derives a fresh one.
+            setDeposit(undefined)
+          }}
         />
+      )}
+
+      {sentRecord && (
+        <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />
       )}
 
       {warning && (

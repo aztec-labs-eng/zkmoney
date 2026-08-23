@@ -36,6 +36,19 @@ vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// No WagmiProvider in the test tree; the gate under test never touches the L1 wallet.
+const l1 = vi.hoisted(() => ({
+  account: null as string | null,
+  accounts: [] as string[],
+  chainId: null as number | null,
+  connecting: false,
+  wrongChain: false,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => l1,
+}))
 vi.mock("uqr", () => ({
   renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
 }))
@@ -102,6 +115,7 @@ describe("ReceiveScreen — claiming gate", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -173,5 +187,22 @@ describe("ReceiveScreen — claiming gate", () => {
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
     )
+  })
+
+  it("offers disconnect only while a wallet is connected", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await render()
+    expect(container.textContent).not.toContain("Disconnect")
+
+    l1.account = ACCOUNT
+    await render()
+    const disconnect = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Disconnect",
+    )
+    expect(disconnect).toBeDefined()
+    await act(async () => disconnect!.click())
+    expect(l1.disconnect).toHaveBeenCalledOnce()
   })
 })

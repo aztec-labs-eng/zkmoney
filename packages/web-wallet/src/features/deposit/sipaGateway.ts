@@ -199,8 +199,14 @@ export interface SipaDepositGateway {
     target: DepositAddress
     amountDisplay: string
     from?: Hex
+    /** Connected wallet's display name, stamped on the record for the detail sheet. */
+    walletName?: string
+    /** Symbol of the token the user sent (the record otherwise carries the bridged token's). */
+    tokenSymbol?: string
     mint?: boolean
     onStage?: (stage: DepositStage) => void
+    /** Fires with the L1 hash once the wallet has broadcast the transfer, before confirmation. */
+    onSubmitted?: (txHash: Hex) => void
     /** Desktop bridge only: receives the helper page's URL for display. */
     onBrowserSubmit?: (submitUrl: string) => void
   }): Promise<{ txHash: Hex; address: Address; name: string }>
@@ -247,7 +253,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   private resolverRecord?: SipaResolverRecord
   private readonly publishing = new Map<string, Promise<void>>()
   /** Funding hashes whose record note discovery has not created yet. Drained by `sync`. */
-  private readonly pendingFundingTx = new Map<string, Hex>()
+  private readonly pendingFundingTx = new Map<string, FundingStamp>()
 
   private bind(wallet: ObsidionWallet): void {
     if (this.wallet === wallet) return
@@ -648,8 +654,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         },
       })
       onStage("confirming")
+      params.onSubmitted?.(txHash)
       await this.publicClient.waitForTransactionReceipt({ hash: txHash })
-      await this.stampFunding(address, txHash)
+      await this.stampFunding(address, {
+        fundingTxHash: txHash,
+        walletName: params.walletName,
+        tokenSymbol: params.tokenSymbol,
+      })
       onStage("done")
       return { txHash, address, name }
     }
@@ -688,8 +699,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       chain,
     })
     onStage("confirming")
+    params.onSubmitted?.(txHash)
     await publicClient.waitForTransactionReceipt({ hash: txHash })
-    await this.stampFunding(address, txHash)
+    await this.stampFunding(address, {
+      fundingTxHash: txHash,
+      walletName: params.walletName,
+      walletAddress: account,
+      tokenSymbol: params.tokenSymbol,
+    })
     onStage("done")
     return { txHash, address, name }
   }
@@ -698,9 +715,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
    * The transfer is already confirmed on L1 by the time this runs, so a failed local write costs a
    * display row and nothing more. Reporting it as a failed deposit would be a lie.
    */
-  private async stampFunding(address: Address, txHash: Hex): Promise<void> {
+  private async stampFunding(address: Address, stamp: FundingStamp): Promise<void> {
     try {
-      await stampFundingTx(this.store, this.pendingFundingTx, address, txHash)
+      await stampFundingTx(this.store, this.pendingFundingTx, address, stamp)
     } catch (err) {
       console.warn("[sipaGateway] could not record the funding transaction locally", err)
     }
@@ -765,6 +782,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
 type FundingTxStore = Pick<SIPADepositStore, "load" | "get" | "upsert">
 
+/** What the self-initiated funding path knows about the transfer it just made. */
+export type FundingStamp = Pick<
+  SIPADepositRecord,
+  "fundingTxHash" | "walletName" | "walletAddress"
+> &
+  Partial<Pick<SIPADepositRecord, "tokenSymbol">> & {
+    fundingTxHash: Hex
+  }
+
 /**
  * Stamp the transfer onto the deposit it funded, carrying the record's own phase and reorg epoch so
  * the patch neither moves the record nor is fenced as a stale forward write. Keyed off the record's
@@ -773,14 +799,14 @@ type FundingTxStore = Pick<SIPADepositStore, "load" | "get" | "upsert">
 async function patchFundingTx(
   store: FundingTxStore,
   sipa: Address,
-  fundingTxHash: Hex,
+  stamp: FundingStamp,
 ): Promise<boolean> {
   await store.load()
   const record = store.get(sipa)
   if (!record) return false
   await store.upsert(record.sipaAddress, {
+    ...stamp,
     phase: record.phase,
-    fundingTxHash,
     reorgEpoch: record.reorgEpoch,
   })
   return true
@@ -798,21 +824,21 @@ async function patchFundingTx(
  */
 export async function stampFundingTx(
   store: FundingTxStore,
-  pending: Map<string, Hex>,
+  pending: Map<string, FundingStamp>,
   sipa: Address,
-  fundingTxHash: Hex,
+  stamp: FundingStamp,
 ): Promise<void> {
-  if (!(await patchFundingTx(store, sipa, fundingTxHash))) {
-    pending.set(sipa.toLowerCase(), fundingTxHash)
+  if (!(await patchFundingTx(store, sipa, stamp))) {
+    pending.set(sipa.toLowerCase(), stamp)
   }
 }
 
 /** Land every stashed hash whose record now exists, leaving the rest for a later pass. */
 export async function drainFundingTxStash(
   store: FundingTxStore,
-  pending: Map<string, Hex>,
+  pending: Map<string, FundingStamp>,
 ): Promise<void> {
-  for (const [sipa, fundingTxHash] of [...pending]) {
-    if (await patchFundingTx(store, sipa as Address, fundingTxHash)) pending.delete(sipa)
+  for (const [sipa, stamp] of [...pending]) {
+    if (await patchFundingTx(store, sipa as Address, stamp)) pending.delete(sipa)
   }
 }

@@ -1783,6 +1783,12 @@
   font-size: 12px;
   color: var(--text-secondary);
 }
+.zkm-btn-reset.ww-deposit__disconnect {
+  align-self: center;
+  margin-top: -8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
 .ww-deposit-qr {
   width: 300px;
   display: flex;
@@ -1984,53 +1990,44 @@
   color: var(--text-secondary);
 }
 
-/* Connect-wallet sheet: reuses the warning sheet chrome with a left-aligned body. */
-.ww-connect {
-  padding: 40px 24px;
-  border-radius: 24px;
+.ww-fund {
+  gap: 24px;
+  padding: 32px 40px;
+  width: min(420px, calc(100vw - 32px));
 }
-.ww-connect__body {
+.ww-fund__addr {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-fund__fields {
   width: 100%;
-  max-width: 368px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: 12px;
   text-align: left;
 }
-.ww-connect__body > button:first-child {
-  margin-bottom: 12px;
-}
-.ww-connect__label {
+.ww-fund__label {
   font-size: 12px;
-  font-weight: 500;
   color: var(--text-secondary);
 }
-.ww-connect__option {
+.ww-fund__amount {
+  height: 56px;
+}
+.ww-fund__amount > span:first-child {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-fund__amount input {
   width: 100%;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  text-align: left;
+  background: none;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text-primary, #fff);
 }
-.ww-connect__option:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.ww-connect__option img {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  object-fit: cover;
-}
-.ww-connect__hint {
-  display: flex;
-  gap: 8px;
-  margin: 12px 0 0;
+.ww-fund__amount small {
   font-size: 11px;
-  line-height: 14px;
-  color: var(--text-secondary);
 }
