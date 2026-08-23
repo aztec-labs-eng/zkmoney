@@ -4,6 +4,7 @@ import iconRowInvite from "../assets/icon-row-invite.svg"
 import iconRowShare from "../assets/icon-row-share.svg"
 import { Backdrop, UserHeader, XGlyph } from "../components/Chrome"
 import { walletHandoffUrl } from "../registration/handoff"
+import { depositAmountLabel } from "../registration/registrationFee"
 import { useApp } from "../state/app"
 import { useQueuePosition } from "../state/useQueuePosition"
 
@@ -77,6 +78,10 @@ export function QueueActions() {
   const zkVerified = verifiedRoles.includes("past-zk-user")
   const aztecVerified = verifiedRoles.includes("aztec-sale")
 
+  // "Deposit N DAI" (REGISTRATION_MIN + REGISTRATION_FEE) once the deposit terms are configured;
+  // "Skip the line" until then, so the row never shows a bare "Deposit 0".
+  const depositSubtext = depositAmountLabel() ?? "Skip the line"
+
   return (
     <div className="lcw-screen lcw-queue">
       <Backdrop dim />
@@ -99,7 +104,7 @@ export function QueueActions() {
             <ActionRow
               icon={depositIcon}
               title="Deposit for instant access"
-              subtext="Skip the line"
+              subtext={depositSubtext}
               status={{
                 kind: "cta",
                 label: "Deposit",

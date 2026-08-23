@@ -36,10 +36,24 @@ import {
   insertClaim,
   setUserCategoryFlag,
 } from "./eligibility"
-import { createInlineBackgroundTasks, ensureInviteLinks, findInviteByCode, recordInviteVisit } from "./invites"
-import { isPushReceiptEvent, isValidSubscription, recordPushReceipt, savePushSubscription } from "./push"
+import {
+  createInlineBackgroundTasks,
+  ensureInviteLinks,
+  findInviteByCode,
+  recordInviteVisit,
+} from "./invites"
+import {
+  isPushReceiptEvent,
+  isValidSubscription,
+  recordPushReceipt,
+  savePushSubscription,
+} from "./push"
 import { awardReward, CATEGORY_REWARD_TYPE, queuePosition } from "./rewards"
-import { BOOTSTRAP_SIGNATURE_HEADER, proxyReserveName } from "./registration"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  proxyCheckAvailability,
+  proxyReserveName,
+} from "./registration"
 
 /** h3-shaped JSON error ({statusCode, statusMessage}), rendered as-is by the app's onError. */
 function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPException {
@@ -51,7 +65,7 @@ function apiError(statusCode: 400 | 401 | 404, statusMessage: string): HTTPExcep
 const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!),
   )
 
 // Exactly one path segment under og/, so the key can never traverse out of the store directory.
@@ -83,6 +97,7 @@ const CAMPAIGN_DEFAULTS: Omit<CampaignContext, "background"> = {
   ogImagesDir: null,
   pushPublicKey: null,
   accountServiceUrl: "http://localhost:5060",
+  ensDomain: "oxidestaging.eth",
 }
 
 export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignContext>): Hono {
@@ -116,9 +131,11 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
    * session required — the request is authenticated by the caller's own bootstrap-key signature,
    * the same credential account-service's gate checks. */
   app.post("/api/registration/reserve", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as
-      | { keyId?: unknown; nameHash?: unknown; userAddress?: unknown }
-      | null
+    const body = (await c.req.json().catch(() => null)) as {
+      keyId?: unknown
+      nameHash?: unknown
+      userAddress?: unknown
+    } | null
     const result = await proxyReserveName(
       { accountServiceUrl: ctx.accountServiceUrl },
       {
@@ -131,6 +148,18 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
     if (result.retryAfterSec !== undefined) {
       c.header("Retry-After", String(result.retryAfterSec))
     }
+    return c.json(result.body as object, result.status as ContentfulStatusCode)
+  })
+
+  /** Proactive availability of a bare tag (registration-fee.md; src/api/registration.ts). No
+   * session or signature — reads the name's global policy state so the UI can warn before the
+   * passkey ceremony. Relays account-service's `{ status }` and HTTP code verbatim; a 404 (endpoint
+   * not yet shipped) or 503 (unreachable) is passed through for the client to treat as "unknown". */
+  app.get("/api/registration/available", async (c) => {
+    const result = await proxyCheckAvailability(
+      { accountServiceUrl: ctx.accountServiceUrl },
+      { handle: c.req.query("handle") ?? "", ensDomain: ctx.ensDomain },
+    )
     return c.json(result.body as object, result.status as ContentfulStatusCode)
   })
 
