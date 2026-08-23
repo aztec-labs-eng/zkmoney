@@ -624,15 +624,14 @@ export class TransactionStorage {
    * Look up a `receive` row by the payment-request id its `Transfer.meta` carried. Used by the
    * request-fulfilment reconciler's reverse join when the request row lands after the receive.
    */
-  public async findReceiveByRequestId(requestId: string): Promise<TokenTransaction | null> {
+  public async findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]> {
     const target = requestId.toLowerCase()
     return this.withSerializedTransactions(
       (transactions) => {
-        const match = transactions.find(
+        return transactions.filter(
           (tx) =>
             tx.action === TokenActionEnum.RECEIVE && (tx.requestId ?? "").toLowerCase() === target,
-        )
-        return (match as TokenTransaction | undefined) ?? null
+        ) as TokenTransaction[]
       },
       () => false,
     )
@@ -665,6 +664,8 @@ export class TransactionStorage {
     requestId?: string
     /** Network the receive was scanned on; defaults to the active network at write time. */
     networkId?: string
+    /** Verifier-attested raw amount in base units. */
+    amountAtomic?: string
   }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     // Normalize once: dedupe and persist on canonical hex so case-replay can't double-insert.
     const txHash = normalizeTxHash(input.txHash)
@@ -694,6 +695,7 @@ export class TransactionStorage {
           networkId: input.networkId ?? getActiveNetworkId(),
           blockNumber: input.blockNumber,
           requestId: input.requestId,
+          amountAtomic: input.amountAtomic,
         }
         transactions.push(transaction)
         return { tx: transaction, inserted: true }

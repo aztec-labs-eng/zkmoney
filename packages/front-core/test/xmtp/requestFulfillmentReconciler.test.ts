@@ -136,8 +136,8 @@ describe("reconcileRequestFulfillments", () => {
 
 describe("startRequestFulfillmentReconciler reverse join", () => {
   const receivesWith = (tx: TokenTransaction | null) => ({
-    findReceiveByRequestId: async (id: string) =>
-      tx && tx.requestId?.toLowerCase() === id.toLowerCase() ? tx : null,
+    findReceivesByRequestId: async (id: string) =>
+      tx && tx.requestId?.toLowerCase() === id.toLowerCase() ? [tx] : [],
   })
   const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -173,6 +173,19 @@ describe("startRequestFulfillmentReconciler reverse join", () => {
     await store.add(pendingRow())
     await settle()
     expect((await store.findById(REQ))?.status).toBe("pending")
+    stop()
+  })
+
+  it("checks later receives when an earlier matching payment was insufficient", async () => {
+    const store = new RequestStorage(memoryAdapter())
+    await store.add(pendingRow())
+    const short = verifiedTx({}, { txHash: "0xshort", amountAtomic: "1" })
+    const sufficient = verifiedTx({}, { amountAtomic: "1000000" })
+    const stop = startRequestFulfillmentReconciler(store, {
+      findReceivesByRequestId: async () => [short, sufficient],
+    })
+    await expect.poll(async () => (await store.findById(REQ))?.status).toBe("fulfilled")
+    expect((await store.findById(REQ))?.fulfillmentTxHash).toBe(TX)
     stop()
   })
 

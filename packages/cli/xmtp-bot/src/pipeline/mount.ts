@@ -194,11 +194,15 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
   }
 
   // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
-  startRequestFulfillmentReconciler({
-    list: () => requests.list(),
-    applyStatus: (id, status, txHash) =>
-      requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
-  })
+  // The reverse join heals receives that landed while the process was down or before the row.
+  startRequestFulfillmentReconciler(
+    {
+      list: () => requests.list(),
+      applyStatus: (id, status, txHash) =>
+        requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
+    },
+    transactions,
+  )
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,

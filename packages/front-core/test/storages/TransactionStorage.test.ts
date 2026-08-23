@@ -958,6 +958,7 @@ describe("TransactionStorage", () => {
       memo: "thanks",
       blockNumber: 42,
       requestId: "0x" + "0c".repeat(32),
+      amountAtomic: "5000000",
       ...overrides,
     })
 
@@ -974,6 +975,7 @@ describe("TransactionStorage", () => {
       expect(result.tx.memo).toBe("thanks")
       expect(result.tx.blockNumber).toBe(42)
       expect(result.tx.requestId).toBe("0x" + "0c".repeat(32))
+      expect(result.tx.amountAtomic).toBe("5000000")
       expect(result.tx.txHash).toBe("0xtx-incoming-1")
       expect(result.tx.status).toBe("success")
 
@@ -985,6 +987,7 @@ describe("TransactionStorage", () => {
         txHash: "0xtx-incoming-1",
         senderL2Address: "0xaliceL2",
         requestId: "0x" + "0c".repeat(32),
+        amountAtomic: "5000000",
       })
     })
 
@@ -1129,6 +1132,22 @@ describe("TransactionStorage", () => {
 
       const found = await transactions.findByTxHash("0xABCDEF1234")
       expect(found?.txHash).toBe("0xabcdef1234")
+    })
+
+    it("findReceivesByRequestId returns every matching receive case-insensitively", async () => {
+      const { transactions } = setup()
+      const requestId = "0x" + "0c".repeat(32)
+      await transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xshort" }))
+      await transactions.addIncomingTokenTransaction(
+        sampleIncoming({ txHash: "0xsufficient", requestId: requestId.toUpperCase() }),
+      )
+      await transactions.addIncomingTokenTransaction(
+        sampleIncoming({ txHash: "0xother", requestId: "0x" + "0d".repeat(32) }),
+      )
+
+      expect(
+        (await transactions.findReceivesByRequestId(requestId)).map((tx) => tx.txHash),
+      ).toEqual(["0xshort", "0xsufficient"])
     })
 
     it("collapses case-replayed transfers into a single normalized row", async () => {

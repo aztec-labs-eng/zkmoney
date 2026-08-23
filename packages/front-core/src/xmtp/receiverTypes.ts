@@ -51,4 +51,6 @@ export type NewIncomingTokenTx = {
   requestId?: string
   /** Network the event was scanned on; defaults to the active network at write time. */
   networkId?: string
+  /** Verifier-attested raw amount in base units. */
+  amountAtomic?: string
 }

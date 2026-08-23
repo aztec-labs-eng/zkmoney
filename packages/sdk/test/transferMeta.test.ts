@@ -3,6 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 import {
   buildTransferMeta,
+  buildTransferMetaForSend,
   decodeTransferMeta,
   truncateUtf8,
   TRANSFER_MEMO_MAX_BYTES,
@@ -73,5 +74,17 @@ describe("transferMeta", () => {
 
   it("rejects a non-field request id", () => {
     expect(() => buildTransferMeta({ requestId: "req-123-abc" })).toThrow()
+  })
+
+  it("drops a legacy non-field request id without dropping sender attribution or memo", () => {
+    expect(
+      decodeTransferMeta(
+        buildTransferMetaForSend({
+          requestId: "req-123-abc",
+          senderTag: "honk-goose",
+          memo: "still pay",
+        }),
+      ),
+    ).toEqual({ senderTag: "honk-goose", memo: "still pay" })
   })
 })

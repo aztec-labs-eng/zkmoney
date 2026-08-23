@@ -238,5 +238,17 @@ describe("RequestReceiver", () => {
         ),
       ).toBe(true)
     })
+
+    it("compares raw base units when both sides carry them — an inflated display cannot mask dust", () => {
+      // A payer asserting decimals:0 makes 1 base unit display as 1.0 whole token.
+      const dust: TokenTransaction = { ...receiveTx({ amount: 1, decimals: 0 }), amountAtomic: "1" }
+      expect(fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, dust)).toBe(
+        false,
+      )
+      const exact: TokenTransaction = { ...receiveTx(), amountAtomic: "1000000" }
+      expect(
+        fulfillmentSatisfiesRequest({ amountAtomic: "1000000", tokenDecimals: 6 }, exact),
+      ).toBe(true)
+    })
   })
 })

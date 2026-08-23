@@ -203,6 +203,7 @@ export class TransferEventScanner {
       memo: event.memo,
       blockNumber: event.blockNumber,
       requestId: event.requestId,
+      amountAtomic: event.amount,
       networkId: ctx.networkId,
     })
     if (inserted) logger.log(`${LOG_PREFIX} receive ${event.txHash} from ${displayFrom}`)

@@ -15,10 +15,7 @@ export {
   type BuildXmtpBindingArgs,
 } from "./xmtpBinding.js"
 
-export {
-  ConnectBackCodec,
-  ConnectBackContentTypeId,
-} from "./ConnectBackCodec.js"
+export { ConnectBackCodec, ConnectBackContentTypeId } from "./ConnectBackCodec.js"
 
 export {
   AztecPaymentRequestCodec,
@@ -30,7 +27,6 @@ export {
   ConnectBackContentSchema,
   CONNECT_BACK_UUID_MAX_LEN,
   AztecPaymentRequestContentSchema,
-  PAYMENT_REQUEST_ID_MAX_LEN,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
   type ConnectBackContent,
   type AztecPaymentRequestContent,

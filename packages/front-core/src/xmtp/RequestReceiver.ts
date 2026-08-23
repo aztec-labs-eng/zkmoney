@@ -21,7 +21,7 @@ export type RequestReceiverLogger = {
 
 const noopLogger: RequestReceiverLogger = { warn: () => undefined }
 
-/** Verified receive satisfies a request: matching token (when both set) and amount within float epsilon. Requested `0`/unset = any amount. */
+/** Verified receive satisfies a request: matching token (when both set) and sufficient amount. Requested `0`/unset = any amount. */
 export function fulfillmentSatisfiesRequest(
   request: Pick<StoredRequestView, "amount" | "amountAtomic" | "tokenDecimals" | "tokenAddress">,
   tx: TokenTransaction,
@@ -33,10 +33,20 @@ export function fulfillmentSatisfiesRequest(
   ) {
     return false
   }
+  // Base-unit compare when both sides carry raw amounts. `tx.token.amount` is a display float
+  // scaled by the sender's wire-asserted decimals, so it must never decide fulfilment on its own —
+  // a payer asserting decimals:0 would let dust satisfy the request.
+  if (request.amountAtomic != null && tx.amountAtomic != null) {
+    try {
+      return BigInt(tx.amountAtomic) >= BigInt(request.amountAtomic)
+    } catch {
+      // Malformed raw amount: fall through to the display compare.
+    }
+  }
   const requested =
     request.amountAtomic != null && request.tokenDecimals != null
       ? Number(request.amountAtomic) / 10 ** request.tokenDecimals
-      : (request.amount ?? 0)
+      : request.amount ?? 0
   if (!(requested > 0)) return true
   return tx.token.amount >= requested - requested * 1e-9
 }

@@ -30,7 +30,7 @@ import {
 } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
-import { buildTransferMeta, decodeTransferMeta } from "./transferMeta.js"
+import { buildTransferMetaForSend, decodeTransferMeta } from "./transferMeta.js"
 import type {
   DepositSpendMetadataResolver,
   Operation,
@@ -476,7 +476,7 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 to: recipient,
                 amount: rawAmount,
-                meta: buildTransferMeta(options ?? {}),
+                meta: buildTransferMetaForSend(options ?? {}),
               },
             ],
             buildOperationCall: (op, capsules) =>
@@ -819,7 +819,7 @@ export class TokenService extends ServiceContractBase {
       to: recipient,
       amount: rawAmount,
       authwitNonce,
-      meta: buildTransferMeta(options ?? {}),
+      meta: buildTransferMetaForSend(options ?? {}),
     }
     const transferInteraction = this.buildTokenOperationCall(tokenContract, transferOp, [])
     const intentHash = await computeAuthWitMessageHash(

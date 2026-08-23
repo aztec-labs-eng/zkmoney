@@ -90,6 +90,7 @@ describe("TransferEventScanner", () => {
       to: "me",
       memo: "hi",
       requestId: "0x" + "0c".repeat(32),
+      amountAtomic: "5000000",
       blockNumber: 10,
       timestamp: 10_000,
     })

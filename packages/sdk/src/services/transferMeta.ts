@@ -34,6 +34,20 @@ export function buildTransferMeta(input: TransferMeta): Fr[] {
   return meta
 }
 
+/**
+ * Send-path variant: legacy request links may carry a non-field id. Drop only that join key so the
+ * payment still carries its sender attribution and memo; all other validation remains strict.
+ */
+export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
+  if (!input.requestId) return buildTransferMeta(input)
+  try {
+    Fr.fromHexString(input.requestId)
+    return buildTransferMeta(input)
+  } catch {
+    return buildTransferMeta({ ...input, requestId: undefined })
+  }
+}
+
 /** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
 export function truncateUtf8(value: string, maxBytes: number): string {
   const bytes = Buffer.from(value, "utf8")
