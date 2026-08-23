@@ -70,7 +70,7 @@ describe("DomainService — deadline clock", () => {
   })
 
   it("sources the deadline from the injected chain clock, not wall time", async () => {
-    // A chain clock warped hours ahead of wall time (the sandbox case that broke the sponsor cap).
+    // A chain clock warped hours ahead of wall time (the sandbox case wall-clock deadlines fail).
     const chainNow = Math.floor(Date.now() / 1000) + 10_000
     const { service, reserve } = makeService(async () => chainNow)
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })

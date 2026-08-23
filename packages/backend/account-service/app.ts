@@ -5,8 +5,7 @@
  * the app + services + shutdown and never calls listen; main() listens only when
  * run directly. This is what makes it testable by the local-anvil harness.
  *
- * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md —
- * the X/App-Attest gates and the a1 paymaster/bundler stack are removed).
+ * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"

@@ -1,15 +1,14 @@
 /**
- * Bootstrap-key request auth — the sole `/domain/sign` gate, replacing the deleted App-Attest and
- * X-session credentials (registration-fee.md: both are removed). The wallet's own bootstrap key
- * signs the request preimage directly; there is no session mint or device-registration step, since
- * the client already holds this key from wallet creation.
+ * Bootstrap-key request auth — the sole `/domain/sign` gate (registration-fee.md). The wallet's own
+ * bootstrap key signs the request preimage directly; there is no session mint or device-registration
+ * step, since the client already holds this key from wallet creation.
  *
  * The signature is a raw ECDSA (secp256k1) signature over `clientDataHash` (the same 32-byte
  * SHA-256 digest every credential kind verifies against), so the subject is recovered directly —
- * no stored public key, no separate keyId assertion. Unlike App Attest / X-session, this is a
- * software key with no hardware signCount to anchor a replay counter to, but the preimage already
- * binds the signature to one exact (nameHash, userAddress) pair (see DOMAIN_SIGN_PREIMAGE), so a
- * captured signature cannot be repointed at a different request.
+ * no stored public key, no separate keyId assertion. A software key has no hardware signCount to
+ * anchor a replay counter to, but the preimage already binds the signature to one exact
+ * (nameHash, userAddress) pair (see DOMAIN_SIGN_PREIMAGE), so a captured signature cannot be
+ * repointed at a different request.
  *
  * This is a REQUEST-AUTH signature only, distinct from the on-chain `consentSig` the Registry's
  * `register()` verifies over the registration record (registration-fee.md §SIPA).
