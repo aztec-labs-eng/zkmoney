@@ -3,6 +3,7 @@ import { Network } from "@obsidion/sdk"
 import { useEffect, useState } from "react"
 import {
   AccountProvider,
+  AppNotificationStore,
   AssetProvider,
   ConfigProvider,
   LocalConfigStore,
@@ -48,6 +49,7 @@ import { hasConnectStash, stashInboundConnect } from "./features/contacts/connec
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { NotificationsMount } from "./features/notifications/NotificationsMount"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
@@ -80,6 +82,8 @@ function createAppServices() {
   NameClaimStore.get(storageAdapter)
   // P2P payment requests — the receiver writes and the request UI observe the same instance.
   RequestStorage.get(storageAdapter, requestsWriteLock)
+  // In-app notifications; producers are wired by <NotificationsMount /> once the wallet is unlocked.
+  AppNotificationStore.get(storageAdapter)
   return {
     config,
     storageAdapter,
@@ -200,6 +204,7 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      <NotificationsMount />
       <Outlet />
     </UnlockGate>
   )

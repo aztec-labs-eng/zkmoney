@@ -305,9 +305,16 @@ export function useActivityEntries(): ActivityEntriesState {
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
-  // A just-created paylink lands here with its hash in router state; open its detail once the row
-  // exists, then clear the state so a back/refresh doesn't reopen it.
-  const openTxHash = (useLocation().state as { openTxHash?: string } | null)?.openTxHash
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
+  const routerState = useLocation().state as {
+    openTxHash?: string
+    openWithdrawalId?: string
+    openDepositAddress?: string
+  } | null
+  const openTxHash = routerState?.openTxHash
+  const openWithdrawalId = routerState?.openWithdrawalId
+  const openDepositAddress = routerState?.openDepositAddress
 
   useEffect(() => {
     const storage = webStorage
@@ -367,6 +374,18 @@ export function useActivityEntries(): ActivityEntriesState {
     setDetail(row)
     navigate(".", { replace: true, state: null })
   }, [openTxHash, rows, navigate])
+  useEffect(() => {
+    if (!openWithdrawalId && !openDepositAddress) return
+    const hit = items.find(
+      (item) =>
+        (item.kind === "bridge.withdrawal" && item.record.localId === openWithdrawalId) ||
+        (item.kind === "bridge.sipaDeposit" && item.record.sipaAddress === openDepositAddress),
+    )
+    if (!hit) return
+    if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
+    else if (hit.kind === "bridge.sipaDeposit") setDepositDetail(hit.record)
+    navigate(".", { replace: true, state: null })
+  }, [openWithdrawalId, openDepositAddress, items, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),

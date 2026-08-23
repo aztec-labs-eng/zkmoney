@@ -5,7 +5,7 @@ import {
   Icon,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
@@ -13,6 +13,8 @@ import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
+import { NotificationsPanel } from "./NotificationsPanel"
+import { useAppNotifications } from "@obsidion/front-core"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -99,6 +101,28 @@ export function SidebarLayout() {
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const notificationsRef = useRef<HTMLDivElement>(null)
+  const { unreadCount, markAllRead } = useAppNotifications()
+
+  // Outside click / Escape closes the panel; closing marks everything read (mobile parity).
+  useEffect(() => {
+    if (!notificationsOpen) return
+    const close = () => {
+      setNotificationsOpen(false)
+      void markAllRead()
+    }
+    const onDown = (e: MouseEvent) => {
+      if (!notificationsRef.current?.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close()
+    document.addEventListener("mousedown", onDown)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [notificationsOpen, markAllRead])
 
   useEffect(() => setOpen(false), [location.pathname])
 
@@ -178,14 +202,29 @@ export function SidebarLayout() {
           <div className="ww-topbar">
             <TagSearchBar />
             <div className="ww-topbar__actions">
-              <button
-                type="button"
-                className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-                aria-label="Notifications"
-                disabled
-              >
-                <Icon name="bell" size={24} />
-              </button>
+              <div className="ww-notifications__anchor" ref={notificationsRef}>
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                  aria-label="Notifications"
+                  aria-expanded={notificationsOpen}
+                  onClick={() => {
+                    if (notificationsOpen) void markAllRead()
+                    setNotificationsOpen(!notificationsOpen)
+                  }}
+                >
+                  <Icon name="bell" size={24} />
+                  {unreadCount > 0 && <span className="ww-notifications__bell-dot" />}
+                </button>
+                {notificationsOpen && (
+                  <NotificationsPanel
+                    onClose={() => {
+                      setNotificationsOpen(false)
+                      void markAllRead()
+                    }}
+                  />
+                )}
+              </div>
               <button
                 type="button"
                 className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
