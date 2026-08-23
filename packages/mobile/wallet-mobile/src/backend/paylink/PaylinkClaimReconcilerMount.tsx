@@ -2,11 +2,10 @@
  * PaylinkClaimReconcilerMount — side-effect-only component that runs creator-side
  * paylink claim detection.
  *
- * It constructs a minimal `PaylinkService` (no registry / TEE signer —
- * `isPaylinkClaimed` is a pure node nullifier read) and supplies the front-core
- * `PaylinkClaimReconciler` with a `checkSpent` callback. The reconciler owns row
- * selection, claim-vs-refund classification, the monotonic `isClaimed` write, and
- * the `paylinkClaimed` event.
+ * It constructs a generation-correct `PaylinkService` and hands front-core's
+ * `PaylinkClaimReconciler` the shared `checkSpentViaPaylinkService` sweep. The
+ * reconciler owns row selection, claim-vs-refund classification, the monotonic
+ * `isClaimed` write, and the `paylinkClaimed` event.
  *
  * Triggers: once on mount, on `AppState` → active, and via the
  * `receiveCatchUp` registry (so Home pull-to-refresh runs it too). No steady
@@ -19,15 +18,13 @@ import { AppState, type AppStateStatus } from "react-native"
 
 import {
   PaylinkClaimReconciler,
+  checkSpentViaPaylinkService,
   getPaylinkServiceFactory,
-  refundParamsFromRow,
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  type PaylinkTransaction,
-  type CheckSpent,
 } from "@obsidion/front-core"
-import { PaylinkService, ContractService, type ContractName } from "@obsidion/sdk"
+import { PaylinkService, ContractService } from "@obsidion/sdk"
 
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import {
@@ -84,36 +81,8 @@ export function PaylinkClaimReconcilerMount(): null {
           )
       if (disposed) return
 
-      // Resolve spentness per candidate row. `isPaylinkClaimed` issues one node
-      // read per call (sequential here to avoid overlapping node RPC); a batched
-      // single-read SDK helper is a deferred optimization. Per-row failures leave
-      // the row out of the result map (missing means unknown, never unspent) so one
-      // bad row can't poison the sweep or trigger a false claim demote.
-      const checkSpent: CheckSpent = async (rows: PaylinkTransaction[]) => {
-        const result = new Map<string, boolean>()
-        for (const row of rows) {
-          try {
-            // The creator's own stored link carries the tagging public key the
-            // escrow address (and thus the nullifier) was derived from — decode it
-            // rather than re-deriving from the tagging secret.
-            const params = await refundParamsFromRow(row)
-            if (!params || !params.taggingPublicKey) continue
-            const spent = await paylinkService.isPaylinkClaimed(
-              params.paylinkType as ContractName,
-              params.initHash,
-              params.secret,
-              params.taggingPublicKey,
-            )
-            result.set(row.txHash, spent)
-          } catch (err) {
-            logger.warn("[PaylinkClaimReconcilerMount] checkSpent row failed:", row.txHash, err)
-          }
-        }
-        return result
-      }
-
       const reconciler = new PaylinkClaimReconciler({
-        checkSpent,
+        checkSpent: checkSpentViaPaylinkService(paylinkService),
         getActiveAccount: () => accountRef.current?.getAddress()?.toString(),
       })
       activeReconciler = reconciler

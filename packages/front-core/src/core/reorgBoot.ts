@@ -101,7 +101,7 @@ export function createReorgMonitor({
     transactionStorage: TransactionStorage.get(storage),
     withdrawalStorage: WithdrawalStorage.get(storage),
     sipaDepositStore: SIPADepositStore.get(storage),
-    raceStorage: TxRaceStorage.get(),
+    raceStorage: TxRaceStorage.get(storage),
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
     // guarded catch.
