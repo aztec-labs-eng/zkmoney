@@ -76,23 +76,37 @@ const retryWarranted = (record: PendingRegistrationRecord, nowMs: number): boole
   isRegistrationEscalated(record, nowMs) ||
   nowMs - record.startTime > PENDING_URGENCY_MS
 
+/**
+ * One-line cause for the modal error. viem errors carry the whole call (args, docs link,
+ * version) in `message`; `shortMessage` is the human line. Other errors keep their first line.
+ */
+const errorSummary = (err: unknown): string => {
+  if (!(err instanceof Error)) return ""
+  const short = (err as { shortMessage?: unknown }).shortMessage
+  const line = (typeof short === "string" ? short : err.message).split("\n")[0].trim()
+  return line.replace(/\.$/, "")
+}
+
+const withCause = (lead: string, err: unknown): string => {
+  const cause = errorSummary(err)
+  return `${lead}${cause ? `. ${cause}` : ""}. Try again.`
+}
+
 const passkeyErrorMessage = (err: unknown): string => {
   if (err instanceof Error && err.name === "NotAllowedError") {
-    return "The passkey prompt was closed before it finished — nothing was created. Try again when you're ready."
+    return "The passkey prompt was closed before it finished. Nothing was created. Try again when you're ready."
   }
-  return `Couldn't create your passkey${
-    err instanceof Error ? ` — ${err.message}` : ""
-  }. Try again.`
+  return withCause("Couldn't create your passkey", err)
 }
 
 const enterErrorMessage = (err: unknown): string => {
   if (err instanceof Error && err.name === "NotAllowedError") {
     return "The passkey prompt was closed before it finished. Try again when you're ready."
   }
-  return `Couldn't enter with your passkey${
-    err instanceof Error ? `. ${err.message}` : ""
-  }. Try again.`
+  return withCause("Couldn't enter with your passkey", err)
 }
+
+const claimErrorMessage = (err: unknown): string => withCause("Couldn't claim your tag", err)
 
 /**
  * Signup wizard (/claim/:handle?), ULT-667: a full-bleed invitation page with
@@ -324,9 +338,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       if (gen !== opGen.current) return
       if (keysRef.current) {
         fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
-        setModalError(
-          `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
-        )
+        setModalError(claimErrorMessage(err))
         setStep("claim")
       } else {
         fireEvent("action_failed", {
@@ -451,9 +463,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
-      setModalError(
-        `Couldn't claim your tag${err instanceof Error ? ` — ${err.message}` : ""}. Try again.`,
-      )
+      setModalError(claimErrorMessage(err))
       setStep("claim")
     } finally {
       if (gen === opGen.current) setModalBusy(false)
