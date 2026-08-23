@@ -1379,6 +1379,31 @@ button {
   background: rgba(254, 112, 139, 0.05);
 }
 
+/* Live availability: the typed name is free to reserve. */
+.lcw-field__input--ok {
+  border-color: var(--accent-green);
+  background: rgba(86, 231, 157, 0.05);
+}
+
+/* Inline availability mark at the field's trailing edge (tick or cross). */
+.lcw-field__status {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.lcw-field__status--ok {
+  color: var(--accent-green);
+}
+
+.lcw-field__status--taken {
+  color: var(--accent-pink);
+}
+
+.lcw-field__input .lcw-spinner {
+  border-width: 2px;
+}
+
 /* Ticket-confirmed amber border for the claimed residual state (Figma export shows white). */
 .lcw-field__input--claimed {
   border-color: var(--accent-gold);

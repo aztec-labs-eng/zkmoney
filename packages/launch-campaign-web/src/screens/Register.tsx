@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
-import { checkNameAvailability } from "../registration/accountServiceClient"
+import {
+  checkNameAvailability,
+  type NameAvailability,
+} from "../registration/accountServiceClient"
 import {
   reserveName,
   type IdentityEntry,
@@ -30,6 +33,42 @@ type Step =
 
 function normalizeHandle(raw: string): string {
   return raw.trim().toLowerCase().replace(/^@/, "")
+}
+
+/** Pause after the last keystroke before the availability check fires. */
+const AVAILABILITY_DEBOUNCE_MS = 400
+
+type LiveAvailability = { handle: string; status: NameAvailability }
+
+/**
+ * Availability of the typed name once typing pauses, so the field can show a tick before the
+ * user commits. A result is only reported for the handle it was asked about; `checking` covers
+ * the debounce wait and the request. Resolves to null until a well-formed name has settled.
+ */
+function useLiveAvailability(handle: string, valid: boolean) {
+  const [result, setResult] = useState<LiveAvailability | null>(null)
+  const [checking, setChecking] = useState(false)
+  useEffect(() => {
+    if (!valid) {
+      setChecking(false)
+      return
+    }
+    const normalized = normalizeHandle(handle)
+    let cancelled = false
+    setChecking(true)
+    const timer = setTimeout(async () => {
+      const status = await checkNameAvailability(normalized)
+      if (cancelled) return
+      setResult({ handle: normalized, status })
+      setChecking(false)
+    }, AVAILABILITY_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [handle, valid])
+  const current = valid && result?.handle === normalizeHandle(handle) ? result.status : null
+  return { status: checking ? null : current, checking }
 }
 
 /** Remaining time, floored at 0. m:ss under an hour (the usual prod deadline), coarsening to "Xh Ym"
@@ -76,6 +115,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   const position = useQueuePosition()
 
   const validFormat = HANDLE_RE.test(handle)
+  const live = useLiveAvailability(handle, validFormat)
+  const liveTaken = live.status === "reserved" || live.status === "blocked"
 
   const continueToQueue = async (finalHandle: string) => {
     // The reserve flow set the handle server-side (update-user); pull the session so the queue
@@ -97,8 +138,11 @@ export function Register({ onClose }: { onClose: () => void }) {
   const onContinue = async () => {
     if (!validFormat) return
     const normalized = normalizeHandle(handle)
-    setStep({ id: "busy", label: "Checking availability…" })
-    const availability = await checkNameAvailability(normalized)
+    let availability = live.status
+    if (availability === null || availability === "unknown") {
+      setStep({ id: "busy", label: "Checking availability…" })
+      availability = await checkNameAvailability(normalized)
+    }
     if (availability === "reserved") return setStep({ id: "taken", handle: normalized })
     if (availability === "blocked") return setStep({ id: "blocked", handle: normalized })
     setStep({ id: "explain" })
@@ -267,7 +311,9 @@ export function Register({ onClose }: { onClose: () => void }) {
           <p className="lcw-field__label">Your name</p>
           <div
             className={
-              "lcw-field__input" + (handle && !validFormat ? " lcw-field__input--error" : "")
+              "lcw-field__input" +
+              ((handle && !validFormat) || liveTaken ? " lcw-field__input--error" : "") +
+              (live.status === "available" ? " lcw-field__input--ok" : "")
             }
           >
             <span className="lcw-register__at">@</span>
@@ -287,15 +333,44 @@ export function Register({ onClose }: { onClose: () => void }) {
               data-lpignore="true"
               data-form-type="other"
             />
+            {validFormat && live.checking && <Spinner size={16} />}
+            {live.status === "available" && (
+              <svg
+                className="lcw-field__status lcw-field__status--ok"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-label="Available"
+                role="img"
+              >
+                <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
+              </svg>
+            )}
+            {liveTaken && (
+              <svg
+                className="lcw-field__status lcw-field__status--taken"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-label="Not available"
+                role="img"
+              >
+                <path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4Z" />
+              </svg>
+            )}
           </div>
           {handle && !validFormat && (
             <p className="lcw-field__error">
               Lowercase letters and numbers, 3-30 characters, no leading or trailing hyphen.
             </p>
           )}
+          {live.status === "reserved" && (
+            <p className="lcw-field__error">@{normalizeHandle(handle)} is already taken.</p>
+          )}
+          {live.status === "blocked" && (
+            <p className="lcw-field__error">@{normalizeHandle(handle)} isn&rsquo;t available.</p>
+          )}
         </div>
         <div className="lcw-verify__sign">
-          <GradientButton onClick={() => void onContinue()} disabled={!validFormat}>
+          <GradientButton onClick={() => void onContinue()} disabled={!validFormat || liveTaken}>
             Continue
           </GradientButton>
         </div>

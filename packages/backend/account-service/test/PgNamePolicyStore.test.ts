@@ -75,6 +75,24 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
   })
 })
 
+describe("PgNamePolicyStore.availability", () => {
+  it("is available for an unknown name", async () => {
+    expect(await store.availability(NAME, NOW)).toBe("available")
+  })
+
+  it("is reserved while any key_id holds a live reservation, available once it lapses", async () => {
+    await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)
+    expect(await store.availability(NAME, NOW)).toBe("reserved")
+    expect(await store.availability(NAME, Number(FRESH_DEADLINE) + 1)).toBe("available")
+    expect(await store.availability(OTHER_NAME, NOW)).toBe("available")
+  })
+
+  it("is blocked for a blocklisted name, reservation or not", async () => {
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [buf(NAME)])
+    expect(await store.availability(NAME, NOW)).toBe("blocked")
+  })
+})
+
 describe("PgNamePolicyStore.tryGrantWaiver", () => {
   const nonceA = 111n
   const nonceB = 222n
