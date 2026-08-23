@@ -34,7 +34,11 @@ export async function fetchSessionUser(): Promise<WaitlistUser | null> {
   if (!res.ok) throw new Error(`get-session failed: ${res.status}`)
   const session = (await res.json()) as SessionResponse | null
   if (!session) return null
-  const handle = session.user.handle || session.user.name
+  // A signed-in user who hasn't reserved a name yet has no `handle`; the siwe plugin's `name` is the
+  // raw wallet address, never a tag. Treat "no handle" as "not on the waitlist" (pick a name) rather
+  // than rendering the address as the tag.
+  const handle = session.user.handle
+  if (!handle) return null
   return {
     handle,
     tag: tagForHandle(handle),

@@ -9,7 +9,13 @@
  * own bootstrap key (`src/registration/accountServiceClient.ts`), and account-service's own gate and
  * rate limiter are the actual authority — this route only relays the body, the signature header, and
  * whatever status/body/Retry-After the service answers with.
+ *
+ * The forward uses Node's `http`/`https` directly, NOT `fetch`: undici enforces the same WHATWG
+ * "bad ports" list the browser does, so `fetch` to :5060 throws `bad port` before it ever connects.
  */
+
+import { request as httpRequest } from "node:http"
+import { request as httpsRequest } from "node:https"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -36,6 +42,50 @@ function badRequest(message: string): ReserveNameResult {
   return { status: 400, body: { error: message }, retryAfterSec: undefined }
 }
 
+/** POST JSON over Node http/https (see the module comment on why not `fetch`), relaying the raw
+ * status, parsed body, and numeric Retry-After. Rejects on a transport error. */
+function postJson(
+  url: string,
+  headers: Record<string, string>,
+  payload: string,
+): Promise<ReserveNameResult> {
+  const u = new URL(url)
+  const request = u.protocol === "https:" ? httpsRequest : httpRequest
+  return new Promise((resolve, reject) => {
+    const r = request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port,
+        path: `${u.pathname}${u.search}`,
+        method: "POST",
+        headers: { ...headers, "content-length": Buffer.byteLength(payload) },
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (c) => chunks.push(c as Buffer))
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8")
+          let body: unknown = {}
+          try {
+            body = text ? JSON.parse(text) : {}
+          } catch {
+            body = {}
+          }
+          const retryAfterRaw = res.headers["retry-after"]
+          const retryAfterSec =
+            typeof retryAfterRaw === "string" && /^\d+$/.test(retryAfterRaw)
+              ? Number(retryAfterRaw)
+              : undefined
+          resolve({ status: res.statusCode ?? 502, body, retryAfterSec })
+        })
+      },
+    )
+    r.on("error", reject)
+    r.end(payload)
+  })
+}
+
 /** Validates the request shape ourselves (never trust the account-service to reject it the same
  * way we'd want a 400 phrased), then forwards to `/domain/sign` and relays its answer verbatim. */
 export async function proxyReserveName(
@@ -49,25 +99,19 @@ export async function proxyReserveName(
   if (!HEX32.test(req.nameHash)) return badRequest("nameHash must be a 0x 32-byte hex string")
   if (!ADDRESS.test(req.userAddress)) return badRequest("userAddress must be a 0x 20-byte address")
 
-  let res: Response
   try {
-    res = await fetch(`${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`, {
-      method: "POST",
-      headers: {
+    return await postJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/sign`,
+      {
         "content-type": "application/json",
         [BOOTSTRAP_SIGNATURE_HEADER]: req.signature,
       },
-      body: JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash, userAddress: req.userAddress }),
-    })
+      JSON.stringify({ keyId: req.keyId, nameHash: req.nameHash, userAddress: req.userAddress }),
+    )
   } catch (err) {
     // Unreachable claim server: a typed 503 (not a bare 500) so the client's retry classifier
     // treats it as wait-and-retry, same as an account-service 503.
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" }, retryAfterSec: 15 }
   }
-  const body = await res.json().catch(() => ({}))
-  const retryAfterRaw = res.headers.get("Retry-After")
-  const retryAfterSec =
-    retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
-  return { status: res.status, body, retryAfterSec }
 }
