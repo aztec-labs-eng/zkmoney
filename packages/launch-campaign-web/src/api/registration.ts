@@ -16,9 +16,13 @@
 
 import { request as httpRequest } from "node:http"
 import { request as httpsRequest } from "node:https"
+import { namehash } from "viem"
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
+/** Bare tag shape, mirroring the client's `HANDLE_RE` (Register.tsx): the label the wire nameHash
+ * commits to (registration-fee.md). Kept in sync so the proxy rejects the same inputs the UI does. */
+const BARE_TAG = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 export interface ReserveNameDeps {
@@ -113,5 +117,77 @@ export async function proxyReserveName(
     // treats it as wait-and-retry, same as an account-service 503.
     console.error("[registration] account-service unreachable:", err)
     return { status: 503, body: { error: "claim server unavailable" }, retryAfterSec: 15 }
+  }
+}
+
+export interface CheckAvailabilityRequest {
+  handle: string
+  /** Wire domain the handle hashes against; mirrors the client's `VITE_ENS_DOMAIN`. */
+  ensDomain: string
+}
+
+export interface CheckAvailabilityResult {
+  status: number
+  body: unknown
+}
+
+/** GET JSON over Node http/https (same reason as `postJson`: undici's fetch refuses :5060/:8060 as
+ * unsafe ports), relaying the raw status and parsed body. Rejects on a transport error. */
+function getJson(url: string): Promise<CheckAvailabilityResult> {
+  const u = new URL(url)
+  const request = u.protocol === "https:" ? httpsRequest : httpRequest
+  return new Promise((resolve, reject) => {
+    const r = request(
+      {
+        protocol: u.protocol,
+        hostname: u.hostname,
+        port: u.port,
+        path: `${u.pathname}${u.search}`,
+        method: "GET",
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (c) => chunks.push(c as Buffer))
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8")
+          let body: unknown = {}
+          try {
+            body = text ? JSON.parse(text) : {}
+          } catch {
+            body = {}
+          }
+          resolve({ status: res.statusCode ?? 502, body })
+        })
+      },
+    )
+    r.on("error", reject)
+    r.end()
+  })
+}
+
+/**
+ * Proactive name-availability check (registration-fee.md Campaign): hashes the bare tag to its wire
+ * nameHash and forwards to account-service's unauthenticated `GET /domain/available?nameHash=…`,
+ * relaying its `{ status: "available" | "reserved" | "blocked" }` verbatim. Unlike the reserve proxy
+ * this signs nothing — it only reads a name's global policy state before the passkey ceremony. A
+ * missing endpoint (404, until the claim server ships it) or an unreachable one (503) is relayed
+ * as-is; the client treats both as "don't block the name pick", since reserve stays the authority.
+ */
+export async function proxyCheckAvailability(
+  deps: ReserveNameDeps,
+  req: CheckAvailabilityRequest,
+): Promise<CheckAvailabilityResult> {
+  if (typeof req.handle !== "string" || !BARE_TAG.test(req.handle)) {
+    return { status: 400, body: { error: "handle must be a bare tag, 3-30 chars" } }
+  }
+  if (!req.ensDomain) return { status: 400, body: { error: "ensDomain is not configured" } }
+  const nameHash = namehash(`${req.handle}.${req.ensDomain}`)
+  try {
+    return await getJson(
+      `${deps.accountServiceUrl.replace(/\/$/, "")}/domain/available?nameHash=${nameHash}`,
+    )
+  } catch (err) {
+    console.error("[registration] account-service unreachable:", err)
+    return { status: 503, body: { error: "claim server unavailable" } }
   }
 }

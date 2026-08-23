@@ -290,6 +290,8 @@ export interface CampaignContext {
   background: BackgroundTasks
   /** The claim server `/api/registration/reserve` proxies to (src/api/registration.ts). */
   accountServiceUrl: string
+  /** Wire domain the `/api/registration/available` proxy hashes handles against (env.ts). */
+  ensDomain: string
 }
 
 export interface ServerContext {
@@ -331,6 +333,7 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
     pushPublicKey: env.push.vapidPublicKey ?? null,
     background,
     accountServiceUrl: env.accountServiceUrl,
+    ensDomain: env.ensDomain,
   }
   return { auth, db, campaign }
 }

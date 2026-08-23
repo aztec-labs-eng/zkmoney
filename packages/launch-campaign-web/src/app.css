@@ -1667,6 +1667,17 @@ button {
   color: var(--accent-green);
 }
 
+/* Reservation countdown pill. Scoped under .lcw-result to outrank `.lcw-result p`. */
+.lcw-result .lcw-result__timer {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(86, 231, 157, 0.12);
+  font-family: var(--lcw-mono);
+  font-size: 13px;
+  color: var(--accent-green);
+}
+
 .lcw-result h2 {
   margin: 0;
   max-width: 280px;

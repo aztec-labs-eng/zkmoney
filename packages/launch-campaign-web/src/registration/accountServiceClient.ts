@@ -57,12 +57,16 @@ function reasonOf(err: unknown): string | undefined {
 
 /** The name-policy 409: reserved by another user (registration-fee.md Campaign). */
 export function isNameReserved(err: unknown): boolean {
-  return err instanceof AccountServiceError && err.status === 409 && reasonOf(err) === "name_reserved"
+  return (
+    err instanceof AccountServiceError && err.status === 409 && reasonOf(err) === "name_reserved"
+  )
 }
 
 /** The name-policy 403: blocklisted and can never be claimed. */
 export function isNameBlocked(err: unknown): boolean {
-  return err instanceof AccountServiceError && err.status === 403 && reasonOf(err) === "name_blocked"
+  return (
+    err instanceof AccountServiceError && err.status === 403 && reasonOf(err) === "name_blocked"
+  )
 }
 
 /** A wait-and-retry 409 on OUR OWN in-flight reservation — never "the name is taken". */
@@ -105,7 +109,7 @@ export async function reserveName(
     headers: { "content-type": "application/json", [BOOTSTRAP_SIGNATURE_HEADER]: signature },
     body: JSON.stringify({ keyId, nameHash, userAddress }),
   })
-  const body = await res.json().catch(() => ({}) as Record<string, unknown>)
+  const body = await res.json().catch(() => ({} as Record<string, unknown>))
   if (!res.ok) {
     const message = typeof body?.error === "string" ? body.error : res.statusText
     const retryAfterRaw = res.headers.get("Retry-After")
@@ -114,6 +118,30 @@ export async function reserveName(
     throw new AccountServiceError(res.status, message, body, retryAfterSec)
   }
   return body as NameClaimResponse
+}
+
+export type NameAvailability = "available" | "reserved" | "blocked" | "unknown"
+
+/**
+ * Proactive availability of a bare tag via `/api/registration/available` (which proxies to
+ * account-service `GET /domain/available`). Best-effort and NON-blocking: any non-200, a missing
+ * `status`, or a network error resolves to "unknown", so a caller never blocks the name pick on it
+ * — the reserve call stays the source of truth. Notably returns "unknown" while the claim server's
+ * `/domain/available` is unshipped (404). Never throws.
+ */
+export async function checkNameAvailability(handle: string): Promise<NameAvailability> {
+  try {
+    const res = await fetch(`/api/registration/available?handle=${encodeURIComponent(handle)}`, {
+      headers: { accept: "application/json" },
+    })
+    if (!res.ok) return "unknown"
+    const body = (await res.json().catch(() => ({}))) as { status?: unknown }
+    return body.status === "available" || body.status === "reserved" || body.status === "blocked"
+      ? body.status
+      : "unknown"
+  } catch {
+    return "unknown"
+  }
 }
 
 /** `predictAccountAddress`-free stand-in address: this app never deploys or owns the L1 account the

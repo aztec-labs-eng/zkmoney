@@ -14,7 +14,7 @@
 import type { PrivateKeyAccount } from "viem/accounts"
 import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
 import {
-  CAMPAIGN_MSK_PRF_SALT,
+  MSK_PRF_SALT,
   composeWireNameHash,
   deriveCampaignBootstrapKey,
   deriveCampaignMsk,
@@ -34,10 +34,14 @@ const CREDENTIAL_ID_KEY = "lcw.campaign-credential-id"
 const RP_NAME = "zk.money"
 
 function rpId(): string {
-  // Matches the wallet's own default: the effective RP ID is host-only (port-independent), so a
-  // local campaign (3000) and a local wallet (5173) can already share a passkey. Deployed builds
-  // point both apps at the same registrable domain for the wallet to discover it too.
-  return import.meta.env.VITE_PASSKEY_RP_ID || window.location.hostname
+  // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
+  // The passkey MUST share the wallet's rpId so the wallet re-derives the same credential: "localhost"
+  // in dev (rpId ignores the port, so a :3000 credential works on the wallet's :5173), and the
+  // deployment sets VITE_PASSKEY_RP_ID="auth.zk.money" in prod (the same rpId the wallet uses via
+  // WebAuthn related-origins) — NEVER window.location.hostname (the campaign subdomain), which would
+  // bind the credential to a host the wallet can't assert against. Prod also needs campaign.zk.money
+  // + wallet.zk.money in @obsidion/auth-web's /.well-known/webauthn related-origins list.
+  return import.meta.env.VITE_PASSKEY_RP_ID || "localhost"
 }
 
 export interface CampaignIdentity {
@@ -87,7 +91,7 @@ export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
       rpId: rpId(),
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       credentialIds: [existingCredentialId],
-      prfFirstSalt: CAMPAIGN_MSK_PRF_SALT,
+      prfFirstSalt: MSK_PRF_SALT,
     })
     prfFirst = assertion.prfFirst
   } else {
@@ -95,7 +99,7 @@ export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
       rpId: rpId(),
       rpName: RP_NAME,
       userName: "zk.money waitlist",
-      prfFirstSalt: CAMPAIGN_MSK_PRF_SALT,
+      prfFirstSalt: MSK_PRF_SALT,
     })
     storeCredentialId(created.credentialId)
     prfFirst = created.prfFirst
@@ -105,7 +109,7 @@ export async function ensureCampaignIdentity(): Promise<CampaignIdentity> {
         rpId: rpId(),
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         credentialIds: [created.credentialId],
-        prfFirstSalt: CAMPAIGN_MSK_PRF_SALT,
+        prfFirstSalt: MSK_PRF_SALT,
       })
       prfFirst = chained.prfFirst
     }
