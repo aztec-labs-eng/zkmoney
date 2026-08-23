@@ -11,6 +11,7 @@ import {
   type ReserveOutcome,
 } from "../registration/campaignAccount"
 import { fetchSessionUser } from "../auth"
+import { rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
 import { useQueuePosition } from "../state/useQueuePosition"
@@ -112,7 +113,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
-  const position = useQueuePosition()
+  // Reserving signs the user in, which is what gives them a rank: refetch on reaching "reserved".
+  const position = useQueuePosition(step.id === "reserved")
 
   const validFormat = HANDLE_RE.test(handle)
   const live = useLiveAvailability(handle, validFormat)
@@ -165,12 +167,9 @@ export function Register({ onClose }: { onClose: () => void }) {
           body: JSON.stringify({ handle: normalized }),
         })
         if (!res.ok) throw new Error("could not save the name")
-        setStep({
-          id: "reserved",
-          handle: normalized,
-          free: Boolean(outcome.claim.waiver),
-          deadline: outcome.claim.deadline,
-        })
+        const free = Boolean(outcome.claim.waiver)
+        rememberReservation({ handle: normalized, free, deadline: outcome.claim.deadline })
+        setStep({ id: "reserved", handle: normalized, free, deadline: outcome.claim.deadline })
       } else if (outcome.kind === "taken") {
         setStep({ id: "taken", handle: normalized })
       } else if (outcome.kind === "blocked") {

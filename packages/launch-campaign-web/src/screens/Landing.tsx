@@ -99,7 +99,7 @@ export function Landing() {
           <FeatureCallout
             icon={<img src={iconFeatureLock} alt="" width={14} height={14} />}
             title="Early access"
-            text="Verify as a past zk.money user to unlock early access"
+            text="Verify as a past zk.money user to unlock free early access"
           />
         </div>
       </main>

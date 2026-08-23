@@ -18,7 +18,11 @@ import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
 } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  CONTRACT_SERVICE_VERSION,
+  DEFAULT_CONTRACTS,
+  SANDBOX_REGISTRATION_BENEFICIARY_ID,
+} from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -81,6 +85,8 @@ const DEFAULT_DOMAIN_OWNER_KEY =
 const DEFAULT_PAYMASTER_SIGNER_KEY =
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a"
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
+/** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
+const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -636,7 +642,8 @@ async function deploySharedContracts(c: {
   // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
   // adds the real FPC funder later via addBeneficiary. Min/fee default to 0 so sandbox registration is
   // never floor-blocked; override with OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}.
-  const domainOwnerAddress = privateKeyToAccount(c.domainOwnerKey).address
+  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
+  const domainOwnerAddress = domainOwner.address
   const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
   const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
   const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
@@ -650,6 +657,7 @@ async function deploySharedContracts(c: {
     registrationMin,
     registrationFee,
   )
+  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registry)
   const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
@@ -663,6 +671,42 @@ async function deploySharedContracts(c: {
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
   }
+}
+
+/**
+ * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
+ * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
+ * beneficiary. Add it right after deploy (domain-owner gated), asserting it lands on the expected id.
+ * Override the address with OXIDE_SANDBOX_FEE_BENEFICIARY.
+ */
+async function seedFeeBeneficiary(
+  publicClient: ReturnType<typeof createPublicClient>,
+  l1RpcUrl: string,
+  domainOwner: ReturnType<typeof privateKeyToAccount>,
+  registry: Address,
+): Promise<void> {
+  const beneficiary = env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
+  const domainOwnerClient = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(l1RpcUrl),
+  })
+  const { request, result } = await publicClient.simulateContract({
+    account: domainOwner,
+    address: registry,
+    abi: AccountRegistryAbi,
+    functionName: "addBeneficiary",
+    args: [beneficiary],
+  } as any)
+  const id = BigInt(result as bigint)
+  if (id !== SANDBOX_REGISTRATION_BENEFICIARY_ID) {
+    throw new Error(
+      `fee beneficiary landed on id ${id}, expected ${SANDBOX_REGISTRATION_BENEFICIARY_ID}`,
+    )
+  }
+  const hash = await domainOwnerClient.writeContract(request as any)
+  await publicClient.waitForTransactionReceipt({ hash })
+  console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
 }
 
 async function deployLocalOxideSandbox(params: {

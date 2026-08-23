@@ -11,8 +11,10 @@
  * discoverable one under the shared rpId (so a wallet-created passkey enters too).
  */
 
+import { bytesToHex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import { BrowserPasskeyCeremony, type PasskeyCeremony } from "./passkeyCeremony"
+import type { PasskeyHint } from "./handoff"
 import {
   MSK_PRF_SALT,
   composeWireNameHash,
@@ -31,6 +33,9 @@ import {
 } from "./accountServiceClient"
 
 const RP_NAME = "zk.money"
+/** Public material of the passkey this origin last used; a hand-off hint, never a create/assert
+ * decision (see `IdentityEntry`). */
+const PASSKEY_HINT_KEY = "lcw.passkey-hint"
 
 function rpId(): string {
   // Byte-for-byte the wallet's own rule (`VITE_PASSKEY_RP_ID ?? "localhost"`, web-wallet config/env).
@@ -48,6 +53,29 @@ export interface CampaignIdentity {
   /** Signer over the account-service's request preimage (`sign`, raw) and the SIWE message
    * (`signMessage`, EIP-191) alike. */
   bootstrap: Pick<PrivateKeyAccount, "address" | "sign" | "signMessage">
+  passkey: PasskeyHint
+}
+
+function storedPasskeyHint(): PasskeyHint | null {
+  try {
+    const raw = localStorage.getItem(PASSKEY_HINT_KEY)
+    return raw ? (JSON.parse(raw) as PasskeyHint) : null
+  } catch {
+    return null
+  }
+}
+
+function storePasskeyHint(hint: PasskeyHint): void {
+  try {
+    localStorage.setItem(PASSKEY_HINT_KEY, JSON.stringify(hint))
+  } catch {
+    // Best-effort: the wallet falls back to recovering the key itself.
+  }
+}
+
+/** The passkey to name in the wallet hand-off: this page's, else the one this origin last saw. */
+export function passkeyHandoffHint(): PasskeyHint | null {
+  return cached?.passkey ?? storedPasskeyHint()
 }
 
 let cached: CampaignIdentity | undefined
@@ -73,6 +101,7 @@ export async function ensureCampaignIdentity(
   if (cached) return cached
 
   let prfFirst: Uint8Array | undefined
+  let passkey: PasskeyHint
 
   if (entry === "passkey") {
     const assertion = await ceremony.assert({
@@ -81,6 +110,12 @@ export async function ensureCampaignIdentity(
       prfFirstSalt: MSK_PRF_SALT,
     })
     prfFirst = assertion.prfFirst
+    // An assertion carries no public key; reuse the one recorded if this is the passkey we made.
+    const known = storedPasskeyHint()
+    passkey = {
+      credentialId: assertion.credentialId,
+      ...(known?.credentialId === assertion.credentialId ? { pubkeyHex: known.pubkeyHex } : {}),
+    }
   } else {
     const created = await ceremony.create({
       rpId: rpId(),
@@ -89,6 +124,7 @@ export async function ensureCampaignIdentity(
       userName: handle,
       prfFirstSalt: MSK_PRF_SALT,
     })
+    passkey = { credentialId: created.credentialId, pubkeyHex: bytesToHex(created.pubkey).slice(2) }
     prfFirst = created.prfFirst
     if (!prfFirst) {
       // Some authenticators (security keys) only return PRF on assertion, not create.
@@ -111,7 +147,8 @@ export async function ensureCampaignIdentity(
 
   const msk = deriveCampaignMsk(prfFirst)
   const bootstrap = deriveCampaignBootstrapKey(msk)
-  cached = { address: bootstrap.address, bootstrap }
+  storePasskeyHint(passkey)
+  cached = { address: bootstrap.address, bootstrap, passkey }
   return cached
 }
 

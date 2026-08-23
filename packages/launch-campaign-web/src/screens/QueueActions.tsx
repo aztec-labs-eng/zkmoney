@@ -119,7 +119,7 @@ export function QueueActions() {
             <ActionRow
               icon={<span className="lcw-row__zk">zk</span>}
               title="Past zk.money user"
-              subtext="Early access"
+              subtext="Free early access"
               status={
                 zkVerified
                   ? { kind: "done", label: "Verified" }

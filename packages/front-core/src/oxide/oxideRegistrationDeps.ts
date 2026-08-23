@@ -189,7 +189,7 @@ export function createRegistrationSipaDeriver(deps: {
     const registration = registrationCommitment(record)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
-    const { sipaAddress, sipaArgs } = await selfResolver.resolveAddress({
+    const { sipaAddress, sipaArgs, resolution } = await selfResolver.resolveAddress({
       user: AztecAddress.fromStringUnsafe(input.l2Address),
       day,
       nonce,
@@ -201,7 +201,17 @@ export function createRegistrationSipaDeriver(deps: {
       registration,
       resweepable: false,
     })
-    return { sipaAddress, sipaArgs, registrationData, registration, stealthScalar: stealth.scalar }
+    return {
+      sipaAddress,
+      sipaArgs,
+      registrationData,
+      registration,
+      stealthScalar: stealth.scalar,
+      // The note-delivery pair the new broadcast passes so the contract recomputes this same
+      // recipient commitment and delivers the recipient their SIPANote.
+      recipient: input.l2Address,
+      sharedSecretSalt: resolution.messageSecret.toString() as Hex,
+    }
   }
 }
 

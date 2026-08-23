@@ -292,6 +292,9 @@ export function createApiApp(auth: Auth, db: Db, campaign?: Partial<CampaignCont
         url: `${ctx.inviteBaseUrl}/${link.code}`,
         ogImageUrl: link.ogImageKey && ctx.og ? ctx.og.publicUrl(link.ogImageKey) : null,
       })),
+      // Whether a card may still arrive; false with OG generation unconfigured, so the client
+      // never waits on one.
+      ogImagePending: ctx.og !== null && links.some((link) => !link.ogImageKey),
     })
   })
 

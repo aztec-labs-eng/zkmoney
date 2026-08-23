@@ -36,6 +36,9 @@ const sipaArgs = {
 const registrationData = `0x${"de".repeat(256)}` as Hex // a full abi-encoded record's worth
 const consentSig = sig(0xaa)
 const domainAuth: SweepSigStruct = { nonce: 42n, deadline: 99n, signature: sig(0xbb) }
+// The note-delivery pair: both valid BN254 field elements (top byte < 0x30).
+const recipient = `0x${"05".repeat(32)}` as Hex
+const sharedSecretSalt = `0x${"07".repeat(32)}` as Hex
 
 describe("encodeRegistrationBroadcast", () => {
   it.each([
@@ -43,6 +46,8 @@ describe("encodeRegistrationBroadcast", () => {
     ["free name waiver", { nonce: 5n, deadline: 123n, signature: sig(0xcc) } as SweepSigStruct],
   ])("round-trips the sweep payload through the relayer's decoders (%s)", (_label, feeWaiver) => {
     const call = encodeRegistrationBroadcast({
+      recipient,
+      sharedSecretSalt,
       sipaArgs,
       registrationData,
       consentSig,
@@ -53,8 +58,15 @@ describe("encodeRegistrationBroadcast", () => {
     // The field array is the fixed size the Noir broadcast argument declares.
     expect(call.payloadFields).toHaveLength(REGISTRATION_SWEEP_PAYLOAD_FIELDS)
 
+    // The note-delivery pair the contract recomputes the recipient commitment from.
+    expect(call.recipient.toString()).toBe(recipient)
+    expect(call.sharedSecretSalt.equals(Fr.fromString(sharedSecretSalt))).toBe(true)
+    // The registration commitment splits into two big-endian u128 limbs that recombine to the bytes32.
+    expect((call.registrationHi << 128n) | call.registrationLo).toBe(BigInt(sipaArgs.registration))
+    expect(call.registrationHi).toBeLessThan(1n << 128n)
+    expect(call.registrationLo).toBeLessThan(1n << 128n)
+
     // Metadata mirrors the SIPA's own deploy args, byte for byte.
-    expect(call.recipientCommitment.equals(Fr.fromString(sipaArgs.recipientCommitment))).toBe(true)
     expect(call.recoveryAddress.toString().toLowerCase()).toBe(sipaArgs.recoveryAddress)
     expect(call.depositPool.toString().toLowerCase()).toBe(sipaArgs.depositPool)
     expect(call.depositFeeStore.toString().toLowerCase()).toBe(sipaArgs.depositFeeStore)
@@ -77,6 +89,8 @@ describe("encodeRegistrationBroadcast", () => {
     const huge = `0x${"ee".repeat(REGISTRATION_SWEEP_PAYLOAD_FIELDS * 31 + 100)}` as Hex
     expect(() =>
       encodeRegistrationBroadcast({
+        recipient,
+        sharedSecretSalt,
         sipaArgs,
         registrationData: huge,
         consentSig,

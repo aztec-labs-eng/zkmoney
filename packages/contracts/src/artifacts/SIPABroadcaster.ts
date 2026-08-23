@@ -102,8 +102,8 @@ export class SIPABroadcasterContract extends ContractBase {
     /** broadcast_l1_operation_64k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
     broadcast_l1_operation_64k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** broadcast_registration_sipa(recipient_commitment: field, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean, payload_bytes_len: integer, payload: array) */
-    broadcast_registration_sipa: ((recipient_commitment: FieldLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean, payload_bytes_len: (bigint | number), payload: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** broadcast_registration_sipa(recipient: struct, shared_secret_salt: field, registration_hi: integer, registration_lo: integer, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean, payload_bytes_len: integer, payload: array) */
+    broadcast_registration_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, registration_hi: (bigint | number), registration_lo: (bigint | number), recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean, payload_bytes_len: (bigint | number), payload: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** broadcast_sipa(recipient: struct, shared_secret_salt: field, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean) */
     broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
