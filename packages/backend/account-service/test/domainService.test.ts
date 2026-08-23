@@ -8,6 +8,7 @@ import type { DomainConfig } from "../src/services/domain/config.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../src/stores/PgClaimStore.js"
 import type {
+  AvailabilityStatus,
   PgNamePolicyStore,
   ReservationOutcome,
   WaiverGrant,
@@ -34,6 +35,7 @@ function makeService(
   reserveResult?: ReserveResult,
   opts?: {
     checkAndReserve?: ReservationOutcome
+    checkAvailability?: AvailabilityStatus
     tryGrantWaiver?: WaiverGrant
     config?: DomainConfig
   },
@@ -59,13 +61,20 @@ function makeService(
   const tryGrantWaiver = vi.fn(
     async (): Promise<WaiverGrant> => opts?.tryGrantWaiver ?? { kind: "cap-reached" },
   )
-  const policy = { checkAndReserve, tryGrantWaiver } as unknown as PgNamePolicyStore
+  const checkAvailability = vi.fn(
+    async (): Promise<AvailabilityStatus> => opts?.checkAvailability ?? "available",
+  )
+  const policy = {
+    checkAndReserve,
+    checkAvailability,
+    tryGrantWaiver,
+  } as unknown as PgNamePolicyStore
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
   } as unknown as OperatorSigner
   const service = new DomainService(opts?.config ?? CONFIG, signer, claims, policy, nowSeconds)
-  return { service, reserve, checkAndReserve, tryGrantWaiver }
+  return { service, reserve, checkAndReserve, checkAvailability, tryGrantWaiver }
 }
 
 afterEach(() => {
@@ -217,6 +226,39 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
       service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER }),
     ).rejects.toMatchObject({ status: 503 })
     expect(reserve).not.toHaveBeenCalled()
+  })
+})
+
+describe("DomainService — availability probe (unauthenticated, read-only)", () => {
+  it("reports available / reserved / blocked, issuing nothing", async () => {
+    for (const status of ["available", "reserved", "blocked"] as const) {
+      const { service, reserve, checkAvailability } = makeService(undefined, undefined, {
+        checkAvailability: status,
+      })
+      await expect(service.checkAvailability(NAME_HASH)).resolves.toBe(status)
+      expect(checkAvailability).toHaveBeenCalledOnce()
+      // A probe reserves nothing: the per-device claim ledger is never touched.
+      expect(reserve).not.toHaveBeenCalled()
+    }
+  })
+
+  it("judges reservation liveness against the injected chain clock", async () => {
+    const chainNow = Math.floor(Date.now() / 1000) + 10_000
+    const { service, checkAvailability } = makeService(async () => chainNow, undefined, {
+      checkAvailability: "reserved",
+    })
+    await service.checkAvailability(NAME_HASH)
+    expect(checkAvailability).toHaveBeenCalledWith(NAME_HASH, chainNow)
+  })
+
+  it("maps a name-policy store failure to a retryable 503", async () => {
+    const { service } = makeService()
+    ;(
+      service as unknown as { policy: { checkAvailability: ReturnType<typeof vi.fn> } }
+    ).policy.checkAvailability = vi.fn(async () => {
+      throw new Error("connection reset")
+    })
+    await expect(service.checkAvailability(NAME_HASH)).rejects.toMatchObject({ status: 503 })
   })
 })
 

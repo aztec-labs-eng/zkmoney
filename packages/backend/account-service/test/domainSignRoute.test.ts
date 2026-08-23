@@ -146,3 +146,38 @@ describe("/domain/sign name policy", () => {
     })
   })
 })
+
+describe("GET /domain/available — unauthenticated availability probe", () => {
+  it("returns available for an unreserved, unblocked name with no credential", async () => {
+    await withServer(buildApp(), async (base) => {
+      const res = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ status: "available" })
+    })
+  })
+
+  it("returns reserved for a live reservation and blocked for a blocklisted name", async () => {
+    await withServer(buildApp(), async (base) => {
+      await pool.query(
+        `INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, $2, $3)`,
+        [Buffer.from(NAME_HASH.slice(2), "hex"), "bootstrap-key:someone", String(2_000_000_000)],
+      )
+      const reserved = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
+      expect((await reserved.json()).status).toBe("reserved")
+
+      const blockedHash = `0x${"cd".repeat(32)}` as Hex
+      await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+        Buffer.from(blockedHash.slice(2), "hex"),
+      ])
+      const blocked = await fetch(`${base}/domain/available?nameHash=${blockedHash}`)
+      expect((await blocked.json()).status).toBe("blocked")
+    })
+  })
+
+  it("rejects a malformed nameHash with 400", async () => {
+    await withServer(buildApp(), async (base) => {
+      const res = await fetch(`${base}/domain/available?nameHash=not-hex`)
+      expect(res.status).toBe(400)
+    })
+  })
+})

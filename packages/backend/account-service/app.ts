@@ -216,6 +216,7 @@ async function main() {
     console.log("  GET  /health")
     if (domainService) {
       console.log("  GET  /domain/info")
+      console.log("  GET  /domain/available")
       console.log("  POST /domain/sign")
     }
     console.log("\nPress Ctrl+C to stop\n")

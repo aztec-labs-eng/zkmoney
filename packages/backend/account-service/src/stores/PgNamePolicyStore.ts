@@ -22,6 +22,7 @@ const RETENTION_GRACE_SECONDS = 86_400
 const PG_UNIQUE_VIOLATION = "23505"
 
 export type ReservationOutcome = "ok" | "blocked" | "held-by-other"
+export type AvailabilityStatus = "available" | "reserved" | "blocked"
 export type WaiverGrant = { kind: "eligible"; nonce: bigint } | { kind: "cap-reached" }
 
 const hexToBuf = (h: Hex): Buffer => Buffer.from(h.slice(2), "hex")
@@ -58,6 +59,26 @@ export class PgNamePolicyStore {
       [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],
     )
     return (result.rowCount ?? 0) > 0 ? "ok" : "held-by-other"
+  }
+
+  /**
+   * Read-only sibling of checkAndReserve for the unauthenticated availability probe
+   * (GET /domain/available): the SAME blocklist + live-reservation reads, but no upsert and no
+   * key_id — it answers only the global "is this name taken by anyone right now". A reservation
+   * counts only while its deadline (chain time) is still ahead of nowSeconds; a lapsed row reads
+   * `available`, exactly as checkAndReserve would let it be re-taken.
+   */
+  async checkAvailability(nameHash: Hex, nowSeconds: number): Promise<AvailabilityStatus> {
+    const blocked = await this.pool.query(`SELECT 1 FROM name_blocklist WHERE name_hash = $1`, [
+      hexToBuf(nameHash),
+    ])
+    if (blocked.rows.length > 0) return "blocked"
+
+    const reserved = await this.pool.query(
+      `SELECT 1 FROM name_reservations WHERE name_hash = $1 AND deadline >= $2`,
+      [hexToBuf(nameHash), nowSeconds],
+    )
+    return reserved.rows.length > 0 ? "reserved" : "available"
   }
 
   /**

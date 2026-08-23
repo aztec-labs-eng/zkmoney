@@ -1,8 +1,10 @@
 /**
  * Domain sub-service routes:
- *   GET  /domain/info   - open; reports registry + chainId + domainOwner
- *   POST /domain/sign   - gated; returns the EIP-712 NameClaim {signature, nonce, deadline} plus an
- *                         optional campaign fee waiver
+ *   GET  /domain/info       - open; reports registry + chainId + domainOwner
+ *   GET  /domain/available  - open; global availability probe (available / reserved / blocked),
+ *                             issues nothing — a pre-commit check before the passkey ceremony
+ *   POST /domain/sign       - gated; the EIP-712 NameClaim {signature, nonce, deadline} plus an
+ *                             optional campaign fee waiver
  *
  * Middleware order matters: rate-limit (by IP) -> validate -> credential gate (bootstrap-key
  * signature) -> handler (sign). The gate's clientDataHash binds the signature to this exact
@@ -11,6 +13,7 @@
 
 import { Router, type Request, type RequestHandler } from "express"
 import { z } from "zod"
+import type { Hex } from "viem"
 
 import { validateRequest } from "../../middleware/validation.js"
 import { respondHttpError } from "../../httpError.js"
@@ -35,6 +38,10 @@ const SignSchema = z.object({
   userAddress: z.string().regex(ADDRESS, "userAddress must be a 0x 20-byte address"),
 })
 
+const AvailableSchema = z.object({
+  nameHash: z.string().regex(HEX32, "nameHash must be a 0x 32-byte hex string"),
+})
+
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string) =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
 
@@ -53,6 +60,17 @@ export function createDomainRouter(
       domainOwner: service.domainOwner,
       domainOwnerPubKey: service.domainOwnerPubKey,
     })
+  })
+
+  // Unauthenticated pre-commit probe: no claim, no signature — just the global blocklist +
+  // reservation state, so the campaign can show "taken" before the passkey ceremony.
+  router.get("/available", validateRequest(AvailableSchema, "query"), async (req, res) => {
+    try {
+      const status = await service.checkAvailability(String(req.query.nameHash) as Hex)
+      res.json({ status })
+    } catch (err) {
+      respondHttpError(res, err, "domain/available")
+    }
   })
 
   const gate: RequestHandler = requireCredential({

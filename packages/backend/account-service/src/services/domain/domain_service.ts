@@ -17,7 +17,11 @@ import type { Address, Hex } from "viem"
 import { HttpError } from "../../httpError.js"
 import type { OperatorSigner } from "../../signers/OperatorSigner.js"
 import type { PgClaimStore, ReserveResult } from "../../stores/PgClaimStore.js"
-import type { PgNamePolicyStore, ReservationOutcome } from "../../stores/PgNamePolicyStore.js"
+import type {
+  AvailabilityStatus,
+  PgNamePolicyStore,
+  ReservationOutcome,
+} from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
 import { buildFeeWaiverTypedData } from "./feeWaiver.js"
 
@@ -103,6 +107,20 @@ export class DomainService {
   /** Uncompressed key behind `domainOwner` — ClaimFPC pins it to verify NameClaims in-circuit. */
   get domainOwnerPubKey(): Hex {
     return this.signer.publicKey
+  }
+
+  /**
+   * Read-only availability probe for the unauthenticated GET /domain/available: the same global
+   * blocklist + live-reservation state /domain/sign gates on, but issues nothing and reserves
+   * nothing. Liveness uses the chain clock, so the answer matches what a sign would decide.
+   */
+  async checkAvailability(nameHash: Hex): Promise<AvailabilityStatus> {
+    const nowSeconds = await this.nowSeconds()
+    try {
+      return await this.policy.checkAvailability(nameHash, nowSeconds)
+    } catch {
+      throw new HttpError(503, "name policy store unavailable")
+    }
   }
 
   async signName(input: SignNameInput): Promise<SignNameOutput> {
