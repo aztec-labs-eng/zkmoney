@@ -10,6 +10,8 @@
     "test": "vitest run",
     "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
     "test:ts": "vitest run",
+    "pretest:e2e": "node ../../../scripts/build-oxide-tee.mjs",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
