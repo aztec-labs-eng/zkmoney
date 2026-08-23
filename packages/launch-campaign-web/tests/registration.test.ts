@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { proxyReserveName } from "../src/api/registration"
+import { proxyCheckAvailability, proxyReserveName } from "../src/api/registration"
 import {
   AccountServiceError,
   isNameBlocked,
@@ -123,5 +123,15 @@ describe("refusal classifiers", () => {
   it("never mistakes a transient 409 for a taken name", () => {
     expect(isNameReserved(refusal(409, "claim_conflict"))).toBe(false)
     expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(false)
+  })
+})
+
+describe("proxyCheckAvailability", () => {
+  it("rejects names under 3 chars or mis-shaped before dialing the claim server", async () => {
+    const deps = { accountServiceUrl: "http://127.0.0.1:1" }
+    for (const handle of ["a", "ab", "-abc", "abc-", "Abc", "a".repeat(31)]) {
+      const result = await proxyCheckAvailability(deps, { handle, ensDomain: "oxidestaging.eth" })
+      expect(result.status, handle).toBe(400)
+    }
   })
 })

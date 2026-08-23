@@ -19,7 +19,7 @@ const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
 /** Bare tag rules: lowercase letters, digits, single internal hyphens, 3-30 chars. Mirrors the
  * ENS label shape the wire nameHash commits to (registration-fee.md). */
-const HANDLE_RE = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/
+const HANDLE_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 
 type Step =
   | { id: "pick" }

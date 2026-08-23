@@ -22,7 +22,7 @@ const HEX32 = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 /** Bare tag shape, mirroring the client's `HANDLE_RE` (Register.tsx): the label the wire nameHash
  * commits to (registration-fee.md). Kept in sync so the proxy rejects the same inputs the UI does. */
-const BARE_TAG = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/
+const BARE_TAG = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/
 export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 export interface ReserveNameDeps {
