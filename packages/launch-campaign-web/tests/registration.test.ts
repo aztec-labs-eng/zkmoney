@@ -1,7 +1,37 @@
+import { createServer, type IncomingMessage, type Server } from "node:http"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { proxyReserveName } from "../src/api/registration"
+import {
+  AccountServiceError,
+  isNameBlocked,
+  isNameReserved,
+  isTransientConflict,
+} from "../src/registration/accountServiceClient"
 
 afterEach(() => vi.unstubAllGlobals())
+
+/** A one-shot stand-in claim server on an ephemeral port: the proxy dials node:http, not fetch, so
+ * a fetch stub would never see the request. Returns the URL plus the captured request. */
+async function fakeClaimServer(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ url: string; server: Server; seen: { req?: IncomingMessage; body?: string } }> {
+  const seen: { req?: IncomingMessage; body?: string } = {}
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on("data", (c) => chunks.push(c as Buffer))
+    req.on("end", () => {
+      seen.req = req
+      seen.body = Buffer.concat(chunks).toString("utf8")
+      res.writeHead(status, { "content-type": "application/json", ...headers })
+      res.end(JSON.stringify(body))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const { port } = server.address() as { port: number }
+  return { url: `http://127.0.0.1:${port}`, server, seen }
+}
 
 const VALID = {
   keyId: "0x1111111111111111111111111111111111111111",
@@ -31,41 +61,39 @@ describe("proxyReserveName", () => {
   })
 
   it("forwards the signed request to /domain/sign and relays a success response verbatim", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init: RequestInit) => {
-        expect(url).toBe("http://localhost:5060/domain/sign")
-        expect(init.headers).toMatchObject({ "x-obsidion-bootstrap-signature": VALID.signature })
-        expect(JSON.parse(init.body as string)).toEqual({
-          keyId: VALID.keyId,
-          nameHash: VALID.nameHash,
-          userAddress: VALID.userAddress,
-        })
-        return new Response(JSON.stringify({ signature: "0xclaim", nonce: "1", deadline: "999" }), {
-          status: 200,
-        })
-      }),
-    )
-    const result = await proxyReserveName(DEPS, VALID)
-    expect(result.status).toBe(200)
-    expect(result.body).toEqual({ signature: "0xclaim", nonce: "1", deadline: "999" })
+    const claim = { signature: "0xclaim", nonce: "1", deadline: "999" }
+    const { url, server, seen } = await fakeClaimServer(200, claim)
+    try {
+      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      expect(seen.req?.method).toBe("POST")
+      expect(seen.req?.url).toBe("/domain/sign")
+      expect(seen.req?.headers["x-obsidion-bootstrap-signature"]).toBe(VALID.signature)
+      expect(JSON.parse(seen.body ?? "")).toEqual({
+        keyId: VALID.keyId,
+        nameHash: VALID.nameHash,
+        userAddress: VALID.userAddress,
+      })
+      expect(result.status).toBe(200)
+      expect(result.body).toEqual(claim)
+    } finally {
+      server.close()
+    }
   })
 
   it("relays a refusal's status, body, and Retry-After", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ error: "reserved", details: { reason: "name_reserved" } }), {
-            status: 409,
-            headers: { "Retry-After": "5" },
-          }),
-      ),
+    const { url, server } = await fakeClaimServer(
+      409,
+      { error: "reserved", reason: "name_reserved" },
+      { "retry-after": "5" },
     )
-    const result = await proxyReserveName(DEPS, VALID)
-    expect(result.status).toBe(409)
-    expect(result.body).toMatchObject({ details: { reason: "name_reserved" } })
-    expect(result.retryAfterSec).toBe(5)
+    try {
+      const result = await proxyReserveName({ accountServiceUrl: url }, VALID)
+      expect(result.status).toBe(409)
+      expect(result.body).toMatchObject({ reason: "name_reserved" })
+      expect(result.retryAfterSec).toBe(5)
+    } finally {
+      server.close()
+    }
   })
 
   it("answers a clean 503 (not a bare crash) when account-service is unreachable", async () => {
@@ -78,5 +106,22 @@ describe("proxyReserveName", () => {
     const result = await proxyReserveName(DEPS, VALID)
     expect(result.status).toBe(503)
     expect(result.retryAfterSec).toBeGreaterThan(0)
+  })
+})
+
+// account-service spreads `HttpError.details` into the body: `{ error, reason }`, not `{ details }`.
+describe("refusal classifiers", () => {
+  const refusal = (status: number, reason: string) =>
+    new AccountServiceError(status, "refused", { error: "refused", reason })
+
+  it("reads the top-level reason the claim server emits", () => {
+    expect(isNameReserved(refusal(409, "name_reserved"))).toBe(true)
+    expect(isNameBlocked(refusal(403, "name_blocked"))).toBe(true)
+    expect(isTransientConflict(refusal(409, "claim_inflight"))).toBe(true)
+  })
+
+  it("never mistakes a transient 409 for a taken name", () => {
+    expect(isNameReserved(refusal(409, "claim_conflict"))).toBe(false)
+    expect(isNameReserved(new AccountServiceError(409, "refused", { error: "refused" }))).toBe(false)
   })
 })

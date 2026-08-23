@@ -49,9 +49,10 @@ export class AccountServiceError extends Error {
   }
 }
 
+/** account-service spreads `HttpError.details` into the body, so `reason` sits beside `error`. */
 function reasonOf(err: unknown): string | undefined {
   return err instanceof AccountServiceError
-    ? (err.body as { details?: { reason?: string } } | undefined)?.details?.reason
+    ? (err.body as { reason?: string } | undefined)?.reason
     : undefined
 }
 
