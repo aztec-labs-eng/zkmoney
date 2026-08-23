@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { parseAbi, type Address } from "viem"
 import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
+import { readDepositFee } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 /**
@@ -150,6 +151,34 @@ export function useRegistrationAmounts(
     // Keyed on the deployment, not the config object: callers may build it per render.
   }, [enabled, config.network, config.l1RpcUrl])
   return amounts
+}
+
+/**
+ * The bridge's per-token deposit fee (the sweep skim), read from the DepositFeeStore; 0n until the
+ * read lands. What a registration deposit credits is gross minus the registration fee minus this.
+ */
+export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
+  const [skim, setSkim] = useState(0n)
+  useEffect(() => {
+    if (!token) return
+    let live = true
+    getOxideTuple(config)
+      .then((tuple) =>
+        readDepositFee(
+          l1PublicClient(config),
+          requireTupleField(tuple, "depositFeeStore") as Address,
+          token as Address,
+        ),
+      )
+      .then((fee) => {
+        if (live) setSkim(fee)
+      })
+      .catch((err) => console.warn("deposit skim read failed", err))
+    return () => {
+      live = false
+    }
+  }, [token, config.network, config.l1RpcUrl])
+  return skim
 }
 
 /** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */

@@ -99,17 +99,23 @@ export function RegistrationDepositDetailModal({
   terms,
   funding,
   amount,
+  deposited,
   feeLabel,
+  skimLabel,
   pay,
   onClose,
 }: {
   record: PendingRegistrationRecord
   terms: RegistrationTerms | null
   funding?: RegistrationFunding
-  /** Headline figure, as the feed row shows it. */
+  /** Headline figure, as the feed row shows it: the credit the sweep produces. */
   amount: string
+  /** What the sender actually put at the address (gross), when known. */
+  deposited?: string
   /** The fee the deposit covers, or "Waived". */
   feeLabel: string
+  /** The bridge's sweep skim, once the deposit covers the total. */
+  skimLabel?: string
   /** Set while the address still needs funds: renders the pay QR + address inline. */
   pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
@@ -147,8 +153,12 @@ export function RegistrationDepositDetailModal({
         {record.sweptAt !== undefined && (
           <ConfirmationSheetDetailRow label="Swept" value={whenLabel(record.sweptAt)} />
         )}
-        <ConfirmationSheetDetailRow label="Deposited" value={amount.replace(/^\+/, "")} />
+        <ConfirmationSheetDetailRow
+          label="Deposited"
+          value={deposited ?? amount.replace(/^\+/, "")}
+        />
         <ConfirmationSheetDetailRow label="Registration fee" value={feeLabel} />
+        {skimLabel && <ConfirmationSheetDetailRow label="Deposit fee" value={skimLabel} />}
         {terms && terms.deadline > 0 && (
           <ConfirmationSheetDetailRow
             label="Reserved until"

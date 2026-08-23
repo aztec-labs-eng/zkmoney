@@ -11,16 +11,11 @@ import {
   RegistrationDepositDetailModal,
   useFundingTransfer,
 } from "./RegistrationDepositDetailModal"
-import { useRegistrationAmounts, useRegistrationTerms } from "./registrationTerms"
+import { useDepositSkim, useRegistrationAmounts, useRegistrationTerms } from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
 
-/**
- * The active wallet's registration the feed should still speak for: the open one, else the latest
- * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
- * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
- */
 /**
  * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
  * the rail's own row and detail then keep the registration identity instead of morphing into an
@@ -33,6 +28,11 @@ export function registrationTagForSipa(sipaAddress: string): string | undefined 
     .find((r) => r.sipaAddress.toLowerCase() === needle)?.tag
 }
 
+/**
+ * The active wallet's registration the feed should still speak for: the open one, else the latest
+ * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
+ * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
+ */
 function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
@@ -89,17 +89,26 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
       : null,
   )
   const funding = useFundingTransfer(record)
+  const skim = useDepositSkim(config, record?.depositToken)
   const [open, setOpen] = useState(false)
   if (!record) return null
-  const amount =
+  const gross =
     live > 0n ? live : terms?.depositAmount ? BigInt(terms.depositAmount) : funding?.amount ?? 0n
   const seen =
     record.phase === "confirmed" ||
-    amount > 0n ||
+    gross > 0n ||
     record.fundedAt !== undefined ||
     record.sweptAt !== undefined
   if (!seen) return null
   const decimals = tokenDecimalsForNetwork(config.network)
+  const feeOwed = terms?.feeWaived ? 0n : amounts.fee
+  const quotedTotal = amounts.minimum + feeOwed
+  // The row is money coming in, so it carries what the sweep will credit — gross minus the
+  // registration fee and the bridge skim — never the gross that morphs smaller later. A deposit
+  // still short of the floor shows as-is; its credit is unknowable until it covers the total.
+  const covered = quotedTotal > 0n && gross >= quotedTotal
+  const deductions = feeOwed + skim
+  const amount = covered && gross > deductions ? gross - deductions : gross
   const amountLabel = amount > 0n ? formatTokenAmount(amount, decimals, WALLET_TOKEN_SYMBOL) : ""
   const feeLabel = terms?.feeWaived
     ? "Waived"
@@ -137,7 +146,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         terms={terms}
         funding={funding}
         amount={amountLabel ? `+${amountLabel}` : "Deposit"}
+        deposited={gross > 0n ? formatTokenAmount(gross, decimals, WALLET_TOKEN_SYMBOL) : undefined}
         feeLabel={feeLabel}
+        skimLabel={
+          covered && skim > 0n ? formatTokenAmount(skim, decimals, WALLET_TOKEN_SYMBOL) : undefined
+        }
         pay={pay}
         onClose={() => setOpen(false)}
       />

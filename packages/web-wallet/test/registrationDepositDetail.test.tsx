@@ -133,6 +133,25 @@ describe("RegistrationDepositDetailModal", () => {
     expect(h.copied).toEqual([SIPA, SIPA])
   })
 
+  it("itemizes gross, registration fee, and skim against the credited headline", () => {
+    render(
+      <RegistrationDepositDetailModal
+        record={record({ fundedAt: Date.now() })}
+        {...base}
+        amount="+9.75 DAI"
+        deposited="11 DAI"
+        skimLabel="0.25 DAI"
+      />,
+    )
+    const rows = Array.from(container.querySelectorAll("div"))
+    const rowText = (label: string) =>
+      rows.find((r) => r.firstChild?.textContent === label)?.textContent
+    expect(rowText("Deposited")).toContain("11 DAI")
+    expect(rowText("Registration fee")).toContain("1 DAI")
+    expect(rowText("Deposit fee")).toContain("0.25 DAI")
+    expect(container.textContent).toContain("+9.75 DAI")
+  })
+
   it("keeps the copyable address row but no QR once the deposit is in", () => {
     render(<RegistrationDepositDetailModal record={record({ fundedAt: Date.now() })} {...base} />)
     expect(container.querySelector(".ww-deposit-address-block")).toBeNull()
