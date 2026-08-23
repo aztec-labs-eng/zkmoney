@@ -97,7 +97,11 @@ jobs:
             'packages/contracts/contracts/**/Nargo.toml') }}
         run: echo "value=contract-artifacts-${AZTEC_VERSION}-${NOIR_HASH}" >> "$GITHUB_OUTPUT"
 
+      # Push-only. A dispatch — every prod deploy, and any deliberate staging republish — always
+      # compiles on the aztec pool, so its bytecode comes from the checked-out sources rather than
+      # a cache scope that any push to the default branch can write.
       - id: probe
+        if: github.event_name == 'push'
         uses: actions/cache/restore@v4
         with:
           path: packages/contracts/src/artifacts/target
@@ -105,9 +109,9 @@ jobs:
           lookup-only: true
 
   # Same job as deploy-new-version's `toolchain`: the aztec pool bakes the toolchain, so the Noir
-  # compile costs a cache lookup here instead of a toolchain download on a hosted runner. Only
-  # reached on a cache miss — `target/` is the sole build input this produces that the checkout
-  # doesn't already carry, and publish restores it straight from the cache when it is warm.
+  # compile costs a cache lookup here instead of a toolchain download on a hosted runner. Skipped
+  # only on a staging push that already has a warm cache — `target/` is the sole build input this
+  # produces that the checkout doesn't already carry, and publish restores it directly there.
   toolchain:
     name: Compile contracts
     needs: guard
