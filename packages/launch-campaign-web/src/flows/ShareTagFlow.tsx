@@ -25,7 +25,9 @@ export function ShareTagFlow() {
 
   const onShare = () => {
     if (!ready) return
-    openXCompose(shareUrl)
+    // Outside production the invite link points at a gated env — don't post it to X, but still
+    // credit the share and advance so the flow stays testable.
+    if (IS_PRODUCTION) openXCompose(shareUrl)
     postRewardAction("share-tag-on-x")
     markTagShared()
     setStep("success")
@@ -59,12 +61,7 @@ export function ShareTagFlow() {
           Show your support for private payments by sharing your @tag.
         </p>
         <ShareCard user={user} ogImageUrl={ogCard.url} ogImagePending={ogCard.pending} />
-        {/* Sharing outside production would post links to a gated environment. */}
-        <GradientButton
-          className="lcw-share__cta"
-          onClick={onShare}
-          disabled={!ready || !IS_PRODUCTION}
-        >
+        <GradientButton className="lcw-share__cta" onClick={onShare} disabled={!ready}>
           Share on <XGlyph />
         </GradientButton>
         <p className="lcw-helper">

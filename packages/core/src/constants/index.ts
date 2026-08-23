@@ -454,11 +454,14 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
 // override stays authoritative. `as const` gives consumers literal
-// types (e.g. `5060` not `number`).
+// types (e.g. `8060` not `number`).
+//
+// accountService avoids 5060/5061 (SIP): those are on the WHATWG "bad ports"
+// blocklist, so browsers AND undici `fetch` refuse them outright.
 
 export const SERVICE_PORTS = {
   senderDiscovery: 5050,
-  accountService: 5060,
+  accountService: 8060,
   zkmoneyApi: 5070,
   addressRegistry: 8082,
   configService: 8083,

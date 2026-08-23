@@ -46,8 +46,8 @@ export interface ServerEnv {
   trustedOrigins: string[]
   authSecret: string
   /** The claim server this app proxies `/api/registration/reserve` to (registration-fee.md;
-   * src/api/registration.ts). Never browser-reachable directly: account-service listens on port
-   * 5060, which every browser refuses (net::ERR_UNSAFE_PORT). */
+   * src/api/registration.ts). account-service listens on 8060 — off the SIP ports 5060/5061 that
+   * browsers and undici fetch refuse as unsafe. */
   accountServiceUrl: string
   db: DbEnv
   /** Base invite links are shared under: a dedicated domain (https://invite.zk.money) in
@@ -95,7 +95,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   // No default in deployed environments: account-service isn't browser-reachable, so a missing
   // URL must fail loudly rather than silently proxy to localhost.
   const accountServiceUrl =
-    env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:5060")
+    env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:8060")
   if (!accountServiceUrl) problems.push("ACCOUNT_SERVICE_URL is required in deployed environments")
 
   // Local default is the vite dev server origin.
@@ -146,7 +146,10 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   return {
     deployed,
     baseURL,
-    trustedOrigins: env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [],
+    trustedOrigins:
+      env.TRUSTED_ORIGINS?.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean) ?? [],
     authSecret,
     accountServiceUrl,
     db,
