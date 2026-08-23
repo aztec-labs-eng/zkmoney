@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import coinsHero from "../assets/coins-hero.png"
 import iconFeatureAt from "../assets/icon-feature-at.svg"
 import iconFeatureLock from "../assets/icon-feature-lock.svg"
-import iconFeatureX from "../assets/icon-feature-x.svg"
-import { startSignInWithX } from "../auth"
-import { Backdrop, GradientButton, LandingHeader, XGlyph } from "../components/Chrome"
+import iconRowShare from "../assets/icon-row-share.svg"
+import { Backdrop, GradientButton, LandingHeader } from "../components/Chrome"
 import { Spinner } from "../components/Modal"
+import { Register } from "./Register"
 import { useQueueStats } from "../state/useQueueStats"
 
-/** Return leg from X OAuth: shown instead of the landing page while the boot
- * session check confirms the new session (state/app.tsx). */
+/** Shown while the boot session check (state/app.tsx) confirms a restored session. */
 export function SigningIn() {
   return (
     <div className="lcw-screen lcw-landing">
@@ -17,7 +16,7 @@ export function SigningIn() {
       <LandingHeader />
       <div className="lcw-signing-in">
         <Spinner size={40} />
-        <p>Signing you in with X&hellip;</p>
+        <p>Signing you in&hellip;</p>
       </div>
     </div>
   )
@@ -45,34 +44,7 @@ function FeatureCallout({
 
 export function Landing() {
   const stats = useQueueStats()
-  const [joining, setJoining] = useState(false)
-  // A cancelled or failed OAuth attempt returns to /?join-error=1 (the
-  // errorCallbackURL passed at sign-in); surface it as the retryable error.
-  const [joinFailed, setJoinFailed] = useState(
-    () => new URLSearchParams(window.location.search).has("join-error"),
-  )
-
-  useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has("join-error")) return
-    const url = new URL(window.location.href)
-    url.searchParams.delete("join-error")
-    window.history.replaceState(null, "", url)
-  }, [])
-
-  // Redirects into X's OAuth flow; the return leg lands on "/" where the app
-  // boot session check (state/app.tsx) completes the join. On success the
-  // page navigates away, so `joining` stays set until unload.
-  const onJoin = async () => {
-    if (joining) return
-    setJoining(true)
-    setJoinFailed(false)
-    try {
-      await startSignInWithX()
-    } catch {
-      setJoinFailed(true)
-      setJoining(false)
-    }
-  }
+  const [picking, setPicking] = useState(false)
 
   return (
     <div className="lcw-screen lcw-landing">
@@ -107,26 +79,19 @@ export function Landing() {
             Send and receive funds onchain without getting exposed.
           </p>
           <div className="lcw-landing__cta">
-            <GradientButton onClick={onJoin} disabled={joining}>
-              Join waitlist with <XGlyph />
-            </GradientButton>
-            <p className="lcw-landing__microcopy">
-              We only collect your X handle and no other data
-            </p>
-            {joinFailed && (
-              <p className="lcw-field__error">Joining didn&rsquo;t go through. Try again.</p>
-            )}
+            <GradientButton onClick={() => setPicking(true)}>Pick your name</GradientButton>
+            <p className="lcw-landing__microcopy">No email or social account needed</p>
           </div>
         </div>
         <div className="lcw-landing__info">
           <FeatureCallout
-            icon={<img src={iconFeatureX} alt="" width={14} height={14} />}
+            icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
             title="Claim your @tag"
-            text="Your X handle becomes your payment address"
+            text="Pick any name for your payment address"
           />
           <span className="lcw-landing__divider" />
           <FeatureCallout
-            icon={<img src={iconFeatureAt} alt="" width={14} height={14} />}
+            icon={<img src={iconRowShare} alt="" width={14} height={14} />}
             title="Jump the queue"
             text="Share your tag or invite friends to move up the waitlist"
           />
@@ -138,6 +103,7 @@ export function Landing() {
           />
         </div>
       </main>
+      {picking && <Register onClose={() => setPicking(false)} />}
     </div>
   )
 }

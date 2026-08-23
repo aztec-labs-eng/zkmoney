@@ -45,8 +45,10 @@ export interface ServerEnv {
    * ok, e.g. https://launch-campaign-*-team.vercel.app for Vercel previews). */
   trustedOrigins: string[]
   authSecret: string
-  xClientId: string
-  xClientSecret: string
+  /** The claim server this app proxies `/api/registration/reserve` to (registration-fee.md;
+   * src/api/registration.ts). Never browser-reachable directly: account-service listens on port
+   * 5060, which every browser refuses (net::ERR_UNSAFE_PORT). */
+  accountServiceUrl: string
   db: DbEnv
   /** Base invite links are shared under: a dedicated domain (https://invite.zk.money) in
    * deployed envs, the /invite path on the app origin locally. */
@@ -90,8 +92,11 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   if (authSecret && authSecret.length < 32) {
     problems.push("BETTER_AUTH_SECRET must be at least 32 characters")
   }
-  const xClientId = required("X_CLIENT_ID")
-  const xClientSecret = required("X_CLIENT_SECRET")
+  // No default in deployed environments: account-service isn't browser-reachable, so a missing
+  // URL must fail loudly rather than silently proxy to localhost.
+  const accountServiceUrl =
+    env.ACCOUNT_SERVICE_URL?.trim() || (deployed ? "" : "http://localhost:5060")
+  if (!accountServiceUrl) problems.push("ACCOUNT_SERVICE_URL is required in deployed environments")
 
   // Local default is the vite dev server origin.
   const baseURL = env.BETTER_AUTH_URL?.trim() || (deployed ? "" : "http://localhost:3000")
@@ -143,8 +148,7 @@ export function loadServerEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     baseURL,
     trustedOrigins: env.TRUSTED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [],
     authSecret,
-    xClientId,
-    xClientSecret,
+    accountServiceUrl,
     db,
     inviteBaseUrl,
     inviteCookieDomain: env.INVITE_COOKIE_DOMAIN?.trim() || undefined,

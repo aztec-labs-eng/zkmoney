@@ -59,6 +59,7 @@ rotation) or expensive (CCIP-Read stealth address generation, fee-payer rate lim
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `packages/web-wallet`            | Launch-campaign browser wallet (React + Vite): full PXE in the browser over an OPFS-sqlite store, passkey-PRF auth, gasless-claim onboarding, sponsored paylinks, SIPA deposits (§3.8).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `packages/launch-campaign-web`   | zk.money waitlist front end (React + Vite): picks and reserves a name via a passkey-backed campaign account (replacing Sign in with X), then hands off to the wallet for the deposit + register step (§3.8.1).                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `packages/web-wallet-desktop`    | Electron launcher that runs the built web wallet locally: loopback HTTPS server + the user's real Chrome pinned to the production origin via `--host-resolver-rules`, so hosted-wallet passkeys keep working offline from our hosting (§3.9).                                                                                                                                                                                                                                                                                                                                          |
 | `packages/desktop-download-web`  | Public download page for the desktop app (`download.zk.money`): embeds GitHub's stable `releases/latest/download/<asset>` permalinks (version-less artifact names) for the per-OS installers — macOS ships Apple Silicon and Intel separately and the browser cannot tell them apart (Safari reports `MacIntel` on both), so the page leads with Apple Silicon and links Intel beside it — static links plus a display-only fetch of the latest version that degrades to nothing — and Linux checksum verification (the macOS/Windows installers are code-signed); also serves the desktop user docs (bundled from `packages/web-wallet-desktop/{USER-GUIDE,HOW-IT-WORKS}.md` at build time) at `/guide` and `/how-it-works`. Vercel-deployed via `deploy-desktop-download-web.yml` (§4.3). |
 
@@ -3546,6 +3547,45 @@ serves straight from node_modules. `wasm-content-type` is the dev-server twin (v
 `application/wasm` for node_modules/@fs paths). In-browser WASM proving is real and
 Playwright-covered (`e2e/`): ~26s wall-clock for claim + sync + prove + mine on a 16-thread desktop
 (U3).
+
+### 3.8.1 Launch campaign (`packages/launch-campaign-web`)
+
+The waitlist front end owns picking and reserving a name (registration-fee.md Campaign); the wallet
+(§3.8) owns the deposit + register step, since only it can derive the SIPA — that needs the
+wallet's own keys, not the campaign's reservation credential. `src/screens/Register.tsx` is the
+whole flow: a name field, then one click that creates the campaign account and reserves the name.
+
+**Campaign account** (`src/registration/campaignAccount.ts`) replaces the earlier Sign in with X
+gate: a WebAuthn passkey (`src/registration/passkeyCeremony.ts`, a verbatim copy of the wallet's own
+ceremony — no Aztec/PXE dependency, so nothing else about the wallet's account stack has to come
+along) whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap" key
+(`src/registration/campaignKeys.ts`), reimplementing `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
+`@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
+those packages (the campaign app carries none of the wallet's Aztec/PXE tree). This is deliberately
+**not** the wallet's bootstrap key: it is the campaign's own credential, rooted in its own PRF salt
+(`CAMPAIGN_MSK_PRF_SALT`, distinct from the wallet's `MSK_PRF_SALT`), so it can never collide with or
+substitute for the identity the wallet later derives from its own passkey ceremony at hand-off. The
+bootstrap key signs both the reservation request and, separately, a Sign-In-with-Ethereum message
+that logs the browser into the campaign's own session (Better Auth's `siwe` plugin) — two different
+signature shapes over the same key.
+
+**Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
+`/domain/sign` (§3.5) through the campaign's own `POST /api/registration/reserve` proxy
+(`src/api/registration.ts` — account-service's port 5060 is browser-blocked outright, so a
+server-side hop is required regardless of CORS). The `userAddress` bound to the claim is the
+campaign's own bootstrap EOA, not a predicted OxideAccount: the campaign never deploys or owns the
+L1 account a real registration would name, and the Registry's `register()` doesn't require them to
+match anyway (only the claim's `nameHash` is checked against the registration record on-chain,
+registration-fee.md §Registry) — reserving only needs some valid, honestly-labeled address bound to
+the claim. A successful reservation still returns a real signed `NameClaim` (plus a waiver when the
+"first 500 free" cap has room); blocked/reserved-by-another/rate-limited refusals map to the UI's
+taken/blocked/retry steps via the account-service client's typed classifiers.
+
+**Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
+— the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`, §3.8), unmodified. The
+wallet mints its own passkey and its own claim there; the campaign's reservation only needs to hold
+the name for the short window (`ACCOUNT_RESERVATION_LEASE_SECONDS`, §3.5) it takes the user to get
+there — there is no shared key material to carry across the link, by design.
 
 ### 3.9 Desktop launcher (`packages/web-wallet-desktop`)
 

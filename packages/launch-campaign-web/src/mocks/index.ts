@@ -14,7 +14,7 @@ export const ROLE_LABELS: Record<RoleId, string> = {
 }
 
 export interface WaitlistUser {
-  /** X handle without the @. */
+  /** The picked name, without the @ (registration-fee.md Campaign). */
   handle: string
   /** Payment tag, derived from the handle. */
   tag: string
@@ -37,7 +37,7 @@ export interface QueueStats {
   /** Spots moved up today ("+X spots today!"). */
   deltaToday: number
   estimatedWaitDays: number
-  /** Rolling 24h count of X OAuth join completions (landing page counter). */
+  /** Rolling 24h count of join completions (landing page counter). */
   joined24h: number
 }
 
