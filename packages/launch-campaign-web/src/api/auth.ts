@@ -21,8 +21,9 @@ import { awardReward } from "./rewards"
 export interface AuthConfig {
   db: Db
   baseURL: string
-  /** Extra origins accepted beyond baseURL (wildcards ok; Vercel preview URLs). */
-  trustedOrigins?: string[]
+  /** Extra origins accepted beyond baseURL (wildcards ok; Vercel preview URLs), or a per-request
+   * resolver (better-auth also calls it once at init with no request). */
+  trustedOrigins?: string[] | ((request?: Request) => string[])
   secret: string
   /** Encrypts the (now dormant — no OAuth provider mints `account` rows anymore) tokens the
    * `account` table's hooks still guard; kept wired rather than ripped out with the X provider. */
@@ -307,6 +308,12 @@ export interface ServerContextDeps {
   background?: (db: Db, og: OgImageService | null) => BackgroundTasks
 }
 
+/** Both schemes of the host the request arrived on (the forwarded one behind a tunnel/proxy). */
+function requestHostOrigins(request?: Request): string[] {
+  const host = request?.headers.get("x-forwarded-host") ?? request?.headers.get("host")
+  return host ? [`http://${host}`, `https://${host}`] : []
+}
+
 // Builds the full backend from process env. Each entry caches the promise across requests (and
 // warm Lambda invocations). SQLite (local dev) auto-migrates on first use; Postgres (deployed)
 // is migrated explicitly via `pnpm db:migrate`.
@@ -319,7 +326,11 @@ export async function createServerContext(deps: ServerContextDeps): Promise<Serv
   const auth = createAuth({
     db,
     baseURL: env.baseURL,
-    trustedOrigins: env.trustedOrigins,
+    // Local dev serves the API in-process on whatever host the browser used (`vite --host` exposes
+    // LAN and forwarded hosts), so the request's own host is trusted; deployed envs list theirs.
+    trustedOrigins: env.deployed
+      ? env.trustedOrigins
+      : (request) => [...env.trustedOrigins, ...requestHostOrigins(request)],
     secret: env.authSecret,
     crypto: deps.crypto(env),
     onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
