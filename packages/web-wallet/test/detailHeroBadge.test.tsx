@@ -1,8 +1,8 @@
 /**
- * The status a detail sheet's hero badge shows, against the badge the feed row shows for the same
- * record. A creator paylink row's hero is the link's own lifecycle, so an expired link that is still
- * awaiting its reclaim never reads as finished; a plain transaction's hero is the transaction's own
- * state. The agreement is pinned against the shared label maps, not against the words themselves.
+ * The status a detail sheet shows, against the badge the feed row shows for the same record. A
+ * creator paylink row's status is the link's own lifecycle, so an expired link that is still
+ * awaiting its reclaim never reads as finished; a plain transaction's status is the transaction's
+ * own state. The agreement is pinned against the shared label maps, not against the words themselves.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -45,11 +45,14 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   CopyableLinkRow: () => null,
+  GradientInitialAvatar: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
   Spinner: () => null,
   StatusBadge: ({ label }: { label: string }) => <span data-testid="hero-badge">{label}</span>,
   TopNavIconButton: () => null,
+  avatarColors: () => ["#000", "#fff"],
 }))
 
 const { TxDetailModal } = await import("../src/ui/screens/TxDetailModal")
@@ -118,7 +121,12 @@ describe("detail sheet hero badge", () => {
   let container: HTMLDivElement
   let root: Root
 
-  const hero = () => container.querySelector("[data-testid='hero-badge']")?.textContent
+  // A transaction's sheet carries its state in the Status row; a withdrawal's in its hero badge.
+  const hero = () =>
+    (
+      container.querySelector("[data-testid='tx-status']") ??
+      container.querySelector("[data-testid='hero-badge']")
+    )?.textContent
   const labels = () =>
     Array.from(container.querySelectorAll("[data-testid='label']")).map((el) => el.textContent)
 

@@ -1528,6 +1528,39 @@
   color: var(--text-secondary);
 }
 
+/* Transaction detail modal: pill-over-amount hero (plain layout), paylink controls, glass CTA. */
+.ww-tx-detail__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-tx-detail__amount {
+  font-size: 50px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.ww-tx-detail__link-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-tx-detail__cta {
+  display: flex;
+  justify-content: center;
+}
+.ww-shell .ww-glass-pill {
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-align: center;
+}
+
 /* Request detail modal: colored status + hash rows, red cancel pill, cancel-confirm art card. */
 .ww-request-detail__status {
   display: inline-flex;

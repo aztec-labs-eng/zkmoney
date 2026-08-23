@@ -71,4 +71,30 @@ describe("ChatBubble", () => {
     await act(async () => bubble.click())
     expect(onOpen).toHaveBeenCalledOnce()
   })
+
+  it("opens a settled transfer's sheet instead of linking out to the explorer", async () => {
+    const onOpen = vi.fn()
+    await act(async () => {
+      root.render(
+        <ChatBubble
+          message={
+            {
+              id: "0xfeed",
+              role: "received-confirmed",
+              amount: "+$45.00",
+              timeLabel: "8:51",
+              explorerUrl: "https://l2.example/tx/0xfeed",
+            } as never
+          }
+          leftName="cyphergirl"
+          rightName="me"
+          onOpen={onOpen}
+        />,
+      )
+    })
+    expect(container.querySelector("a")).toBeNull()
+    const bubble = container.querySelector<HTMLElement>('[aria-label="Transaction details"]')!
+    await act(async () => bubble.click())
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
 })

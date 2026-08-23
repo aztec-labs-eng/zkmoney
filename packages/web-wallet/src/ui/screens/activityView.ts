@@ -20,6 +20,7 @@ import {
   type FaucetTransaction,
   type PaylinkStatusKind,
   type PaylinkTransaction,
+  type PaymentRequest,
   type SIPADepositPhase,
   type SIPADepositRecord,
   type TokenTransaction,
@@ -54,6 +55,8 @@ export interface ActivityRowView {
   status: TransactionStatus
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
+  /** Sender's memo on an XMTP-ingested receive. */
+  note?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
   /** Row-derived claim-lifecycle state for creator paylink rows (mobile's status pill). */
@@ -216,6 +219,14 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
+/** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
+export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): string | undefined {
+  if (row.note) return row.note
+  const hash = row.txHash?.toLowerCase()
+  if (!hash) return undefined
+  return requests.find((r) => r.fulfillmentTxHash?.toLowerCase() === hash)?.note || undefined
+}
+
 /** Projects TransactionStorage rows to enriched activity rows, newest first. */
 export function buildActivityRows(
   transactions: Transaction[],
@@ -277,6 +288,7 @@ export function buildActivityRows(
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         txHash: tx.txHash || undefined,
+        note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
         paylinkStatus,
         refundTxHash:

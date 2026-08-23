@@ -1,27 +1,29 @@
 /**
- * Transaction detail modal — web's counterpart of mobile's activity TxDetail sheet: hero amount +
- * status pill, date and transaction-id rows (Aztec Scan link), and for creator paylink rows the
- * share section: tap-to-copy claim URL and Share (Web Share API only — hidden when the browser has
- * no share sheet).
+ * Transaction detail sheet, opened from a Home / Activity row or a contact-chat bubble. Two layouts
+ * off the same row:
+ * - contact: avatar + Received / Sent + the contact's handle, then Type / Amount / Note / Date /
+ *   Tx Hash / Status. `contactChat` adds the "See all N transactions" CTA that jumps to the chat —
+ *   only from Home / Activity; inside the chat the CTA is Close.
+ * - plain: Received / Sent pill over the hero amount, then Date / Amount / Tx Hash / Status.
+ * The explorer is reachable only through the Tx Hash row's link.
  *
- * On a creator paylink row the status pill is the link's own lifecycle, in the words the feed row
+ * On a creator paylink row the Status row is the link's own lifecycle, in the words the feed row
  * uses. It starts from the stored row (front-core's paylinkStatusFor) and refreshes against the
  * chain on open — web runs no claim reconciler, so the stored isClaimed flag only knows self-claims.
- *
- * A creator row whose escrow is still spendable also carries its recovery: "Reclaim funds" for an
- * expired email link, "Cancel link" for a direct one inside its window (`creatorLinkActions.ts`).
- * The gate reads the refreshed status, so a link the refresh shows claimed offers neither, and stays
- * inert while that refresh is in flight.
+ * Such a row also carries the claim URL (copy / share) and, while its escrow is still spendable, its
+ * recovery: "Reclaim funds" for an expired email link, "Cancel link" for a direct one inside its
+ * window (`creatorLinkActions.ts`). The gate reads the refreshed status, so a link the refresh shows
+ * claimed offers neither, and stays inert while that refresh is in flight.
  */
 import { useEffect, useState } from "react"
-import { truncateMiddle, type PaylinkStatusKind } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
+  GradientInitialAvatar,
+  GradientText,
+  Icon,
   PrimaryGradientButton,
-  StatusBadge,
-  TopNavIconButton,
-  type StatusBadgeStyle,
+  avatarColors,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
@@ -32,8 +34,9 @@ import {
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { viewLink } from "../../features/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
-import { HashRow } from "../detailRows"
+import { shortAddr } from "../format"
 import { useCopy } from "../hooks"
+import { Modal } from "../Modal"
 import {
   activityStatusLabel,
   linkFragmentOf,
@@ -41,18 +44,30 @@ import {
   type ActivityRowView,
 } from "./activityView"
 
-// Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
-const PAYLINK_BADGE_STYLE: Record<PaylinkStatusKind, StatusBadgeStyle> = {
-  awaitingClaim: "awaitingClaim",
-  claimed: "pending",
-  refunded: "cancelled",
-  migrated: "pending",
-  expired: "failed",
-}
-
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function"
 
-export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose: () => void }) {
+const STATUS_STYLE: Record<string, { icon: string; color: string }> = {
+  Pending: { icon: "clock", color: "#eed04e" },
+  Unclaimed: { icon: "clock", color: "#eed04e" },
+  Failed: { icon: "x", color: "#fe708b" },
+  Expired: { icon: "x", color: "#fe708b" },
+  Refunded: { icon: "x", color: "#fe708b" },
+}
+const SETTLED_STYLE = { icon: "check-circle", color: "#2ecc71" }
+
+export function TxDetailModal({
+  row,
+  note,
+  contactChat,
+  onClose,
+}: {
+  row: ActivityRowView
+  /** Memo shown on the contact layout (the transfer's, or the fulfilled request's). */
+  note?: string
+  /** Offered from Home / Activity only: the contact's transaction count and the jump to its chat. */
+  contactChat?: { count: number; open: () => void }
+  onClose: () => void
+}) {
   const { copied, copy } = useCopy()
   const deps = usePaylinkDeps()
 
@@ -84,23 +99,11 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
   }, [deps, fragment, row.paylinkStatus])
 
   const config = getConfig()
-  const explorerUrl = row.txHash ? l2TxUrl(config.network, config.nodeUrl, row.txHash) : null
-  // A refund has no row of its own, so the link's own row is where its transaction is readable.
-  const refundUrl = row.refundTxHash
-    ? l2TxUrl(config.network, config.nodeUrl, row.refundTxHash)
-    : null
-  // The hero badge is the feed row's badge, derived through the same function off the same words —
-  // the refresh only sharpens which link status goes in, so the two can never read differently. An
-  // expired link is awaiting its reclaim, and says so here as it does in the feed.
-  const heroLabel = activityStatusLabel(row.status, linkStatus) ?? "Completed"
-  const heroBadgeStyle: StatusBadgeStyle =
-    heroLabel === "Failed"
-      ? "failed"
-      : heroLabel === "Pending"
-      ? "pending"
-      : linkStatus
-      ? PAYLINK_BADGE_STYLE[linkStatus]
-      : "awaitingClaim"
+  const txUrl = (hash: string) => l2TxUrl(config.network, config.nodeUrl, hash)
+  // The Status row is the feed row's badge, derived through the same function off the same words —
+  // the refresh only sharpens which link status goes in, so the two can never read differently.
+  const statusLabel = activityStatusLabel(row.status, linkStatus) ?? "Completed"
+  const statusStyle = STATUS_STYLE[statusLabel] ?? SETTLED_STYLE
 
   const recovery =
     row.paylinkRow && linkStatus
@@ -126,52 +129,90 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
     )
   }
 
-  return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
-          }}
-        >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            {row.counterparty}
+  const outgoing = row.amount.trim().startsWith("-")
+  const verb = outgoing ? "Sent" : "Received"
+  const amount = row.amount.replace(/^[+-]/, "")
+  const contact = row.contact
+
+  const hashRow = (label: string, hash: string | undefined) => (
+    <ConfirmationSheetDetailRow
+      label={label}
+      value={
+        hash ? (
+          <a
+            className="ww-request-detail__hash"
+            href={txUrl(hash)}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`${label} on the explorer`}
+          >
+            {shortAddr(hash)}
+            <Icon name="share-box" size={16} color="currentColor" />
+          </a>
+        ) : (
+          <span className="ww-request-detail__hash">
+            --
+            <Icon name="share-box" size={16} color="currentColor" />
           </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
+        )
+      }
+    />
+  )
 
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{row.amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge label={heroLabel} badgeStyle={heroBadgeStyle} />
+  return (
+    <Modal variant="create" label={`${verb} ${amount}`} onClose={onClose}>
+      <div className="ww-create-modal__body">
+        {contact ? (
+          <div className="ww-create-modal__head">
+            <GradientInitialAvatar
+              name={contact.name}
+              colors={avatarColors(contact.id)}
+              size={64}
+            />
+            <div className="ww-share-modal__title">
+              <GradientText size={24} weight={700}>
+                {verb}
+              </GradientText>
+              <span className="ww-request-contact__handle">
+                {contact.tag ? `${contact.tag}.zk.money` : contact.name}
+              </span>
+            </div>
           </div>
-        </div>
-
-        <ConfirmationSheetDetailRow label="Date" value={row.timestamp} />
-        <ConfirmationSheetDetailRow
-          label="Transaction ID"
-          value={
-            explorerUrl && row.txHash ? (
-              <a
-                href={explorerUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: "var(--text-primary)" }}
-              >
-                {truncateMiddle(row.txHash, 12)}
-              </a>
-            ) : (
-              "Pending"
-            )
-          }
-        />
-
-        {row.refundTxHash && (
-          <HashRow label="Refund" hash={row.refundTxHash} url={refundUrl ?? undefined} />
+        ) : (
+          <div className="ww-tx-detail__hero">
+            <span className="ww-bubble__pill">
+              {verb}
+              <Icon name={outgoing ? "forward" : "reply"} size={12} color="currentColor" />
+            </span>
+            <span className="ww-tx-detail__amount">{amount}</span>
+          </div>
         )}
+
+        <div className="ww-review-card">
+          {contact && (
+            <ConfirmationSheetDetailRow label="Type" value={outgoing ? "Send" : "Receive"} />
+          )}
+          {!contact && <ConfirmationSheetDetailRow label="Date" value={row.timestamp} />}
+          <ConfirmationSheetDetailRow label="Amount" value={amount} />
+          {contact && note && <ConfirmationSheetDetailRow label="Note" value={note} />}
+          {contact && <ConfirmationSheetDetailRow label="Date" value={row.timestamp} />}
+          {hashRow("Tx Hash", row.txHash)}
+          {row.refundTxHash && hashRow("Refund", row.refundTxHash)}
+          <div className="ww-review-card__divider" />
+          <ConfirmationSheetDetailRow
+            label="Status"
+            value={
+              <span
+                className="ww-request-detail__status"
+                data-testid="tx-status"
+                style={{ color: statusStyle.color }}
+              >
+                <Icon name={statusStyle.icon} size={16} color="currentColor" />
+                {statusLabel}
+              </span>
+            }
+          />
+        </div>
 
         {row.paylink && fragment && linkStatus && (
           <>
@@ -179,10 +220,9 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
               url={row.paylink}
               copied={copied}
               ariaLabel="Copy payment link"
-              style={{ marginTop: 16 }}
               onCopy={() => void copy(row.paylink!)}
             />
-            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="ww-tx-detail__link-actions">
               {recovery && (
                 <PrimaryGradientButton
                   title={recovery === "reclaim" ? "Reclaim funds" : "Cancel link"}
@@ -207,7 +247,27 @@ export function TxDetailModal({ row, onClose }: { row: ActivityRowView; onClose:
             </div>
           </>
         )}
+
+        <div className="ww-tx-detail__cta">
+          {contact && contactChat ? (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-glass-pill"
+              onClick={contactChat.open}
+            >
+              See all {contactChat.count} transaction{contactChat.count === 1 ? "" : "s"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-glass-pill"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          )}
+        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

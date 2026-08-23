@@ -50,6 +50,7 @@ import {
   depositRowStatusLabel,
   isUnfundedSipaDeposit,
   linkFragmentOf,
+  txNoteFor,
   type ActivityRowView,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
@@ -545,7 +546,24 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
-        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {detail && (
+          <TxDetailModal
+            row={detail}
+            note={txNoteFor(detail, requests)}
+            contactChat={
+              detail.contact
+                ? {
+                    count: rows.filter((r) => r.contact?.id === detail.contact?.id).length,
+                    open: () => {
+                      setDetail(null)
+                      navigate(`/contacts/${encodeURIComponent(detail.contact!.id)}`)
+                    },
+                  }
+                : undefined
+            }
+            onClose={() => setDetail(null)}
+          />
+        )}
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}

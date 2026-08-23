@@ -6,11 +6,16 @@ import {
   RequestStorage,
   getActiveNetworkId,
   globalEventEmitter,
+  contactRowFromEntry,
+  isPaymentContactEntry,
   resolveAssetConstants,
   updateSavedL1WalletContact,
   useAssetContext,
+  useContactsDirectory,
   type ChatMessage,
   type Contact,
+  type SIPADepositRecord,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   DestructiveActionButton,
@@ -39,8 +44,11 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
-import { l2TxUrl } from "../../lib/explorer"
-import { buildContactChat, selectedContactOf } from "./contactChat"
+import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
+import { TxDetailModal } from "../../ui/screens/TxDetailModal"
+import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
+import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
+import { buildContactChat, selectedContactOf, type ContactChatSources } from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -60,6 +68,7 @@ export function ContactDetailScreen() {
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
+  const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -71,6 +80,16 @@ export function ContactDetailScreen() {
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
   const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [sources, setSources] = useState<ContactChatSources>({})
+  const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
+  const [depositDetail, setDepositDetail] = useState<{
+    record: SIPADepositRecord
+    amount: string
+  }>()
+  const [withdrawalDetail, setWithdrawalDetail] = useState<{
+    record: WithdrawalRecord
+    amount: string
+  }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -97,8 +116,6 @@ export function ContactDetailScreen() {
     if (!entry) return
     let cancelled = false
     const storage = webStorage
-    const config = getConfig()
-    const txUrl = (txHash: string) => l2TxUrl(config.network, config.nodeUrl, txHash)
     const rebuild = async () => {
       const [transactions, requests] = await Promise.all([
         TransactionStorage.get(storage)
@@ -112,13 +129,9 @@ export function ContactDetailScreen() {
       const withdrawalStore = getWithdrawalStore()
       await withdrawalStore.load().catch(() => {})
       if (cancelled) return
-      setMessages(
-        buildContactChat(
-          entry,
-          { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() },
-          txUrl,
-        ),
-      )
+      const next = { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() }
+      setSources(next)
+      setMessages(buildContactChat(entry, next))
     }
     void rebuild()
     const onUpdate = () => void rebuild()
@@ -220,6 +233,21 @@ export function ContactDetailScreen() {
     void remindRequestById(id, tokenService?.tokenAddress?.toString())
       .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
       .catch(console.warn)
+
+  // Every bubble opens its own sheet, keyed by the message id its source record gave it: request
+  // id, tx hash / queue id, SIPA address, or withdrawal hash / local id.
+  const openMessage = (m: ChatMessage) => {
+    if (m.role.startsWith("request-")) return setRequestDetail({ id: m.id, step: "detail" })
+    const row = buildActivityRows(sources.transactions ?? [], directory).find((r) => r.id === m.id)
+    if (row && entry && isPaymentContactEntry(entry)) {
+      const withContact = { ...row, contact: row.contact ?? contactRowFromEntry(entry) }
+      return setTxDetail({ row: withContact, note: txNoteFor(row, sources.requests ?? []) })
+    }
+    const deposit = sources.sipaDeposits?.find((d) => d.sipaAddress === m.id)
+    if (deposit) return setDepositDetail({ record: deposit, amount: m.amount })
+    const withdrawal = sources.withdrawals?.find((w) => (w.l2TxHash ?? w.localId) === m.id)
+    if (withdrawal) setWithdrawalDetail({ record: withdrawal, amount: m.amount })
+  }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
   // through the detail modal's confirm step.
@@ -351,11 +379,7 @@ export function ContactDetailScreen() {
                 leftName={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
-                onOpen={
-                  m.role === "request-out"
-                    ? () => setRequestDetail({ id: m.id, step: "detail" })
-                    : undefined
-                }
+                onOpen={() => openMessage(m)}
               />
             </Fragment>
           ))}
@@ -508,6 +532,27 @@ export function ContactDetailScreen() {
           initialStep={requestDetail.step}
           tag={handle}
           onClose={() => setRequestDetail(undefined)}
+        />
+      )}
+      {txDetail && (
+        <TxDetailModal
+          row={txDetail.row}
+          note={txDetail.note}
+          onClose={() => setTxDetail(undefined)}
+        />
+      )}
+      {depositDetail && (
+        <DepositDetailModal
+          record={depositDetail.record}
+          amount={depositDetail.amount}
+          onClose={() => setDepositDetail(undefined)}
+        />
+      )}
+      {withdrawalDetail && (
+        <WithdrawalDetailModal
+          record={withdrawalDetail.record}
+          amount={withdrawalDetail.amount}
+          onClose={() => setWithdrawalDetail(undefined)}
         />
       )}
     </div>
