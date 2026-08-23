@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Hex } from "viem"
 import {
   isRegistrationEscalated,
@@ -118,6 +118,11 @@ const enterErrorMessage = (err: unknown): string => {
 export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
+  const [params] = useSearchParams()
+  // The campaign hand-off (`/claim/:handle?entry=passkey`, launch-campaign-web handoff.ts): the
+  // user already holds the shared passkey, so the wizard opens on the create step with entering
+  // as the lead instead of asking them to "unlock access" and create.
+  const passkeyEntry = params.get("entry") === "passkey" && Boolean(routeHandle)
   const navigate = useNavigate()
   const config = getConfig()
   const { obsidionWallet } = useAztecContext()
@@ -133,7 +138,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // The snapshot only seeds the initial step/handle — the pending surface reads the live record.
   const [openRecord] = useState(() => getPendingStore().current())
   const [mock] = useState(mockOnboarding)
-  const [step, setStep] = useState<Step>(() => mock?.step ?? (openRecord ? "pending" : "invite"))
+  const [step, setStep] = useState<Step>(
+    () => mock?.step ?? (openRecord ? "pending" : passkeyEntry ? "create" : "invite"),
+  )
   const [handle, setHandle] = useState(mock?.handle ?? routeHandle ?? openRecord?.tag ?? "")
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteNotice, setInviteNotice] = useState<InviteNotice>()
@@ -737,6 +744,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           busy={modalBusy}
           busyPhase={createBusyPhase}
           mode={entryMode}
+          lead={passkeyEntry ? "enter" : "create"}
           error={modalError}
           onCreate={() => void createAccountStep()}
           onEnterPasskey={() => void enterPasskeyStep()}
