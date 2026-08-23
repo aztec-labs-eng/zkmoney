@@ -142,6 +142,10 @@ function depositFrom(spec: DepositSpec, now: number): SIPADepositRecord {
     // The funding-transfer scan reads the sender and the hash off the same log, so a fixture that
     // knows one knows both; the rest show the detail sheet's undetected state.
     fundingFromAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
+    // The funder is the "Rainbow" L1 contact, so its chat shows these deposits.
+    walletAddress: spec.fundingTxHash ? DEMO_L1_FUNDER : undefined,
+    walletProvider: spec.fundingTxHash ? "rainbow" : undefined,
+    walletName: spec.fundingTxHash ? "Rainbow" : undefined,
     sweepTxHash: spec.sweepTxHash,
     claimTxHash: spec.claimTxHash,
     recoveryTxHash: spec.recoveryTxHash,
@@ -214,6 +218,20 @@ export function demoContacts(): Contact[] {
     { name: "Bo", address: CONTACT_ADDRESSES[1]!, tag: "bo", verified: true },
     { name: "Cleo", address: CONTACT_ADDRESSES[2]!, tag: "cleo", verified: true },
     { name: "Dmitri", address: CONTACT_ADDRESSES[3]!, tag: "dmitri" },
+    // L1 wallets: a user-labelled one (the deposit funder, so its chat shows the deposits) and an
+    // unlabelled one that renders as its truncated address.
+    {
+      name: "Rainbow",
+      address: DEMO_L1_FUNDER,
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "rainbow", provenance: "deposit-attested", userLabeled: true },
+    },
+    {
+      name: "External Wallet",
+      address: "0x5a7e0000000000000000000000000000000e71a1",
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "metamask", provenance: "saved-recipient" },
+    },
   ]
 }
 
@@ -416,7 +434,7 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
     {
       ...base,
       localId: "wdraw_demo_1",
-      recipient: l1Recipient("aa"),
+      recipient: getAddress(DEMO_L1_FUNDER),
       amount: "75",
       phase: "submitting",
       startTime: now - 40_000,
@@ -557,6 +575,44 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
       direction: "outgoing",
       status: "pending",
       createdAt: now - 20 * HOUR,
+      kind: "contact",
+    },
+    // Ada's chat shows every request bubble: requested (out), is-requesting (in), declined.
+    {
+      ...token,
+      id: "req_demo_ada_out",
+      contactTag: "ada",
+      amount: 23,
+      amountAtomic: atomic("23"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      createdAt: now - 40 * MINUTE,
+      kind: "contact",
+    },
+    {
+      ...token,
+      id: "req_demo_ada_in",
+      contactTag: "ada",
+      amount: 12,
+      amountAtomic: atomic("12"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "incoming",
+      status: "pending",
+      createdAt: now - 3 * HOUR,
+      kind: "contact",
+      note: "tickets",
+    },
+    {
+      ...token,
+      id: "req_demo_ada_declined",
+      contactTag: "ada",
+      amount: 10,
+      amountAtomic: atomic("10"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "declined",
+      createdAt: now - 3 * DAY - HOUR,
       kind: "contact",
     },
     {

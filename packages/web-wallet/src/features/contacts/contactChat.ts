@@ -63,20 +63,45 @@ export function buildContactChat(
 export interface BubbleView {
   side: "left" | "right"
   label: string
-  /** Purple→cyan gradient fill (outgoing); left bubbles render on glass. */
-  gradient: boolean
-  /** Strikethrough amount (rejected outgoing request). */
+  /** Status-pill icon (web-ds Icon name). */
+  icon: "reply" | "forward" | "clock" | "clock-outline" | "reply-slash"
+  /** Red tint (declined / failed). */
+  error: boolean
+  /** Strikethrough amount (rejected request, failed/cancelled transfer). */
   struck: boolean
+  /** Settled on-chain — shows the check next to the time. */
+  confirmed: boolean
+  /** Open request: gold pill, unsigned amount, action buttons instead of a time. */
+  request: boolean
 }
 
 export function bubbleViewOf(role: ChatMessageRole): BubbleView {
+  const base = { error: false, struck: false, confirmed: false, request: false }
   if (role === "request-out")
-    return { side: "right", label: "Requested", gradient: true, struck: false }
+    return { ...base, side: "right", label: "Owes you", icon: "clock", request: true }
   if (role === "request-in")
-    return { side: "left", label: "Is requesting", gradient: false, struck: false }
+    return { ...base, side: "left", label: "You owe", icon: "clock", request: true }
   if (role === "request-declined")
-    return { side: "left", label: "Rejected", gradient: false, struck: true }
-  if (role.startsWith("sent-"))
-    return { side: "right", label: "Sent", gradient: true, struck: false }
-  return { side: "left", label: "Received", gradient: false, struck: false }
+    return {
+      ...base,
+      side: "left",
+      label: "Declined",
+      icon: "reply-slash",
+      error: true,
+      struck: true,
+    }
+  const side = role.startsWith("sent-") ? "right" : "left"
+  const icon = side === "right" ? "forward" : "reply"
+  const verb = side === "right" ? "Sent" : "Received"
+  if (role.endsWith("-pending")) return { ...base, side, label: "Pending", icon: "clock-outline" }
+  if (role.endsWith("-failed") || role.endsWith("-cancelled"))
+    return {
+      ...base,
+      side,
+      label: role.endsWith("-failed") ? "Failed" : "Cancelled",
+      icon: "reply-slash",
+      error: true,
+      struck: true,
+    }
+  return { ...base, side, label: verb, icon, confirmed: true }
 }

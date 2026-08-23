@@ -3,12 +3,14 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
-  IconCircle,
-  TabBarShell,
   ZkMoneyRoot,
 } from "@obsidion/web-ds"
+import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { TagSearchBar } from "../features/contacts/TagSearchBar"
+import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
+import appIconGlow from "../assets/home/app-icon-glow.svg"
+import glow from "../assets/home/glow.svg"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -20,29 +22,10 @@ export function AppShell() {
   )
 }
 
-const BRAND_FEATURES = [
-  {
-    icon: "lock-shield",
-    title: "Private by default",
-    body: "Balances and payments are encrypted — nothing hits the public chain.",
-  },
-  {
-    icon: "fingerprint",
-    title: "Secured by your passkey",
-    body: "No seed phrases and nothing stored on a server. Only you can enter.",
-  },
-  {
-    icon: "gift",
-    title: "Free to start",
-    body: "Your first transactions are sponsored with your claimed @tag.",
-  },
-]
-
 /**
- * Onboarding / public landing: brand panel (aurora, wordmark, feature rows)
- * beside a centered sheet card hosting the step content — claim, enter, and
- * `/link#…`. The panel hides under 960px; the pane keeps its own aurora so the
- * card never sits on a flat black canvas.
+ * Public landing: brand panel (aurora, wordmark) beside a centered sheet card
+ * hosting the content — `/link#…` and the 404. The panel hides under 960px; the
+ * pane keeps its own aurora so the card never sits on a flat black canvas.
  */
 export function OnboardingLayout() {
   return (
@@ -55,32 +38,6 @@ export function OnboardingLayout() {
             zk.money
           </GradientText>
         </div>
-        <div className="ww-onboard__brand-inner">
-          <GradientText gradient="title" size={40} weight={700} style={{ lineHeight: 1.15 }}>
-            Your money, private by default.
-          </GradientText>
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-24)" }}>
-            {BRAND_FEATURES.map((f) => (
-              <div key={f.icon} className="ww-onboard__feature">
-                <IconCircle name={f.icon} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span
-                    className="zkm-type-card-title"
-                    style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-                  >
-                    {f.title}
-                  </span>
-                  <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {f.body}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            Built on Aztec — zero-knowledge proofs, on your device.
-          </span>
-        </div>
       </div>
       <div className="ww-onboard__pane">
         <AuroraBackground style={{ position: "absolute", inset: 0 }} />
@@ -92,87 +49,167 @@ export function OnboardingLayout() {
   )
 }
 
-const NAV_ITEMS = [
-  { path: "/", label: "Home", icon: "home" },
-  { path: "/activity", label: "Activity", icon: "history-clock" },
-  { path: "/contacts", label: "Contacts", icon: "person" },
-  { path: "/settings", label: "Settings", icon: "lock-shield" },
+/** App-store tile + wordmark. */
+export function BrandLockup() {
+  return (
+    <div className="ww-brand">
+      <span className="ww-brand__tile" aria-hidden>
+        <img src={appIconGlow} alt="" />
+        <span>zk.</span>
+        <span>money</span>
+      </span>
+      <span className="ww-brand__name">zk.money</span>
+    </div>
+  )
+}
+
+type NavItem = { label: string; icon: string; path: string }
+
+const NAV_MAIN: NavItem[] = [
+  { label: "Home", icon: "home", path: "/" },
+  { label: "Contacts", icon: "person", path: "/contacts" },
+  { label: "Deposit", icon: "coins", path: "/receive" },
+  { label: "Send", icon: "send", path: "/send" },
+  { label: "Receive", icon: "arrow-down", path: "/contacts/my-code" },
+  { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
+  { label: "Activity", icon: "history-clock", path: "/activity" },
 ]
+const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 
 function activePath(pathname: string): string {
-  if (pathname.startsWith("/activity")) return "/activity"
+  if (pathname.startsWith("/contacts/my-code")) return "/contacts/my-code"
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/contacts"
-  if (pathname.startsWith("/settings")) return "/settings"
+  for (const p of ["/activity", "/settings", "/receive", "/withdraw", "/send", "/links"]) {
+    if (pathname.startsWith(p)) return p
+  }
   return "/"
 }
 
 /**
- * Wallet layout: fixed sidebar (nav + account card) beside a scrolling content
- * column. Phone widths hide the sidebar and navigate via the bottom tab bar
- * instead (the swap is CSS-only — see shell.css breakpoints).
+ * Wallet layout: fixed sidebar menu beside a scrolling content column over the
+ * brand glow. Phones hide the sidebar behind a hamburger; it slides in as a
+ * full-height drawer (CSS-only swap — see shell.css breakpoints).
  */
 export function SidebarLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => setOpen(false), [location.pathname])
+
+  const go = (item: NavItem) => {
+    setOpen(false)
+    navigate(item.path)
+  }
+  const logout = () => {
+    // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
+    clearWalletIdentity()
+    navigate("/claim")
+  }
+
+  const navButton = (item: NavItem) => (
+    <button
+      key={item.label}
+      type="button"
+      className={["zkm-btn-reset ww-nav-item", active === item.path ? "ww-nav-item--active" : ""]
+        .filter(Boolean)
+        .join(" ")}
+      onClick={() => go(item)}
+    >
+      <Icon name={item.icon} size={24} />
+      <span>{item.label}</span>
+    </button>
+  )
 
   return (
     <div className="ww-shell">
-      <nav className="ww-sidebar">
-        <div className="ww-sidebar__brand">
-          <Icon name="lock-shield" size={20} color="#A000FF" />
-          <GradientText gradient="brand" size={18} weight={700}>
-            zk.money
-          </GradientText>
-        </div>
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.path}
-            type="button"
-            className={[
-              "zkm-btn-reset ww-nav-item",
-              active === item.path ? "ww-nav-item--active" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            onClick={() => navigate(item.path)}
-          >
-            <Icon name={item.icon} size={18} />
-            <span>{item.label}</span>
-          </button>
-        ))}
-        <div style={{ flex: 1 }} />
-        {identity && (
-          <div className="ww-sidebar__account">
-            <GradientInitialAvatar name={identity.handle} size={36} ringed />
-            <div className="ww-sidebar__account-meta">
-              <GradientText gradient="brand" size={13} weight={700}>
-                @{identity.handle}
-              </GradientText>
-              <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-                zk.money
-              </span>
-            </div>
+      <img className="ww-shell__glow" src={glow} alt="" aria-hidden />
+      <header className="ww-mobilebar">
+        <BrandLockup />
+        <button
+          type="button"
+          className="zkm-btn-reset ww-iconbtn"
+          aria-label="Open menu"
+          onClick={() => setOpen(true)}
+        >
+          <Icon name="menu" size={24} />
+        </button>
+      </header>
+      {open && <div className="ww-drawer-scrim" onClick={() => setOpen(false)} />}
+      <nav className={["ww-sidebar", open ? "ww-sidebar--open" : ""].filter(Boolean).join(" ")}>
+        <div className="ww-sidebar__head">
+          <BrandLockup />
+          <div className="ww-sidebar__head-actions">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
+              aria-label="My code"
+              onClick={() => navigate("/contacts/my-code")}
+            >
+              <Icon name="qr-code" size={24} color="#fff" />
+            </button>
+            <button
+              type="button"
+              className="zkm-btn-reset ww-iconbtn"
+              aria-label="Close menu"
+              onClick={() => setOpen(false)}
+            >
+              <Icon name="x" size={24} />
+            </button>
           </div>
-        )}
+        </div>
+        <hr className="ww-divider" />
+        <div className="ww-sidebar__menu">
+          {NAV_MAIN.map(navButton)}
+          <hr className="ww-divider" />
+          {navButton(NAV_SETTINGS)}
+        </div>
+        <button type="button" className="zkm-btn-reset ww-nav-item" onClick={logout}>
+          <Icon name="logout" size={24} />
+          <span>Logout</span>
+        </button>
       </nav>
       <main className="ww-main">
         <div className="ww-content">
+          <div className="ww-topbar">
+            <TagSearchBar />
+            <div className="ww-topbar__actions">
+              <button
+                type="button"
+                className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                aria-label="Notifications"
+                disabled
+              >
+                <Icon name="bell" size={24} />
+              </button>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
+                aria-label="My code"
+                onClick={() => navigate("/contacts/my-code")}
+              >
+                <Icon name="qr-code" size={24} />
+              </button>
+              {identity && (
+                <button
+                  type="button"
+                  className="zkm-btn-reset ww-account"
+                  onClick={() => navigate("/settings")}
+                >
+                  <GradientInitialAvatar name={identity.handle} size={40} ringed />
+                  <span className="ww-account__meta">
+                    <span>@{identity.handle}</span>
+                    <span>.zk.money</span>
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
           <Outlet />
         </div>
       </main>
-      <div className="ww-tabbar">
-        <TabBarShell
-          tabs={NAV_ITEMS.map((item) => ({
-            name: item.path,
-            label: item.label,
-            icon: item.icon,
-          }))}
-          activeTab={active}
-          onTabChange={(path) => navigate(path)}
-        />
-      </div>
     </div>
   )
 }

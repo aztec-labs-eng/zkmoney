@@ -51,7 +51,7 @@ test("consent declined: nothing is ever sent and the decline persists", async ({
   // request would have been intercepted above. The reload re-parses the whole
   // production bundle, which takes ~15s on a loaded CI runner — hence the fat window.
   await page.reload()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 30_000 })
   await expect(share).toBeHidden()
   expect(attempts).toEqual([])
 })

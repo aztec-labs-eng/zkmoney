@@ -52,19 +52,23 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  // Analytics consent is a <dialog showModal()> — until dismissed the landing is inert
-  // and Sign up never becomes clickable.
+  // Analytics consent is a <dialog showModal()> — until dismissed the invitation page is inert
+  // and Unlock access never becomes clickable.
   await page.getByRole("button", { name: "No thanks" }).click()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
-  // Test-mode X session adopts the handle; claim status is a real Registry read.
-  await page.getByRole("button", { name: /Sign up with/ }).click()
-  await expect(page.getByText(`Secure @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real ceremony + gasless L1 claim (waits on PXE boot when it is still coming up).
-  await page.getByRole("button", { name: "Create passkey" }).click()
-  await expect(page.getByText("Stay in the loop")).toBeVisible({ timeout: 600_000 })
-  await page.getByRole("button", { name: "Skip for now" }).click()
-  // No setup tx — onboarding lands on home directly with the setup deferred.
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: flowTimeout })
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  // The claim-link handle prefills the input; the test-mode X session adopts it and the claim
+  // status is a real Registry read.
+  await page.getByRole("button", { name: /Unlock access/ }).click()
+  await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
+  // Real passkey ceremony (waits on PXE boot when it is still coming up), then the
+  // claim chains automatically — custody saves the identity and shows "All set!".
+  await page.getByRole("button", { name: "Create account" }).click()
+  await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
+  // Onboarding carousel: two Next slides, then "Let's go!" lands home with the setup deferred.
+  await page.getByRole("button", { name: /^Next/ }).click()
+  await page.getByRole("button", { name: /^Next/ }).click()
+  await page.getByRole("button", { name: /Let's go!/ }).click()
+  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )

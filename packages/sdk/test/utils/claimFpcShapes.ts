@@ -1,13 +1,16 @@
 /**
  * A gas-table flavor key ("sponsor[authorize_intents,oxide_token.transfer,oxide_token.publish_da]")
- * IS a batch shape, so it also names the gas a production send declares for that batch. Parsing it
- * keeps the suites' declared limits in step with the table they measure, with nothing to restate.
+ * IS a batch shape, so it also names the calls a production send declares gas for. Parsing it keeps
+ * the suites' declared limits in step with the table they measure, with nothing to restate — and it
+ * follows the fixture's policy, so a suite on a per-call policy declares that policy's inventory
+ * while an open one declares the flat caps.
  */
 import { PROOF_FIELD_COUNT, VKEY_FIELD_COUNT } from "@obsidion/core/constants"
 import {
   claimFpcSponsoredFee,
   type SponsorableCall,
 } from "../../src/feePaymentMethod/claimFpcBatchGas.js"
+import type { ClaimFpcPolicy } from "../../src/feePaymentMethod/claimSponsoredCall.js"
 
 /** The calls a flavor key carries, as `claimFpcCallGas` keys them. An email claim gets the
  * arg-count shape the inventory disambiguates the flavors by. */
@@ -24,7 +27,7 @@ export function flavorCalls(flavor: string): SponsorableCall[] {
   })
 }
 
-/** The `fee` a wallet would send this shape with. */
-export function sponsoredFeeFor(flavor: string) {
-  return claimFpcSponsoredFee(flavorCalls(flavor))
+/** The `fee` a wallet would send this shape with under `policy`. */
+export function sponsoredFeeFor(policy: ClaimFpcPolicy, flavor: string) {
+  return claimFpcSponsoredFee(policy, flavorCalls(flavor))
 }

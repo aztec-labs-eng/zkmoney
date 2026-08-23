@@ -57,6 +57,8 @@ import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations
 import type { DepositSpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
+  computeEscrowTagSecret,
+  registerEscrowTagSecret,
   registerPaylinkContractWithKeys,
   reconstructPaylinkPublicKeys,
   deriveDeterministicPaylinkKeys,
@@ -119,6 +121,9 @@ export type PaylinkParams = {
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
   taggingSecret?: Fr
+  // Sponsored creates only: the ECDH point behind the escrow note's `(creator -> escrow)` tag,
+  // which is what lets a claimer find that note. See `computeEscrowTagSecret`.
+  escrowTagSecret?: PublicKey
 }
 
 /** ClaimFPC sponsorship inputs for the `NO_FROM` paylink legs — see {@link ClaimSponsorContext}. */
@@ -319,6 +324,17 @@ export class PaylinkService extends ServiceBase {
       claimParams.initHash,
       publicKeys,
     )
+
+    // A sponsored create leaves its escrow's token note tagged by the creator, so a link from that
+    // path carries the point that finds it. Absent on self-tagged links, where the reconstructed
+    // escrow is itself the tag sender.
+    if (claimParams.escrowTagSecret) {
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: claimParams.escrowTagSecret,
+      })
+    }
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
@@ -1035,7 +1051,8 @@ export class PaylinkService extends ServiceBase {
       artifact,
       keyMaterial: paylinkKeys,
     })
-    // Oxide-token notes are discovered only via sender tags; the deposit tags them sender = escrow.
+    // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
+    // makes that tag scannable here. PXE skips it when the escrow is already a local account.
     await this.wallet.registerSender(instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
@@ -1098,6 +1115,10 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
+    // The creator tags every note in this tx, including their own funding change note and the
+    // refreshed ClaimFPC SubscriptionNote -- both of which their PXE must still find after a
+    // reload, when the escrow is no longer one of its accounts. The escrow's token note rides the
+    // same tag, so `escrowTagSecret` below is what carries it to a claimer.
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
@@ -1122,6 +1143,11 @@ export class PaylinkService extends ServiceBase {
       email: args.email?.address,
       taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
+      escrowTagSecret: await computeEscrowTagSecret({
+        instance,
+        keyMaterial: paylinkKeys,
+        creator: user,
+      }),
     }
   }
 
@@ -1166,6 +1192,15 @@ export class PaylinkService extends ServiceBase {
       publicKeys,
     )
     await this.wallet.registerSender(instance.address)
+    // The escrow's token note is tagged by whoever created the link, whom this PXE does not know;
+    // the link's pre-shared point is the only route to it.
+    if (claimParams.escrowTagSecret) {
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: claimParams.escrowTagSecret,
+      })
+    }
     const artifact = await this.contractService.getArtifactForContract(paylinkType, instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 

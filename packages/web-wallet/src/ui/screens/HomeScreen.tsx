@@ -1,16 +1,13 @@
 import { useState } from "react"
-import {
-  GlassCircleButton,
-  HomeQuickActionsRow,
-  Icon,
-  IconCircle,
-  PrimaryGradientButton,
-  TextField,
-} from "@obsidion/web-ds"
+import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
+import daiCoins from "../../assets/home/dai-coins.webp"
+import gift from "../../assets/home/gift.webp"
+import iosApp from "../../assets/home/ios-app.webp"
+import paylinkCoins from "../../assets/home/paylink-coins.webp"
+import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { pastedLinkRoute } from "../../features/paylink/pastedLink"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import {
   useRegistrationEscalated,
@@ -18,10 +15,9 @@ import {
 } from "../../features/onboarding/webRegistration"
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
-import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
-import { useActivityEntries } from "./useActivityEntries"
+import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
@@ -29,6 +25,52 @@ import { useActivityEntries } from "./useActivityEntries"
  * here while the page is open and refreshes that layer when a deposit is
  * claimed.
  */
+const HOME_TXN_TABS = ["Transactions", "Pending"] as const
+
+/** The wallet card's recent-activity widget: two tabs over the shared feed, three newest rows. */
+function HomeTransactions({
+  entries,
+  hydrated,
+  onViewAll,
+}: {
+  entries: ActivityEntry[]
+  hydrated: boolean
+  onViewAll: () => void
+}) {
+  const [tab, setTab] = useState<(typeof HOME_TXN_TABS)[number]>("Transactions")
+  const visible = (tab === "Pending" ? entries.filter((e) => e.pending) : entries).slice(0, 3)
+
+  return (
+    <div className="ww-home-txns">
+      <div className="ww-home-txns__bar">
+        <div className="ww-home-txns__tabs">
+          {HOME_TXN_TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              className="zkm-btn-reset"
+              data-active={tab === t || undefined}
+              onClick={() => setTab(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="zkm-btn-reset ww-home-txns__viewall" onClick={onViewAll}>
+          View all
+        </button>
+      </div>
+      <div className="ww-home-txns__rows">
+        {!hydrated && <ActivityListSkeleton rows={3} />}
+        {hydrated && visible.map((entry) => entry.node)}
+        {hydrated && visible.length === 0 && (
+          <span className="ww-home-txns__empty">Nothing pending.</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function HomeScreen() {
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
@@ -36,219 +78,162 @@ export function HomeScreen() {
   // claiming-in-progress — never as settled ownership of a name that may be lost.
   const claiming = useTagPresentationPending()
   const escalated = useRegistrationEscalated()
-  const { walletBalance, walletAsset, balanceKnown } = useBalance()
+  const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
-  const [picker, setPicker] = useState<"send" | "request" | null>(null)
-  const [pastedLink, setPastedLink] = useState("")
-  const { entries, hydrated, detailModals } = useActivityEntries()
+  const [inviteOpen, setInviteOpen] = useState(true)
   useSipaDeposits()
+  const { entries, hydrated, detailModals } = useActivityEntries()
+
+  // ponytail: placeholder until the referral programme ships its real link format
+  const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
 
   return (
     <>
       <LostRegistrationNoticeCard />
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 36 }}>
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-          gm{identity ? `, @${identity.handle}` : ""}
-          {claiming && identity && (
-            // The only place web offers the manual completion path — unreachable from here
-            // otherwise, and an escalated claim has no background driver left behind it.
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-type-body-sm"
-              style={{ color: "var(--text-secondary)", textDecoration: "underline" }}
-              onClick={() => navigate(`/claim/${identity.handle}`)}
-            >
-              {escalated ? " · still claiming — check" : " · claiming…"}
-            </button>
-          )}
-        </span>
-        <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-          Your money is private by default.
-        </span>
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 32 }}>
-        <span
-          className="zkm-type-caption"
+      {claiming && identity && (
+        // The only place web offers the manual completion path — unreachable from here
+        // otherwise, and an escalated claim has no background driver left behind it.
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-type-body-sm"
           style={{
             color: "var(--text-secondary)",
-            letterSpacing: ".12em",
-            textTransform: "uppercase",
+            textDecoration: "underline",
+            alignSelf: "flex-start",
           }}
+          onClick={() => navigate(`/claim/${identity.handle}`)}
         >
-          Total private balance
-        </span>
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          {!hideBal && !balanceKnown ? (
-            <BalanceSkeleton />
-          ) : (
-            <span
-              className="zkm-type-hero"
-              style={{
-                background: "var(--gradient-title)",
-                WebkitBackgroundClip: "text",
-                backgroundClip: "text",
-                color: "transparent",
-              }}
-            >
-              {hideBal ? "$••••••" : usdBalance(walletBalance)}
-            </span>
-          )}
-          <GlassCircleButton
-            ariaLabel="Toggle balance visibility"
-            onClick={() => setHideBal(!hideBal)}
-          >
-            <Icon name={hideBal ? "eye-off" : "eye"} size={16} color="#fff" />
-          </GlassCircleButton>
-        </div>
-        {walletAsset && (
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            {walletAsset.symbol}
-          </span>
-        )}
-      </div>
+          @{identity.handle} · {escalated ? "still claiming — check" : "claiming…"}
+        </button>
+      )}
 
-      <div style={{ maxWidth: 480, marginBottom: 40 }}>
-        <HomeQuickActionsRow
-          actions={[
-            { title: "Send", icon: "arrowshape-right", onClick: () => setPicker("send") },
-            { title: "Request", icon: "receive", onClick: () => setPicker("request") },
-            { title: "Add funds", icon: "tray-deposit", onClick: () => navigate("/receive") },
-            { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
-          ]}
-        />
-      </div>
-
-      <div className="ww-home-grid">
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-12)" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "baseline",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <span
-              className="zkm-type-section"
-              style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-            >
-              Recent activity
-            </span>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-type-body-sm"
-              style={{ color: "var(--text-secondary)" }}
-              onClick={() => navigate("/activity")}
-            >
-              View all
-            </button>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-8)" }}>
-            {!hydrated && <ActivityListSkeleton rows={3} />}
-            {hydrated && entries.slice(0, 4).map((entry) => entry.node)}
-            {hydrated && entries.length === 0 && (
-              <div
-                style={{
-                  padding: "24px 16px",
-                  borderRadius: "var(--radius-12)",
-                  background: "var(--surface-card)",
-                  color: "var(--text-secondary)",
-                  textAlign: "center",
-                }}
+      <div className="ww-home">
+        <section className="ww-home__wallet">
+          <div className="ww-home__balance">
+            <div className="ww-home__balance-label">
+              <span>Balance</span>
+              <button
+                type="button"
+                className="zkm-btn-reset"
+                aria-label="Toggle balance visibility"
+                style={{ display: "inline-flex", color: "inherit" }}
+                onClick={() => setHideBal(!hideBal)}
               >
-                No activity yet — add funds or send your first payment to get started.
-              </div>
+                <Icon name={hideBal ? "eye-off" : "eye"} size={18} />
+              </button>
+            </div>
+            {!hideBal && !balanceKnown ? (
+              <BalanceSkeleton />
+            ) : (
+              <span className="ww-home__balance-value">
+                {hideBal ? "$••••••" : usdBalance(walletBalance)}
+              </span>
             )}
           </div>
-        </div>
+          <HomeQuickActionsRow
+            actions={[
+              { title: "Deposit", icon: "coins", onClick: () => navigate("/receive") },
+              { title: "Send", icon: "send", onClick: () => navigate("/send") },
+              {
+                title: "Receive",
+                icon: "arrow-down",
+                onClick: () => navigate("/contacts/my-code"),
+              },
+              { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
+            ]}
+          />
+          {hydrated && entries.length === 0 ? (
+            <div className="ww-home__cta">
+              <img src={daiCoins} alt="" />
+              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/receive")} />
+            </div>
+          ) : (
+            <HomeTransactions
+              entries={entries}
+              hydrated={hydrated}
+              onViewAll={() => navigate("/activity")}
+            />
+          )}
+        </section>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-16)" }}>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 14,
-              padding: 20,
-              borderRadius: "var(--radius-16)",
-              background: "var(--surface-card)",
-              boxShadow: "inset 0 0 0 1px rgba(255,255,255,.06)",
-            }}
+        <aside className="ww-home__rail">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-banner ww-banner--paylink"
+            aria-label="Create payment link"
+            onClick={() => navigate("/links/new")}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <IconCircle name="qr-code" />
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span
-                  className="zkm-type-card-title"
-                  style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">Send money via paylink</span>
+              <span className="ww-banner__body">
+                Generate a shareable paylink. You can pay anyone, no account needed.
+              </span>
+            </span>
+            <img src={paylinkCoins} alt="" />
+          </button>
+
+          <button
+            type="button"
+            className="zkm-btn-reset ww-banner ww-banner--row"
+            onClick={() => navigate("/contacts/my-code")}
+          >
+            <img src={shareTag} alt="" />
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">Share your @tag</span>
+              <span className="ww-banner__body">Let your friend find you directly.</span>
+            </span>
+            <span className="ww-banner__chevron">
+              <Icon name="chevron-right" size={12} color="#fff" />
+            </span>
+          </button>
+
+          {inviteOpen && (
+            <div className="ww-invite-card">
+              <span className="ww-invite-card__title">Invite friends</span>
+              <button
+                type="button"
+                className="zkm-btn-reset ww-invite-card__close"
+                aria-label="Dismiss"
+                onClick={() => setInviteOpen(false)}
+              >
+                <Icon name="x" size={14} />
+              </button>
+              <img className="ww-invite-card__art" src={gift} alt="" />
+              <div className="ww-invite-card__field">
+                <span>Referral link</span>
+                <code>{inviteLink}</code>
+                <Icon name="copy" size={16} />
+              </div>
+              <div className="ww-invite-card__buttons">
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  onClick={() => void navigator.clipboard.writeText(`https://${inviteLink}`)}
                 >
-                  Get paid
-                </span>
-                <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-                  Share your handle — no addresses.
-                </span>
+                  Copy link
+                </button>
+                <button
+                  type="button"
+                  className="zkm-btn-reset"
+                  onClick={() => void navigator.share?.({ url: `https://${inviteLink}` })}
+                >
+                  Share
+                  <Icon name="share-box" size={20} color="#fff" />
+                </button>
               </div>
             </div>
-            <PrimaryGradientButton
-              title="Show my code"
-              buttonStyle="dark"
-              onClick={() => navigate("/contacts/my-code")}
-            />
-          </div>
+          )}
 
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 14,
-              padding: 20,
-              borderRadius: "var(--radius-16)",
-              background: "var(--surface-card)",
-              boxShadow: "inset 0 0 0 1px rgba(255,255,255,.06)",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <IconCircle name="link" />
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span
-                  className="zkm-type-card-title"
-                  style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-                >
-                  Payment link
-                </span>
-                <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-                  Send money to anyone with a link.
-                </span>
-              </div>
-            </div>
-            <PrimaryGradientButton
-              title="Create payment link"
-              buttonStyle="dark"
-              onClick={() => navigate("/links/new")}
-            />
-            {/* SPA-routes a pasted link straight to /link# — no reload, PXE stays warm, MSK stays
-                unlocked. Navigates the moment the pasted text decodes as a paylink. */}
-            <TextField
-              placeholder="Paste a link to claim"
-              inputMode="url"
-              value={pastedLink}
-              onChange={(v) => {
-                setPastedLink(v)
-                const route = pastedLinkRoute(v)
-                if (route) navigate(route)
-              }}
-              error={
-                pastedLink.trim() && !pastedLinkRoute(pastedLink)
-                  ? "Not a payment link — check the full URL was copied."
-                  : undefined
-              }
-            />
+          <div className="ww-banner ww-banner--row ww-banner--ios">
+            <img src={iosApp} alt="" />
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">iOS app release</span>
+              <span className="ww-banner__body">Coming out soon.</span>
+            </span>
           </div>
-        </div>
+        </aside>
       </div>
 
-      {picker && <PickRecipientModal mode={picker} onClose={() => setPicker(null)} />}
       {detailModals}
     </>
   )

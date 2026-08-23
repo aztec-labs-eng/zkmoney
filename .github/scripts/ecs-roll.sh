@@ -73,4 +73,14 @@ aws ecs update-service \
 # CloudWatch Logs for boot errors.
 aws ecs wait services-stable --cluster "${CLUSTER}" --services "${SERVICE}"
 
+# A circuit-breaker rollback settles into "stable" too, so the wait alone proves nothing — compare
+# what the service RUNS against what we registered, or a rolled-back deploy reports success.
+RUNNING=$(aws ecs describe-services \
+  --cluster "${CLUSTER}" --services "${SERVICE}" \
+  --query 'services[0].taskDefinition' --output text)
+if [ "${RUNNING}" != "${NEW_ARN}" ]; then
+  echo "::error::${SERVICE} is running ${RUNNING##*/}, not ${NEW_ARN##*/} — the deployment was rolled back. Check /ecs/${SERVICE} in CloudWatch Logs for boot errors."
+  exit 1
+fi
+
 echo "::notice::${SERVICE} stable on ${NEW_ARN}"

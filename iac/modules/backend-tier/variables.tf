@@ -147,6 +147,11 @@ variable "account_service_x_redirect_uri" {
   default     = null
 }
 
+variable "account_service_x_min_account_age_days" {
+  description = "OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS — the age floor /xauth/session enforces on the X account behind a session (the price on the Sybil anchor). \"0\" disables the check outright, including its fail-closed refusal of an account whose created_at is unreadable. Only read when account_service_ens_domain is set."
+  type        = string
+}
+
 variable "account_service_origin_read_timeout" {
   description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
   type        = number

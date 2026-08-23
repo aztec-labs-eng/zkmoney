@@ -53,7 +53,7 @@ export async function getClaimFpcInstance(
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
  * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the inventory, and the wallet's priced fee-per-gas is the only variable.
+ * declaration must be the budget, and the wallet's priced fee-per-gas is the only variable.
  *
  * refuel is a fixed shape, so the artifact global is asserted equal to the measured gas table to
  * the gas (the same cross-check discipline as `deriveClaimFpcGasBudgets`): a re-measurement or a

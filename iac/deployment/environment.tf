@@ -98,6 +98,10 @@ module "backend_tier" {
   # The Registry name domain — fixed per network, like the chain id. oxide's prod.json leaves
   # ensDomain empty by design; the wallet hardcodes zk.money on mainnet the same way.
   account_service_ens_domain = var.environment == "prod" ? "zk.money" : "oxidestaging.eth"
+  # Staging drops the X account-age floor to a day so a test handle is usable almost immediately;
+  # prod keeps the 365-day price on the Sybil anchor. Non-zero on purpose — 0 would also skip the
+  # fail-closed refusal of an unreadable created_at, and staging is where that branch gets exercised.
+  account_service_x_min_account_age_days = var.environment == "prod" ? "365" : "1"
   account_service_x_redirect_uri = coalesce(
     var.account_service_x_redirect_uri,
     var.environment == "prod"

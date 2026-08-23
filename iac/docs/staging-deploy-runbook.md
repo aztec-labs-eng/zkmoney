@@ -516,11 +516,11 @@ paylink-analytics join-key pepper). Steps mirror AS-1 → AS-8:
    ```
 5. **Re-roll + flip** — re-dispatch with `services: zkmoney-api`, then set
    `zkmoney_api_track_deployed_image = true` and apply. Smoke:
-   `curl https://zkmoney.staging.zk.money/health` (DB-backed — a 200 proves
+   `curl https://api.staging.zk.money/health` (DB-backed — a 200 proves
    Postgres is reachable), then POST a test event through the edge and confirm
    the stored `user_agent` is the client's, not "Amazon CloudFront".
 6. **Point the wallet at it** — set the GitHub repo variable
-   `WEB_WALLET_ZKMONEY_API_URL=https://zkmoney.staging.zk.money`; the next
+   `WEB_WALLET_ZKMONEY_API_URL=https://api.staging.zk.money/v1/usage`; the next
    web-wallet deploy from `next` bakes it in. Unset, the wallet's analytics
    client is a silent no-op by design.
 

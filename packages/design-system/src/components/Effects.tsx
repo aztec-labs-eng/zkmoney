@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react"
+import { useId, type CSSProperties, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface ShimmerProps {
@@ -79,6 +79,40 @@ export function Spinner({ size = 10, color = "var(--text-secondary)", period = 1
         strokeLinecap="round"
         strokeDasharray={`${circumference * 0.8} ${circumference * 0.2}`}
       />
+    </svg>
+  )
+}
+
+const GRADIENT_SPINNER_ARC =
+  "M40 20C40 23.9556 38.827 27.8224 36.6294 31.1114C34.4318 34.4004 31.3082 36.9638 27.6537 38.4776C23.9991 39.9913 19.9778 40.3874 16.0982 39.6157C12.2186 38.844 8.65491 36.9392 5.85786 34.1421C3.06081 31.3451 1.156 27.7814 0.384294 23.9018C-0.38741 20.0222 0.00865672 16.0009 1.52241 12.3463C3.03616 8.69181 5.59961 5.56824 8.8886 3.37061C12.1776 1.17298 16.0444 0 20 0V4C16.8355 4 13.7421 4.93838 11.1109 6.69649C8.47969 8.45459 6.42893 10.9534 5.21793 13.8771C4.00693 16.8007 3.69007 20.0177 4.30744 23.1214C4.9248 26.2251 6.44865 29.0761 8.68629 31.3137C10.9239 33.5513 13.7749 35.0752 16.8786 35.6926C19.9823 36.3099 23.1993 35.9931 26.1229 34.7821C29.0466 33.5711 31.5454 31.5203 33.3035 28.8891C35.0616 26.2579 36 23.1645 36 20H40Z"
+
+export interface GradientSpinnerProps {
+  /** Default 40 — sized for modal / hero loading states. */
+  size?: number
+  /** Seconds per revolution. Default 1.4. */
+  period?: number
+}
+
+/** Three-quarter purple→blue filled arc; rotates via the spinner keyframes. */
+export function GradientSpinner({ size = 40, period = 1.4 }: GradientSpinnerProps) {
+  const gradId = `zkm-spinner-grad-${useId().replace(/:/g, "")}`
+  return (
+    <svg
+      className="zkm-spinner-icon"
+      width={size}
+      height={size}
+      viewBox="0 0 40 40"
+      fill="none"
+      style={{ animationDuration: `${period}s` }}
+      aria-label="Loading"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="20" y1="0" x2="20" y2="40" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#7C3AED" />
+          <stop offset="1" stopColor="#2D6BFF" />
+        </linearGradient>
+      </defs>
+      <path d={GRADIENT_SPINNER_ARC} fill={`url(#${gradId})`} />
     </svg>
   )
 }

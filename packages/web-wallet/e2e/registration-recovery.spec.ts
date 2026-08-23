@@ -56,14 +56,15 @@ test("registration checkpoints: a fault at every phase boundary still converges"
 
   await page.goto(`/claim/${handle}`)
   await page.getByRole("button", { name: "No thanks" }).click()
-  await expect(page.getByText("is yours to claim")).toBeVisible({ timeout: 15_000 })
-  await page.getByRole("button", { name: /Sign up with/ }).click()
-  await expect(page.getByText(`Secure @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real passkey ceremony + PXE boot; the claim then fails against the blocked route.
-  await page.getByRole("button", { name: "Create passkey" }).click()
-  await expect.poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT }).toBe(
-    "claiming",
-  )
+  await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
+  await page.getByRole("button", { name: /Unlock access/ }).click()
+  await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
+  // Real passkey ceremony + PXE boot, then the claim chains automatically.
+  await page.getByRole("button", { name: "Create account" }).click()
+  // The claim fails against the blocked route, but the durable record is stamped first.
+  await expect
+    .poll(async () => (await pendingRecord(page))?.phase, { timeout: FLOW_TIMEOUT })
+    .toBe("claiming")
   const cp1 = (await pendingRecord(page))!
   expect(cp1.tag).toBe(handle)
   expect(cp1.attempt).toBeUndefined()
@@ -125,18 +126,14 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // Exit depends on who observed the close: the wizard's own tick writes the identity and lands
   // home; a close observed by the background loop routes fail-closed to /enter (no identity is
   // fabricated), where the passkey re-entry finishes. Both end at home with the settled tag.
-  const home = page.getByText("Total private balance")
-  const enterPasskey = page.getByRole("button", { name: "Continue with passkey" })
-  await expect(home.or(enterPasskey).first()).toBeVisible({ timeout: 600_000 })
-  if (await enterPasskey.isVisible()) {
-    await enterPasskey.click()
-    await expect(page.getByRole("heading", { name: "Account found" })).toBeVisible({
-      timeout: 600_000,
-    })
-    await page.getByRole("textbox", { name: "Your @tag" }).fill(handle)
-    await page.getByRole("button", { name: "Confirm" }).click()
+  const home = page.getByText("Balance", { exact: true })
+  const accountFound = page.getByRole("textbox", { name: "Your tag" })
+  await expect(home.or(accountFound).first()).toBeVisible({ timeout: 600_000 })
+  if (await accountFound.isVisible()) {
+    await accountFound.fill(handle)
+    await page.getByRole("button", { name: "Login" }).click()
   }
-  await expect(page.getByText("Total private balance")).toBeVisible({ timeout: 600_000 })
+  await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: 600_000 })
   expect(await hasSettledIdentity(page)).toBe(true)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
 })

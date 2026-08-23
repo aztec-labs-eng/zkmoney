@@ -32,8 +32,14 @@ import { ClaimFPCContract } from "@obsidion/contracts"
 import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { claimFpcPasswordHash } from "../../src/feePaymentMethod/claimFpcRefuel.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
-import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import {
+  ANVIL_TEST_MNEMONIC,
+  CLAIM_FPC_MAX_BATCH_DA_GAS,
+  CLAIM_FPC_MAX_BATCH_L2_GAS,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
+import {
+  KIND_BY_ANY,
   type ClaimFpcConfig,
   type ClaimFpcPolicy,
   type ClaimFpcWhitelistEntry,
@@ -56,6 +62,24 @@ const IMPLEMENTATION_ADDRESS = "0x00000000000000000000000000000000000eeee3" as H
 const L1_CHAIN = 31337
 
 const DOMAIN_OWNER_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
+
+/** Default test fee-per-gas (both dimensions) — see `makeTestClaimFpcConfig`. */
+export const TEST_MAX_FEE_PER_GAS = 10n ** 15n
+
+/**
+ * The production-shaped policy entry: one `ByAny` leaf whose per-batch budget is the shared cap
+ * constants at `maxFeePerGas` — any private, non-FPC call dispatches under it.
+ */
+export function byAnyEntry(maxFeePerGas: bigint = TEST_MAX_FEE_PER_GAS): ClaimFpcWhitelistEntry {
+  return {
+    kind: KIND_BY_ANY,
+    target: Fr.ZERO,
+    selector: Fr.ZERO,
+    max_fee:
+      BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS) * maxFeePerGas +
+      BigInt(CLAIM_FPC_MAX_BATCH_L2_GAS) * maxFeePerGas,
+  }
+}
 
 /** BY_CLASS whitelist witness for a (deployed or counterfactual) contract instance. */
 export async function classWitnessFor(instance: ContractInstance): Promise<ClassWitnessInput> {
@@ -194,7 +218,7 @@ export interface TestClaimFpcConfig {
   policy: ClaimFpcPolicy
 }
 
-/** The deploy-time config for tests: synthetic L1 constants + the given whitelist entries. */
+/** The deploy-time config for tests: synthetic L1 constants + the given policy entries. */
 
 export async function makeTestClaimFpcConfig(
   entries: ClaimFpcWhitelistEntry[],
@@ -233,8 +257,8 @@ export async function makeTestClaimFpcConfig(
 }
 
 /**
- * The ClaimFPC artifact. Exported because a BY_SELF whitelist entry needs the FPC's own selector,
- * and the whitelist is a constructor argument — so tests need it before `setupClaimFPC` runs.
+ * The ClaimFPC artifact. Exported because a BY_SELF policy entry needs the FPC's own selector,
+ * and the policy root rides the `configure` config — so tests need it before `setupClaimFPC` runs.
  */
 export async function getClaimFPCArtifact(): Promise<ContractArtifact> {
   const artifactJson = await import(

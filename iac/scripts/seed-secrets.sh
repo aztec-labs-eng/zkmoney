@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Seed a tier's secrets/variables straight into SSM — the single store. The surface is
-# iac/secrets/manifest.json filtered by `tiers`: every entry is prompted or generated, never
-# copied from another tier. A parameter that already holds a real value is SKIPPED — overwriting
-# a live value is a rotation and needs an explicit `--rotate <path>`, one key per run.
+# iac/secrets/manifest.json filtered by `tiers`: every entry is prompted, generated, or mirrored
+# from a sibling path in the same tier — never copied from another tier. A parameter that already
+# holds a real value is SKIPPED — overwriting a live value is a rotation and needs an explicit
+# `--rotate <path>`, one key per run.
 # Everything is written SecureString (uniform; the legacy shells were SecureString, so no type
 # ever flips). Generated values are backed up to a 0600 file — vault them, then delete the file.
 #
@@ -91,6 +92,16 @@ while IFS=$'\x1f' read -r -u 3 path _class source required default desc; do
     generate:*)
       value="$(gen_value "${source}")"
       printf '%s=%s\n' "${path}" "${value}" >> "${BACKUP_FILE}"
+      ;;
+    mirror:*)
+      # Same-tier duplicate for per-service IAM namespaces. Reads the source's live value, so the
+      # source entry must precede this one in the manifest; on rotation, rotate the source first.
+      src="${SSM_PREFIX}/${source#mirror:}"
+      value="$(aws ssm get-parameter --name "${src}" --with-decryption \
+        --query Parameter.Value --output text 2>/dev/null || true)"
+      if [ -z "${value}" ] || [ "${value}" = REPLACE ]; then
+        echo "mirror source ${src} has no live value — seed it first: ${path}" >&2; exit 1
+      fi
       ;;
     *) echo "unknown source '${source}' for ${path}" >&2; exit 1 ;;
   esac

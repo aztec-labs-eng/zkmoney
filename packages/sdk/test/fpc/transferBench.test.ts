@@ -24,18 +24,15 @@ import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { FunctionSelector, type ContractArtifact } from "@aztec/stdlib/abi"
 import { TxHash, type Capsule } from "@aztec/stdlib/tx"
 import { keccak256, toBytes, type Hex } from "viem"
 import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { TestTokenContract } from "@obsidion/contracts"
 import { claimFpcOverheadGas } from "@obsidion/contracts"
 import {
-  KIND_BY_ADDRESS,
-  KIND_BY_CLASS,
-  type ClaimFpcMeasuredTx,
   type ClassWitnessInput,
   buildClaimSponsorPayload,
+  type ClaimFpcMeasuredTx,
   computeIntentsOnlySignatureHash,
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
@@ -53,6 +50,7 @@ import {
   classWitnessFor,
   makeNameClaimWitness,
   makeTestClaimFpcConfig,
+  byAnyEntry,
   setupClaimFPC,
 } from "../utils/claimFpcFixture.js"
 import { withClaimFpcGasCapture } from "../utils/claimFpcGasRecorder.js"
@@ -61,8 +59,8 @@ import { inspectTransaction } from "../utils/txInspector.js"
 import { type BenchmarkEntry, writeBenchmarkReport } from "../utils/benchmarkReporter.js"
 import { emptyTransferMeta } from "@obsidion/core/constants"
 
+const TEST_TOKEN_TRANSFER = "sponsor[authorize_intents,test_token.transfer]"
 const REPORT_NAME = "transfer-flow"
-const MAX_FEE = 10n ** 21n
 const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
 const NAME_HASH = toBytes(keccak256(toBytes("grego-transfer-bench")))
 const AMOUNT = 10n ** 18n
@@ -118,47 +116,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       )
     ).contract as TestTokenContract
 
-    const artifactSelector = async (artifact: ContractArtifact, name: string) => {
-      const abi = artifact.functions.find((f) => f.name === name)
-      if (!abi) throw new Error(`artifact has no ${name}`)
-      return (await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)).toField()
-    }
-
-    const config = await makeTestClaimFpcConfig(
-      [
-        {
-          kind: KIND_BY_ADDRESS,
-          target: sandbox.tokenContract.address.toField(),
-          selector: await artifactSelector(sandbox.tokenContract.artifact, "transfer"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: sandbox.tokenContract.address.toField(),
-          selector: await artifactSelector(sandbox.tokenContract.artifact, "publish_da"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_ADDRESS,
-          target: testToken.address.toField(),
-          selector: await artifactSelector(testToken.artifact, "transfer"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "entrypoint_setup_intents_only"),
-          max_fee: MAX_FEE,
-        },
-        {
-          kind: KIND_BY_CLASS,
-          target: accountWitness.classId,
-          selector: await artifactSelector(accountArtifact, "authorize_intents"),
-          max_fee: MAX_FEE,
-        },
-      ],
-      { maxDailyTx: 10 },
-    )
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 10 })
     fpc = await setupClaimFPC(wallet, admin, sandbox.sponsoredFeePaymentMethod, config)
   }, TIMEOUT)
 
@@ -322,7 +280,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
   )
 
   it(
-    "no-TEE comparator: sponsor[authorize_intents,test_token.transfer]",
+    `no-TEE comparator: ${TEST_TOKEN_TRANSFER}`,
     async () => {
       const interaction = testToken.methods.transfer!(
         user.getAddress(),
@@ -373,7 +331,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
         payload,
         withClaimFpcGasCapture(
           payload,
-          { ...opts, fee: sponsoredFeeFor("sponsor[authorize_intents,test_token.transfer]") },
+          { ...opts, fee: sponsoredFeeFor(fpc.policy, TEST_TOKEN_TRANSFER) },
           (gas) => (measured = gas),
         ),
       )
@@ -382,7 +340,7 @@ describe("Transfer flow benchmark (ClaimFPC × TEE)", () => {
       const txHash = (sent as { receipt: { txHash: TxHash } }).receipt.txHash
       entries.push({
         flowName: "transfer",
-        functionName: "sponsor[authorize_intents,test_token.transfer]",
+        functionName: TEST_TOKEN_TRANSFER,
         profileSteps,
         totalGates: profileSteps.reduce((sum, step) => sum + step.gateCount, 0),
         txInspection: await inspectTransaction(txHash, sandbox.wallet.node, measured),

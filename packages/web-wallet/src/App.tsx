@@ -39,6 +39,7 @@ import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
+import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -252,16 +253,15 @@ export function App({ boot }: { boot: WebBootConfig }) {
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
                 <Route path="request" element={<RequestLandingScreen />}>
                   <Route element={<AccountGate />}>
-                    <Route index element={<OnboardingScreen />} />
+                    <Route index element={<OnboardingScreen embedded />} />
                   </Route>
                 </Route>
                 {/* PXE-gated; AccountProvider (useAccount) for every surface. */}
                 <Route element={<AccountGate />}>
-                  {/* Onboarding needs only useAccount — kept out of the asset layer. */}
-                  <Route element={<OnboardingLayout />}>
-                    <Route path="claim/:handle?" element={<OnboardingScreen />} />
-                    <Route path="enter" element={<EnterAppScreen />} />
-                  </Route>
+                  {/* Onboarding needs only useAccount — kept out of the asset layer. The signup
+                      wizard is full-bleed (it carries its own invitation chrome). */}
+                  <Route path="claim/:handle?" element={<OnboardingScreen />} />
+                  <Route path="enter" element={<EnterAppScreen />} />
                   {/* Wallet + paylink surfaces additionally mount the asset layer. */}
                   <Route
                     element={
@@ -281,6 +281,7 @@ export function App({ boot }: { boot: WebBootConfig }) {
                         <Route path="links/new" element={<NewLinkScreen />} />
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
+                        <Route path="send" element={<SendScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
                         <Route path="connect" element={<ConnectReceiveScreen />} />

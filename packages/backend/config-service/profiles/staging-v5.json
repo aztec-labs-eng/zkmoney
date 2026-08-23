@@ -16,7 +16,7 @@
       "nodeUrl": "https://v5.testnet.rpc.aztec-labs.com",
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
-      "zkmoneyApiUrl": "https://zkmoney.staging.zk.money",
+      "zkmoneyApiUrl": "https://api.staging.zk.money/v1/usage",
       "paylinkDomain": "https://paylink.test.zk.money",
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
@@ -41,80 +41,20 @@
           "classId": "0x05c0419f2029dadb95fd75fc8fea90382d8d1f43261de91a3691f9db85b44220"
         },
         "claimFpc": {
-          "address": "0x303590db598483c3566f61a64db26c053f6d53a82bb5fa789084430a21b86213",
-          "classId": "0x23e20c565c6c8728700cae99d16776dae83953edca6c23f2a66ce026619bd968",
+          "address": "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
+          "classId": "0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69",
           "meta": {
-            "configHash": "0x1847f4f69ab06ff81c3423baa48aaf1ced114b1b0c486e0f3e724f3028d1bb68",
+            "configHash": "0xe43e566d027e6234652dc7b7500c1120b69dad80ace3f6990ca7a76db3992ec0",
             "policyManifest": {
               "version": 1,
               "depth": 6,
-              "root": "0x27e5f500ff7849320906b3571fa577944d3c8352f39c65ae4362fbe8bf977ea8",
+              "root": "0x132c3179e1b98a786a84be2824a607a50271804d108870905f64b3e80fb5e141",
               "entries": [
                 {
-                  "kind": 1,
-                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
-                  "selector": "0x000000000000000000000000000000000000000000000000000000003f98eba2",
-                  "maxFee": "6560600000000000000"
-                },
-                {
-                  "kind": 1,
-                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000c51a4345",
-                  "maxFee": "6488240000000000000"
-                },
-                {
-                  "kind": 1,
-                  "target": "0x027d18152cc6a009f0042ad6149338277f5e5b4e2efb0cde162f4a8ed2064944",
-                  "selector": "0x0000000000000000000000000000000000000000000000000000000089c860f7",
-                  "maxFee": "0"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
-                  "selector": "0x0000000000000000000000000000000000000000000000000000000030703924",
-                  "maxFee": "6843680000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
-                  "selector": "0x0000000000000000000000000000000000000000000000000000000099a06bfb",
-                  "maxFee": "5701300000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000a09f2182",
-                  "maxFee": "6843680000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000700d7360",
-                  "maxFee": "6051150000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000cef6ba89",
-                  "maxFee": "5701300000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
-                  "selector": "0x00000000000000000000000000000000000000000000000000000000c7efd6af",
-                  "maxFee": "726480000000000000"
-                },
-                {
-                  "kind": 2,
-                  "target": "0x02c26e246a2582ff2fa924a22b44eed7e88fe8a2ffc16003b3df6e1d72f00129",
-                  "selector": "0x000000000000000000000000000000000000000000000000000000004221afd4",
-                  "maxFee": "283080000000000000"
-                },
-                {
-                  "kind": 1,
-                  "target": "0x2f10522996d280a06787dcedf1aac0d4e5528bd4367dceb1ff62d5a4c151d54e",
-                  "selector": "0x000000000000000000000000000000000000000000000000000000003c0cd3b2",
-                  "maxFee": "150000000000000000"
+                  "kind": 4,
+                  "target": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                  "selector": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                  "maxFee": "20160000000000000000"
                 }
               ]
             }

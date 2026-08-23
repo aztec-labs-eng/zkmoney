@@ -69,6 +69,9 @@ module "account_service" {
       OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = local.account_service_accepted_credentials
       OXIDE_ACCOUNT_X_REDIRECT_URI       = var.account_service_x_redirect_uri
       OXIDE_ACCOUNT_ENS_DOMAIN           = var.account_service_ens_domain
+      # Declared here, not in the SSM bundle: the bundle never overrides an existing process.env
+      # key, so the tier's floor stays a reviewable diff rather than a parameter value.
+      OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = var.account_service_x_min_account_age_days
     } : {},
     # Profile mode. The OXIDE_ACCOUNT_* values above and the three SSM addresses are KEPT alongside
     # these: this file applies on merge to next while whatever image is deployed keeps running, so an
