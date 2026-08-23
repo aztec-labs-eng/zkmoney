@@ -54,12 +54,12 @@ function request(amountAtomic: string): IncomingRequestInput {
 }
 
 describe("handleIncomingRequest auto-pay", () => {
-  test("pays a request at the cap boundary and signals fulfilled with the txHash", async () => {
+  test("pays a request at the cap boundary, carrying the request id in the send", async () => {
     const { opts, transferToTag, applyStatus, sendRequest, sendTransfer } = makeOpts()
     await handleIncomingRequest(opts, request("1000"))
-    expect(transferToTag).toHaveBeenCalledOnce()
+    expect(transferToTag).toHaveBeenCalledWith(expect.objectContaining({ requestId: "req-1" }))
     expect(applyStatus).toHaveBeenCalledWith("req-1", "fulfilled", "0x" + "00".repeat(31) + "aa")
-    expect(sendRequest).toHaveBeenCalledOnce()
+    expect(sendRequest).not.toHaveBeenCalled()
     expect(sendTransfer).toHaveBeenCalledOnce()
   })
 

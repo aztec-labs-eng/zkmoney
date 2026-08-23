@@ -1048,6 +1048,13 @@ export class XmtpInboxReceiverDriver {
           advancedTo = sentNs
           continue
         }
+        // The XMTP SDK swallows codec schema errors and returns undefined content
+        // (e.g. a message kind the current schema no longer accepts). Skip, don't wedge.
+        if (!requestContent?.kind) {
+          this.warn("undecodable payment-request content; skipping", { convId, msgId: msg.id })
+          advancedTo = sentNs
+          continue
+        }
 
         connectBackBudgetRemaining -= 1
 

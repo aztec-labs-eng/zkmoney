@@ -145,8 +145,14 @@ export class TransactionStorage {
    * new-key write rejected.
    */
   private async runLegacyMigration(): Promise<Transaction[]> {
+    // No AccountStorage singleton (e.g. the node CLI) → no legacy account blob to migrate.
+    let accountStorage: AccountStorage
     try {
-      const accountStorage = AccountStorage.get()
+      accountStorage = AccountStorage.get()
+    } catch {
+      return []
+    }
+    try {
       const legacy = await accountStorage.consumeLegacyTransactions()
       if (!legacy || legacy.length === 0) return []
       await this.storage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))

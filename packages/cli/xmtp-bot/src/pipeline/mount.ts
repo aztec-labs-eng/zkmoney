@@ -13,6 +13,7 @@ import { XmtpInboxReceiverDriver } from "@obsidion/front-core/dist/xmtp/inboxDri
 import { TransferReceiver } from "@obsidion/front-core/dist/xmtp/TransferReceiver.js"
 import { ConnectBackReceiver } from "@obsidion/front-core/dist/xmtp/ConnectBackReceiver.js"
 import { RequestReceiver } from "@obsidion/front-core/dist/xmtp/RequestReceiver.js"
+import { startRequestFulfillmentReconciler } from "@obsidion/front-core/dist/xmtp/requestFulfillmentReconciler.js"
 import type {
   ITagForwardResolver,
   ITokenTransferVerifier,
@@ -140,6 +141,7 @@ function transferVerifier(wallet: AztecWallet): ITokenTransferVerifier {
             amount: result.event.amount.toString(),
             txHash: claims.txHash,
             blockNumber: result.event.blockNumber,
+            requestId: result.event.requestId,
           },
         }
       } catch (cause) {
@@ -244,6 +246,12 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
   }
+
+  // Flips the bot's outgoing `send-request` rows when a verified receive carries the id in meta.
+  startRequestFulfillmentReconciler({
+    list: () => requests.list(),
+    applyStatus: (id, status, txHash) => requestStoreWrites.applyStatus(id, status as RequestTerminalStatus, txHash),
+  })
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({
     xmtp,
