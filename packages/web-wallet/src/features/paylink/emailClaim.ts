@@ -24,6 +24,8 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { signInWithGoogleIdToken } from "./googleAuth"
 import { WebZkJwtProver } from "./zkJwtProver"
 
+const ZKJWT_STORE_DOMAIN = "zkjwt-store"
+
 let service: ZkJwtService | null = null
 
 function zkJwtService(): ZkJwtService {
@@ -32,7 +34,7 @@ function zkJwtService(): ZkJwtService {
     storage: new ZkJwtStorage(
       new EncryptedStorageAdapter(
         webStorage,
-        new MskWebCryptoProvider(getAuthService()),
+        new MskWebCryptoProvider(getAuthService(), ZKJWT_STORE_DOMAIN),
       ),
     ),
   })

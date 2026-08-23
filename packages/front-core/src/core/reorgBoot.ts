@@ -9,6 +9,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { syncPXE } from "@obsidion/sdk"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
+import { EncryptedStorageAdapter } from "./storages/EncryptedStorageAdapter"
 import { manifestCanonicalVersion } from "./migration"
 import {
   AppNotificationStore,
@@ -101,7 +102,11 @@ export function createReorgMonitor({
     transactionStorage: TransactionStorage.get(storage),
     withdrawalStorage: WithdrawalStorage.get(storage),
     sipaDepositStore: SIPADepositStore.get(storage),
-    raceStorage: TxRaceStorage.get(storage),
+    // Encrypted at rest (replacement hash + cancel/speedup kind). A plain adapter is refused —
+    // the client must already have constructed the singleton (mobile: PXE init; web: NotificationsMount).
+    raceStorage: EncryptedStorageAdapter.isEncrypted(storage)
+      ? TxRaceStorage.get(storage)
+      : TxRaceStorage.get(),
     // Withdrawal finalization re-check: re-arm the phase watcher; it re-reads the burn receipt and
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
     // guarded catch.

@@ -276,6 +276,21 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
+/** Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it checksummed. */
+export function findBridgeItem(
+  items: ActivityItem[],
+  state: { openWithdrawalId?: string; openDepositAddress?: string },
+): BridgeActivityItem | undefined {
+  const { openWithdrawalId, openDepositAddress } = state
+  if (!openWithdrawalId && !openDepositAddress) return undefined
+  const deposit = openDepositAddress?.toLowerCase()
+  return items.find(
+    (item): item is BridgeActivityItem =>
+      (item.kind === "bridge.withdrawal" && item.record.localId === openWithdrawalId) ||
+      (item.kind === "bridge.sipaDeposit" && item.record.sipaAddress.toLowerCase() === deposit),
+  )
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -375,12 +390,7 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate(".", { replace: true, state: null })
   }, [openTxHash, rows, navigate])
   useEffect(() => {
-    if (!openWithdrawalId && !openDepositAddress) return
-    const hit = items.find(
-      (item) =>
-        (item.kind === "bridge.withdrawal" && item.record.localId === openWithdrawalId) ||
-        (item.kind === "bridge.sipaDeposit" && item.record.sipaAddress === openDepositAddress),
-    )
+    const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress })
     if (!hit) return
     if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
     else if (hit.kind === "bridge.sipaDeposit") setDepositDetail(hit.record)

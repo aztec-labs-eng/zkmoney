@@ -8,15 +8,19 @@ import {
   ActivityFeed,
   AppNotificationStore,
   BridgeNotificationProducer,
+  EncryptedStorageAdapter,
   NotificationProducerRegistry,
   PaylinkClaimedNotificationProducer,
   ReorgNotificationProducer,
   SIPADepositStore,
   TransactionStorage,
   TransferReceiveNotificationProducer,
+  TxRaceStorage,
   createReorgMonitor,
   useAztecContext,
 } from "@obsidion/front-core"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
@@ -49,6 +53,15 @@ export function NotificationsMount(): null {
 
   useEffect(() => {
     if (!obsidionWallet) return
+    // TxRaceStorage encrypts the replacement hash + cancel/speedup kind. This mount sits inside
+    // UnlockGate (MSK unlocked), so the singleton can be constructed before createReorgMonitor's
+    // no-arg get().
+    TxRaceStorage.get(
+      new EncryptedStorageAdapter(
+        webStorage,
+        new MskWebCryptoProvider(getAuthService(), "pending-store"),
+      ),
+    )
     const monitor = createReorgMonitor({ wallet: obsidionWallet, storage: webStorage })
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
