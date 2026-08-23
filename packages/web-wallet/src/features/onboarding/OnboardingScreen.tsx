@@ -1030,22 +1030,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                     onClick={reregisterAfterExpiry}
                   />
                 )}
-                {!reservationExpired && showRetry && (
-                  <PrimaryGradientButton
-                    title={retryTitle}
-                    isDisabled={busy}
-                    onClick={retryClaim}
-                  />
-                )}
-                {!reservationExpired && !showRetry && awaitingDeposit && feeWaived && (
+                {!reservationExpired && awaitingDeposit && feeWaived && (
                   <PrimaryGradientButton
                     title="Enter now, deposit later"
                     isDisabled={busy}
                     onClick={enterDepositLater}
                   />
                 )}
-                {/* The retry runs a forced tick itself, so no status check beneath it. */}
-                {!showRetry && (
+                {!reservationExpired && (
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-invite-pill"
@@ -1053,6 +1045,18 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                     disabled={busy}
                   >
                     Check status
+                  </button>
+                )}
+                {/* Deliberately secondary: the deposit address stays valid across a failed
+                    broadcast, and the retry costs a passkey prompt when no keys are in memory. */}
+                {!reservationExpired && showRetry && (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-invite-pill"
+                    onClick={retryClaim}
+                    disabled={busy}
+                  >
+                    {retryTitle}
                   </button>
                 )}
                 <button

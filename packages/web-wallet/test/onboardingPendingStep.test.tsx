@@ -675,14 +675,14 @@ describe("pending step — retry prominence is keyed on record state", () => {
     expect(button("Check status")).toBeTruthy()
   })
 
-  it("an unbroadcast record warrants the retry lead, and nothing redundant beneath it", async () => {
+  it("an unbroadcast record offers the retry beside the status check, never as the lead", async () => {
     await seedRecord({ broadcast: false })
     await render()
     expect(button("Register @taga")).toBeTruthy()
-    expect(button("Check status")).toBeUndefined()
+    expect(button("Check status")).toBeTruthy()
   })
 
-  it("escalation warrants the retry lead", async () => {
+  it("escalation offers the retry", async () => {
     await seedRecord({ fundedAt: Date.now(), retries: 3 })
     await render()
     expect(button("Register @taga")).toBeTruthy()
