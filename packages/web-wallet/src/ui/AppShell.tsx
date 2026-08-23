@@ -8,9 +8,11 @@ import {
 import { useEffect, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
-import { clearWalletIdentity, loadWalletIdentity } from "../features/identity/walletIdentity"
+import { loadWalletIdentity } from "../features/identity/walletIdentity"
+import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
+import { LogoutModal } from "./LogoutModal"
 import "./shell.css"
 
 /** Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below. */
@@ -96,17 +98,13 @@ export function SidebarLayout() {
   const identity = loadWalletIdentity()
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
+  const [logoutPrompt, setLogoutPrompt] = useState(false)
 
   useEffect(() => setOpen(false), [location.pathname])
 
   const go = (item: NavItem) => {
     setOpen(false)
     navigate(item.path)
-  }
-  const logout = () => {
-    // Local sign-out only: the passkey (and the on-chain claim) survive, so /enter recovers this account.
-    clearWalletIdentity()
-    navigate("/claim")
   }
 
   const navButton = (item: NavItem) => (
@@ -166,7 +164,11 @@ export function SidebarLayout() {
           <hr className="ww-divider" />
           {navButton(NAV_SETTINGS)}
         </div>
-        <button type="button" className="zkm-btn-reset ww-nav-item" onClick={logout}>
+        <button
+          type="button"
+          className="zkm-btn-reset ww-nav-item"
+          onClick={() => setLogoutPrompt(true)}
+        >
           <Icon name="logout" size={24} />
           <span>Logout</span>
         </button>
@@ -210,6 +212,7 @@ export function SidebarLayout() {
           <Outlet />
         </div>
       </main>
+      {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
     </div>
   )
 }
