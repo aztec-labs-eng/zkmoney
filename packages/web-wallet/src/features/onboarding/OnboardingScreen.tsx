@@ -52,6 +52,7 @@ import { useDepositWatch } from "./useDepositWatch"
 import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
 import {
   depositChainLabel,
+  recordRegistrationDeposit,
   saveRegistrationTerms,
   useRegistrationAmounts,
   useRegistrationTerms,
@@ -763,10 +764,12 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const depositReceived = awaitingDeposit && depositSeen > 0n
   const nudgedRef = useRef(false)
   useEffect(() => {
-    if (!depositReceived || nudgedRef.current || busy) return
+    if (!depositReceived || !record) return
+    recordRegistrationDeposit(record.account, record.tag, depositSeen)
+    if (nudgedRef.current || busy) return
     nudgedRef.current = true
     void checkPendingStatus()
-  }, [depositReceived, busy])
+  }, [depositReceived, depositSeen, record, busy])
   const pendingTitle = (() => {
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`

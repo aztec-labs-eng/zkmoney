@@ -165,10 +165,10 @@ export class PasskeyMismatchError extends Error {
  * `PasskeyMismatchError` having mutated nothing.
  */
 /**
- * What a hand-off can tell the wallet about an existing passkey so the assertion is a single
- * prompt: the credential to assert with, and its public key (raw 64-byte `x||y`, hex), which picks
- * the right one of the two keys a lone signature recovers to. Wrong hints fall back to the
- * two-assertion recovery; they never select a key the signature doesn't match.
+ * What a hand-off can tell the wallet about an existing passkey so entering is a single prompt:
+ * the credential to assert with, and its public key (raw 64-byte `x||y`, hex), which saves the
+ * second assertion that would otherwise recover it. Both are checked against the signature; a
+ * hint that does not match throws rather than selecting a key.
  */
 export interface PasskeyHints {
   credentialId?: string
@@ -180,16 +180,13 @@ export async function reusePasskeyAccount(
   expectedL2Address?: string,
   hints?: PasskeyHints,
 ): Promise<OnboardingKeys> {
-  const wanted = hints?.pubkeyHex?.toLowerCase()
-  const recovered = await getAuthService().recoverPasskey(
-    hints?.credentialId,
-    wanted
-      ? {
-          selectPubkey: async (candidates) =>
-            candidates.find((c) => Buffer.from(c).toString("hex") === wanted),
-        }
-      : undefined,
-  )
+  const recovered =
+    hints?.credentialId && hints.pubkeyHex
+      ? await getAuthService().adoptKnownPasskey({
+          credentialId: hints.credentialId,
+          pubkeyHex: hints.pubkeyHex,
+        })
+      : await getAuthService().recoverPasskey(hints?.credentialId)
   const secretKey = recovered.candidates.first
   if (!secretKey) throw new Error("the passkey returned no key material — cannot reuse it")
   if (expectedL2Address !== undefined) {

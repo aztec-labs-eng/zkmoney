@@ -35,6 +35,7 @@ import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import { useRegistrationDepositEntry } from "../../features/onboarding/useRegistrationDepositEntry"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
@@ -277,6 +278,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const { checkAgain, hydrated: withdrawalsHydrated } = useWithdrawals()
   const paylinkDeps = usePaylinkDeps()
   const feed = useMemo(getActivityFeed, [])
+  const registrationDeposit = useRegistrationDepositEntry()
   const { hydrated: depositsHydrated } = useCachedRecords(
     useMemo(() => SIPADepositStore.get(webStorage), []),
   )
@@ -532,6 +534,16 @@ export function useActivityEntries(): ActivityEntriesState {
       }
       return []
     }),
+    ...(registrationDeposit
+      ? [
+          {
+            ts: registrationDeposit.ts,
+            direction: "in" as const,
+            pending: true,
+            node: registrationDeposit.node,
+          },
+        ]
+      : []),
   ].sort((a, b) => b.ts - a.ts)
 
   return {

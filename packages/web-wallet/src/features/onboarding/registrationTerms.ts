@@ -17,6 +17,9 @@ export interface RegistrationTerms {
   /** NameClaim deadline, unix seconds. */
   deadline: number
   feeWaived: boolean
+  /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
+   *  so the feed keeps the number from here. */
+  depositAmount?: string
 }
 
 const TERMS_KEY = "webwallet.registration.terms"
@@ -37,6 +40,13 @@ export function loadRegistrationTerms(account?: string): RegistrationTerms | nul
   } catch {
     return null
   }
+}
+
+/** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
+export function recordRegistrationDeposit(account: string, tag: string, amount: bigint): void {
+  const terms = loadRegistrationTerms(account) ?? { account, tag, deadline: 0, feeWaived: false }
+  if (terms.depositAmount === amount.toString()) return
+  saveRegistrationTerms({ ...terms, depositAmount: amount.toString() })
 }
 
 export function clearRegistrationTerms(): void {
