@@ -9,6 +9,15 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hash } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
+vi.mock("@obsidion/sdk", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readFundingTransfers: async () => [
+    { from: `0x${"f0".repeat(20)}`, txHash: `0x${"e6".repeat(32)}`, amount: 11n * 10n ** 18n },
+  ],
+}))
+vi.mock("../src/config/oxideTuple", () => ({
+  l1PublicClient: () => ({}),
+}))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
@@ -68,9 +77,16 @@ describe("DepositDetailModal attribution rows", () => {
       .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
       ?.querySelector("[data-testid='value']")?.textContent
 
-  const show = (r: SIPADepositRecord) =>
+  const show = (r: SIPADepositRecord, registrationTag?: string) =>
     act(async () => {
-      root.render(<DepositDetailModal record={r} amount="+18 DAI" onClose={vi.fn()} />)
+      root.render(
+        <DepositDetailModal
+          record={r}
+          registrationTag={registrationTag}
+          amount="+18 DAI"
+          onClose={vi.fn()}
+        />,
+      )
     })
 
   beforeEach(() => {
@@ -104,5 +120,22 @@ describe("DepositDetailModal attribution rows", () => {
 
     expect(valueOf("Funder")).toBe("Detecting…")
     expect(valueOf("Funding transaction")).toBe("Detecting…")
+  })
+
+  it("a registration deposit's breakdown reconciles the fee the registry took", async () => {
+    await show(
+      record({
+        netAmount: (9_750n * 10n ** 15n).toString(),
+        fee: (250n * 10n ** 15n).toString(),
+        amount: "9.75",
+        tokenAddress: `0x${"da".repeat(20)}` as Address,
+      }),
+      "taga",
+    )
+    // The transfer read resolves after the first paint.
+    await act(async () => {})
+    expect(valueOf("Deposited")).toBe("11 DAI")
+    expect(valueOf("Registration fee")).toBe("1 DAI")
+    expect(valueOf("Deposit fee")).toBe("0.25 DAI")
   })
 })
