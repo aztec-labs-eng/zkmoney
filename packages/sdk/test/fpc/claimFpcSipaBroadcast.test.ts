@@ -285,6 +285,8 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       const res = await resolver.resolve(user.getAddress(), day, NONCE + 9)
       const registrationData = `0x${"de".repeat(256)}` as Hex
       const call = encodeRegistrationBroadcast({
+        recipient: user.getAddress().toString() as Hex,
+        sharedSecretSalt: res.messageSecret.toString() as Hex,
         sipaArgs: {
           recipientCommitment: res.recipientHash.toString() as Hex,
           recoveryAddress: res.recoveryAddress.toString() as Address,
@@ -305,7 +307,10 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
       })
 
       const tx = await broadcaster.methods.broadcast_registration_sipa!(
-        call.recipientCommitment,
+        call.recipient,
+        call.sharedSecretSalt,
+        call.registrationHi,
+        call.registrationLo,
         call.recoveryAddress,
         call.depositPool,
         call.depositFeeStore,

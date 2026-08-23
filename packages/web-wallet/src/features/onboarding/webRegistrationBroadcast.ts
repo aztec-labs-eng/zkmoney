@@ -84,6 +84,8 @@ export function createWebRegistrationBroadcaster(
       wallet as never,
     )
     const call = encodeRegistrationBroadcast({
+      recipient: payload.recipient,
+      sharedSecretSalt: payload.sharedSecretSalt,
       sipaArgs: payload.sipaArgs,
       registrationData: payload.registrationData,
       consentSig: payload.consentSig,
@@ -93,7 +95,10 @@ export function createWebRegistrationBroadcaster(
     const broadcastCall = (
       await broadcaster.methods
         .broadcast_registration_sipa(
-          call.recipientCommitment,
+          call.recipient,
+          call.sharedSecretSalt,
+          call.registrationHi,
+          call.registrationLo,
           call.recoveryAddress,
           call.depositPool,
           call.depositFeeStore,

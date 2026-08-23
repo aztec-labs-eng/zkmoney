@@ -192,7 +192,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         const registration = keccak256(registrationData)
 
         const day = epochDay((await publicClient.getBlock()).timestamp)
-        const { sipaAddress, sipaArgs } = await selfResolver.resolveAddress({
+        const { sipaAddress, sipaArgs, resolution } = await selfResolver.resolveAddress({
           user: l2Recipient,
           day,
           nonce: NONCE,
@@ -238,6 +238,8 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         await wallet.pxe.registerContract(instance)
         const broadcaster = SIPABroadcasterContract.at(broadcasterAddr, artifact, wallet)
         const call = encodeRegistrationBroadcast({
+          recipient: l2Recipient.toString() as Hex,
+          sharedSecretSalt: resolution.messageSecret.toString() as Hex,
           sipaArgs,
           registrationData,
           consentSig,
@@ -246,7 +248,10 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
         })
         await broadcaster.methods
           .broadcast_registration_sipa(
-            call.recipientCommitment,
+            call.recipient,
+            call.sharedSecretSalt,
+            call.registrationHi,
+            call.registrationLo,
             call.recoveryAddress,
             call.depositPool,
             call.depositFeeStore,

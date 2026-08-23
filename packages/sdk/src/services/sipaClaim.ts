@@ -11,10 +11,9 @@
  */
 
 import type { Address, Hex, PublicClient } from "viem"
-import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi } from "viem"
+import { decodeEventLog, encodeFunctionData, erc20Abi, multicall3Abi, toHex } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
-import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import { EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import {
   DepositFeeStoreAbi,
   SIPAAbi,
@@ -36,10 +35,17 @@ const MAX_NOTES_PER_PAGE = 10
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+/**
+ * A recipient's decoded `SIPANote`: the shared-secret salt, the SIPA's `resweepable` flag, and its
+ * `registration` commitment. A registration SIPA's create2 address commits to
+ * `keccak256(registrationData)`, so the note carries that word as two big-endian u128 limbs;
+ * `registration` is the recombined 32-byte hex (the zero hash for a plain deposit). Kept as bytes32,
+ * never an `Fr` — the hash can exceed the field and a single-`Fr` round-trip would truncate it.
+ */
 export interface SipaNote {
   sharedSecretSalt: Fr
   resweepable: boolean
+  registration: Hex
 }
 
 /**
@@ -60,9 +66,14 @@ export async function fetchSipaNotes(
       const note = result.storage[i]
       const secret = note.shared_secret_salt
       const resweepable = note.resweepable
+      // The SIPA's `registration` (keccak256(registrationData); zero for a plain deposit) rides the
+      // note as two big-endian u128 limbs — recombine into the full bytes32 rather than through a
+      // single `Fr`, which would truncate a hash that exceeds the field.
+      const registration = (BigInt(note.registration_hi) << 128n) | BigInt(note.registration_lo)
       notes.push({
         sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
         resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+        registration: toHex(registration, { size: 32 }),
       })
     }
     if (len < MAX_NOTES_PER_PAGE) {
@@ -388,10 +399,16 @@ export function encodeRegistrationSweep(args: RegistrationSweepArgs): Hex {
   } as never)
 }
 
-/** The arguments `SIPABroadcaster.broadcast_registration_sipa` takes: the five plain SIPA metadata
- *  fields a relayer predicts the address from, plus the packed registration sweep payload. */
+/** The arguments `SIPABroadcaster.broadcast_registration_sipa` takes: the note-delivery pair
+ *  (`recipient` + `sharedSecretSalt`) the contract recomputes the recipient commitment from, the
+ *  registration commitment as two big-endian u128 limbs, the plain SIPA metadata a relayer predicts
+ *  the address from, and the packed registration sweep payload. */
 export interface RegistrationBroadcastCall {
-  recipientCommitment: Fr
+  recipient: AztecAddress
+  sharedSecretSalt: Fr
+  /** High/low 128-bit halves of `keccak256(registrationData)` (big-endian) — split, never one `Fr`. */
+  registrationHi: bigint
+  registrationLo: bigint
   recoveryAddress: EthAddress
   depositPool: EthAddress
   depositFeeStore: EthAddress
@@ -400,12 +417,24 @@ export interface RegistrationBroadcastCall {
   payloadFields: Fr[]
 }
 
+/** Split a bytes32 `registration` into the big-endian u128 limbs the broadcast note carries. */
+function splitRegistrationLimbs(registration?: Hex): { hi: bigint; lo: bigint } {
+  const value = registration ? BigInt(registration) : 0n
+  return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
+}
+
 /**
  * Pack a registration broadcast for `SIPABroadcaster.broadcast_registration_sipa` (registration-fee.md
  * §Relayers, D3a): the four sweep arguments — `registrationData`, `consentSig`, `domainAuth`,
  * `feeWaiver` — abi-encoded and chunked into the field array, exactly the layout the relayer reverses.
+ * `recipient` + `sharedSecretSalt` are the note-delivery pair the contract commits into the recipient
+ * commitment; `sipaArgs.registration` (`keccak256(registrationData)`) is split into the two u128 limbs.
  */
 export function encodeRegistrationBroadcast(input: {
+  /** The L2 recipient the SIPANote is delivered to; the contract commits it into the recipient hash. */
+  recipient: Hex
+  /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
+  sharedSecretSalt: Hex
   sipaArgs: SipaDeployArgs
   registrationData: Hex
   consentSig: Hex
@@ -420,8 +449,12 @@ export function encodeRegistrationBroadcast(input: {
   })
   const { bytesLen, fields } = packRegistrationPayload(Buffer.from(blob.slice(2), "hex"))
   const a = input.sipaArgs
+  const { hi, lo } = splitRegistrationLimbs(a.registration)
   return {
-    recipientCommitment: Fr.fromString(a.recipientCommitment),
+    recipient: AztecAddress.fromStringUnsafe(input.recipient),
+    sharedSecretSalt: Fr.fromString(input.sharedSecretSalt),
+    registrationHi: hi,
+    registrationLo: lo,
     recoveryAddress: EthAddress.fromString(a.recoveryAddress),
     depositPool: EthAddress.fromString(a.depositPool),
     depositFeeStore: EthAddress.fromString(a.depositFeeStore),

@@ -117,6 +117,10 @@ export interface RegistrationDerivation {
   registration: Hex
   /** The stealth scalar the SIPA recovery key derives from; persisted so SP-B can sweep. */
   stealthScalar: bigint
+  /** The L2 recipient the broadcast SIPANote is delivered to (`RegistrationRecord.l2Address`). */
+  recipient: Hex
+  /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
+  sharedSecretSalt: Hex
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -124,7 +128,9 @@ export type RegistrationSipaDeriver = (
   input: RegistrationDerivationInput,
 ) => Promise<RegistrationDerivation>
 
-/** Everything a relayer needs to deploy the SIPA and call the 7-arg registration sweep. */
+/** Everything a relayer needs to deploy the SIPA and call the 7-arg registration sweep, plus the
+ *  note-delivery pair (`recipient` + `sharedSecretSalt`) the L2 broadcast delivers the recipient's
+ *  SIPANote from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
   sipaArgs: SipaDeployArgs
@@ -133,6 +139,10 @@ export interface RegistrationBroadcastPayload {
   domainAuth: DomainAuthArg
   /** {@link EMPTY_FEE_WAIVER} for a paid registration. */
   feeWaiver: SweepSigStruct
+  /** The L2 recipient the broadcast SIPANote is delivered to; the contract commits it into the hash. */
+  recipient: Hex
+  /** The SIPANote `shared_secret_salt` the recipient commitment binds to. */
+  sharedSecretSalt: Hex
 }
 
 /**
@@ -188,6 +198,8 @@ function assemblePayload(
       signature: claim.signature,
     },
     feeWaiver: feeWaiverStruct(claim.waiver),
+    recipient: derivation.recipient,
+    sharedSecretSalt: derivation.sharedSecretSalt,
   }
 }
 
