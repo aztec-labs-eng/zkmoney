@@ -277,11 +277,10 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
   it(
     "accepts a registration-SIPA broadcast on the deployed contract (D3a transport)",
     async () => {
-      // The D3a rail: a registration SIPA carries the full sweep payload over
-      // `broadcast_registration_sipa`. A landing tx proves the deployed #505 contract accepts the
-      // client's field packing — a wrong field count or type would fail to prove — closing the loop
-      // the round-trip codec test opens on the bytes. Admin-paid to isolate the transport from the
-      // sponsored-batch gas caps (the registration circuit is materially larger than a plain broadcast).
+      // D3a: a registration SIPA carries the full sweep payload over `broadcast_registration_sipa`.
+      // A landing tx proves the deployed #505 contract accepts the client's field packing (a wrong
+      // field count or type fails in witness gen), closing the loop the pure codec test opens on the
+      // bytes. Admin-paid to isolate the transport from the sponsored-batch gas caps.
       const day = epochDay(await getChainTimestamp(sandbox.node))
       const res = await resolver.resolve(user.getAddress(), day, NONCE + 9)
       const registrationData = `0x${"de".repeat(256)}` as Hex
@@ -318,8 +317,6 @@ describe("ClaimFPC: subscription-gated SIPA self-broadcast (e2e)", () => {
         fee: { paymentMethod: sandbox.sponsoredFeePaymentMethod },
       })
 
-      // A proved + submitted tx means the deployed #505 contract accepted the client's field packing;
-      // a wrong field count or type would have failed in witness gen before this resolves.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const status = (tx as any)?.receipt?.status ?? (tx as any)?.status
       expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(status)

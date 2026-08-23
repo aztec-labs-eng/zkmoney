@@ -1,15 +1,11 @@
 /**
- * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). A registration SIPA
- * rides the same ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a
- * fresh account, initializes it, subscribes it against the NameClaim, and emits the `RegistrationSIPA`
- * event whose enqueued public-call args carry the sweep payload (`registrationData` + `consentSig` +
- * `domainAuth` + `feeWaiver`) a relayer needs to call the 7-arg registration sweep. The NameClaim
- * authorizes the subscription before the name is on-chain, so the broadcast pays for itself.
+ * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the same
+ * ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a fresh account, also
+ * initializes and subscribes it against the NameClaim, so the broadcast pays for itself.
  *
- * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; the only differences are the inner call
- * (`broadcast_registration_sipa` vs `broadcast_sipa`) and that the fresh claim is cached here so the
- * sponsor context's subscribe leg can find it (recovery from the `NameClaimed` log is impossible
- * before registration).
+ * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; the differences are the inner call
+ * (`broadcast_registration_sipa` vs `broadcast_sipa`) and caching the fresh claim here so the subscribe
+ * leg can find it (it can't be recovered from the `NameClaimed` log before registration).
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
