@@ -47,7 +47,10 @@ describe("isUnfundedSipaDeposit", () => {
   })
 })
 
-const balance = { walletAsset: null as { balance: number } | null, walletBalance: "0.00" }
+const balance = {
+  walletAsset: null as { balance: number; balanceAtomic: bigint; decimals: number } | null,
+  walletBalance: "0.00",
+}
 let assetsLoaded = true
 let pendingDeposits = false
 
@@ -116,13 +119,16 @@ vi.mock("@obsidion/web-ds", () => ({
     error,
     onChange,
     value,
+    trailing,
   }: {
     error?: string
     onChange: (v: string) => void
     value?: string
+    trailing?: React.ReactNode
   }) => (
     <>
       <input value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      {trailing}
       {error && <span>{error}</span>}
     </>
   ),
@@ -195,7 +201,8 @@ describe.each([
       </MemoryRouter>
     ),
     amountInput: (c: HTMLDivElement) => c.querySelector("input") as HTMLInputElement,
-    cta: (c: HTMLDivElement) => c.querySelector("button") as HTMLButtonElement,
+    cta: (c: HTMLDivElement) =>
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent !== "MAX")!,
     // ContactStorage.getEntries resolves on the next microtask before the amount field mounts.
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
@@ -237,7 +244,7 @@ describe.each([
   })
 
   it("blocks more than the balance, allows up to it", async () => {
-    balance.walletAsset = { balance: 10 }
+    balance.walletAsset = { balance: 10, balanceAtomic: 10n * 10n ** 18n, decimals: 18 }
     balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
@@ -250,6 +257,47 @@ describe.each([
     assetsLoaded = false
     await type("25")
     expect(cta(container).disabled).toBe(false)
+  })
+})
+
+/**
+ * The Number balance rounds 1.999999999999999999 to 2; the escrow is funded from the exact string,
+ * so MAX must fill the base-unit-exact value and the gate must compare base units.
+ */
+describe("NewLinkScreen — MAX precision", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(async () => {
+    assetsLoaded = true
+    pendingDeposits = false
+    balance.walletAsset = { balance: 2, balanceAtomic: 2n * 10n ** 18n - 1n, decimals: 18 }
+    balance.walletBalance = "2.00"
+    ;({ container, root } = mountHarness(<div />))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <NewLinkScreen />
+        </MemoryRouter>,
+      )
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("MAX fills the exact balance and it is spendable; the rounded value is not", async () => {
+    const input = container.querySelector("input") as HTMLInputElement
+    const buttons = () => Array.from(container.querySelectorAll("button"))
+    const cta = () => buttons().find((b) => b.textContent === "Next")!
+    const max = buttons().find((b) => b.textContent === "MAX")!
+    await act(async () => max.click())
+    expect(input.value).toBe("1.999999999999999999")
+    expect(cta().disabled).toBe(false)
+    await act(async () => typeInto(input, "2"))
+    expect(cta().disabled).toBe(true)
   })
 })
 
