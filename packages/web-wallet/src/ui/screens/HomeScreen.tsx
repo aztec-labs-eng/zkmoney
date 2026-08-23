@@ -18,6 +18,7 @@ import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
 import { PickRecipientModal } from "../PickRecipientModal"
 import { useHideBalances } from "../prefs"
+import { writeClipboard } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -212,7 +213,7 @@ export function HomeScreen() {
                 <button
                   type="button"
                   className="zkm-btn-reset"
-                  onClick={() => void navigator.clipboard.writeText(`https://${inviteLink}`)}
+                  onClick={() => void writeClipboard(`https://${inviteLink}`)}
                 >
                   Copy link
                 </button>
