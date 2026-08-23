@@ -1,5 +1,21 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Focus moves into the sheet on open and back to the opener on close. */
+function useDialogFocus() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const opener = document.activeElement
+    ref.current?.focus()
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [])
+  return ref
+}
 
 /**
  * Overlay + sheet shared by the flow modals: centered gradient title between two fixed control
@@ -8,10 +24,14 @@ import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
  *
  * `variant="create"` swaps the header for the create-sheet chrome (`.ww-modal--create`): an
  * absolute close X and caller-owned content — used by the flow steps whose header is an icon
- * badge over a centered title.
+ * badge over a centered title. `label` names the dialog for assistive tech when that header
+ * isn't a `title`.
+ *
+ * Keyboard: Tab cycles inside the sheet, Escape closes when `onClose` exists.
  */
 export function Modal({
   title,
+  label,
   onBack,
   onClose,
   className,
@@ -19,20 +39,55 @@ export function Modal({
   children,
 }: {
   title?: string
+  label?: string
   onBack?: () => void
   onClose?: () => void
   className?: string
   variant?: "create"
   children: ReactNode
 }) {
+  const ref = useDialogFocus()
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && onClose) {
+      e.stopPropagation()
+      onClose()
+      return
+    }
+    if (e.key !== "Tab" || !ref.current) return
+    const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    if (items.length === 0) {
+      e.preventDefault()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === ref.current)) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
+  const dialogProps = {
+    ref,
+    "role": "dialog" as const,
+    "aria-modal": true as const,
+    "aria-label": label ?? title,
+    "tabIndex": -1,
+    onKeyDown,
+    "onClick": (e: MouseEvent) => e.stopPropagation(),
+  }
+
   if (variant === "create") {
     return (
       <div className="ww-modal-overlay" onClick={onClose}>
         <div
-          role="dialog"
-          aria-modal="true"
+          {...dialogProps}
           className={["ww-modal", "ww-modal--create", className].filter(Boolean).join(" ")}
-          onClick={(e) => e.stopPropagation()}
         >
           {onClose && (
             <div className="ww-modal__close">
@@ -46,12 +101,7 @@ export function Modal({
   }
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className={["ww-modal", className].filter(Boolean).join(" ")}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div {...dialogProps} className={["ww-modal", className].filter(Boolean).join(" ")}>
         {(title || onBack || onClose) && (
           <div className="ww-modal__head">
             <span className="ww-modal__head-slot">

@@ -79,7 +79,7 @@ vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
 }))
 const clearClaimStash = vi.fn()
 vi.mock("../src/features/paylink/claimStash", () => ({
-  clearClaimStash: () => clearClaimStash(),
+  clearClaimStash: (fragment?: string) => clearClaimStash(fragment),
 }))
 vi.mock("@obsidion/sdk", () => ({
   decodePaylinkInline: () => ({ email: "satoshi@gmail.com" }),
@@ -230,6 +230,56 @@ describe("useClaimLinkFlow", () => {
     const dismiss = container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss toast"]')
     await act(async () => dismiss?.click())
     expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("a second Accept in the same batch does not start a second claim", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    let resolveClaim!: () => void
+    claimSponsoredLink.mockImplementation(
+      () =>
+        new Promise<void>((r) => {
+          resolveClaim = r
+        }),
+    )
+    await render()
+    await act(async () => {
+      button("Accept")?.click()
+      button("Accept")?.click()
+    })
+    expect(claimSponsoredLink).toHaveBeenCalledOnce()
+    await act(async () => resolveClaim())
+    expect(toast()?.dataset.toast).toBe("success")
+  })
+
+  it("a claim that outlives its prompt clears only its own stash entry", async () => {
+    paylinkDeps = { account: { getAddress: () => "0xme" } }
+    let resolveClaim!: () => void
+    claimSponsoredLink.mockImplementation(
+      async (_deps: unknown, _fragment: unknown, setStage: unknown) => {
+        await new Promise<void>((r) => {
+          resolveClaim = r
+        })
+        ;(setStage as (s: string) => void)("submitting")
+      },
+    )
+    await render("fragA")
+    await act(async () => button("Accept")?.click())
+    expect(container.textContent).toContain("Preparing transaction...")
+
+    // The user lands on another link while A is still proving.
+    decodeLink.mockReturnValue({ ...directLink, fragment: "fragB", amount: "7" })
+    await render("fragB")
+    expect(container.textContent).toContain("$7")
+    expect(container.textContent).toContain("Accept to receive money")
+
+    await act(async () => resolveClaim())
+    expect(clearClaimStash).toHaveBeenCalledWith("fragA")
+    expect(clearClaimStash).not.toHaveBeenCalledWith("fragB")
+    // B's prompt is untouched by A settling: no stage label, no success toast.
+    expect(toast()).toBeNull()
+    expect(container.textContent).not.toContain("Submitting to the network")
+    expect(button("Accept")).toBeDefined()
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it("a failed claim reopens the prompt behind an error toast", async () => {

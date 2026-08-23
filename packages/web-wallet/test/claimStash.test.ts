@@ -17,7 +17,16 @@ describe("claimStash", () => {
     stashClaimLink("abc123", store)
     expect(peekClaimStash(store)).toBe("abc123")
     expect(peekClaimStash(store)).toBe("abc123")
-    clearClaimStash(store)
+    clearClaimStash(undefined, store)
+    expect(peekClaimStash(store)).toBeNull()
+  })
+
+  it("a scoped clear leaves a different stashed link alone", () => {
+    const store = fakeStore()
+    stashClaimLink("linkB", store)
+    clearClaimStash("linkA", store)
+    expect(peekClaimStash(store)).toBe("linkB")
+    clearClaimStash("linkB", store)
     expect(peekClaimStash(store)).toBeNull()
   })
 })

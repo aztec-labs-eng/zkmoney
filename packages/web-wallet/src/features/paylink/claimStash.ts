@@ -21,6 +21,8 @@ export function peekClaimStash(store: StringStore = sessionStorage): string | nu
   return store.getItem(CLAIM_STASH_KEY)
 }
 
-export function clearClaimStash(store: StringStore = sessionStorage): void {
+/** With `fragment`, clears only that link — a settling claim must not drop a newer stash. */
+export function clearClaimStash(fragment?: string, store: StringStore = sessionStorage): void {
+  if (fragment !== undefined && store.getItem(CLAIM_STASH_KEY) !== fragment) return
   store.removeItem(CLAIM_STASH_KEY)
 }

@@ -131,13 +131,13 @@ export function RequestPaylinkModal({
   const createTitle = claiming
     ? "Tag still registering…"
     : busy
-      ? (STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink")
-      : deps
-        ? "Create paylink"
-        : "Connecting…"
+    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink"
+    : deps
+    ? "Create paylink"
+    : "Connecting…"
 
   return (
-    <Modal variant="create" onClose={onClose}>
+    <Modal variant="create" label="Request via paylink" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <span className="ww-create-modal__badge">

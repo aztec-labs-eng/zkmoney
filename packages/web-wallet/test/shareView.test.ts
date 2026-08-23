@@ -69,9 +69,7 @@ describe("linkExpiryLabel", () => {
 
 describe("shareDisplayUrl", () => {
   it("keeps the host and elides the fragment", () => {
-    expect(shareDisplayUrl("https://paylink.zk.money/request#abc123")).toBe(
-      "paylink.zk.money/...",
-    )
+    expect(shareDisplayUrl("https://paylink.zk.money/request#abc123")).toBe("paylink.zk.money/...")
   })
 
   it("falls back to the raw string when not a URL", () => {

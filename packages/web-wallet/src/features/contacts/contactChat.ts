@@ -89,7 +89,14 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
     clockTime: false,
   }
   if (role === "request-out")
-    return { ...base, side: "right", label: "Requested", icon: "reply", request: true, clockTime: true }
+    return {
+      ...base,
+      side: "right",
+      label: "Requested",
+      icon: "reply",
+      request: true,
+      clockTime: true,
+    }
   if (role === "request-in")
     return { ...base, side: "left", label: "You owe", icon: "clock", request: true, gold: true }
   if (role === "request-declined")

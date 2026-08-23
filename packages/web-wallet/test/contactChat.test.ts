@@ -235,8 +235,16 @@ describe("bubbleViewOf", () => {
   })
 
   it("gives an open outgoing request a clocked time, an incoming one the gold action pill", () => {
-    expect(bubbleViewOf("request-out")).toMatchObject({ request: true, clockTime: true, gold: false })
-    expect(bubbleViewOf("request-in")).toMatchObject({ request: true, clockTime: false, gold: true })
+    expect(bubbleViewOf("request-out")).toMatchObject({
+      request: true,
+      clockTime: true,
+      gold: false,
+    })
+    expect(bubbleViewOf("request-in")).toMatchObject({
+      request: true,
+      clockTime: false,
+      gold: true,
+    })
     expect(bubbleViewOf("sent-confirmed")).toMatchObject({ request: false, clockTime: false })
   })
 

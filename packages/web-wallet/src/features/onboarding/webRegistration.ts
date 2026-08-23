@@ -25,7 +25,12 @@ import {
 import { readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
-import { getOxideTuple, l1PublicClient, oxideEnvFor, requireTupleField } from "../../config/oxideTuple"
+import {
+  getOxideTuple,
+  l1PublicClient,
+  oxideEnvFor,
+  requireTupleField,
+} from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
@@ -130,11 +135,16 @@ export async function runDetectionTick(
  * the first sponsored batch subscribes with. Both are best-effort — identity settlement is
  * authoritative, and a missing cache entry costs only a recovery log scan at subscribe time.
  */
-function applyConfirmedSideEffects(deps: WebDetectionDeps, record: PendingRegistrationRecord): void {
+function applyConfirmedSideEffects(
+  deps: WebDetectionDeps,
+  record: PendingRegistrationRecord,
+): void {
   // Custody → confirmed comes from the durable record, so it survives the reload that a per-tab
   // analytics session does not.
   if (record.submittedAt !== undefined) {
-    fireEvent("onboarding_tag_claimed", { custody_to_confirmed_ms: Date.now() - record.submittedAt })
+    fireEvent("onboarding_tag_claimed", {
+      custody_to_confirmed_ms: Date.now() - record.submittedAt,
+    })
   }
   void cacheNameClaimFromLog(deps.publicClient, deps.env.registry, record).catch(warnCacheFailure)
 }

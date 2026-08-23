@@ -24,7 +24,9 @@ export interface ClaimLinkFlow {
  * Claim lifecycle for an inbound paylink (ULT-671 pages 6–7). The prompt modal hands off to the
  * proving sheet; when the long proving stage starts the sheet collapses to a rail toast ("Open"
  * re-expands it) and a pending feed row. Success and failure also surface as rail toasts. The
- * stash clears on decline or success, so only an unresolved claim re-prompts.
+ * stash clears on decline or success, so only an unresolved claim re-prompts. A claim keeps
+ * running after the prompt's fragment changes or Home unmounts; it then only clears its own
+ * stash entry and leaves the screen alone.
  */
 export function useClaimLinkFlow(fragment: string | null, onDone: () => void): ClaimLinkFlow {
   const { obsidionWallet } = useAztecContext()
@@ -38,8 +40,12 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   const [failed, setFailed] = useState(false)
   const [startedTs, setStartedTs] = useState(0)
   const autoCollapsed = useRef(false)
+  // The fragment this mount is showing; a claim whose fragment no longer matches is obsolete.
+  const shown = useRef<string | null>(null)
+  const inFlight = useRef(new Set<string>())
 
   useEffect(() => {
+    shown.current = fragment
     setPhase("view")
     setStage(undefined)
     setExpanded(true)
@@ -54,8 +60,11 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     } catch {
       // A fragment that doesn't decode has nothing to prompt for.
       setLink(null)
-      clearClaimStash()
+      clearClaimStash(fragment)
       onDone()
+    }
+    return () => {
+      shown.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fragment])
@@ -94,7 +103,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }
 
   const claim = async () => {
-    if (!fragment || !link) return
+    if (!fragment || !link || inFlight.current.has(fragment)) return
     if (!claimDeps) {
       showReportableError(
         new Error("The wallet is still loading — try again in a moment"),
@@ -102,6 +111,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       )
       return
     }
+    const owned = fragment
+    const live = () => shown.current === owned
+    inFlight.current.add(owned)
     setPhase("claiming")
     setStage(undefined)
     setExpanded(true)
@@ -111,18 +123,24 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
     try {
       let zkProof
       if (link.flavor === "email") {
-        const params = decodePaylinkInline(fragment)
+        const params = decodePaylinkInline(owned)
         zkProof = await obtainEmailClaimProof(
           claimDeps.account.getAddress(),
           { ...params, email: params.email ?? link.email },
-          advance,
+          (s) => live() && advance(s),
         )
       }
-      await claimSponsoredLink(claimDeps, fragment, advance, zkProof)
-      clearClaimStash()
+      await claimSponsoredLink(claimDeps, owned, (s) => live() && advance(s), zkProof)
+      clearClaimStash(owned)
+      if (!live()) return
       setPhase("done")
       setExpanded(false)
     } catch (e) {
+      if (!(e instanceof EmailMismatchError)) {
+        console.error("paylink claim failed", e)
+        fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+      }
+      if (!live()) return
       setPhase("view")
       setExpanded(true)
       if (e instanceof EmailMismatchError) {
@@ -130,9 +148,9 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
       } else {
         // The rail toast is the failure surface; the reopened prompt is the retry.
         setFailed(true)
-        console.error("paylink claim failed", e)
-        fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
       }
+    } finally {
+      inFlight.current.delete(owned)
     }
   }
 
@@ -145,7 +163,7 @@ export function useClaimLinkFlow(fragment: string | null, onDone: () => void): C
   }
 
   const dismiss = () => {
-    clearClaimStash()
+    if (fragment) clearClaimStash(fragment)
     onDone()
   }
 

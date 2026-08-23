@@ -28,14 +28,14 @@ import { amountExceedsBalance, InsufficientL1BalanceError } from "./l1DepositTok
 import { useL1TokenBalance } from "./useL1TokenBalance"
 
 const STAGE_LABEL: Record<DepositStage, string> = {
-  resolving: "Deriving your deposit address",
-  broadcasting: "Publishing it to the network",
-  connecting: "Connecting your wallet",
-  minting: "Minting test tokens",
-  sending: "Sending from your wallet",
+  "resolving": "Deriving your deposit address",
+  "broadcasting": "Publishing it to the network",
+  "connecting": "Connecting your wallet",
+  "minting": "Minting test tokens",
+  "sending": "Sending from your wallet",
   "awaiting-browser": "Approve the transfer in your browser",
-  confirming: "Waiting for L1 confirmation",
-  done: "Done",
+  "confirming": "Waiting for L1 confirmation",
+  "done": "Done",
 }
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */

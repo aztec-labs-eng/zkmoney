@@ -130,6 +130,23 @@ describe("RequestDetailModal", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it("shows the settled status instead of a cancel notice when the flip is refused", async () => {
+    cancelRequestById.mockResolvedValueOnce(false)
+    await render()
+    await act(async () => button("Cancel request")?.click())
+    findById.mockResolvedValue({
+      ...pendingRow,
+      status: "fulfilled",
+      fulfillmentTxHash: "0xabcdef1234567890",
+    })
+    await act(async () => button("Cancel request")?.click())
+    expect(container.textContent).not.toContain("Request cancelled")
+    expect(container.textContent).toContain("Completed")
+    expect(button("Cancel request")).toBeUndefined()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(showReportableError).not.toHaveBeenCalled()
+  })
+
   it("stays open and reports when the cancel flip fails", async () => {
     cancelRequestById.mockRejectedValueOnce(new Error("boom"))
     await render()

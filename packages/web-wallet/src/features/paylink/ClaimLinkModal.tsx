@@ -44,7 +44,7 @@ export function ClaimLinkModal({
   const config = getConfig()
   const claimed = link.status === "claimed"
   return (
-    <Modal variant="create" onClose={onClose}>
+    <Modal variant="create" label="Claim your payment" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-claim-modal__head">
           <StatusBadge
@@ -135,7 +135,7 @@ export function ClaimProvingModal({
   onCancel: () => void
 }) {
   return (
-    <Modal variant="create">
+    <Modal variant="create" label="Claiming payment">
       <div className="ww-create-modal__body ww-claim-proving">
         <div className="ww-claim-proving__status">
           <GradientSpinner size={48} />

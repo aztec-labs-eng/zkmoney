@@ -6,7 +6,7 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../errors/errorModal"
+import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "../contacts/requestActions"
@@ -33,9 +33,20 @@ export function SharePaylinkModal({
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
 
+  // `request` is a snapshot; a cancel refused by storage means the row settled meanwhile, and the
+  // live feed behind this sheet already shows how.
   const cancel = () =>
     void cancelRequestById(request.id)
-      .then(onClose)
+      .then((applied) => {
+        if (!applied) {
+          showErrorModal({
+            title: "Paylink not cancelled",
+            message: "This paylink was already paid or closed, so there is nothing to cancel.",
+            context: "request-link:cancel",
+          })
+        }
+        onClose()
+      })
       .catch((cause) =>
         showReportableError(cause, "request-link:cancel", {
           message: "The paylink wasn't cancelled — try again.",
@@ -43,7 +54,7 @@ export function SharePaylinkModal({
       )
 
   return (
-    <Modal variant="create" onClose={onClose}>
+    <Modal variant="create" label="Request via paylink" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <span className="ww-create-modal__badge">
@@ -74,7 +85,10 @@ export function SharePaylinkModal({
             value={requestAmountLabel(request.amount)}
           />
           {request.note && <ConfirmationSheetDetailRow label="Note" value={request.note} />}
-          <ConfirmationSheetDetailRow label="Date created" value={rowTimestamp(request.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label="Date created"
+            value={rowTimestamp(request.createdAt)}
+          />
           {payer && request.status === "fulfilled" && (
             <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
           )}
@@ -128,7 +142,11 @@ export function SharePaylinkModal({
                 </span>
               </div>
             </div>
-            <button type="button" className="zkm-btn-reset zkm-pressable ww-cancel-paylink" onClick={cancel}>
+            <button
+              type="button"
+              className="zkm-btn-reset zkm-pressable ww-cancel-paylink"
+              onClick={cancel}
+            >
               Cancel paylink
             </button>
           </>

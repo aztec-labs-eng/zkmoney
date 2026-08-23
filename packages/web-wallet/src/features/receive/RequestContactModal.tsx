@@ -62,7 +62,7 @@ export function RequestContactModal({
   }
 
   return (
-    <Modal variant="create" onClose={onClose}>
+    <Modal variant="create" label="Request" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <GradientInitialAvatar name={tag} size={64} />
@@ -112,7 +112,9 @@ export function RequestContactModal({
               {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
             </div>
             <PrimaryGradientButton
-              title={busy ? "Delivering your request" : tokenService ? "Confirm request" : "Connecting…"}
+              title={
+                busy ? "Delivering your request" : tokenService ? "Confirm request" : "Connecting…"
+              }
               isLoading={busy}
               isDisabled={!tokenService || busy}
               onClick={() => void submit()}

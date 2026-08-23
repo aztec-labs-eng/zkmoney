@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react"
 import { RequestStorage, type PaymentRequest } from "@obsidion/front-core"
-import { ConfirmationSheetDetailRow, GradientInitialAvatar, GradientText, Icon } from "@obsidion/web-ds"
+import {
+  ConfirmationSheetDetailRow,
+  GradientInitialAvatar,
+  GradientText,
+  Icon,
+} from "@obsidion/web-ds"
 import cancelArt from "../../assets/contacts/cancel-request.png"
 import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -10,7 +15,10 @@ import { rowTimestamp, shortAddr, usdBalance } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "./requestActions"
 
-const STATUS_VIEW: Record<PaymentRequest["status"], { label: string; icon: string; color: string }> = {
+const STATUS_VIEW: Record<
+  PaymentRequest["status"],
+  { label: string; icon: string; color: string }
+> = {
   pending: { label: "Waiting", icon: "clock", color: "#eed04e" },
   fulfilled: { label: "Completed", icon: "check", color: "#2ecc71" },
   declined: { label: "Declined", icon: "x", color: "#fe708b" },
@@ -55,8 +63,15 @@ export function RequestDetailModal({
     if (busy) return
     setBusy(true)
     try {
-      await cancelRequestById(requestId)
-      setStep("cancelled")
+      if (await cancelRequestById(requestId)) {
+        setStep("cancelled")
+        return
+      }
+      // Lost the race to a terminal status: show what the row became.
+      const fresh = await RequestStorage.get().findById(requestId)
+      if (fresh) setRow(fresh)
+      else onClose()
+      setStep("detail")
     } catch (cause) {
       fireEvent("action_failed", { action: "contact:request-cancel", code: failureCode(cause) })
       showReportableError(cause, "contact:request-cancel")
@@ -69,7 +84,7 @@ export function RequestDetailModal({
 
   if (step === "cancelled") {
     return (
-      <Modal variant="create">
+      <Modal variant="create" label="Request cancelled">
         <div className="ww-create-modal__body">
           <div className="ww-cancel-confirm">
             <Icon name="x" size={28} color="#fe708b" />
@@ -82,7 +97,7 @@ export function RequestDetailModal({
 
   if (step === "confirm") {
     return (
-      <Modal variant="create" onClose={onClose}>
+      <Modal variant="create" label="Cancel request?" onClose={onClose}>
         <div className="ww-create-modal__body">
           <div className="ww-cancel-confirm">
             <img src={cancelArt} alt="" width={139} height={140} />
@@ -108,7 +123,7 @@ export function RequestDetailModal({
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   return (
-    <Modal variant="create" onClose={onClose}>
+    <Modal variant="create" label="Request" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
           <GradientInitialAvatar name={tag} size={64} />

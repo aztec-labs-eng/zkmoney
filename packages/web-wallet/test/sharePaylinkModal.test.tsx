@@ -48,6 +48,11 @@ const cancelRequestById = vi.fn(async (_id: string) => true)
 vi.mock("../src/features/contacts/requestActions", () => ({
   cancelRequestById: (id: string) => cancelRequestById(id),
 }))
+const showErrorModal = vi.fn()
+vi.mock("../src/errors/errorModal", () => ({
+  showErrorModal: (...a: unknown[]) => showErrorModal(...a),
+  showReportableError: vi.fn(),
+}))
 
 const { SharePaylinkModal } = await import("../src/features/requests/SharePaylinkModal")
 const { RequestRow } = await import("../src/ui/screens/useActivityEntries")
@@ -105,6 +110,7 @@ describe("SharePaylinkModal", () => {
     writeText.mockClear()
     share.mockClear()
     cancelRequestById.mockClear()
+    showErrorModal.mockClear()
   })
 
   async function render(overrides: Partial<PaymentRequest> = {}, onClose = () => {}) {
@@ -197,6 +203,23 @@ describe("SharePaylinkModal", () => {
     await act(async () => cancel?.click())
 
     expect(cancelRequestById).toHaveBeenCalledWith(request.id)
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(showErrorModal).not.toHaveBeenCalled()
+  })
+
+  it("explains a refused cancel instead of pretending it worked", async () => {
+    cancelRequestById.mockResolvedValueOnce(false)
+    const onClose = vi.fn()
+    await render({}, onClose)
+    const cancel = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel paylink",
+    )
+
+    await act(async () => cancel?.click())
+
+    expect(showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Paylink not cancelled" }),
+    )
     expect(onClose).toHaveBeenCalledOnce()
   })
 
