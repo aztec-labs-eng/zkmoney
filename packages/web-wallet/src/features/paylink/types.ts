@@ -5,6 +5,8 @@ export type CreateStage = "building" | "proving" | "submitting"
 export type LinkFlavor = "direct" | "email"
 
 export interface PaymentLink {
+  /** Create tx — set on a link this device just created. */
+  txHash?: string
   url: string
   /** The self-contained reconstruction payload (base64url CBOR, rides the URL fragment). */
   fragment: string

@@ -202,7 +202,7 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 function paylinkLabel(action: string): string {
-  return action === PaylinkActionEnum.PAY ? "Sent via link" : "Received via link"
+  return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {

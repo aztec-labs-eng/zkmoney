@@ -31,6 +31,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   const handle = `pl${Date.now().toString(36)}`
   forwardBrowserProblems(page)
   await addVirtualAuthenticator(context, page)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
 
   const address = await onboard(page, handle, FLOW_TIMEOUT)
 
@@ -55,17 +56,19 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // subscribe (+ account setup) is BATCHED into this very tx via
   // subscribe_with_name_claim — asserted below by the consumed record.
   await page.getByRole("button", { name: "Create payment link" }).click()
-  await page.getByLabel("Amount (zkUSD)").fill("5")
-  await page.getByRole("button", { name: "Continue" }).click()
-  await expect(page.getByText("Free — sponsored")).toBeVisible()
+  await page.getByLabel("Amount", { exact: true }).fill("5")
+  await page.getByRole("button", { name: "Next" }).click()
+  await page.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByText("Charged amount")).toBeVisible()
   // The CTA reads "Connecting…" until the background TEE signer connect lands.
   // Assert it flips within a bounded window — a bricked connect should fail
   // here in minutes, not eat the whole test timeout on the click below.
-  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
     timeout: 180_000,
   })
-  await page.getByRole("button", { name: "Create link" }).click()
-  await raceErrorModal(page, "Link created")
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  // Success is the created link's own detail sheet over Activity.
+  await raceErrorModal(page, "Additional information")
   // The batched subscribe landed with the create tx — the sponsored CLAIM below is what proves it,
   // since `sponsor` reverts without a subscription note. The artifacts are deliberately KEPT: the
   // subscription nullifier is siloed per FPC instance, so they subscribe again on the next one.
@@ -73,7 +76,7 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
 
   // View: the link is self-contained in the fragment. Amounts render at the
   // token's real decimals (formatUnits), so 5 tokens display as "$5".
-  await page.getByRole("button", { name: "View link" }).click()
+  await openCopiedLink(page)
   await expect(page.getByText("$5", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
 
@@ -86,26 +89,29 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   // create-only, so the link view must show the lock and offer NO claim CTA.
   await page.getByRole("button", { name: "Go to wallet" }).click()
   await page.getByRole("button", { name: "Create payment link" }).click()
-  await page.getByLabel("Amount (zkUSD)").fill("3")
+  await page.getByLabel("Amount", { exact: true }).fill("3")
+  await page.getByRole("button", { name: "Next" }).click()
   await page.getByRole("switch").click()
   await page.getByPlaceholder("recipient@example.com").fill("friend@example.com")
-  await page.getByRole("button", { name: "Continue" }).click()
-  await expect(page.getByText("Only friend@example.com can claim")).toBeVisible()
-  await expect(page.getByText("Email-locked")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Create link" })).toBeEnabled({
+  await page.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByText("Validation")).toBeVisible()
+  await expect(page.getByText("friend@example.com")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Create paylink" })).toBeEnabled({
     timeout: 180_000,
   })
-  await page.getByRole("button", { name: "Create link" }).click()
-  await raceErrorModal(page, "Link created")
+  await page.getByRole("button", { name: "Create paylink" }).click()
+  await raceErrorModal(page, "Additional information")
 
   // View: flavor + email hint decode from the fragment alone; claiming is
   // handed off to the app.
-  await page.getByRole("button", { name: "View link" }).click()
+  await openCopiedLink(page)
   await expect(page.getByText("locked to friend@example.com")).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Unclaimed")).toBeVisible({ timeout: 60_000 })
   await expect(page.getByRole("button", { name: "Claim privately" })).toHaveCount(0)
   // CopyableLinkRow (aria-label) plus the footer CTA both expose "Copy link"; pin the primary button.
-  await expect(page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Copy link" }).filter({ hasText: "Copy link" }),
+  ).toBeVisible()
 
   // ── Reclaim: the e2e build shortens EMAIL claim windows to 90s
   // (VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS). The window is defined in CHAIN time and the
@@ -128,6 +134,20 @@ test("paylink: sponsored create → sponsored claim", async ({ context, page }) 
   await page.getByRole("button", { name: "Reclaim funds" }).click()
   await raceErrorModal(page, "Refunded to your account")
 })
+
+/**
+ * From the created link's detail sheet: copy the claim URL and open it in-app. An in-app push (not
+ * `page.goto`) keeps the unlocked session — a reload would memory-lose the MSK.
+ */
+async function openCopiedLink(page: import("@playwright/test").Page) {
+  await page.getByRole("button", { name: "Copy paylink" }).click()
+  const url = await page.evaluate(() => navigator.clipboard.readText())
+  expect(url).toContain("/link#")
+  await page.evaluate((href) => {
+    history.pushState(null, "", href)
+    dispatchEvent(new PopStateEvent("popstate"))
+  }, url)
+}
 
 /** Wait for `successText`, failing FAST with the modal report if an error surfaces instead. */
 async function raceErrorModal(page: import("@playwright/test").Page, successText: string) {
