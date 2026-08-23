@@ -1204,6 +1204,12 @@
   font-size: 13px;
   font-weight: 600;
 }
+.ww-deposit-address-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-self: stretch;
+}
 .ww-deposit-panel__address {
   display: flex;
   align-items: center;
@@ -1214,12 +1220,25 @@
 .ww-deposit-panel__address-text {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  word-break: break-all;
+  line-height: 1.45;
   text-align: left;
   font-family: monospace;
   font-size: 13px;
+}
+.ww-deposit-panel__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--accent-green);
+}
+.ww-copy-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
 }
 .ww-deposit-terms {
   display: flex;

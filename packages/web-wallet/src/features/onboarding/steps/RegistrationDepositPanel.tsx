@@ -1,8 +1,6 @@
-import { renderSVG } from "uqr"
 import type { Address } from "viem"
 import { Card, Icon } from "@obsidion/web-ds"
-import { useCopy } from "../../../ui/hooks"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../requests/eip681"
+import { DepositAddressBlock } from "./DepositAddressBlock"
 import {
   DepositTermsRows,
   depositTotal,
@@ -35,7 +33,6 @@ export interface RegistrationDepositPanelProps extends DepositTerms {
 export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
   const { address, token, chainId, chainLabel, deadline, funded, received, tokenSymbol } = props
   const { tokenDecimals } = props
-  const { copied, copy } = useCopy()
 
   const seen = received !== undefined && received > 0n ? received : undefined
   if (funded || seen !== undefined) {
@@ -51,10 +48,6 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
   }
 
   const total = depositTotal(props)
-  const payUri =
-    total > 0n
-      ? buildErc20TransferUri({ token, chainId, to: address, rawAmount: total })
-      : buildErc20TransferUriWithoutAmount({ token, chainId, to: address })
 
   return (
     <div className="ww-deposit-panel">
@@ -68,25 +61,13 @@ export function RegistrationDepositPanel(props: RegistrationDepositPanelProps) {
         <span className="ww-deposit-panel__amount-note">on {chainLabel}</span>
       </div>
 
-      <Card radius={16} padding={12} style={{ alignSelf: "center" }}>
-        <div
-          aria-label={`Pay ${tokenSymbol} to the registration deposit address`}
-          style={{ width: 150, height: 150, borderRadius: 10, overflow: "hidden" }}
-          dangerouslySetInnerHTML={{ __html: renderSVG(payUri) }}
-        />
-      </Card>
-
-      <Card radius={12} padding="10px 14px" style={{ alignSelf: "stretch" }}>
-        <button
-          type="button"
-          className="zkm-btn-reset zkm-pressable ww-deposit-panel__address"
-          aria-label="Copy deposit address"
-          onClick={() => copy(address)}
-        >
-          <span className="ww-deposit-panel__address-text">{address}</span>
-          <Icon name="copy" size={16} color={copied ? "var(--accent-green)" : "#fff"} />
-        </button>
-      </Card>
+      <DepositAddressBlock
+        address={address}
+        token={token}
+        chainId={chainId}
+        total={total}
+        tokenSymbol={tokenSymbol}
+      />
 
       <Card radius={12} padding="8px 14px" style={{ alignSelf: "stretch" }}>
         <DepositTermsRows {...props} deadline={deadline} />

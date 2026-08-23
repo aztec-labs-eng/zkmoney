@@ -4,7 +4,7 @@ import { truncateMiddle, type PendingRegistrationRecord } from "@obsidion/front-
 import { readFundingTransfers, readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
-  PrimaryGradientButton,
+  Icon,
   StatusBadge,
   TopNavIconButton,
   type StatusBadgeStyle,
@@ -12,7 +12,9 @@ import {
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
+import { useCopy } from "../../ui/hooks"
 import type { RegistrationTerms } from "./registrationTerms"
+import { DepositAddressBlock } from "./steps/DepositAddressBlock"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(record: PendingRegistrationRecord): {
@@ -81,10 +83,31 @@ function useSweepTx(record: PendingRegistrationRecord) {
   return known ?? txHash
 }
 
+/** A detail-row value that copies its full text on tap, with a brief "Copied" swap. */
+function CopyableValue({ text }: { text: string }) {
+  const { copied, copy } = useCopy()
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-copy-value"
+      aria-label="Copy deposit address"
+      onClick={() => copy(text)}
+    >
+      {truncateMiddle(text, 12)}
+      {copied ? (
+        <Icon name="check-circle" size={14} color="var(--accent-green)" />
+      ) : (
+        <Icon name="copy" size={14} color="var(--text-secondary)" />
+      )}
+    </button>
+  )
+}
+
 /**
  * Registration-deposit detail, the registration counterpart of DepositDetailModal: the amount and
  * where the registration stands, over the same facts a deposit shows (funder, funding and sweep
- * transactions with explorer links, the address) plus the terms the claim carried.
+ * transactions with explorer links, the address) plus the terms the claim carried. While the
+ * address still needs funds, the pay QR and copyable address render right here.
  */
 export function RegistrationDepositDetailModal({
   record,
@@ -92,7 +115,7 @@ export function RegistrationDepositDetailModal({
   funding,
   amount,
   feeLabel,
-  onOpenRegistration,
+  pay,
   onClose,
 }: {
   record: PendingRegistrationRecord
@@ -102,8 +125,8 @@ export function RegistrationDepositDetailModal({
   amount: string
   /** The fee the deposit covers, or "Waived". */
   feeLabel: string
-  /** Back to the registration screen; offered only while the address still needs funds. */
-  onOpenRegistration?: () => void
+  /** Set while the address still needs funds: renders the pay QR + address inline. */
+  pay?: { token: Address; chainId: number; total: bigint; tokenSymbol: string }
   onClose: () => void
 }) {
   const status = registrationDepositStatus(record)
@@ -149,7 +172,7 @@ export function RegistrationDepositDetailModal({
         )}
         <ConfirmationSheetDetailRow
           label="Deposit address"
-          value={truncateMiddle(record.sipaAddress, 12)}
+          value={<CopyableValue text={record.sipaAddress} />}
         />
         {/* Where the funds came from identifies the deposit, so both rows hold their place
             until the Transfer log read lands. */}
@@ -166,14 +189,21 @@ export function RegistrationDepositDetailModal({
         {sweepTxHash && (
           <HashRow label="Sweep transaction" hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
         )}
+        {pay && (
+          <div style={{ marginTop: 16 }}>
+            <DepositAddressBlock
+              address={record.sipaAddress as Address}
+              token={pay.token}
+              chainId={pay.chainId}
+              total={pay.total}
+              tokenSymbol={pay.tokenSymbol}
+              qrSize={130}
+            />
+          </div>
+        )}
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           The sweep registers the name and bridges what is left after the fee into this wallet.
         </p>
-        {onOpenRegistration && (
-          <div style={{ marginTop: 16 }}>
-            <PrimaryGradientButton title="Show deposit address" onClick={onOpenRegistration} />
-          </div>
-        )}
       </div>
     </div>
   )

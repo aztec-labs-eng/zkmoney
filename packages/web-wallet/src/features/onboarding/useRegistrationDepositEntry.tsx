@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import type { Address } from "viem"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { SIPADepositStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { ActivityListRow } from "@obsidion/web-ds"
@@ -43,13 +43,12 @@ export interface RegistrationDepositEntry {
 }
 
 /**
- * The registration deposit as a pending row in the activity feed. The registration SIPA is not
- * something the SIPA rail discovers (its broadcast carries no recipient note), so the feed reads the
- * registration record here: once a deposit has been seen at the address, a "Registration deposit"
- * row opens its detail, and stays after the name confirms until the rail's own row takes over.
+ * The registration deposit as a pending row in the activity feed, read from the registration
+ * record: once a deposit has been seen at the address, a "Registration deposit" row opens its
+ * detail (pay QR + address inline while the address still needs funds), and stays after the name
+ * confirms until the SIPA rail's own deposit row takes over.
  */
 export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
-  const navigate = useNavigate()
   const config = getConfig()
   const key = useSyncExternalStore(
     (onChange) => {
@@ -93,9 +92,17 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     ? "Waived"
     : formatTokenAmount(amounts.fee, decimals, WALLET_TOKEN_SYMBOL)
   const ts = record.fundedAt ?? record.startTime
-  // Only a deposit the machine has not credited yet has a screen worth returning to; a funded
-  // record bounces the registration screen straight back into the wallet.
-  const canShowAddress = record.phase === "awaiting_deposit" && record.fundedAt === undefined
+  // Only a deposit the machine has not credited yet still needs the pay QR + address; once funded
+  // the modal's facts take over.
+  const pay =
+    record.phase === "awaiting_deposit" && record.fundedAt === undefined
+      ? {
+          token: record.depositToken as Address,
+          chainId: record.l1ChainId,
+          total: amounts.minimum + (terms?.feeWaived ? 0n : amounts.fee),
+          tokenSymbol: WALLET_TOKEN_SYMBOL,
+        }
+      : undefined
   return {
     ts,
     node: (
@@ -118,14 +125,7 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
         funding={funding}
         amount={amountLabel ? `+${amountLabel}` : "Deposit"}
         feeLabel={feeLabel}
-        onOpenRegistration={
-          canShowAddress
-            ? () => {
-                setOpen(false)
-                navigate(`/claim/${record.tag}`)
-              }
-            : undefined
-        }
+        pay={pay}
         onClose={() => setOpen(false)}
       />
     ) : null,
