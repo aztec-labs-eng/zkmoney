@@ -2,7 +2,6 @@ import { useState } from "react"
 import { GlassPill, GradientButton } from "../components/Chrome"
 import { Modal, Spinner } from "../components/Modal"
 import { reserveName, type ReserveOutcome } from "../registration/campaignAccount"
-import { walletHandoffUrl } from "../registration/handoff"
 import { fetchSessionUser } from "../auth"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
@@ -16,6 +15,7 @@ const HANDLE_RE = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/
 
 type Step =
   | { id: "pick" }
+  | { id: "explain" }
   | { id: "busy"; label: string }
   | { id: "reserved"; handle: string; free: boolean }
   | { id: "taken"; handle: string }
@@ -56,7 +56,7 @@ export function Register({ onClose }: { onClose: () => void }) {
   const submit = async () => {
     if (!validFormat) return
     const normalized = normalizeHandle(handle)
-    setStep({ id: "busy", label: "Setting up your account…" })
+    setStep({ id: "busy", label: "Creating account with passkey…" })
     try {
       const outcome: ReserveOutcome = await reserveName(normalized, ENS_DOMAIN)
       if (outcome.kind === "reserved") {
@@ -80,16 +80,48 @@ export function Register({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const openWallet = (finalHandle: string) => {
-    window.open(walletHandoffUrl(finalHandle), "_blank", "noopener")
-  }
-
   if (step.id === "busy") {
     return (
       <Modal>
         <div className="lcw-signing">
           <Spinner />
           <p>{step.label}</p>
+        </div>
+      </Modal>
+    )
+  }
+
+  if (step.id === "explain") {
+    const name = normalizeHandle(handle)
+    return (
+      <Modal onClose={() => setStep({ id: "pick" })}>
+        <div className="lcw-verify">
+          <h2 className="lcw-verify__title">
+            Welcome <br />@{name}
+          </h2>
+          <ul className="lcw-facts">
+            <li>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
+                <path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" />
+              </svg>
+              Create your account with a passkey — no password to remember.
+            </li>
+            <li>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
+                <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM10 17l-3.5-3.5 1.41-1.41L10 14.17 15.18 9l1.41 1.41L10 17z" />
+              </svg>
+              It&rsquo;s backed up automatically. Nothing to write down.
+            </li>
+            <li>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="#56e79d" aria-hidden>
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10c1.73 0 3.36-.44 4.79-1.22l-.8-1.79C15.06 19.63 13.58 20 12 20c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8v1.43c0 .79-.71 1.57-1.5 1.57s-1.5-.78-1.5-1.57V12c0-2.21-1.79-4-4-4s-4 1.79-4 4 1.79 4 4 4c1.11 0 2.11-.45 2.84-1.18.65.72 1.63 1.18 2.66 1.18 1.85 0 3.5-1.5 3.5-3.57V12c0-5.52-4.48-10-10-10zm0 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z" />
+              </svg>
+              Then reserve @{name} as your zk.money payments tag.
+            </li>
+          </ul>
+          <div className="lcw-verify__sign">
+            <GradientButton onClick={() => void submit()}>Create account</GradientButton>
+          </div>
         </div>
       </Modal>
     )
@@ -103,21 +135,14 @@ export function Register({ onClose }: { onClose: () => void }) {
             <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm4.7 6.7-6 6-2.4-2.4-1.4 1.4 3.8 3.8 7.4-7.4-1.4-1.4Z" />
           </svg>
           {step.free && <p className="lcw-result__caption">ONE OF THE FIRST 500 &mdash; FREE</p>}
-          <h2>@{step.handle} is yours</h2>
+          <h2>@{step.handle} is reserved</h2>
           <p>
-            {position !== null
-              ? `You're #${position.toLocaleString("en-US")} in line. `
-              : ""}
-            Finish in the wallet to deposit and lock it in.
+            {position !== null ? `You're #${position.toLocaleString("en-US")} in line. ` : ""}
+            Deposit for instant access anytime from your queue.
           </p>
-          <GradientButton onClick={() => openWallet(step.handle)}>Continue in the wallet</GradientButton>
-          <button
-            className="lcw-textlink"
-            onClick={() => void continueToQueue(step.handle)}
-            style={{ marginTop: 4 }}
-          >
-            I&rsquo;ll do this later
-          </button>
+          <GradientButton onClick={() => void continueToQueue(step.handle)}>
+            See your place in line
+          </GradientButton>
         </div>
       </Modal>
     )
@@ -131,7 +156,9 @@ export function Register({ onClose }: { onClose: () => void }) {
             <path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm-1 8v7h2v-7h-2Zm0-3v2h2V7h-2Z" />
           </svg>
           <h2>
-            {step.id === "taken" ? `@${step.handle} is already reserved` : `@${step.handle} isn't available`}
+            {step.id === "taken"
+              ? `@${step.handle} is already reserved`
+              : `@${step.handle} isn't available`}
           </h2>
           <p>Try a different name.</p>
           <GlassPill onClick={() => setStep({ id: "pick" })}>Try another name</GlassPill>
@@ -175,7 +202,11 @@ export function Register({ onClose }: { onClose: () => void }) {
         <p className="lcw-verify__subtext">This becomes your payment tag. Share it with anyone.</p>
         <div className="lcw-field">
           <p className="lcw-field__label">Your name</p>
-          <div className={"lcw-field__input" + (handle && !validFormat ? " lcw-field__input--error" : "")}>
+          <div
+            className={
+              "lcw-field__input" + (handle && !validFormat ? " lcw-field__input--error" : "")
+            }
+          >
             <span className="lcw-register__at">@</span>
             <input
               className="lcw-field__raw"
@@ -194,7 +225,7 @@ export function Register({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <div className="lcw-verify__sign">
-          <GradientButton onClick={() => void submit()} disabled={!validFormat}>
+          <GradientButton onClick={() => setStep({ id: "explain" })} disabled={!validFormat}>
             Continue
           </GradientButton>
         </div>

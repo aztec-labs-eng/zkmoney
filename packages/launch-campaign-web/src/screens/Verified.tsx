@@ -40,7 +40,9 @@ export function Verified() {
 
   const onShare = () => {
     if (!ready) return
-    openXCompose(shareUrl)
+    // Outside production the invite link points at a gated env — don't post it to X, but still
+    // credit the share and advance so the flow stays testable.
+    if (IS_PRODUCTION) openXCompose(shareUrl)
     postRewardAction("share-tag-on-x")
     arriveAtQueue(true)
   }
@@ -72,12 +74,7 @@ export function Verified() {
             <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
           </div>
           <div className="lcw-verified__actions">
-            {/* Sharing outside production would post links to a gated environment. */}
-            <GradientButton
-              className="lcw-verified__share"
-              onClick={onShare}
-              disabled={!ready || !IS_PRODUCTION}
-            >
+            <GradientButton className="lcw-verified__share" onClick={onShare} disabled={!ready}>
               Share on <XGlyph />
             </GradientButton>
             <button className="lcw-verified__skip" onClick={() => arriveAtQueue(false)}>
