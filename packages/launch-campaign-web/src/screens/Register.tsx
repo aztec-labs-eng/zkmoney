@@ -112,7 +112,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
-  const position = useQueuePosition()
+  // Reserving signs the user in, which is what gives them a rank: refetch on reaching "reserved".
+  const position = useQueuePosition(step.id === "reserved")
 
   const validFormat = HANDLE_RE.test(handle)
   const live = useLiveAvailability(handle, validFormat)
