@@ -17,8 +17,8 @@ export function ChatBubble({
   /** Avatar seed for outgoing bubbles (the user). */
   rightName: string
   /** Open-request buttons, rendered left→right; the last one is the gradient primary. */
-  actions?: { label: string; onClick: () => void }[]
-  /** Makes the bubble clickable (outgoing request → detail modal). */
+  actions?: { label: string; onClick: () => void; disabled?: boolean }[]
+  /** Makes the bubble body clickable (outgoing request → detail modal); `actions` stay separate. */
   onOpen?: () => void
 }) {
   const view = bubbleViewOf(message.role)
@@ -29,7 +29,21 @@ export function ChatBubble({
       className="ww-bubble"
       data-side={view.side}
       data-error={view.error || undefined}
+      role={onOpen ? "button" : undefined}
+      aria-label={onOpen ? "Request details" : undefined}
+      tabIndex={onOpen ? 0 : undefined}
       style={onOpen ? { cursor: "pointer" } : undefined}
+      onClick={onOpen}
+      onKeyDown={
+        onOpen &&
+        ((e) => {
+          if (e.target !== e.currentTarget) return
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault()
+            onOpen()
+          }
+        })
+      }
     >
       <span className="ww-bubble__pill" data-gold={view.gold || undefined}>
         {view.label}
@@ -58,7 +72,11 @@ export function ChatBubble({
               type="button"
               className="zkm-btn-reset ww-bubble__btn"
               data-primary={i === actions.length - 1 || undefined}
-              onClick={a.onClick}
+              disabled={a.disabled}
+              onClick={(e) => {
+                e.stopPropagation()
+                a.onClick()
+              }}
             >
               {a.label}
             </button>
@@ -79,15 +97,6 @@ export function ChatBubble({
         >
           {bubble}
         </a>
-      ) : onOpen ? (
-        <button
-          type="button"
-          className="zkm-btn-reset"
-          style={{ display: "contents", textAlign: "inherit" }}
-          onClick={onOpen}
-        >
-          {bubble}
-        </button>
       ) : (
         bubble
       )}

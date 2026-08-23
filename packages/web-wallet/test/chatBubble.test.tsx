@@ -1,0 +1,75 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("@obsidion/web-ds", () => ({
+  GradientInitialAvatar: () => null,
+  Icon: ({ name }: { name: string }) => <i data-icon={name} />,
+  avatarColors: () => ["#000", "#fff"],
+}))
+
+const { ChatBubble } = await import("../src/features/contacts/ChatBubble")
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+
+const outgoingRequest = {
+  id: "req-1",
+  role: "request-out" as const,
+  amount: "-$45.00",
+  timeLabel: "8:51",
+}
+
+describe("ChatBubble", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it("keeps inline Cancel / Remind separate from the open-detail click", async () => {
+    const onOpen = vi.fn()
+    const onCancel = vi.fn()
+    const onRemind = vi.fn()
+    await act(async () => {
+      root.render(
+        <ChatBubble
+          message={outgoingRequest as never}
+          leftName="cyphergirl"
+          rightName="me"
+          actions={[
+            { label: "Cancel", onClick: onCancel },
+            { label: "Remind", onClick: onRemind },
+          ]}
+          onOpen={onOpen}
+        />,
+      )
+    })
+    const bubble = container.querySelector<HTMLElement>('[role="button"]')!
+    expect(container.querySelectorAll("button button")).toHaveLength(0)
+    expect(bubble.textContent).toContain("Requested")
+    expect(bubble.textContent).toContain("$45.00")
+    expect(bubble.textContent).toContain("8:51")
+
+    const [cancel, remind] = [...container.querySelectorAll("button")]
+    await act(async () => cancel.click())
+    await act(async () => remind.click())
+    expect(onCancel).toHaveBeenCalledOnce()
+    expect(onRemind).toHaveBeenCalledOnce()
+    expect(onOpen).not.toHaveBeenCalled()
+
+    await act(async () => bubble.click())
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
+})

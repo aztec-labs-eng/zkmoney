@@ -29,19 +29,21 @@ const STATUS_VIEW: Record<
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
  * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
  * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
- * signal exists.
+ * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's inline Cancel).
  */
 export function RequestDetailModal({
   requestId,
   tag,
+  initialStep = "detail",
   onClose,
 }: {
   requestId: string
   tag: string
+  initialStep?: "detail" | "confirm"
   onClose: () => void
 }) {
   const [row, setRow] = useState<PaymentRequest>()
-  const [step, setStep] = useState<"detail" | "confirm" | "cancelled">("detail")
+  const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {

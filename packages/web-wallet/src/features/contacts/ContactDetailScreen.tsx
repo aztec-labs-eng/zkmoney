@@ -48,7 +48,7 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import { declineRequestById, resolveXmtpAddress } from "./requestActions"
+import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
 import { RequestDetailModal } from "./RequestDetailModal"
 
@@ -68,7 +68,8 @@ export function ContactDetailScreen() {
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
-  const [requestDetailId, setRequestDetailId] = useState<string>()
+  const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
+  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
@@ -215,14 +216,30 @@ export function ContactDetailScreen() {
     })
   }
 
-  // Open-request buttons: incoming → Decline / Send. Outgoing requests carry no inline buttons —
-  // the bubble opens the detail modal, which owns cancellation.
+  const remind = (id: string) =>
+    void remindRequestById(id, tokenService?.tokenAddress?.toString())
+      .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
+      .catch(console.warn)
+
+  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
+  // through the detail modal's confirm step.
   const requestActions = (m: ChatMessage) => {
     if (m.role === "request-in")
       return [
         { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
         { label: "Send", onClick: () => payRequest(m) },
       ]
+    if (m.role === "request-out") {
+      const reminded = remindedIds.has(m.id)
+      return [
+        { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
+        {
+          label: reminded ? "Reminder sent" : "Remind",
+          disabled: reminded,
+          onClick: () => remind(m.id),
+        },
+      ]
+    }
     return undefined
   }
 
@@ -334,7 +351,11 @@ export function ContactDetailScreen() {
                 leftName={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
-                onOpen={m.role === "request-out" ? () => setRequestDetailId(m.id) : undefined}
+                onOpen={
+                  m.role === "request-out"
+                    ? () => setRequestDetail({ id: m.id, step: "detail" })
+                    : undefined
+                }
               />
             </Fragment>
           ))}
@@ -481,11 +502,12 @@ export function ContactDetailScreen() {
         )}
       </div>
 
-      {requestDetailId && (
+      {requestDetail && (
         <RequestDetailModal
-          requestId={requestDetailId}
+          requestId={requestDetail.id}
+          initialStep={requestDetail.step}
           tag={handle}
-          onClose={() => setRequestDetailId(undefined)}
+          onClose={() => setRequestDetail(undefined)}
         />
       )}
     </div>

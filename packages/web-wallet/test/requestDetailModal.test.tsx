@@ -81,9 +81,16 @@ describe("RequestDetailModal", () => {
   const button = (title: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === title)
 
-  async function render() {
+  async function render(initialStep?: "detail" | "confirm") {
     await act(async () => {
-      root.render(<RequestDetailModal requestId="req-1" tag="cyphergirl" onClose={onClose} />)
+      root.render(
+        <RequestDetailModal
+          requestId="req-1"
+          tag="cyphergirl"
+          initialStep={initialStep}
+          onClose={onClose}
+        />,
+      )
     })
   }
 
@@ -96,6 +103,13 @@ describe("RequestDetailModal", () => {
     expect(container.textContent).toContain("Today, 14:32")
     expect(container.textContent).toContain("--")
     expect(container.textContent).toContain("Waiting")
+    expect(button("Cancel request")).toBeDefined()
+  })
+
+  it("opens straight on the confirm sheet for the bubble's inline Cancel", async () => {
+    await render("confirm")
+    expect(container.textContent).toContain("Cancel request?")
+    expect(container.textContent).not.toContain("Waiting")
     expect(button("Cancel request")).toBeDefined()
   })
 
