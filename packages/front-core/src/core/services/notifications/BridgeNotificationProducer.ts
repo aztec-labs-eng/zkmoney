@@ -2,9 +2,9 @@ import {
   isBridgeActivityItem,
   type ActivityItem,
   type BridgeActivityItem,
-  type SIPADepositRecord,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "../bridge"
+import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -13,7 +13,7 @@ import type {
 } from "./AppNotificationStore"
 import { SnapshotNotificationProducer } from "./NotificationProducer"
 import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
-import { logger } from "@/utils/logger"
+import { logger } from "src/utils/logger"
 
 export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 

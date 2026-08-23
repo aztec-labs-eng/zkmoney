@@ -1,4 +1,4 @@
-import { logger } from "@/utils/logger"
+import { logger } from "src/utils/logger"
 
 export interface NotificationFeed<TItem> {
   list(): TItem[]
@@ -54,9 +54,7 @@ export class SnapshotNotificationProducer<TItem> implements NotificationProducer
   }
 
   private enqueue(items: TItem[]): void {
-    this.processChain = this.processChain
-      .catch(() => undefined)
-      .then(() => this.process(items))
+    this.processChain = this.processChain.catch(() => undefined).then(() => this.process(items))
   }
 
   private async process(items: TItem[]): Promise<void> {
