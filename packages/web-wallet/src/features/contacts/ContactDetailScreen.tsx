@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -9,8 +9,10 @@ import {
   resolveAssetConstants,
   updateSavedL1WalletContact,
   useAssetContext,
+  useContactsDirectory,
   type ChatMessage,
   type Contact,
+  type Transaction,
 } from "@obsidion/front-core"
 import {
   DestructiveActionButton,
@@ -39,6 +41,8 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
+import { buildActivityRows, type ActivityRowView } from "../../ui/screens/activityView"
+import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { l2TxUrl } from "../../lib/explorer"
 import { buildContactChat, selectedContactOf } from "./contactChat"
 import {
@@ -73,6 +77,15 @@ export function ContactDetailScreen() {
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [detail, setDetail] = useState<ActivityRowView | null>(null)
+  const directory = useContactsDirectory()
+  // Chat bubbles and activity rows share the same id formula, so a bubble opens its row's detail.
+  const rowsById = useMemo(
+    () => new Map(buildActivityRows(transactions, directory).map((r) => [r.id, r])),
+    // directory is a fresh object each render; contacts is the state that actually feeds the rows.
+    [transactions, directory.contacts],
+  )
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -114,6 +127,7 @@ export function ContactDetailScreen() {
       const withdrawalStore = getWithdrawalStore()
       await withdrawalStore.load().catch(() => {})
       if (cancelled) return
+      setTransactions(transactions)
       setMessages(
         buildContactChat(
           entry,
@@ -347,6 +361,7 @@ export function ContactDetailScreen() {
                 leftName={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
+                onOpen={rowsById.has(m.id) ? () => setDetail(rowsById.get(m.id)!) : undefined}
               />
             </Fragment>
           ))}
@@ -492,6 +507,7 @@ export function ContactDetailScreen() {
           </div>
         )}
       </div>
+      {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }

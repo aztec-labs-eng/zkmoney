@@ -74,12 +74,9 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
 vi.mock("../src/features/contacts/contactPay", () => ({
-  sendToContact: vi.fn(),
-  requestFromContact: vi.fn(),
+  runContactPay: vi.fn(),
 }))
-vi.mock("../src/features/contacts/requestActions", () => ({ fulfillRequestById: vi.fn() }))
-vi.mock("../src/features/contacts/registryResolution", () => ({ resolveTagForCommit: vi.fn() }))
-vi.mock("../src/features/contacts/useInlineContactSearch", () => ({ addContact: vi.fn() }))
+vi.mock("../src/features/contacts/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
 }))
@@ -104,6 +101,10 @@ vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: () => null,
   CopyableLinkRow: () => null,
   DoubleCheckIcon: () => null,
+  GradientInitialAvatar: () => null,
+  GradientSpinner: () => null,
+  TopNavIconButton: () => null,
+  avatarColors: () => ["#000", "#fff"],
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
   PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
@@ -230,7 +231,7 @@ describe.each([
   it("blocks an empty account — the balance is known to be $0", async () => {
     await type("5")
     expect(cta(container).disabled).toBe(true)
-    expect(container.textContent).toContain("Not enough funds")
+    expect(container.textContent).toMatch(/Not enough funds|Balance not enough/)
   })
 
   it("blocks more than the balance, allows up to it", async () => {
@@ -240,7 +241,7 @@ describe.each([
     expect(cta(container).disabled).toBe(true)
     await type("10")
     expect(cta(container).disabled).toBe(false)
-    expect(container.textContent).not.toContain("Not enough funds")
+    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
 
   it("stays open while the balance is still loading", async () => {
@@ -284,6 +285,6 @@ describe("NewLinkScreen — parked deposits", () => {
       typeInto(container.querySelector("input") as HTMLInputElement, "5")
     })
     expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
-    expect(container.textContent).not.toContain("Not enough funds")
+    expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
 })

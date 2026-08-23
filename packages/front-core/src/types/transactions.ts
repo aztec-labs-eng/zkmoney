@@ -70,8 +70,7 @@ export type TokenTransaction = BaseTransaction & {
   token: TokenInTxService
   from?: string
   to?: string
-  // Receive-only display metadata. Populated when ingesting an incoming
-  // transfer over XMTP; unset for outgoing transactions.
+  // Sender-attached note: persisted on an outgoing send, or ingested from an incoming XMTP transfer.
   memo?: string
   senderL2Address?: string
   xmtpMessageId?: string
