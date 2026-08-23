@@ -80,7 +80,7 @@ export async function detectGenerations(
 
   const canonical = spoofRejected
     ? null
-    : (generations.find((g) => g.version === onChainVersion) ?? null)
+    : generations.find((g) => g.version === onChainVersion) ?? null
 
   const frozen = generations.filter((g) => g.version !== onChainVersion)
   const migratable: GenerationManifestEntry[] = []
@@ -144,6 +144,14 @@ export function manifestCanonicalVersion(
  * stack's ("0.0.3"). Falls back to `CONTRACT_SERVICE_VERSION` for a manifest
  * entry that predates the field (single-generation builds).
  */
+/** True only for a rollup version the manifest lists as frozen; unknown versions (sandbox, previews) are not. */
+export function isFrozenGenerationVersion(
+  version: number,
+  generations: readonly GenerationManifestEntry[] = GENERATIONS,
+): boolean {
+  return generations.some((g) => g.version === version && g.status === "frozen")
+}
+
 export function canonicalContractServiceVersion(
   generations: readonly GenerationManifestEntry[] = GENERATIONS,
 ): string {

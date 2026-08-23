@@ -10,7 +10,7 @@ import { syncPXE } from "@obsidion/sdk"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
 import { EncryptedStorageAdapter } from "./storages/EncryptedStorageAdapter"
-import { manifestCanonicalVersion } from "./migration"
+import { isFrozenGenerationVersion } from "./migration"
 import {
   AppNotificationStore,
   ReorgMonitor,
@@ -58,11 +58,12 @@ export function createReorgMonitor({
         notificationStore: AppNotificationStore.get(storage),
       }).handleOutcome(outcome))
 
-  // Freeze probe: rollupVersion drifting from this build's canonical generation means the active
-  // generation froze. One mismatch only arms a pending signal (a lone bad read must not
-  // terminal-fail every watched payment); a second consecutive mismatch confirms — latched, no
+  // Freeze probe: the node reporting a rollupVersion the manifest lists as FROZEN means the
+  // active generation froze. A version the manifest does not know (sandbox, staging previews,
+  // fresh deploys) is not a freeze. One hit only arms a pending signal (a lone bad read must not
+  // terminal-fail every watched payment); a second consecutive hit confirms — latched, no
   // unfreeze — and runs the once-per-launch freeze sweep so persisted rows get terminal demotes
-  // + exit-required notices even on a cold launch into a frozen generation. A matching probe
+  // + exit-required notices even on a cold launch into a frozen generation. A non-frozen probe
   // disarms; a probe error keeps the latched state.
   let frozen = false
   let pendingFreezeSignal = false
@@ -71,7 +72,7 @@ export function createReorgMonitor({
     if (frozen) return true
     try {
       const info = await wallet.node.getNodeInfo()
-      if (Number(info.rollupVersion) === manifestCanonicalVersion()) {
+      if (!isFrozenGenerationVersion(Number(info.rollupVersion))) {
         pendingFreezeSignal = false
         return false
       }
