@@ -280,6 +280,12 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
   resolveLocalTag?: (nameHash: Hex) => Promise<string | null>
   /** ms clock, injectable for tests. */
   now?: () => number
+  /**
+   * Return `awaiting_deposit` as soon as the record is checkpointed instead of holding the session
+   * through the broadcast (client proving + a block). The broadcast continues after the return,
+   * stamps `broadcast: true` on landing, and reports through the result's `broadcastDone`.
+   */
+  deferBroadcast?: boolean
 }
 
 export interface OxideResumeDeps {
@@ -311,6 +317,8 @@ export type OxideSessionResult =
       claim: NameClaimResponse
       waiver?: FeeWaiverResponse
       payload: RegistrationBroadcastPayload
+      /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
+      broadcastDone?: Promise<boolean>
     }
   | { status: "taken" }
   /** The account already holds a different name on-chain — the chain wins. `name` is set only when a
@@ -441,19 +449,26 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   const payload = assemblePayload(derivation, claim, consentSig)
 
   deps.onStage?.("broadcast")
-  try {
-    await deps.broadcast(payload)
-    await pendingStore.upsert(oxideAccount, { broadcast: true }).catch(() => {})
-  } catch (err) {
-    // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
-    // counterfactual address), and a later tick re-broadcasts. Do not fail the session.
-    logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
-  }
+  // A failed broadcast is resumable, not fatal: the deposit address is valid (funds wait at the
+  // counterfactual address), and a later tick re-broadcasts. Never fails the session.
+  const runBroadcast = () =>
+    deps.broadcast(payload).then(
+      async () => {
+        await pendingStore.upsert(oxideAccount, { broadcast: true }).catch(() => {})
+        return true
+      },
+      (err) => {
+        logger.warn("[oxideRegistration] broadcast failed; deposit address still valid:", err)
+        return false
+      },
+    )
+  const broadcastDone = deps.deferBroadcast ? runBroadcast() : undefined
+  if (!broadcastDone) await runBroadcast()
 
   logger.info(
     "[oxideRegistration] awaiting deposit at",
     derivation.sipaAddress,
-    `(session ${Date.now() - t0}ms)`,
+    `(session ${Date.now() - t0}ms${broadcastDone ? ", broadcast deferred" : ""})`,
   )
   return {
     status: "awaiting_deposit",
@@ -464,6 +479,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     claim,
     waiver: claim.waiver,
     payload,
+    broadcastDone,
   }
 }
 

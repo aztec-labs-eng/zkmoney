@@ -675,6 +675,56 @@ describe("pending step — escape, custody, and background closes", () => {
   })
 })
 
+describe("pending step — deferred broadcast behind the revealed address", () => {
+  const walkDeferred = async (done: Promise<boolean>) => {
+    h.claimTag.mockImplementation(async (tag: string) => {
+      await getPendingStore().upsert(ACCOUNT, {}, baseRecord({ tag, broadcast: false }))
+      return { kind: "pending", claim: CLAIM, oxideAccount: ACCOUNT, broadcastDone: done }
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent?.startsWith("Deposit"))!
+        .click(),
+    )
+  }
+
+  it("reveals the address while publishing, holds the retry, then relaxes when it lands", async () => {
+    let release!: (ok: boolean) => void
+    await walkDeferred(new Promise<boolean>((r) => (release = r)))
+    // Address on screen, broadcast still in flight: publishing note, no retry pill.
+    expect(container.textContent).toContain("0x00000000000000000000000000000000000000c3")
+    expect(container.textContent).toContain("Publishing your deposit address…")
+    expect(button("Register @taga")).toBeUndefined()
+    await act(async () => {
+      await getPendingStore().upsert(ACCOUNT, { broadcast: true })
+      release(true)
+    })
+    expect(container.textContent).not.toContain("Publishing your deposit address…")
+    expect(h.buildRetrySignDeps).not.toHaveBeenCalled()
+  })
+
+  it("a failed deferred broadcast retries once in-session without a prompt", async () => {
+    h.buildRetrySignDeps.mockResolvedValue({ sign: true })
+    h.runDetectionTick.mockResolvedValue("pending")
+    let release!: (ok: boolean) => void
+    await walkDeferred(new Promise<boolean>((r) => (release = r)))
+    const ticksBefore = h.runDetectionTick.mock.calls.length
+    await act(async () => {
+      release(false)
+    })
+    // The silent retry ran a forced tick armed with sign deps — no passkey ceremony involved.
+    expect(h.runDetectionTick.mock.calls.length).toBe(ticksBefore + 1)
+    const [, opts] = h.runDetectionTick.mock.calls.at(-1)!
+    expect(opts).toMatchObject({ force: true })
+    const [, extras] = h.buildWebDetectionDeps.mock.calls.at(-1)!
+    await (extras as { getSignDeps: () => Promise<unknown> }).getSignDeps()
+    expect(h.buildRetrySignDeps).toHaveBeenCalledTimes(1)
+    expect(h.reusePasskeyAccount).not.toHaveBeenCalled()
+  })
+})
+
 describe("pending step — the status check runs itself", () => {
   it("re-checks the claim every interval without a click", async () => {
     vi.useFakeTimers()

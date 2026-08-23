@@ -193,6 +193,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
+  const [broadcastInFlight, setBroadcastInFlight] = useState(false)
+  const autoRebroadcastRef = useRef(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   // The fresh NameClaim a live claim just returned — the deposit panel's deadline/waiver source.
   // In memory only, same as the session result it comes from: a resumed record (reload) has none,
@@ -517,11 +519,28 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       feeWaived: Boolean(outcome.claim.waiver),
     })
     setFreshClaim(outcome.claim)
+    watchDeferredBroadcast(outcome.broadcastDone)
     if (outcome.claim.waiver && !depositIntentRef.current) {
       completeSignup()
       return
     }
     setStep("pending")
+  }
+
+  /**
+   * The deferred broadcast behind the revealed address: the address-side spinner runs until it
+   * lands, and one silent in-session retry (keys are still in memory, no prompt) covers a
+   * transient failure before the manual pill takes over.
+   */
+  const watchDeferredBroadcast = (done?: Promise<boolean>) => {
+    if (!done) return
+    setBroadcastInFlight(true)
+    void done.then((ok) => {
+      setBroadcastInFlight(false)
+      if (ok || !keysRef.current || autoRebroadcastRef.current) return
+      autoRebroadcastRef.current = true
+      void retryClaim()
+    })
   }
 
   /**
@@ -850,7 +869,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     nowMs - record.startTime > PENDING_URGENCY_MS
   // CTA prominence follows record state, like the detection cadence: a healthy in-flight record
   // gets the status check, not a retry that would visibly do nothing.
-  const showRetry = openPending && retryWarranted(record, nowMs)
+  // The deferred broadcast is still working the record; a retry would race it, not help it.
+  const showRetry = openPending && retryWarranted(record, nowMs) && !broadcastInFlight
   // The deadline and waiver outlive the in-memory claim through the persisted terms, so a reload
   // still shows them. Amounts are the registry's own, read once the step is on screen.
   const terms = useRegistrationTerms(record?.account)
@@ -937,7 +957,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <button
         type="button"
         className={`zkm-btn-reset zkm-pressable ww-deposit-address-block__check${
-          busy ? "" : " ww-deposit-address-block__check--idle"
+          busy || broadcastInFlight ? "" : " ww-deposit-address-block__check--idle"
         }`}
         aria-label="Check again"
         onClick={checkPendingStatus}
@@ -948,6 +968,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     )
   const checkNote = (() => {
     if (record === null) return undefined
+    if (broadcastInFlight) return "Publishing your deposit address…"
     if (busy) return "Checking…"
     if (lastCheckedAt === undefined) return undefined
     const minutes = Math.floor((nowMs - lastCheckedAt) / 60_000)

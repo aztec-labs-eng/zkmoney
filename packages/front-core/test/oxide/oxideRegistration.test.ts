@@ -203,6 +203,36 @@ describe("startOxideRegistrationSession", () => {
     expect(rec.broadcast).toBe(true)
   })
 
+  it("deferred: returns the address before the broadcast lands, then stamps the record", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { deps, store } = sessionDeps({
+      deferBroadcast: true,
+      broadcast: vi.fn(() => gate),
+    })
+    const out = await startOxideRegistrationSession(deps)
+    expect(out.status).toBe("awaiting_deposit")
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    // Returned while the broadcast is still in flight: the record says so.
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+    release()
+    expect(await out.broadcastDone).toBe(true)
+    expect(store.get(OWNER)!.broadcast).toBe(true)
+  })
+
+  it("deferred: a failed broadcast resolves broadcastDone false and leaves the record resumable", async () => {
+    const { deps, store } = sessionDeps({
+      deferBroadcast: true,
+      broadcast: vi.fn(async () => {
+        throw new Error("proving died")
+      }),
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(await out.broadcastDone).toBe(false)
+    expect(store.get(OWNER)!.broadcast).toBe(false)
+  })
+
   it("drops the record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, store, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(

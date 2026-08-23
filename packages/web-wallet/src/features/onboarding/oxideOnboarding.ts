@@ -216,8 +216,14 @@ export async function reusePasskeyAccount(
 export type ClaimTagOutcome =
   | { kind: "custody"; confirmed: boolean; oxideAccount: string }
   /** `claim` is the fresh NameClaim (+ optional fee waiver) the deposit screen renders — in memory
-   *  only, same as the session result it comes from; a resumed record has no claim to show. */
-  | { kind: "pending"; oxideAccount: string; claim: NameClaimResponse }
+   *  only, same as the session result it comes from; a resumed record has no claim to show.
+   *  `broadcastDone` resolves when the deferred broadcast lands (true) or fails (false). */
+  | {
+      kind: "pending"
+      oxideAccount: string
+      claim: NameClaimResponse
+      broadcastDone?: Promise<boolean>
+    }
 
 /**
  * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
@@ -298,6 +304,9 @@ async function registrationSessionDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
+    // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
+    // behind the pending step and reports through the outcome's broadcastDone.
+    deferBroadcast: true,
     pendingStore: getPendingStore(),
     onStage,
   }
@@ -327,7 +336,12 @@ export async function claimTag(
     // it before the name registers. Presented as pending — the onboarding screen's deposit panel
     // shows the address + claim, and the detection loop confirms once the relayer sweeps.
     case "awaiting_deposit":
-      return { kind: "pending", oxideAccount: result.oxideAccount, claim: result.claim }
+      return {
+        kind: "pending",
+        oxideAccount: result.oxideAccount,
+        claim: result.claim,
+        broadcastDone: result.broadcastDone,
+      }
   }
 }
 
