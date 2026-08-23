@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest"
-import { type Address, type Hex, recoverAddress, zeroAddress } from "viem"
+import { type Address, type Hex, keccak256, recoverAddress, zeroAddress } from "viem"
 
 import {
   encodeRegistrationData,
@@ -61,12 +61,11 @@ const ENV: OxideRegistrationEnv = {
 // ── D2: payload encoding + consent ────────────────────────────────────────────
 
 describe("registrationData encoding", () => {
-  it("is deterministic and its commitment is keccak256 of the bytes", () => {
+  it("encodes eight static words and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    expect(encodeRegistrationData(RECORD)).toBe(data)
     // 8 static words (publicKey is two) => 256 bytes => 512 hex chars + 0x.
     expect(data).toHaveLength(2 + 512)
-    expect(registrationCommitment(RECORD)).toBe(registrationCommitment(RECORD))
+    expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
   it("changing the beneficiaryId changes the commitment (a different SIPA address)", () => {

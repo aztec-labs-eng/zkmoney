@@ -386,39 +386,6 @@ export function encodeRegistrationSweep(args: RegistrationSweepArgs): Hex {
 }
 
 /**
- * The permissionless deploy-and-registration-sweep transaction, the registration analogue of
- * {@link buildSipaSweepCall}: an undeployed registration SIPA is deployed (with its nonzero
- * `registration`) and swept through the 7-arg overload atomically via Multicall3; a deployed one is
- * swept directly. Used by the self-custody / relayer-sim path — the production sweep is submitted by
- * oxide-hosted relayers off the broadcast (D3a).
- */
-export function buildRegistrationSweepCall(params: {
-  deployed: boolean
-  registry: Address
-  sipa: Address
-  deployArgs: SipaDeployArgs
-  sweepArgs: RegistrationSweepArgs
-  multicall3?: Address
-}): SipaSweepCall {
-  const sweepData = encodeRegistrationSweep(params.sweepArgs)
-  if (params.deployed) {
-    return { to: params.sipa, data: sweepData }
-  }
-  const calls = [
-    {
-      target: params.registry,
-      allowFailure: false,
-      callData: encodeDeploySIPAContract(params.deployArgs),
-    },
-    { target: params.sipa, allowFailure: false, callData: sweepData },
-  ]
-  return {
-    to: params.multicall3 ?? MULTICALL3_ADDRESS,
-    data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
-  }
-}
-
-/**
  * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
  * re-exported so callers outside this workspace (the web wallet) name the
  * vendored types directly instead of re-deriving them from the builder's
