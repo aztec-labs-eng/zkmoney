@@ -21,8 +21,8 @@ import { addVirtualAuthenticator, forwardBrowserProblems, hasSettledIdentity } f
  */
 const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 2_400_000)
 
-// PendingRegistrationStore key under the WebStorageAdapter prefix.
-const RECORDS_KEY = "obsidion.@obsidion/pending-registration/records"
+// PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
+const RECORDS_KEY = "@obsidion/pending-registration/records"
 
 interface StoredRecord {
   tag: string
@@ -34,7 +34,8 @@ interface StoredRecord {
 
 function pendingRecord(page: Page): Promise<StoredRecord | null> {
   return page.evaluate((key) => {
-    const raw = localStorage.getItem(key)
+    const id = localStorage.getItem("webwallet.storageId")
+    const raw = localStorage.getItem(`obsidion.${id ? `${id}.` : ""}${key}`)
     if (!raw) return null
     const records = Object.values(JSON.parse(raw) as Record<string, unknown>)
     return (records[0] as StoredRecord | undefined) ?? null

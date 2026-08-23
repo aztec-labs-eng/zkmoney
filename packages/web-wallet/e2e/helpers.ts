@@ -101,8 +101,8 @@ export async function hasSettledIdentity(page: Page, timeoutMs = 60_000): Promis
  * entry: the detection tick writes it from the Registry's `NameClaimed` log when the claim
  * confirms, which can land a few polls after onboarding hands over to home.
  *
- * A CACHE, not a pending-work flag: `NameClaimStore` persists through `WebStorageAdapter`, hence
- * the doubled prefix, and the same artifacts are recoverable from that log if it is ever missing.
+ * A CACHE, not a pending-work flag: `NameClaimStore` persists through `WebStorageAdapter`, and the
+ * same artifacts are recoverable from that log if it is ever missing.
  */
 export async function hasCachedNameClaim(
   page: Page,
@@ -112,7 +112,9 @@ export async function hasCachedNameClaim(
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const cached = await page.evaluate((addr) => {
-      const raw = localStorage.getItem("obsidion.obsidion_name_claims")
+      // WebStorageAdapter scopes account keys as `obsidion.<storageId>.<key>`.
+      const id = localStorage.getItem("webwallet.storageId")
+      const raw = localStorage.getItem(`obsidion.${id ? `${id}.` : ""}obsidion_name_claims`)
       if (!raw) return false
       return (JSON.parse(raw) as Record<string, unknown>)[addr.toLowerCase()] !== undefined
     }, address)
