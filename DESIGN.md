@@ -3421,8 +3421,12 @@ legacy-branch builds.)_
 The launch-campaign browser wallet (React + Vite). It sits at the same altitude as
 `wallet-mobile/src` in the layer model (§3.1): features compose the shared front-core providers and
 sdk services; `src/platform/` holds the browser implementations of the same seams mobile implements
-natively — `WebStorageAdapter` (namespaced localStorage; `clear()` wipes only its own prefix, never
-the FPC tx-index or the claimed identity), `BrowserContractServiceStorage`, `WebAlphaAuthService` +
+natively — `WebStorageAdapter` (localStorage namespaced per account under `obsidion.<storageId>.`,
+the id a hash of the MSK set on commit and cleared on logout, so several accounts on one browser
+keep separate contacts, history and stores; the passkey identity map, the active network and the
+`obsidion_config:*` settings — answered on the claim page before any account exists — stay
+device-global under `obsidion.`; `clear()` wipes only the active account's namespace, never the
+FPC tx-index or the claimed identity), `BrowserContractServiceStorage`, `WebAlphaAuthService` +
 `BrowserPasskeyCeremony` (the only `navigator.credentials` caller), and `WebPasskeyIdentityMap`
 (device-local recovery breadcrumbs). A browser tab holds exactly one WebAuthn request, so the ceremony owns a tab slot: ceremonies queue rather than overlap, a holder that outstays the handoff window is aborted as wedged, a request waits for a hidden or unfocused document rather than parking where nobody can answer it, and a browser that still reports a pending request is retried on a backoff before the caller is told to reload. `WebAlphaAuthService.unlock()` shares one in-flight ceremony between concurrent callers for the same reason. Contract artifacts and addresses resolve through the shared
 `ContractService` (`getArtifactForContract` / `getContractAddress`) — no direct artifact-JSON

@@ -1,5 +1,6 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { NETWORK_STORAGE_KEY } from "@obsidion/front-core"
+import { CONFIG_STORAGE_KEY_PREFIX } from "@obsidion/core/constants"
 import { getActiveStorageId } from "./activeStorage"
 
 /**
@@ -10,8 +11,12 @@ import { getActiveStorageId } from "./activeStorage"
 export const WEB_STORAGE_PREFIX = "obsidion."
 export const PASSKEY_IDENTITY_MAP_KEY = "obsidion_web_passkey_identity_map"
 
-/** Per-device keys: written before any account exists, shared by every account on this browser. */
+/**
+ * Per-device keys: written before any account exists (the consent prompt answers on the claim
+ * page), shared by every account on this browser.
+ */
 const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY])
+const isGlobal = (key: string) => GLOBAL_KEYS.has(key) || key.startsWith(CONFIG_STORAGE_KEY_PREFIX)
 
 /**
  * `IStorageAdapter` over `localStorage`. Account-scoped keys live under
@@ -21,7 +26,7 @@ const GLOBAL_KEYS = new Set([PASSKEY_IDENTITY_MAP_KEY, NETWORK_STORAGE_KEY])
  */
 export class WebStorageAdapter implements IStorageAdapter {
   private scoped(key: string): string {
-    const id = GLOBAL_KEYS.has(key) ? null : getActiveStorageId()
+    const id = isGlobal(key) ? null : getActiveStorageId()
     return WEB_STORAGE_PREFIX + (id ? `${id}.` : "") + key
   }
 
