@@ -27,12 +27,21 @@ function Sheet({
   )
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+// `as="div"` for groups of buttons: a <label> would forward clicks to the first one.
+function Field({
+  label,
+  as: Tag = "label",
+  children,
+}: {
+  label: string
+  as?: "label" | "div"
+  children: ReactNode
+}) {
   return (
-    <label className="ww-feedback__field">
+    <Tag className="ww-feedback__field">
       <span>{label}</span>
       {children}
-    </label>
+    </Tag>
   )
 }
 
@@ -42,7 +51,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Help us improve zk.money" onClose={onClose}>
       <div className="ww-feedback__body">
-        <Field label="How do you find the wallet?">
+        <Field label="How do you find the wallet?" as="div">
           <div className="ww-feedback__rate">
             {(["good", "bad"] as const).map((r) => (
               <button
@@ -50,6 +59,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
                 type="button"
                 className="zkm-btn-reset ww-feedback__rate-btn"
                 data-active={rating === r || undefined}
+                aria-pressed={rating === r}
                 onClick={() => setRating(r)}
               >
                 <Icon name={r === "good" ? "thumb-up" : "thumb-down"} size={16} />
@@ -94,7 +104,7 @@ export function BugReportModal({ onClose }: { onClose: () => void }) {
           <input
             type="file"
             accept="image/*"
-            hidden
+            className="ww-feedback__file-input"
             onChange={(e) => setFile(e.target.files?.[0])}
           />
         </Field>
