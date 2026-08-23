@@ -18,21 +18,34 @@ import { getPendingStore } from "./webRegistration"
 
 /**
  * The active wallet's registration the feed should still speak for: the open one, else the latest
- * confirmed one whose deposit the SIPA rail has not taken over yet (its record is absent or still at
- * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead).
+ * confirmed one — unless the SIPA rail has taken the deposit over (its record has advanced past
+ * `broadcast`; from `sweeping` on, the rail's own deposit row shows instead of a duplicate).
  */
+/**
+ * The tag a SIPA deposit registered, when the address is one of this wallet's registration SIPAs —
+ * the rail's own row and detail then keep the registration identity instead of morphing into an
+ * anonymous deposit once they take over.
+ */
+export function registrationTagForSipa(sipaAddress: string): string | undefined {
+  const needle = sipaAddress.toLowerCase()
+  return getPendingStore()
+    .list()
+    .find((r) => r.sipaAddress.toLowerCase() === needle)?.tag
+}
+
 function registrationForFeed(): PendingRegistrationRecord | null {
   const identity = loadWalletIdentity()
   if (!identity) return null
   const mine = (r: PendingRegistrationRecord) =>
     r.l2Address.toLowerCase() === identity.address.toLowerCase()
   const store = getPendingStore()
-  const open = store.current(identity.address)
-  if (open) return open
-  const confirmed = store.list().find((r) => r.phase === "confirmed" && mine(r))
-  if (!confirmed) return null
-  const deposit = SIPADepositStore.get(webStorage).get(confirmed.sipaAddress as never)
-  return !deposit || deposit.phase === "broadcast" ? confirmed : null
+  const speaking =
+    store.current(identity.address) ??
+    store.list().find((r) => r.phase === "confirmed" && mine(r)) ??
+    null
+  if (!speaking) return null
+  const deposit = SIPADepositStore.get(webStorage).get(speaking.sipaAddress as never)
+  return !deposit || deposit.phase === "broadcast" ? speaking : null
 }
 
 export interface RegistrationDepositEntry {
@@ -108,8 +121,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
     node: (
       <ActivityListRow
         key={`registration:${record.sipaAddress}`}
-        counterparty="Registration deposit"
-        counterpartyBadge={`@${record.tag}`}
+        counterparty={`@${record.tag}`}
+        counterpartyBadge="Registration"
         timestamp={rowTimestamp(ts)}
         amount={amountLabel ? `+${amountLabel}` : ""}
         statusLabel="Pending"

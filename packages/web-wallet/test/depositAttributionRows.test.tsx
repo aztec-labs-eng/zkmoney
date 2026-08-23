@@ -27,6 +27,7 @@ vi.mock("@obsidion/web-ds", () => ({
       <span data-testid="value">{value}</span>
     </div>
   ),
+  Icon: () => null,
   PrimaryGradientButton: () => null,
   StatusBadge: () => null,
   TopNavIconButton: () => null,

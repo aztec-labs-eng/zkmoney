@@ -35,7 +35,10 @@ import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { useRegistrationDepositEntry } from "../../features/onboarding/useRegistrationDepositEntry"
+import {
+  registrationTagForSipa,
+  useRegistrationDepositEntry,
+} from "../../features/onboarding/useRegistrationDepositEntry"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
@@ -128,17 +131,21 @@ function WithdrawalRow({
 
 function DepositRow({
   record,
+  registrationTag,
   onOpen,
   onExit,
 }: {
   record: SIPADepositRecord
+  /** Set when this SIPA registered a name: the row keeps the registration identity. */
+  registrationTag?: string
   onOpen: () => void
   onExit: () => void
 }) {
   const offer = depositExitOffer(record)
   return (
     <ActivityListRow
-      counterparty="Deposit"
+      counterparty={registrationTag ? `@${registrationTag}` : "Deposit"}
+      counterpartyBadge={registrationTag && "Registration"}
       timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
@@ -525,6 +532,7 @@ export function useActivityEntries(): ActivityEntriesState {
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
+                registrationTag={registrationTagForSipa(item.record.sipaAddress)}
                 onOpen={() => setDepositDetail(item.record)}
                 onExit={() => openDepositExit(item.record)}
               />
@@ -576,6 +584,7 @@ export function useActivityEntries(): ActivityEntriesState {
         {depositDetail && (
           <DepositDetailModal
             record={depositDetail}
+            registrationTag={registrationTagForSipa(depositDetail.sipaAddress)}
             amount={depositRowAmount(depositDetail, !!depositDetailExit)}
             exit={
               depositDetailExit

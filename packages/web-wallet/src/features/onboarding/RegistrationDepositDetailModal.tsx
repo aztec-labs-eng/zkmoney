@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
-import { truncateMiddle, type PendingRegistrationRecord } from "@obsidion/front-core"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { readFundingTransfers, readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
-  Icon,
   StatusBadge,
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
-import { useCopy } from "../../ui/hooks"
+import {
+  AddressRow,
+  CopyableValue,
+  DetectingRow,
+  HashRow,
+  l1TxUrl,
+  whenLabel,
+} from "../../ui/detailRows"
 import type { RegistrationTerms } from "./registrationTerms"
 import { DepositAddressBlock } from "./steps/DepositAddressBlock"
 
@@ -81,26 +86,6 @@ function useSweepTx(record: PendingRegistrationRecord) {
     }
   }, [sipa, known])
   return known ?? txHash
-}
-
-/** A detail-row value that copies its full text on tap, with a brief "Copied" swap. */
-function CopyableValue({ text }: { text: string }) {
-  const { copied, copy } = useCopy()
-  return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-copy-value"
-      aria-label="Copy deposit address"
-      onClick={() => copy(text)}
-    >
-      {truncateMiddle(text, 12)}
-      {copied ? (
-        <Icon name="check-circle" size={14} color="var(--accent-green)" />
-      ) : (
-        <Icon name="copy" size={14} color="var(--text-secondary)" />
-      )}
-    </button>
-  )
 }
 
 /**

@@ -5,7 +5,6 @@
  */
 import {
   depositAmounts,
-  truncateMiddle,
   type SIPADepositPhase,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
@@ -19,7 +18,7 @@ import {
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
+import { AddressRow, CopyableValue, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
 import { depositAttribution, neverCreditsL2 } from "./activityView"
 
 /** Phase wording follows mobile's bridge subline. */
@@ -52,11 +51,14 @@ export function depositStatus(record: SIPADepositRecord): {
 
 export function DepositDetailModal({
   record,
+  registrationTag,
   amount,
   exit,
   onClose,
 }: {
   record: SIPADepositRecord
+  /** Set when this SIPA registered a name: the detail keeps the registration identity. */
+  registrationTag?: string
   /** Headline figure, as the feed row shows it. */
   amount: string
   /** The exit the row offers, if any. */
@@ -80,7 +82,7 @@ export function DepositDetailModal({
           }}
         >
           <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Deposit
+            {registrationTag ? "Registration deposit" : "Deposit"}
           </span>
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
@@ -92,6 +94,9 @@ export function DepositDetailModal({
           </div>
         </div>
 
+        {registrationTag && (
+          <ConfirmationSheetDetailRow label="Name" value={`${registrationTag}.zk.money`} />
+        )}
         <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
         {record.endTime && (
           <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
@@ -113,7 +118,7 @@ export function DepositDetailModal({
         )}
         <ConfirmationSheetDetailRow
           label="Deposit address"
-          value={truncateMiddle(record.sipaAddress, 12)}
+          value={<CopyableValue text={record.sipaAddress} />}
         />
         {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
             whether or not the funding transfer has been read yet. */}
