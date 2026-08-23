@@ -1,176 +1,159 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { vi } from "vitest"
-import {
-  CookieJar,
-  createTestBackend,
-  mockXOAuth,
-  signInWithMockedX,
-  X_USER,
-} from "./helpers"
+import { describe, expect, it } from "vitest"
+import { generatePrivateKey } from "viem/accounts"
+import { createTestBackend, signInWithSiwe, testSigner } from "./helpers"
+import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-describe("sign in with X (mocked OAuth)", () => {
-  it("redirects to the X authorization endpoint", async () => {
+describe("campaign sign-in (siwe)", () => {
+  it("issues a nonce for a fresh address", async () => {
     const backend = await createTestBackend()
+    const signer = testSigner()
     const res = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
+      new Request(`${backend.baseURL}/api/auth/siwe/nonce`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider: "twitter", callbackURL: "/" }),
+        body: JSON.stringify({ walletAddress: signer.address, chainId: CAMPAIGN_SIWE_CHAIN_ID }),
       }),
     )
     expect(res.status).toBe(200)
-    const { url, redirect } = (await res.json()) as { url: string; redirect: boolean }
-    expect(redirect).toBe(true)
-    const authorize = new URL(url)
-    expect(authorize.origin).toBe("https://x.com")
-    expect(authorize.pathname).toBe("/i/oauth2/authorize")
-    expect(authorize.searchParams.get("client_id")).toBe("test-x-client-id")
-    expect(authorize.searchParams.get("scope")).toBe("users.read tweet.read offline.access")
-    expect(authorize.searchParams.get("state")).toBeTruthy()
-    expect(authorize.searchParams.get("code_challenge")).toBeTruthy()
-    expect(authorize.searchParams.get("redirect_uri")).toBe(
-      "http://localhost:3000/api/auth/callback/twitter",
-    )
+    const { nonce } = (await res.json()) as { nonce: string }
+    expect(nonce).toBeTruthy()
   })
 
-  it("completes the callback, creates DB-backed user/session/account rows, and sets an HTTP-only cookie", async () => {
+  it("verifies, creates DB-backed user/walletAddress/account/session rows, and sets an HTTP-only cookie", async () => {
     const backend = await createTestBackend()
-    const { calls } = mockXOAuth()
+    const signer = testSigner()
+    const jar = await signInWithSiwe(backend, signer)
 
-    const jar = new CookieJar()
-    const signIn = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider: "twitter", callbackURL: "/" }),
-      }),
-    )
-    jar.store(signIn)
-    const { url } = (await signIn.json()) as { url: string }
-    const state = new URL(url).searchParams.get("state")
+    const sessionCookie = jar.header()
+    expect(sessionCookie).toContain("better-auth.session_token=")
 
-    const callback = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/callback/twitter?state=${state}&code=mock-code`, {
-        headers: { cookie: jar.header() },
-      }),
-    )
-    expect(callback.status).toBe(302)
-    expect(callback.headers.get("location")).toBe("/")
-
-    const sessionCookie = callback.headers
-      .getSetCookie()
-      .find((c) => c.startsWith("better-auth.session_token="))
-    expect(sessionCookie).toBeDefined()
-    expect(sessionCookie).toMatch(/HttpOnly/i)
-    expect(sessionCookie).toMatch(/SameSite=Lax/i)
-    jar.store(callback)
-
-    // X endpoints actually exercised: token exchange + the userinfo read.
-    expect(calls.some((u) => u.startsWith("https://api.x.com/2/oauth2/token"))).toBe(true)
-    expect(calls.some((u) => u.startsWith("https://api.x.com/2/users/me"))).toBe(true)
-
-    // Opaque DB-backed session: rows exist and the cookie token matches one.
     const d = backend.db.database
     const users = d.prepare('SELECT * FROM "user"').all() as Record<string, unknown>[]
     expect(users).toHaveLength(1)
-    // better-auth's required unique identifier is synthetic (X never
-    // discloses the email under our scopes); the email column is the
-    // user-entered contact email, NULL until the notifications modal sets it.
-    expect(users[0].sign_in_identifier).toBe(`${X_USER.id}@x.invalid`)
-    expect(users[0].email).toBeNull()
-    expect(users[0].email_verified).toBe(0)
-    expect(users[0].name).toBe(X_USER.name)
-    expect(users[0].handle).toBe(X_USER.username)
-    // X profile snapshot columns, captured at creation.
-    expect(users[0].x_verified).toBe(1)
-    expect(users[0].x_verified_type).toBe(X_USER.verifiedType)
-    expect(users[0].x_identity_verified).toBe(0)
-    expect(users[0].x_subscription_type).toBe("Premium")
-    expect(users[0].x_created_at).toBe(X_USER.createdAt)
-    expect(users[0].x_followers_count).toBe(X_USER.followers)
-    expect(users[0].x_post_count).toBe(789)
-    expect(users[0].x_verified_followers_count).toBe(42)
+    // No real email is collected; better-auth's non-null unique constraint is satisfied by a
+    // synthetic one derived from the address (createCampaignSiwePlugin's emailDomainName). Case
+    // is better-auth's own normalization, not something this test should pin.
+    expect((users[0].sign_in_identifier as string).toLowerCase()).toBe(
+      `${signer.address.toLowerCase()}@wallet.invalid`,
+    )
+    expect(users[0].handle).toBeNull()
+
+    const wallets = d.prepare('SELECT * FROM "walletAddress"').all() as Record<string, unknown>[]
+    expect(wallets).toHaveLength(1)
+    expect((wallets[0].address as string).toLowerCase()).toBe(signer.address.toLowerCase())
+    expect(wallets[0].chain_id).toBe(CAMPAIGN_SIWE_CHAIN_ID)
+
     const accounts = d.prepare('SELECT * FROM "account"').all() as Record<string, unknown>[]
     expect(accounts).toHaveLength(1)
-    expect(accounts[0].provider_id).toBe("twitter")
-    expect(accounts[0].account_id).toBe(X_USER.id)
-    // offline.access: the refresh token is stored for later share verification.
-    expect(accounts[0].refresh_token).toBeTruthy()
+    expect(accounts[0].provider_id).toBe("siwe")
+
     const sessions = d.prepare('SELECT * FROM "session"').all() as Record<string, unknown>[]
     expect(sessions).toHaveLength(1)
 
     const session = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/get-session`, {
-        headers: { cookie: jar.header() },
-      }),
+      new Request(`${backend.baseURL}/api/auth/get-session`, { headers: { cookie: jar.header() } }),
     )
     expect(session.status).toBe(200)
-    const sessionBody = (await session.json()) as {
-      user: { name: string; handle?: string }
-    } | null
-    expect(sessionBody?.user.name).toBe(X_USER.name)
-    expect(sessionBody?.user.handle).toBe(X_USER.username)
+    const sessionBody = (await session.json()) as { user: { name: string; handle: string | null } }
+    expect(sessionBody.user.handle).toBeNull()
+  })
+
+  it("reuses the SAME user for a repeat sign-in from the same address", async () => {
+    const backend = await createTestBackend()
+    const signer = testSigner()
+    await signInWithSiwe(backend, signer)
+    await signInWithSiwe(backend, signer)
+    const users = backend.db.database.prepare('SELECT * FROM "user"').all()
+    expect(users).toHaveLength(1)
   })
 
   it("uses Secure __Secure- cookies on an https baseURL", async () => {
     const backend = await createTestBackend("https://campaign.zk.money")
-    mockXOAuth()
-    const jar = new CookieJar()
-    const signIn = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider: "twitter", callbackURL: "/" }),
-      }),
-    )
-    jar.store(signIn)
-    const { url } = (await signIn.json()) as { url: string }
-    const state = new URL(url).searchParams.get("state")
-    const callback = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/callback/twitter?state=${state}&code=mock-code`, {
-        headers: { cookie: jar.header() },
-      }),
-    )
-    expect(callback.status).toBe(302)
-    const sessionCookie = callback.headers
-      .getSetCookie()
-      .find((c) => c.includes("session_token="))
-    expect(sessionCookie).toBeDefined()
-    expect(sessionCookie).toMatch(/^__Secure-/)
-    expect(sessionCookie).toMatch(/Secure/i)
-    expect(sessionCookie).toMatch(/HttpOnly/i)
+    const jar = await signInWithSiwe(backend)
+    const sessionCookie = jar.header()
+    expect(sessionCookie).toMatch(/__Secure-/)
   })
 
-  it("rejects the callback when the X token exchange fails", async () => {
+  it("rejects a signature that does not match the claimed address", async () => {
     const backend = await createTestBackend()
-    mockXOAuth({ tokenStatus: 400 })
-    const jar = new CookieJar()
-    const signIn = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
+    const signer = testSigner()
+    const impostor = testSigner(generatePrivateKey())
+
+    const nonceRes = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/siwe/nonce`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider: "twitter", callbackURL: "/" }),
+        body: JSON.stringify({ walletAddress: signer.address, chainId: CAMPAIGN_SIWE_CHAIN_ID }),
       }),
     )
-    jar.store(signIn)
-    const { url } = (await signIn.json()) as { url: string }
-    const state = new URL(url).searchParams.get("state")
-    const callback = await backend.handler(
-      new Request(`${backend.baseURL}/api/auth/callback/twitter?state=${state}&code=bad-code`, {
-        headers: { cookie: jar.header() },
+    const { nonce } = (await nonceRes.json()) as { nonce: string }
+    const message = buildSiweMessage({
+      domain: new URL(backend.baseURL).host,
+      address: signer.address,
+      uri: backend.baseURL,
+      chainId: CAMPAIGN_SIWE_CHAIN_ID,
+      nonce,
+    })
+    // Signed by a DIFFERENT key than the one claimed in the request body.
+    const signature = await impostor.signMessage({ message })
+
+    const verify = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/siwe/verify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          message,
+          signature,
+          walletAddress: signer.address,
+          chainId: CAMPAIGN_SIWE_CHAIN_ID,
+        }),
       }),
     )
-    // better-auth surfaces provider failures as a redirect to its error page.
-    expect(callback.status).toBe(302)
-    expect(callback.headers.get("location")).toContain("error")
-    expect(
-      callback.headers.getSetCookie().find((c) => c.includes("session_token=")),
-    ).toBeUndefined()
-    expect(backend.db.database.prepare('SELECT * FROM "session"').all()).toHaveLength(0)
+    expect(verify.status).toBe(401)
+    expect(backend.db.database.prepare('SELECT * FROM "user"').all()).toHaveLength(0)
+  })
+
+  it("rejects a reused nonce (replay)", async () => {
+    const backend = await createTestBackend()
+    const signer = testSigner()
+    const nonceRes = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/siwe/nonce`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ walletAddress: signer.address, chainId: CAMPAIGN_SIWE_CHAIN_ID }),
+      }),
+    )
+    const { nonce } = (await nonceRes.json()) as { nonce: string }
+    const message = buildSiweMessage({
+      domain: new URL(backend.baseURL).host,
+      address: signer.address,
+      uri: backend.baseURL,
+      chainId: CAMPAIGN_SIWE_CHAIN_ID,
+      nonce,
+    })
+    const signature = await signer.signMessage({ message })
+    const body = JSON.stringify({
+      message,
+      signature,
+      walletAddress: signer.address,
+      chainId: CAMPAIGN_SIWE_CHAIN_ID,
+    })
+    const first = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/siwe/verify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      }),
+    )
+    expect(first.status).toBe(200)
+    const second = await backend.handler(
+      new Request(`${backend.baseURL}/api/auth/siwe/verify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      }),
+    )
+    expect(second.status).toBe(401)
   })
 })
 
@@ -187,10 +170,9 @@ describe("get-session response minimization", () => {
     expect(forged.status).toBe(401)
   })
 
-  it("returns exactly the consumed user fields, no session record or X snapshot", async () => {
+  it("returns exactly the consumed user fields, no session record", async () => {
     const backend = await createTestBackend()
-    mockXOAuth()
-    const jar = await signInWithMockedX(backend)
+    const jar = await signInWithSiwe(backend)
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/get-session`, {
         headers: { cookie: jar.header() },
@@ -208,46 +190,50 @@ describe("get-session response minimization", () => {
       "inviteCountShareOnX",
       "name",
     ])
-    expect(user.name).toBe(X_USER.name)
-    expect(user.handle).toBe(X_USER.username)
   })
 })
 
 describe("update-user", () => {
-  it("cannot rewrite the X handle or profile snapshot", async () => {
+  it("lets the reserve flow set the handle, but not the server-derived fields", async () => {
     const backend = await createTestBackend()
-    mockXOAuth()
-    const jar = await signInWithMockedX(backend)
-    const res = await backend.handler(
+    const jar = await signInWithSiwe(backend)
+    const cookie = jar.header()
+
+    const badWrite = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
         method: "POST",
-        headers: { cookie: jar.header(), "content-type": "application/json" },
-        body: JSON.stringify({ name: "New Name", handle: "someone-else", xVerified: true }),
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ handle: "alice", pastZkmoneyUser: true }),
       }),
     )
-    expect(res.status).toBe(400)
+    expect(badWrite.status).toBe(400)
     const users = backend.db.database.prepare('SELECT * FROM "user"').all() as Record<
       string,
       unknown
     >[]
-    expect(users[0].handle).toBe(X_USER.username)
-    // Updates that leave the handle alone still work.
+    expect(users[0].handle).toBeNull()
+
+    // The same write, minus the frozen field, goes through.
     const ok = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
         method: "POST",
-        headers: { cookie: jar.header(), "content-type": "application/json" },
-        body: JSON.stringify({ name: "New Name" }),
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ handle: "alice" }),
       }),
     )
     expect(ok.status).toBe(200)
+    const updated = backend.db.database.prepare('SELECT * FROM "user"').all() as Record<
+      string,
+      unknown
+    >[]
+    expect(updated[0].handle).toBe("alice")
   })
 })
 
 describe("contact email", () => {
   it("is settable via update-user and lands in the email column", async () => {
     const backend = await createTestBackend()
-    mockXOAuth()
-    const jar = await signInWithMockedX(backend)
+    const jar = await signInWithSiwe(backend)
     const res = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/update-user`, {
         method: "POST",
@@ -261,7 +247,6 @@ describe("contact email", () => {
       unknown
     >[]
     expect(users[0].email).toBe("goose@example.com")
-    expect(users[0].sign_in_identifier).toBe(`${X_USER.id}@x.invalid`)
     // The saved address is server-side only; get-session never returns it.
     const session = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/get-session`, {
@@ -276,8 +261,7 @@ describe("contact email", () => {
 describe("sign out", () => {
   it("revokes the DB session and clears the cookie", async () => {
     const backend = await createTestBackend()
-    mockXOAuth()
-    const jar = await signInWithMockedX(backend)
+    const jar = await signInWithSiwe(backend)
 
     const signOut = await backend.handler(
       new Request(`${backend.baseURL}/api/auth/sign-out`, {

@@ -1127,7 +1127,7 @@ button {
   }
 }
 
-/* Return leg from X OAuth (see SigningIn in screens/Landing.tsx). */
+/* Boot-time session check (see SigningIn in screens/Landing.tsx). */
 .lcw-signing-in {
   position: absolute;
   inset: 0;
@@ -1151,6 +1151,36 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* Passkey explainer bullets (name-pick -> Create account) — mirrors the wallet's ww-invite-facts. */
+.lcw-facts {
+  list-style: none;
+  margin: 20px 0 24px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.lcw-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.lcw-facts li svg {
+  flex: none;
+  margin-top: 1px;
 }
 
 .lcw-verify__art {
@@ -1370,6 +1400,14 @@ button {
 .lcw-field__raw::placeholder {
   color: var(--text-secondary);
   opacity: 0.5;
+}
+
+/* The fixed "@" prefix on the name field (src/screens/Register.tsx) — same muted weight as the
+   address field's "0x" prefix. */
+.lcw-register__at {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 /* Form fields lock while their submission is in flight. */
