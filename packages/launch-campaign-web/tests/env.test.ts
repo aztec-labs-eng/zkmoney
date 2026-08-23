@@ -12,7 +12,7 @@ describe("loadServerEnv", () => {
     expect(env.baseURL).toBe("http://localhost:3000")
     expect(env.db.databaseUrl).toBeUndefined()
     expect(env.db.sqlitePath).toBe(".data/launch-campaign.sqlite")
-    expect(env.accountServiceUrl).toBe("http://localhost:5060")
+    expect(env.accountServiceUrl).toBe("http://localhost:8060")
     expect(env.inviteBaseUrl).toBe("http://localhost:3000/invite")
     expect(env.inviteCookieDomain).toBeUndefined()
     expect(env.og.bucket).toBeUndefined()
