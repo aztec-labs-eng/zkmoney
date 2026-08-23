@@ -202,7 +202,7 @@ function assertClaimFpcConfigMatches(
       `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
         `(${drifted.join(
           ", ",
-        )}) — move this network's salt or password in CLAIM_FPC_ADDRESS_PINS for a fresh instance`,
+        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt`,
     )
   }
 }

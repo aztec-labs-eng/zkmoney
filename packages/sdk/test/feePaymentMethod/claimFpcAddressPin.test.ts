@@ -1,10 +1,9 @@
 /**
- * Divergence guard for the pinned counterfactual ClaimFPC addresses (CLAIM_FPC_ADDRESS_PINS):
- * oxide's skim pool deposits to these, so they are the values handed to their team. Each pin is
- * recomputed here from the freshly built claim_fpc artifact + the pinned password hash — a
- * contract, salt, or password change moves the address, fails this test, and is the signal to
- * update the pin and re-share the address with oxide. The deploy path refuses divergence too
- * (FPCDeployer.deployClaimFPC).
+ * Divergence guard for the fallback counterfactual ClaimFPC addresses (CLAIM_FPC_ADDRESS_PINS), used
+ * for manifests predating oxide's published (fpcBeneficiary, fpcBeneficiarySalt) pair. Each entry is
+ * recomputed here from the freshly built claim_fpc artifact + its password hash — a contract, salt, or
+ * password change moves the address and fails this test. The deploy path refuses divergence too
+ * (FPCDeployer.deployClaimFPC), against whichever source it resolved.
  */
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"

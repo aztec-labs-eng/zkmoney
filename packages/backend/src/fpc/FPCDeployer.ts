@@ -408,7 +408,8 @@ export class FPCDeployer {
     if (drifted.length > 0) {
       throw new Error(
         `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
-          `(${drifted.join(", ")}) — move this network's salt or password in CLAIM_FPC_ADDRESS_PINS`,
+          `(${drifted.join(", ")}) — configure is one-shot, so this needs a fresh instance: ask oxide ` +
+          `to seed a new ClaimFPC salt`,
       )
     }
   }

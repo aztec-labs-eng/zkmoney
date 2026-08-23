@@ -215,21 +215,21 @@ export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_000_000
 
-/** Deploy salts, ASCII `claim_fpc_v<n>` packed as one field. Held per network by the pins below,
- *  so one network needing a fresh instance cannot move another's counterfactual. */
+/** Deploy salts, ASCII `claim_fpc_v<n>` packed as one field. Held per network by the fallback entries
+ *  below, so one network needing a fresh instance cannot move another's counterfactual. */
 export const CLAIM_FPC_SALT_V3 =
   "0x0000000000000000000000000000000000000000636c61696d5f6670635f7633"
 export const CLAIM_FPC_SALT_V4 =
   "0x0000000000000000000000000000000000000000636c61696d5f6670635f7634"
 
 /**
- * Counterfactual ClaimFPC addresses per network: the deploy salt, the poseidon2 hash of the
- * tier's configure password, and the address those two fix together with the current claim_fpc
- * class. This address is what oxide's skim pool deposits to, so it is the value handed to their
- * team. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each pin from the freshly
- * built artifact (a contract, salt or password change moves the address, fails the pin, and is
- * the signal to re-share with oxide), and `FPCDeployer.deployClaimFPC` refuses to deploy a
- * counterfactual that diverges from its network's pin.
+ * Fallback counterfactual ClaimFPC addresses per network: the deploy salt, the poseidon2 hash of
+ * the tier's configure password, and the address those two fix together with the current claim_fpc
+ * class. Oxide seeds the salt and publishes `(fpcBeneficiary, fpcBeneficiarySalt)` in their env
+ * manifest, and `resolveClaimFpcPin` (backend) prefers that pair; these entries cover manifests
+ * predating it. Guarded twice: the sdk's `claimFpcAddressPin` test recomputes each entry from the
+ * freshly built artifact (a contract, salt or password change moves the address and fails it), and
+ * both deploy paths refuse a counterfactual that diverges from whichever source they resolved.
  */
 export const CLAIM_FPC_ADDRESS_PINS: Partial<
   Record<Network, { salt: string; passwordHash: string; address: string }>

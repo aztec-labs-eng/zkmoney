@@ -87,10 +87,10 @@ export OXIDE_VERSION=...              # the oxide stack key in that manifest (we
 
 > **`CLAIM_FPC_PASSWORD` is the staging tier's value, on purpose.** The ClaimFPC address preimage
 > carries no chain id — same artifact + salt + password hash → the same address on every network —
-> and mainnet deliberately shares the pinned address with testnet
-> (`CLAIM_FPC_ADDRESS_PINS` in `@obsidion/core/constants`), so oxide's skim pool targets ONE
-> address on both networks. A different password moves the counterfactual and the pin guard
-> refuses to deploy.
+> so mainnet reuses staging's password but keeps its OWN deploy salt, or every staging redeploy
+> would move mainnet's counterfactual too. Each network therefore has its own address, resolved
+> from oxide's published `(fpcBeneficiary, fpcBeneficiarySalt)` pair. A different password moves
+> the counterfactual and the divergence guard refuses to deploy.
 
 The admin account is an initializerless Schnorr account — no deploy tx; its address derives from
 `ADMIN_SECRET_KEY` (salt 0, message-signing key).

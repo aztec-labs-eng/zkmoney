@@ -33,9 +33,9 @@ export async function claimFpcPasswordHash(password: string): Promise<Fr> {
   return await poseidon2Hash([new Fr(BigInt(`0x${hex}`))])
 }
 
-/** The counterfactual ClaimFPC instance: the network's pinned salt (CLAIM_FPC_ADDRESS_PINS),
- * universal deploy (no deployer in the address preimage), password hash as the only initializer
- * arg. */
+/** The counterfactual ClaimFPC instance at the given salt: universal deploy (no deployer in the address
+ * preimage), password hash as the only initializer arg. The salt is oxide's — they seed it and publish it
+ * beside the address their FPCFunder deposits to. */
 export async function getClaimFpcInstance(
   artifact: ContractArtifact,
   passwordHash: Fr,
