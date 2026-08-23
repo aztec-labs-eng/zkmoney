@@ -56,9 +56,7 @@ export {
 
 export {
   buildPaymentRequest,
-  buildPaymentRequestFulfilled,
   buildPaymentRequestDeclined,
   type BuildPaymentRequestArgs,
-  type BuildPaymentRequestFulfilledArgs,
   type BuildPaymentRequestDeclinedArgs,
 } from "./buildPaymentRequest.js"

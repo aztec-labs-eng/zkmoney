@@ -7,7 +7,7 @@ The wallet uses [XMTP](https://xmtp.org) to deliver peer-to-peer messages outsid
 
 1. **Registry-based recipient discovery** — before sending an XMTP notification, the wallet resolves a tag through the oxide Registry, then reads the recipient's signed XMTP binding from their account.
 2. **Transfer notifications** — after sending a payment, the sender announces its `txHash`. The recipient verifies the corresponding transfer against their PXE before displaying it.
-3. **Payment requests** — XMTP carries `request`, `request-fulfilled`, and `request-declined` lifecycle messages for requests sent to contacts.
+3. **Payment requests** — XMTP carries `request` and `request-declined` lifecycle messages for requests sent to contacts; fulfilment is joined from the on-chain transfer `meta`.
 4. **ConnectBack discovery** — a serverless QR/link packet contains the sharer's XMTP handle. The scanner returns a one-time UUID over XMTP so both users can add each other.
 
 XMTP only transports these messages. It does not prove payments or identity. The wallet checks transfer and request-fulfilment claims against verified Aztec state. When a forward binding exists, it checks tag claims against the Registry.
@@ -107,10 +107,11 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 `AztecPaymentRequestCodec` is in `packages/sdk/src/xmtp/AztecPaymentRequestCodec.ts`. Its XMTP content type is **`obsidion.xyz/payment-request:1.0`**. The `authorityId` (domain) is `obsidion.xyz`, the type is `payment-request`, the major version is 1, and the minor version is 0. The codec encodes a Zod-validated UTF-8 JSON union discriminated by `kind` and joined by `requestId`:
 
 - `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
-- `request-fulfilled` carries the request id, fulfilment transaction hash, and network.
 - `request-declined` carries the request id and network.
 
-Fallback text is generic: `Payment request`, `Request paid`, or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
+`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id in the on-chain `Transfer.meta[0]`.
+
+Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 
 ### Delivery and verification
 
@@ -118,4 +119,4 @@ Front-core's `RequestBroadcaster` sends announcements and lifecycle signals. On 
 
 `XmtpInboxReceiverDriver` sends inbound lifecycle messages to front-core's `RequestReceiver`. The receiver accepts a request announcement only when the authenticated XMTP peer matches the claimed requester's signed Registry binding. It accepts a declined signal only when the peer matches the stored contact's binding.
 
-A `request-fulfilled` signal is never sufficient proof of payment. `RequestReceiver` looks up the cited hash among verified incoming transfers and requires the token and amount to satisfy the outgoing request. If the transfer has not verified yet, it stores only the claimed hash. `requestFulfillmentReconciler` marks the request as fulfilled when the verified receive later arrives. For link requests without a fixed contact, this on-chain check replaces the sender-binding check.
+Fulfilment is joined on-chain. When a verified incoming transfer lands, `requestFulfillmentReconciler` reads the request id from its `Transfer.meta`, finds the pending outgoing row with that id, and marks it fulfilled when the token and amount satisfy the request — and, for a contact request, when the verified sender is that contact. Link requests accept any verified payer. The transfer itself is still discovered through the `aztec-send-transfer` message.

@@ -106,21 +106,7 @@ describe("RequestBroadcaster.announce", () => {
   })
 })
 
-describe("RequestBroadcaster.signalFulfilled / signalDeclined", () => {
-  it("sends a fulfilled signal with the tx hash", async () => {
-    const fake = new FakeXmtpSender()
-    const result = await new RequestBroadcaster(fake).signalFulfilled({
-      recipientXmtpAddress: PEER,
-      requestId: "req-1",
-      fulfillmentTxHash: "0x" + "ab".repeat(32),
-      networkId: "aztec-sandbox",
-    })
-    expect(result.status).toBe("sent")
-    const { content } = fake.sendRequestCalls[0]
-    expect(content.kind).toBe("request-fulfilled")
-    if (content.kind === "request-fulfilled") expect(content.requestId).toBe("req-1")
-  })
-
+describe("RequestBroadcaster.signalDeclined", () => {
   it("sends a declined signal", async () => {
     const fake = new FakeXmtpSender()
     const result = await new RequestBroadcaster(fake).signalDeclined({

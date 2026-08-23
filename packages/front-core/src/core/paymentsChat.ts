@@ -215,8 +215,8 @@ export function buildChatMessages(
 
     // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
     // user creates) render pending + terminal states, driven by RequestStorage
-    // status: the delivery layer flips a row to fulfilled/declined when the
-    // requestee pays or declines over XMTP. Incoming requests render only while
+    // status: a decline arrives over XMTP; a fulfilment is joined from the verified
+    // transfer's on-chain `meta`. Incoming requests render only while
     // pending — once the user pays, the send transaction itself renders the
     // payment (so a fulfilled incoming row would double-show), and a declined
     // incoming request is hidden.
@@ -226,10 +226,8 @@ export function buildChatMessages(
       role = r.direction === "outgoing" ? "request-out" : "request-in"
     } else if (r.direction === "outgoing" && r.status === "fulfilled") {
       // The contact paid the request → the user received the funds (Received ✓).
-      // The payment arrives twice over XMTP: a `request-fulfilled` flip and the
-      // transfer itself (same tx hash). Once the transfer renders as a
-      // transaction bubble it takes precedence — drop the request row. Until
-      // then the request row is the only "Received" record, so keep it.
+      // The fulfilling transfer renders as its own transaction bubble (same tx
+      // hash) and takes precedence — drop the request row when it is rendered.
       if (r.fulfillmentTxHash && renderedTxHashes.has(r.fulfillmentTxHash.toLowerCase())) continue
       role = "received-confirmed"
       amount = `+$${r.amount.toFixed(2)}`

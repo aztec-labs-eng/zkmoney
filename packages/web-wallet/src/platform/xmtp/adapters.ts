@@ -119,8 +119,6 @@ export function createRequestBindingResolver(
 export function createRequestStoreWrites(store: RequestStorage): RequestStoreWrites {
   return {
     findById: (requestId: string) => store.findById(requestId),
-    recordFulfillmentClaim: (requestId: string, txHash: string) =>
-      store.recordFulfillmentClaim(requestId, txHash),
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
     applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>

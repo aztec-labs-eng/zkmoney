@@ -182,7 +182,7 @@ export const SECONDS_IN_A_DAY = 86400n
 /**
  * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
- * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's
+ * wallet uses slot 0 for a payment-request id (sdk `transferMeta.ts`); other sends are all-zero. The sdk's
  * `transferMetaLen` test asserts this against the built artifact — a drift means an SDK bump moved
  * the event capacity and the tokens must be recompiled.
  */

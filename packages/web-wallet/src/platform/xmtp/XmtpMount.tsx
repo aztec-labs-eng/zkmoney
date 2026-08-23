@@ -130,15 +130,14 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Binding- and verification-gated — see RequestReceiver.
+  // Binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
     createRequestBindingResolver(),
-    TransactionStorage.get(storage),
   )
 
-  // Flip pending request rows whose claimed fulfilment tx verifies later.
+  // Flip pending request rows when a verified receive carries their id in `Transfer.meta`.
   const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get())
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

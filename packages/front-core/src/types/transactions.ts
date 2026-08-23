@@ -74,6 +74,8 @@ export type TokenTransaction = BaseTransaction & {
   memo?: string
   senderL2Address?: string
   xmtpMessageId?: string
+  /** Payment request this transfer fulfils (from the on-chain `Transfer.meta`). */
+  requestId?: string
 }
 
 export type ContractCallTransaction = BaseTransaction & {

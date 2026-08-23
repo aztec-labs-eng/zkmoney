@@ -87,6 +87,7 @@ export function createTokenTransferVerifier(
             amount: result.event.amount.toString(),
             txHash: claims.txHash,
             blockNumber: result.event.blockNumber,
+            requestId: result.event.requestId,
           },
         }
       } catch (cause) {

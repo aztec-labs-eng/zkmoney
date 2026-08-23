@@ -90,8 +90,6 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
    */
   fallback(content: AztecPaymentRequestContent): string {
     switch (content.kind) {
-      case "request-fulfilled":
-        return "Request paid"
       case "request-declined":
         return "Request declined"
       default:

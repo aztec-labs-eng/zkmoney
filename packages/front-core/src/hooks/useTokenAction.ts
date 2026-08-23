@@ -91,6 +91,8 @@ export const useTokenAction = (tokenService: TokenService | null) => {
        * synth-row bridge instead. Undefined/false = current behavior.
        */
       silent?: boolean
+      /** Payment request this send fulfils; carried in the on-chain `Transfer.meta`. */
+      requestId?: string
     },
   ): Promise<TokenTransactionResult> => {
     if (!tokenService) {
@@ -140,6 +142,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         // pre-confirm leg blocks signing/prove/submit and stays status-silent.
         ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
         ...(opts?.silent !== undefined ? { silent: opts.silent } : {}),
+        ...(opts?.requestId !== undefined ? { requestId: opts.requestId } : {}),
         resolveSpendMetadata,
       })
 

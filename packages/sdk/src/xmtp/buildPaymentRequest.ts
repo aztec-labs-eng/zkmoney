@@ -60,24 +60,6 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   return AztecPaymentRequestContentSchema.parse(draft)
 }
 
-export interface BuildPaymentRequestFulfilledArgs {
-  requestId: string
-  fulfillmentTxHash: string
-  networkId: string
-}
-
-/** Build the `request-fulfilled` signal payload. */
-export function buildPaymentRequestFulfilled(
-  args: BuildPaymentRequestFulfilledArgs,
-): AztecPaymentRequestContent {
-  return AztecPaymentRequestContentSchema.parse({
-    kind: "request-fulfilled",
-    requestId: args.requestId,
-    fulfillmentTxHash: normalizeHex(args.fulfillmentTxHash),
-    networkId: args.networkId,
-  })
-}
-
 export interface BuildPaymentRequestDeclinedArgs {
   requestId: string
   networkId: string

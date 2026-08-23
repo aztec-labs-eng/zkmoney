@@ -273,16 +273,14 @@ describe("createRequestStoreWrites", () => {
       networkId: "aztec-dev",
     })
 
-    const fulfilled = {
-      kind: "request-fulfilled" as const,
+    const declined = {
+      kind: "request-declined" as const,
       requestId: "req-1",
-      fulfillmentTxHash: TX_HASH,
       networkId: "aztec-dev",
     }
-    expect((await receiver.process({ content: fulfilled })).status).toBe("accepted")
+    expect((await receiver.process({ content: declined })).status).toBe("accepted")
     const [row] = await requests.list()
-    expect(row.status).toBe("fulfilled")
-    expect(row.fulfillmentTxHash).toBe(TX_HASH)
+    expect(row.status).toBe("declined")
   })
 
   it("payment-request messages route through the driver into RequestStorage", async () => {

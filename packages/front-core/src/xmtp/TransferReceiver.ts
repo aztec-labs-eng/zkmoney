@@ -325,6 +325,7 @@ export class TransferReceiver {
       timestamp: input.receivedAtMs,
       memo: content.memo,
       xmtpMessageId: input.xmtpMessageId,
+      requestId: event.requestId,
     })
 
     if (!inserted) {

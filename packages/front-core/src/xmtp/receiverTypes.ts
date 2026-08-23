@@ -60,6 +60,8 @@ export type VerifiedTransferEvent = {
   amount: string
   txHash: string
   blockNumber: number
+  /** Payment request id from the event's `meta[0]`, when the sender set one. */
+  requestId?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +148,7 @@ export type NewIncomingTokenTx = {
   xmtpMessageId?: string
   /** Mined block from the promoting receipt; the reorg watch anchor. */
   blockNumber?: number
+  requestId?: string
 }
 
 // ---------------------------------------------------------------------------

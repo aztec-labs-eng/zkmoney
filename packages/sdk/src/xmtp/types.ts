@@ -116,14 +116,14 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
  * A payment request is the inverse of a paylink: the requester asks to be paid,
  * and the payer fulfills it with an ordinary L2 send. Nothing is escrowed. This
  * single content type covers the whole lifecycle via a `kind`-discriminated
- * union, all keyed on the `requestId` join key threaded creator → payer → back:
+ * union keyed on `requestId`:
  *
  *   - `request`           — the requester announces a bill to a contact.
- *   - `request-fulfilled` — the payer signals the fulfilling L2 tx back.
  *   - `request-declined`  — the payer signals a decline back.
  *
- * `requestId` is the join key that matches a fulfillment/decline to its
- * originating request across devices. Payloads carry no `Fr`/`Point` — only
+ * Fulfilment has no signal: the fulfilling send carries `requestId` in the on-chain
+ * `Transfer.meta`, and the requester joins it there. `requestId` is a `0x`-hex BN254 field (it
+ * must fit one Field). Payloads carry no `Fr`/`Point` — only
  * strings/numbers — so the wire form is plain JSON (mirrors
  * `ConnectBackContentSchema`).
  */
@@ -151,16 +151,6 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
-  }),
-  z.object({
-    kind: z.literal("request-fulfilled"),
-    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
-    /** Hash of the L2 send that fulfilled the request. */
-    fulfillmentTxHash: z
-      .string()
-      .regex(/^0x[0-9a-fA-F]+$/)
-      .min(4),
-    networkId: z.string().min(1),
   }),
   z.object({
     kind: z.literal("request-declined"),

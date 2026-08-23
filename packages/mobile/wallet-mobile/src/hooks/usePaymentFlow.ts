@@ -5,7 +5,6 @@ import { useFocusEffect } from "expo-router"
 import {
   TxLifecycleService,
   TransferBroadcaster,
-  RequestBroadcaster,
   TxRaceStorage,
   getEstTime,
   resolveAssetConstants,
@@ -172,6 +171,7 @@ interface UsePaymentFlowArgs {
       // Lazy-start: gate the speculative leg + run it status-silent.
       confirmGate?: Promise<unknown>
       silent?: boolean
+      requestId?: string
     },
   ) => Promise<
     | {
@@ -195,8 +195,7 @@ interface UsePaymentFlowArgs {
    * Optimistic local flip when a send fulfills a request. Called with the join
    * `requestId` + the fulfilling tx hash right after `txHash` resolves; the
    * page wraps `RequestStorage.setStatusWithTxHash` + a request refresh. The
-   * authoritative flip on the requester's device comes from the XMTP
-   * `request-fulfilled` signal.
+   * requester's device flips its own row from the send's on-chain `Transfer.meta`.
    */
   onRequestFulfilledLocal?: (requestId: string, txHash: string) => void
   /**
@@ -281,8 +280,8 @@ export function usePaymentFlow({
   }, [senderTag])
 
   // Set when the active send fulfills a payment request (contact accept or a
-  // shareable link). Read right after `txHash` resolves to fire the
-  // `request-fulfilled` XMTP signal, then cleared. Mirrors `senderTagRef`.
+  // shareable link). Passed as the send's `requestId` (rides `Transfer.meta`) and
+  // read after `txHash` resolves for the local flip, then cleared. Mirrors `senderTagRef`.
   const flowRequestIdRef = useRef<string | null>(null)
 
   // v3 request-link requester pin: the tag must still resolve to the address
@@ -310,12 +309,6 @@ export function usePaymentFlow({
   // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
   const transferBroadcaster = useMemo(
     () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
-    [],
-  )
-  // Same singleton access pattern — used to signal `request-fulfilled` back to
-  // the requester after a send that fulfills their request.
-  const requestBroadcaster = useMemo(
-    () => new RequestBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
     [],
   )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
@@ -1000,6 +993,9 @@ export function usePaymentFlow({
           // it status-silent until the user confirms (R9).
           confirmGate: gate.promise,
           silent: true,
+          // A fulfilling send carries the request id in the on-chain `Transfer.meta`;
+          // the requester's row flips from that, nothing is signalled over XMTP.
+          requestId: flowRequestIdRef.current ?? undefined,
         })
 
         if (!result) {
@@ -1030,23 +1026,11 @@ export function usePaymentFlow({
           await txLifecycleService.patchTxHashForQueue(queueId, txHash)
         }
 
-        // Payment-request fulfillment. Independent of the offchain-message
-        // transfer broadcast below: if this send fulfills a request, signal the
-        // requester over XMTP (so their outgoing row flips) and optimistically
-        // flip the local row. Fire-and-forget — the signal never throws, and the
-        // on-chain transfer is the fallback source of truth.
+        // Payment-request fulfillment: optimistically flip the payer's local row.
         const fulfillsRequestId = flowRequestIdRef.current
         if (fulfillsRequestId && txHash) {
           flowRequestIdRef.current = null
           onRequestFulfilledLocalRef.current?.(fulfillsRequestId, txHash)
-          void requestBroadcaster
-            .signalFulfilled({
-              recipientXmtpAddress: resolveResult.xmtpAddress,
-              requestId: fulfillsRequestId,
-              fulfillmentTxHash: txHash,
-              networkId: rollupAddress ?? "",
-            })
-            .catch((err) => logger.warn("[usePaymentFlow] request-fulfilled signal threw:", err))
         }
 
         // Fire the XMTP broadcast immediately after `result.txHash` resolves
@@ -1295,7 +1279,6 @@ export function usePaymentFlow({
       onSendComplete,
       refreshTransactions,
       transferBroadcaster,
-      requestBroadcaster,
       settleConfirmed,
     ],
   )

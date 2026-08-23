@@ -299,20 +299,15 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       }
 
       // ── Payment-request receiver + delivery seam ─────────────────────────
-      // Binding- and verification-gated — see RequestReceiver. The delivery
+      // Binding-gated — see RequestReceiver. The delivery
       // seam reassigns the `RequestDelivery` stub so an outgoing contact
       // request is actually announced over XMTP.
-      const requestReceiver = new RequestReceiver(
-        createRequestStoreWrites(),
-        receiverLogger,
-        {
-          resolveXmtpBinding: async (tag: string) => {
-            const resolution = await resolveTagViaRegistry(tag)
-            return resolution.status === "resolved" ? resolution.xmtpAddress ?? null : null
-          },
+      const requestReceiver = new RequestReceiver(createRequestStoreWrites(), receiverLogger, {
+        resolveXmtpBinding: async (tag: string) => {
+          const resolution = await resolveTagViaRegistry(tag)
+          return resolution.status === "resolved" ? (resolution.xmtpAddress ?? null) : null
         },
-        transactionStorage,
-      )
+      })
       const requestBroadcaster = new RequestBroadcaster(createXmtpSenderAdapter(manager))
       RequestDelivery.announce = createRequestAnnounce({
         broadcaster: requestBroadcaster,

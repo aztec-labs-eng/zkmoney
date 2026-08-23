@@ -6,6 +6,7 @@
  * XMTP announce, persisted to RequestStorage only on confirmed delivery.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   ContractService,
   nextOperationId,
@@ -33,7 +34,7 @@ import {
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
-import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
+import { markRequestPaidById } from "./requestActions"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -76,6 +77,8 @@ export async function sendToContact(
     amountDisplay: string
     expectedL2Address?: string
     note?: string
+    /** Payment request this send fulfils; rides the on-chain `Transfer.meta`. */
+    requestId?: string
   },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
@@ -107,6 +110,7 @@ export async function sendToContact(
       userAccount: deps.account,
       // Correlates the TEE and prove benchmark legs → one tx_timing analytics event.
       operationId: nextOperationId("send"),
+      requestId: args.requestId,
     },
   )
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
@@ -166,7 +170,8 @@ export async function requestFromContact(
   }
   const resolved = await resolveContact(args.tag)
   const token = await deps.tokenService.fetchTokenInformation()
-  const requestId = crypto.randomUUID()
+  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
+  const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
   const status = await new RequestBroadcaster(xmtp).announce({
@@ -243,19 +248,14 @@ export async function runContactPay(
         amountDisplay: args.amountDisplay,
         expectedL2Address: args.request?.requesterAddress,
         note: args.note,
+        requestId: args.request?.id,
       },
       onStage,
     )
     if (args.request) {
-      // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
-      // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
-      // Link requests have no local row on the payer's device, so the link variant signals
-      // with the packet's tag instead of requiring a stored row.
-      if (args.request.source === "link") {
-        void fulfillLinkRequestById(args.request.id, txHash, args.tag).catch(console.warn)
-      } else {
-        void fulfillRequestById(args.request.id, txHash).catch(console.warn)
-      }
+      // Fire-and-forget, mirroring mobile: flip the local row (a link request has none), and
+      // save an unsaved requester as a contact. The requester's row flips from the on-chain meta.
+      void markRequestPaidById(args.request.id, txHash).catch(console.warn)
       if (args.saveUnsavedRequester) {
         void resolveTagForCommit(args.tag)
           .then(async (r) => {
