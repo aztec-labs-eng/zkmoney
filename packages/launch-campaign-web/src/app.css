@@ -1670,6 +1670,8 @@ button {
 /* Reservation countdown pill. Scoped under .lcw-result to outrank `.lcw-result p`. */
 .lcw-result .lcw-result__timer {
   margin: 0;
+  max-width: none;
+  white-space: nowrap;
   padding: 6px 14px;
   border-radius: 999px;
   background: rgba(86, 231, 157, 0.12);

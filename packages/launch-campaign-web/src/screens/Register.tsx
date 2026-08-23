@@ -55,9 +55,7 @@ function ReservedCountdown({ deadline }: { deadline: string }) {
   const remaining = deadlineMs - now
   return (
     <p className="lcw-result__timer">
-      {remaining > 0
-        ? `Held for you. Expires in ${formatRemaining(remaining)}.`
-        : "Reservation expired. Reserve again."}
+      {remaining > 0 ? `Expires in ${formatRemaining(remaining)}.` : "Expired. Reserve again."}
     </p>
   )
 }
