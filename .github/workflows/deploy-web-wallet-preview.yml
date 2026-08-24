@@ -1,0 +1,157 @@
+# Publishes a PR's web-wallet bundle to https://wallet-pr-<n>.<zone> — the staging wallet
+# distribution's previews/wallet-pr-<n>/ bucket prefix, routed by host (viewer-request function).
+# The preview shares staging's backend, contracts, /svc proxy, headers policy, and basic-auth gate.
+#
+# Keyed on `workflow_run`, not `pull_request`, and that is load-bearing: this file runs the
+# DEFAULT branch's copy with the AWS deploy role in scope, so PR code can neither edit it nor
+# hijack a step. CI — Web Wallet Preview builds the bundle from PR code holding no AWS
+# credentials; this workflow checks out the PR's BASE commit — never the head — and the only
+# PR-authored bytes it touches are the static files in the artifact.
+#
+# Deliberately NOT under the tier deploy mutex (`deploy-staging`): a preview writes only its own
+# previews/ prefix and never rolls the svc-proxy Lambda, so it cannot race an `all deploy --web`.
+
+name: Deploy Web Wallet Preview
+
+on:
+  workflow_run:
+    workflows: ["CI — Web Wallet Preview"]
+    types: [completed]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+  # download-artifact needs actions:read to pull from the triggering build run.
+  actions: read
+
+# workflow_run always reports the default branch as github.ref; key on the PR head branch so
+# previews for different PRs never cancel each other.
+concurrency:
+  group: deploy-web-wallet-preview-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      pr_number: ${{ steps.decide.outputs.pr_number }}
+      trusted_ref: ${{ steps.decide.outputs.trusted_ref }}
+      run_id: ${{ steps.decide.outputs.run_id }}
+    steps:
+      - name: Decide + authorize
+        id: decide
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const out = (k, v) => core.setOutput(k, v);
+            out('deploy', 'false');
+            const skip = (msg) => core.info(`Not deploying: ${msg}`);
+
+            const run = context.payload.workflow_run;
+            if (run.conclusion !== 'success') return skip(`the build run concluded ${run.conclusion}`);
+            if (run.event !== 'pull_request') return skip(`build run event ${run.event} does not deploy`);
+            out('run_id', String(run.id));
+
+            // workflow_run carries associated PRs for same-repo heads; fall back to a lookup by
+            // commit for fork heads (which are then skipped below).
+            let pr = (run.pull_requests || [])[0];
+            if (!pr) {
+              const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner: context.repo.owner, repo: context.repo.repo, commit_sha: run.head_sha,
+              });
+              pr = data.find((p) => p.state === 'open');
+            }
+            if (!pr) return skip('no open PR for this build run');
+
+            const { data: full } = await github.rest.pulls.get({
+              owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number,
+            });
+
+            // Fork PRs never reach the deploy role (their build already failed without the
+            // submodule PAT, but the gate does not rely on that).
+            if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+              return skip(`PR #${pr.number} is from a fork`);
+            }
+            if (!(full.labels || []).map((l) => l.name).includes('ui')) {
+              return skip(`PR #${pr.number} no longer carries the ui label`);
+            }
+
+            // The artifact is pinned to the build run; a stale run defers to the newer build so
+            // the preview host never serves code the PR no longer contains.
+            if (full.head.sha !== run.head_sha) {
+              return skip(`build run is stale — it built ${run.head_sha.slice(0, 7)}, PR #${pr.number} is now at ${full.head.sha.slice(0, 7)}`);
+            }
+
+            out('pr_number', String(pr.number));
+            // Reviewed code on the branch this PR targets — the head commit is never checked out.
+            out('trusted_ref', full.base.sha);
+            out('deploy', 'true');
+
+  publish:
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    env:
+      AWS_REGION: eu-west-2
+      HANDLE: wallet-pr-${{ needs.gate.outputs.pr_number }}
+      HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Always the PR's base commit: the publish script, SSM-fact reader, and targets/ come
+          # from reviewed code.
+          ref: ${{ needs.gate.outputs.trusted_ref }}
+          persist-credentials: false
+
+      - name: Download the PR bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-wallet-preview-dist
+          path: packages/web-wallet/dist
+          run-id: ${{ needs.gate.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Publish preview
+        run: .github/scripts/web-wallet-publish.sh staging "${HANDLE}"
+
+      - name: Report preview on PR (sticky comment)
+        uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        with:
+          script: |
+            const marker = '<!-- web-wallet-preview -->';
+            const url = `https://${process.env.HANDLE}.${process.env.HOST_ZONE}`;
+            const body = [
+              marker,
+              `🔭 **Web wallet preview:** ${url} (deployed \`${process.env.HEAD_SHA.slice(0, 7)}\`)`,
+              '',
+              'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
+              'API changes in this PR are not reflected. Passkeys are scoped to the preview host;',
+              'X/Google sign-in stays bound to the canonical origin and will not complete here.',
+            ].join('\n');
+            const number = Number(process.env.PR_NUMBER);
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: number, per_page: 100,
+            });
+            const existing = comments.find((c) => (c.body || '').startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: number, body,
+              });
+            }

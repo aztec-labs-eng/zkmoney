@@ -8,7 +8,11 @@
 # references a missing asset. A missing asset must 404, never SPA-fallback: index.html served
 # where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
 #
-# Usage: web-wallet-publish.sh <target>
+# With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
+# the distribution serves it at https://<handle>.<zone> (viewer-request host routing). Previews
+# never roll the shared svc-proxy Lambda and are refused on prod.
+#
+# Usage: web-wallet-publish.sh <target> [wallet-pr-<n>]
 
 set -euo pipefail
 
@@ -16,8 +20,20 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "${REPO_ROOT}"
 
 TARGET="${1:?target required (staging|prod)}"
+PREVIEW="${2:-}"
 DIST="packages/web-wallet/dist"
 LAMBDA_SRC="iac/modules/backend-tier/modules/web-wallet/lambda"
+
+if [ -n "${PREVIEW}" ]; then
+  [[ "${PREVIEW}" =~ ^wallet-pr-[0-9]+$ ]] || {
+    echo "preview handle '${PREVIEW}' must match wallet-pr-<n>" >&2
+    exit 1
+  }
+  [ "${TARGET}" != prod ] || {
+    echo "previews are staging-only — refusing a prod preview publish" >&2
+    exit 1
+  }
+fi
 
 [ -f "${DIST}/index.html" ] || {
   echo "no ${DIST}/index.html — build the web wallet first (pnpm --filter web-wallet build)" >&2
@@ -41,39 +57,51 @@ for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
   }
 done
 
-echo "== roll svc-proxy code (${PROXY_FN})"
-ZIP="$(mktemp -t svc-proxy-XXXXXX).zip"
-trap 'rm -f "${ZIP}"' EXIT
-(cd "${LAMBDA_SRC}" && zip -q -j "${ZIP}" index.mjs)
-aws lambda update-function-code --region "${REGION}" \
-  --function-name "${PROXY_FN}" --zip-file "fileb://${ZIP}" --no-cli-pager >/dev/null
+# The bucket prefix the viewer-request function maps the preview host to; empty for the tier host.
+KEY_PREFIX=""
+[ -z "${PREVIEW}" ] || KEY_PREFIX="previews/${PREVIEW}/"
+
+if [ -z "${PREVIEW}" ]; then
+  echo "== roll svc-proxy code (${PROXY_FN})"
+  ZIP="$(mktemp -t svc-proxy-XXXXXX).zip"
+  trap 'rm -f "${ZIP}"' EXIT
+  (cd "${LAMBDA_SRC}" && zip -q -j "${ZIP}" index.mjs)
+  aws lambda update-function-code --region "${REGION}" \
+    --function-name "${PROXY_FN}" --zip-file "fileb://${ZIP}" --no-cli-pager >/dev/null
+fi
 
 echo "== hashed assets (immutable)"
-aws s3 sync "${DIST}/assets" "s3://${BUCKET}/assets" \
+aws s3 sync "${DIST}/assets" "s3://${BUCKET}/${KEY_PREFIX}assets" \
   --cache-control "public,max-age=31536000,immutable" \
   --exclude "*.wasm" --exclude "sqlite3-opfs-async-proxy.js"
 for wasm in "${DIST}"/assets/*.wasm; do
   base="$(basename "${wasm}")"
   [ "${base}" != "sqlite3.wasm" ] || continue
-  aws s3 cp "${wasm}" "s3://${BUCKET}/assets/${base}" \
+  aws s3 cp "${wasm}" "s3://${BUCKET}/${KEY_PREFIX}assets/${base}" \
     --content-type application/wasm --cache-control "public,max-age=31536000,immutable"
 done
 
 echo "== unhashed sqlite runtime pair (no-cache — same names every release)"
-aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/assets/sqlite3.wasm" \
+aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3.wasm" \
   --content-type application/wasm --cache-control "no-cache"
-aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/assets/sqlite3-opfs-async-proxy.js" \
+aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3-opfs-async-proxy.js" \
   --content-type application/javascript --cache-control "no-cache"
 
 echo "== root files, index.html LAST"
-aws s3 sync "${DIST}" "s3://${BUCKET}" \
+aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
   --exclude "assets/*" --exclude "index.html" --cache-control "no-cache"
-aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/index.html" \
+aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
   --content-type "text/html; charset=utf-8" --cache-control "no-cache"
 
 echo "== invalidate"
-aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-  --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
-  --no-cli-pager >/dev/null
+if [ -n "${PREVIEW}" ]; then
+  # The cache key holds the rewritten URI, so preview objects live under /previews/<handle>/.
+  aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
+    --paths "/previews/${PREVIEW}/*" --no-cli-pager >/dev/null
+else
+  aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
+    --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
+    --no-cli-pager >/dev/null
+fi
 
-echo "published ${TARGET} web wallet to s3://${BUCKET} (distribution ${DIST_ID})"
+echo "published ${TARGET} web wallet${PREVIEW:+ preview ${PREVIEW}} to s3://${BUCKET}/${KEY_PREFIX} (distribution ${DIST_ID})"

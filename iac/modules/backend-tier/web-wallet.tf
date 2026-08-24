@@ -8,12 +8,30 @@ module "web_wallet" {
   count  = var.enable_web_wallet ? 1 : 0
   source = "./modules/web-wallet"
 
-  bucket_name           = "${local.name_prefix}-web-wallet"
-  aliases               = ["wallet.${var.service_domain_zone}"]
-  acm_certificate_arn   = aws_acm_certificate_validation.edge.certificate_arn
-  secrets_path_prefix   = module.secrets["web-wallet"].path_prefix
-  runtime_secret_arns   = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
-  proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
+  bucket_name = "${local.name_prefix}-web-wallet"
+  aliases     = ["wallet.${var.service_domain_zone}"]
+  # The edge cert is exactly *.<zone>, so preview hosts are single-label: wallet-pr-<n>.<zone>.
+  preview_wildcard_alias = var.enable_web_wallet_previews ? "*.${var.service_domain_zone}" : null
+  acm_certificate_arn    = aws_acm_certificate_validation.edge.certificate_arn
+  secrets_path_prefix    = module.secrets["web-wallet"].path_prefix
+  runtime_secret_arns    = [module.secrets["web-wallet"].arn_pattern, module.secrets["web-wallet"].path_arn]
+  proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
+}
+
+# Wildcard record for preview hosts. Specific records (api., wallet., addresses., cdn.) win over
+# the wildcard, so only unclaimed subdomains land here.
+resource "aws_route53_record" "web_wallet_previews" {
+  count = var.publish_dns && var.enable_web_wallet && var.enable_web_wallet_previews ? 1 : 0
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "*.${var.service_domain_zone}"
+  type    = "A"
+
+  alias {
+    name                   = module.web_wallet[0].distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
+    evaluate_target_health = false
+  }
 }
 
 resource "aws_route53_record" "web_wallet" {

@@ -1,0 +1,51 @@
+# Deletes a closed PR's web-wallet preview (the staging bucket's previews/wallet-pr-<n>/ prefix)
+# and invalidates its cached paths. `pull_request_target` on purpose: the closed event must reach
+# repository secrets, and this workflow never checks out or executes PR code — the checkout below
+# is the BASE repository's default branch. Strays (label removed before close, workflow failure)
+# expire via the bucket's 14-day previews/ lifecycle rule.
+
+name: Cleanup Web Wallet Preview
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: cleanup-web-wallet-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: contains(github.event.pull_request.labels.*.name, 'ui')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    env:
+      AWS_REGION: eu-west-2
+      HANDLE: wallet-pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Trusted code only — the base repo's default branch, never the PR head.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Delete the preview prefix + invalidate
+        run: |
+          read -r BUCKET DIST_ID < <(
+            .github/scripts/read-ssm-facts.sh staging \
+              web-wallet/bucket web-wallet/distribution-id | paste -sd' ' -
+          )
+          aws s3 rm --recursive "s3://${BUCKET}/previews/${HANDLE}/"
+          aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
+            --paths "/previews/${HANDLE}/*" --no-cli-pager >/dev/null
+          echo "removed preview ${HANDLE} from s3://${BUCKET}"

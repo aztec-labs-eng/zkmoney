@@ -40,6 +40,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     filter {}
     noncurrent_version_expiration { noncurrent_days = 30 }
   }
+
+  # PR previews are disposable: the close-time cleanup workflow deletes them, this catches strays.
+  rule {
+    id     = "expire-previews"
+    status = "Enabled"
+    filter { prefix = "previews/" }
+    expiration { days = 14 }
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "this" {
@@ -168,6 +176,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 }
 
 locals {
+  aliases         = concat(var.aliases, var.preview_wildcard_alias == null ? [] : [var.preview_wildcard_alias])
   s3_origin_id    = "s3-${aws_s3_bucket.this.id}"
   proxy_origin_id = "svc-proxy"
   # https://<id>.lambda-url.<region>.on.aws/ -> hostname
@@ -178,7 +187,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "web wallet — ${var.bucket_name}"
-  aliases             = var.aliases
+  aliases             = local.aliases
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
 
