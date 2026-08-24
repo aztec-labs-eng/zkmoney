@@ -40,7 +40,8 @@ struct ContactChatMessage: Identifiable, Hashable {
 /// Wire shape for chat messages crossing the bridge. Roles are encoded as
 /// short strings: `received-confirmed`, `received-pending`, `received-failed`,
 /// `received-cancelled`, `sent-confirmed`, `sent-pending`, `sent-failed`,
-/// `sent-cancelled`, `request-out`, `request-in`, `withdrawal-confirmed`,
+/// `sent-cancelled`, `request-out`, `request-in`, `request-paid` (dropped),
+/// `request-declined`, `withdrawal-confirmed`,
 /// `withdrawal-pending`, `withdrawal-failed`, `withdrawal-cancelled`,
 /// `deposit-confirmed`, `deposit-pending`, `deposit-failed`, `deposit-cancelled`.
 struct ContactChatMessageDTO: Codable {
@@ -65,6 +66,8 @@ struct ContactChatMessageDTO: Codable {
         case "request-out":           role = .outgoingRequest
         case "request-in":            role = .incomingRequest
         case "request-declined":      role = .declinedRequest
+        // Mobile has no paid-request bubble; the send transfer already renders the payment.
+        case "request-paid":          return nil
         case "withdrawal-confirmed":  role = .withdrawal(status: .confirmed)
         case "withdrawal-pending":    role = .withdrawal(status: .pending)
         case "withdrawal-failed":     role = .withdrawal(status: .failed)

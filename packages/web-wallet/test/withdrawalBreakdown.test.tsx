@@ -30,6 +30,7 @@ vi.mock("@obsidion/web-ds", () => ({
       <span data-testid="value">{value}</span>
     </div>
   ),
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: () => null,
   Spinner: () => null,

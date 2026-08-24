@@ -1,7 +1,7 @@
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from "vitest"
 import { EmailMismatchError } from "@obsidion/sdk"
 
 const FRAGMENT = "abc123"
@@ -105,8 +105,11 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { LinkViewScreen } = await import("../src/features/paylink/LinkViewScreen")
+import { seedBootConfig } from "./seedBootConfig"
 
 describe("LinkViewScreen sign-in", () => {
+  beforeAll(seedBootConfig)
+
   let container: HTMLDivElement
   let root: Root
 

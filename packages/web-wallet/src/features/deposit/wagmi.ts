@@ -1,0 +1,67 @@
+import { darkTheme, getDefaultConfig, type Theme } from "@rainbow-me/rainbowkit"
+import { createStorage, noopStorage } from "wagmi"
+import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
+
+const base = darkTheme({
+  accentColor: "#a000ff",
+  accentColorForeground: "#fdfdfd",
+  borderRadius: "medium",
+  overlayBlur: "small",
+})
+
+/** Stock RainbowKit modal, painted with web-ds tokens. */
+export const rainbowkitTheme: Theme = {
+  ...base,
+  fonts: { body: "var(--font-body)" },
+  colors: {
+    ...base.colors,
+    accentColor: "var(--purple-500)",
+    accentColorForeground: "var(--text-primary)",
+    closeButtonBackground: "var(--surface-faint)",
+    connectButtonBackground: "var(--surface-sheet)",
+    connectButtonText: "var(--text-primary)",
+    error: "var(--accent-pink)",
+    generalBorder: "var(--border-hairline)",
+    generalBorderDim: "var(--border-hairline)",
+    menuItemBackground: "var(--surface-card)",
+    modalBackground: "var(--surface-sheet)",
+    modalBorder: "var(--border-hairline)",
+    modalText: "var(--text-primary)",
+    modalTextDim: "var(--text-secondary)",
+    modalTextSecondary: "var(--text-secondary)",
+    profileAction: "var(--surface-card)",
+    profileActionHover: "var(--surface-faint)",
+    profileForeground: "var(--surface-sheet)",
+  },
+  radii: {
+    ...base.radii,
+    actionButton: "var(--radius-12)",
+    modal: "var(--radius-16)",
+    modalMobile: "var(--radius-16)",
+  },
+}
+
+// Same fallback project id as launch-campaign-web.
+const projectId =
+  (import.meta.env.VITE_WALLETCONNECT_PROJECT_ID as string | undefined) ||
+  "119816ec622bbdb56824439b1e72e824"
+
+let cached: ReturnType<typeof getDefaultConfig> | undefined
+
+/** wagmi config for RainbowKit: the active network's L1 chain only, over the shared transport. */
+export function wagmiConfig() {
+  if (cached) return cached
+  const config = getConfig()
+  const chain = l1ChainFor(config.l1ChainId)
+  cached = getDefaultConfig({
+    appName: "zk.money",
+    projectId,
+    chains: [chain],
+    transports: { [chain.id]: l1Transport(config) },
+    // localStorage, not cookies: a cookie would ride every same-origin API call.
+    storage: createStorage({
+      storage: typeof window !== "undefined" ? window.localStorage : noopStorage,
+    }),
+  })
+  return cached
+}

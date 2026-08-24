@@ -78,6 +78,8 @@ module "backend_tier" {
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # Preview hosts serve unreviewed PR bundles — never on prod.
+  enable_web_wallet_previews = var.environment != "prod"
 
   # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
   enable_account_service_profile = var.environment == "prod" ? false : true
@@ -108,6 +110,9 @@ module "backend_tier" {
     ? "https://wallet.zk.money/auth/x/callback"
     : "https://wallet.staging.zk.money/auth/x/callback"
   )
+  # Sandbox-parity onboarding escape hatch (any tag, no X / App Attest, no rate limits). Pinned
+  # off on prod regardless of the tfvar — it is a full auth bypass on a funded paymaster.
+  account_service_test_mode = var.environment == "prod" ? false : var.account_service_test_mode
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null

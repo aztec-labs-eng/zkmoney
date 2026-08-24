@@ -1,28 +1,29 @@
 /**
- * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: hero amount and
- * phase badge over the amounts, times, addresses and transaction hashes the record carries. The exit
- * it offers is the row's own, handed back so the exit sheet keeps one owner.
+ * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: source wallet over
+ * a facts card (amounts, deposit address, and every on-chain leg). The exit it offers is the row's
+ * own, handed back so the exit sheet keeps one owner.
  */
+import { depositAmounts, type SIPADepositPhase, type SIPADepositRecord } from "@obsidion/front-core"
 import {
-  depositAmounts,
-  truncateMiddle,
-  type SIPADepositPhase,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
-import {
-  ConfirmationSheetDetailRow,
+  GradientText,
   PrimaryGradientButton,
-  StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
+import walletLineIcon from "../../assets/deposit/wallet-line.svg"
+import ethIcon from "../../assets/deposit/ethereum.webp"
+import { depositTokensFor } from "../../features/deposit/loadDepositFacts"
 import { getConfig } from "../../config/env"
-import { l2TxUrl } from "../../lib/explorer"
+import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
-import { depositAttribution, neverCreditsL2 } from "./activityView"
+import { l2TxUrl } from "../../lib/explorer"
+import { l1AddressUrl, l1TxUrl, whenLabel } from "../detailRows"
+import { shortAddr, usdFigure } from "../format"
+import { depositAttribution, depositHeadline, neverCreditsL2 } from "./activityView"
+import { DepositFact } from "./DepositFact"
+import { DepositHashFact } from "./DepositHashFact"
+import { DepositStatusValue } from "./DepositStatusValue"
 
-/** Phase wording follows mobile's bridge subline. */
+/** Per-phase sheet status: a pending label while in flight, then Completed / Canceled / Recovered. */
 const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
   resolved: { label: "Awaiting funds", badge: "pending" },
   funding: { label: "Waiting for L1 confirmation", badge: "pending" },
@@ -30,17 +31,13 @@ const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadge
   broadcast: { label: "Detecting funds", badge: "pending" },
   sweeping: { label: "Sweeping into Aztec", badge: "pending" },
   pendingClaim: { label: "Claiming on Aztec", badge: "pending" },
-  claimed: { label: "Complete", badge: "awaitingClaim" },
+  claimed: { label: "Completed", badge: "awaitingClaim" },
   recovered: { label: "Recovered", badge: "cancelled" },
   recoverable: { label: "Needs recovery", badge: "failed" },
-  failed: { label: "Failed", badge: "failed" },
+  failed: { label: "Canceled", badge: "failed" },
 }
 
-/**
- * The sync loop sets `sweeping` from "balance present, no sweep event found" alone, so without a
- * sweep hash no transaction is known to be in flight.
- */
-export function depositStatus(record: SIPADepositRecord): {
+export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTxHash">): {
   label: string
   badge: StatusBadgeStyle
 } {
@@ -52,117 +49,124 @@ export function depositStatus(record: SIPADepositRecord): {
 
 export function DepositDetailModal({
   record,
-  amount,
   exit,
   onClose,
 }: {
   record: SIPADepositRecord
-  /** Headline figure, as the feed row shows it. */
-  amount: string
   /** The exit the row offers, if any. */
   exit?: { title: string; onStart: () => void }
   onClose: () => void
 }) {
   const config = getConfig()
   const amounts = depositAmounts(record)
+  // A deposit that never credits L2 was charged no fee and receives nothing.
+  const showBreakdown = !neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n
   const status = depositStatus(record)
-  const { funder, fundingTxHash } = depositAttribution(record)
+  const { fundingTxHash } = depositAttribution(record)
+  const { title, address } = depositHeadline(record)
+  const amount = amounts.grossAtomic > 0n ? usdFigure(amounts.grossDisplay) : "--"
+  const funderUrl = address ? l1AddressUrl(address) : undefined
+  const sipaUrl = l1AddressUrl(record.sipaAddress)
+  const tokenIcon = depositTokensFor(config.network).find(
+    (t) => t.symbol === record.tokenSymbol,
+  )?.icon
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
-          }}
-        >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Deposit
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-        </div>
+    <Modal
+      variant="create"
+      label="Deposit details"
+      className="ww-sheet ww-sheet--detail"
+      onClose={onClose}
+    >
+      <span className="ww-deposit__connect-icon ww-sheet__icon">
+        <img src={walletLineIcon} alt="" width={32} height={29} />
+      </span>
+      <div className="ww-sheet__title">
+        <GradientText size={32} weight={700}>
+          {amount}
+        </GradientText>
+        <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
+      </div>
 
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge label={status.label} badgeStyle={status.badge} />
-          </div>
-        </div>
-
-        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-        {record.endTime && (
-          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
-        )}
-        {/* Only where the hero is the net figure. A deposit that never credits L2 heroes its gross
-            and was never charged a fee, so the breakdown would restate the hero and name a charge
-            that never happened; a recoverable one's note names what does bar it instead. */}
-        {!neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n && (
-          <>
-            <ConfirmationSheetDetailRow
-              label="Deposited"
-              value={`${amounts.grossDisplay} ${record.tokenSymbol}`}
-            />
-            <ConfirmationSheetDetailRow
-              label="Deposit fee"
-              value={`${amounts.feeDisplay} ${record.tokenSymbol}`}
-            />
-          </>
-        )}
-        <ConfirmationSheetDetailRow
-          label="Deposit address"
-          value={truncateMiddle(record.sipaAddress, 12)}
-        />
-        {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
-            whether or not the funding transfer has been read yet. */}
-        {funder ? <AddressRow label="Funder" address={funder} /> : <DetectingRow label="Funder" />}
+      <div className="ww-sheet__facts">
+        <DepositFact label="Status">
+          <DepositStatusValue {...status} />
+        </DepositFact>
+        <DepositFact label="From">
+          <b>
+            {title}
+            {address && " · "}
+            {address &&
+              (funderUrl ? (
+                <a href={funderUrl} target="_blank" rel="noreferrer">
+                  {shortAddr(address)}
+                </a>
+              ) : (
+                shortAddr(address)
+              ))}
+          </b>
+        </DepositFact>
         {fundingTxHash ? (
-          <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+          <DepositHashFact label="Tx Hash" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
         ) : (
-          <DetectingRow label="Funding transaction" />
+          <DepositFact label="Tx Hash">
+            <b>--</b>
+          </DepositFact>
         )}
+        <DepositFact label="Token">
+          <b>
+            {tokenIcon && <img src={tokenIcon} alt="" width={16} height={16} />}
+            {record.tokenSymbol}
+          </b>
+        </DepositFact>
+        <DepositFact label="Network">
+          <b>
+            <img src={ethIcon} alt="" width={16} height={16} />
+            Ethereum (ERC20)
+          </b>
+        </DepositFact>
+        <DepositFact label="Sent">
+          <b>{amount}</b>
+        </DepositFact>
+        {showBreakdown && (
+          <DepositFact label="Fee">
+            <b>{usdFigure(amounts.feeDisplay)}</b>
+          </DepositFact>
+        )}
+        <DepositHashFact label="Deposit address" hash={record.sipaAddress} url={sipaUrl} />
         {record.sweepTxHash && (
-          <HashRow
-            label="Sweep transaction"
+          <DepositHashFact
+            label="Sweep tx"
             hash={record.sweepTxHash}
             url={l1TxUrl(record.sweepTxHash)}
           />
         )}
         {record.recoveryTxHash && (
-          <HashRow
-            label="Recovery transaction"
+          <DepositHashFact
+            label="Recovery tx"
             hash={record.recoveryTxHash}
             url={l1TxUrl(record.recoveryTxHash)}
           />
         )}
         {record.claimTxHash && (
-          <HashRow
-            label="Claim transaction"
+          <DepositHashFact
+            label="Claim tx"
             hash={record.claimTxHash}
             url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
           />
         )}
-
-        {record.phase === "recoverable" && (
-          <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              margin: "16px 0 0",
-            }}
-          >
-            {unsweepableCopy(record)}
-          </p>
-        )}
-        {exit && (
-          <div style={{ marginTop: 16 }}>
-            <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />
-          </div>
+        <hr className="ww-divider" />
+        {showBreakdown && (
+          <DepositFact label="Received">
+            <b>{usdFigure(amounts.netDisplay)}</b>
+          </DepositFact>
         )}
       </div>
-    </div>
+
+      {record.phase === "recoverable" && (
+        <p className="ww-sheet__note">{unsweepableCopy(record)}</p>
+      )}
+      {exit && <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />}
+    </Modal>
   )
 }

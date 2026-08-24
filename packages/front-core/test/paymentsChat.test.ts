@@ -172,6 +172,24 @@ describe("buildChatMessages", () => {
     expect(roleById["r-declined"]).toBe("request-declined")
   })
 
+  it("renders incoming requests: pending→request-in, fulfilled→request-paid (unsigned), drops declined", () => {
+    const pending = request({ id: "r-in-pending", direction: "incoming", status: "pending" })
+    const paid = request({
+      id: "r-in-paid",
+      direction: "incoming",
+      status: "fulfilled",
+      amount: 12.5,
+    })
+    const declined = request({ id: "r-in-declined", direction: "incoming", status: "declined" })
+    const result = buildChatMessages(maria, { requests: [pending, paid, declined] })
+    const byId = Object.fromEntries(result.map((m) => [m.id, m]))
+    expect(result).toHaveLength(2)
+    expect(byId["r-in-pending"].role).toBe("request-in")
+    expect(byId["r-in-paid"].role).toBe("request-paid")
+    expect(byId["r-in-paid"].amount).toBe("$12.50")
+    expect(byId["r-in-declined"]).toBeUndefined()
+  })
+
   it("hides a fulfilled outgoing request when its fulfilling transaction renders in the chat", () => {
     // The requestee's payment arrives twice: as a `request-fulfilled` flip
     // (fulfillmentTxHash) and as the transfer itself (same txHash). The
