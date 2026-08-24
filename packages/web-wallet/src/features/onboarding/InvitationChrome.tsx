@@ -22,7 +22,7 @@ export function InvitationChrome({
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Icon name="lock-shield" size={20} color="#A000FF" />
             <GradientText gradient="brand" size={18} weight={700}>
-              zk.money
+              zk.money preview
             </GradientText>
           </div>
           <span className="ww-invite__pill" data-testid="early-access-pill">
