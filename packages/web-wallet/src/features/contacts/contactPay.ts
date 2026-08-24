@@ -14,6 +14,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import {
+  ContactStorage,
   RequestStorage,
   getActiveNetworkId,
   RequestBroadcaster,
@@ -32,6 +33,7 @@ import {
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { resolveTagForCommit } from "./registryResolution"
+import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
@@ -68,7 +70,13 @@ async function resolveContact(tag: string) {
  */
 export async function sendToContact(
   deps: ContactPayDeps,
-  args: { tag: string; senderTag: string; amountDisplay: string; expectedL2Address?: string },
+  args: {
+    tag: string
+    senderTag: string
+    amountDisplay: string
+    expectedL2Address?: string
+    note?: string
+  },
   onStage: (stage: PayStage) => void,
 ): Promise<{ txHash: string }> {
   onStage("resolving")
@@ -117,6 +125,7 @@ export async function sendToContact(
         token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         amountAtomic: result.amount.toString(),
         networkId: networkId(),
+        memo: args.note,
         txHash,
       })
       .then((status) => {
@@ -139,6 +148,9 @@ export async function sendToContact(
     "success",
     txHash,
     resolved.l2Address,
+    undefined,
+    undefined,
+    args.note,
   )
   return { txHash }
 }
@@ -181,12 +193,92 @@ export async function requestFromContact(
     asset: token.symbol,
     direction: "outgoing",
     status: "pending",
+    note: args.note,
     createdAt: Date.now(),
     kind: "contact",
-    note: args.note,
     tokenAddress: token.address,
     amountAtomic,
     tokenDecimals: token.decimals,
     networkId: networkId(),
   })
+}
+
+export type ContactPayRequest = {
+  id: string
+  source?: "link"
+  requesterAddress?: string
+}
+
+type RunContactPayArgs =
+  | {
+      mode: "send"
+      deps: ContactPayDeps
+      tag: string
+      senderTag: string
+      amountDisplay: string
+      note?: string
+      request?: ContactPayRequest
+      saveUnsavedRequester?: boolean
+    }
+  | {
+      mode: "request"
+      deps: Pick<ContactPayDeps, "tokenService">
+      tag: string
+      senderTag: string
+      amountDisplay: string
+      note?: string
+    }
+
+/** Confirm-CTA body: send or request, then fulfill/save if this send closes a request. */
+export async function runContactPay(
+  args: RunContactPayArgs,
+  onStage: (stage: PayStage) => void,
+): Promise<{ txHash?: string }> {
+  if (args.mode === "send") {
+    const { txHash } = await sendToContact(
+      args.deps,
+      {
+        tag: args.tag,
+        senderTag: args.senderTag,
+        amountDisplay: args.amountDisplay,
+        expectedL2Address: args.request?.requesterAddress,
+        note: args.note,
+      },
+      onStage,
+    )
+    if (args.request) {
+      // Fire-and-forget, mirroring mobile: flip the local row + signal the requester, and
+      // save an unsaved requester as a contact. The on-chain transfer is the fallback truth.
+      // Link requests have no local row on the payer's device, so the link variant signals
+      // with the packet's tag instead of requiring a stored row.
+      if (args.request.source === "link") {
+        void fulfillLinkRequestById(args.request.id, txHash, args.tag).catch(console.warn)
+      } else {
+        void fulfillRequestById(args.request.id, txHash).catch(console.warn)
+      }
+      if (args.saveUnsavedRequester) {
+        void resolveTagForCommit(args.tag)
+          .then(async (r) => {
+            if (r.status === "resolved") {
+              await ContactStorage.get().addEntry({
+                name: args.tag,
+                address: r.l2Address,
+                verified: true,
+                tag: args.tag,
+              })
+            }
+          })
+          .catch(console.warn)
+      }
+    }
+    return { txHash }
+  }
+  onStage("submitting")
+  await requestFromContact(args.deps, {
+    tag: args.tag,
+    requesterTag: args.senderTag,
+    amountDisplay: args.amountDisplay,
+    note: args.note,
+  })
+  return {}
 }

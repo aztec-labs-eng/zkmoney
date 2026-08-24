@@ -1,12 +1,12 @@
-import type { IStorageAdapter } from "@obsidion/front-core"
-import { RecordStore } from "../storage"
+import type { IStorageAdapter } from "../../storages/adapter"
+import { RecordStorage } from "../bridge/RecordStorage"
 
 export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"
 // Cap is timestamp-FIFO (oldest evicted first) with no read-state or
 // severity protection. Bumped from the original 50 to 200 to keep
 // headroom now that the bell serves higher-frequency events (verified
 // incoming transfers in addition to bridge flows). 200 entries × ~500
-// bytes ≈ 100KB JSON blob — negligible AsyncStorage cost.
+// bytes ≈ 100KB JSON blob — negligible storage cost.
 export const APP_NOTIFICATION_LIMIT = 200
 
 export type AppNotificationSeverity = "info" | "success" | "error"
@@ -103,10 +103,10 @@ export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNoti
 
 export class AppNotificationStore {
   private static instance: AppNotificationStore | null = null
-  private store: RecordStore<AppNotificationEntry>
+  private store: RecordStorage<AppNotificationEntry>
 
   constructor(storage: IStorageAdapter) {
-    this.store = new RecordStore<AppNotificationEntry>({
+    this.store = new RecordStorage<AppNotificationEntry>({
       storage,
       storageKey: APP_NOTIFICATION_STORAGE_KEY,
       keyOf: (entry) => entry.id,

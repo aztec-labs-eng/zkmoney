@@ -286,7 +286,7 @@ export async function setupClaimFPC(
   const node = wallet.node
   const fpcArtifact = await getClaimFPCArtifact()
 
-  // Random salt: production uses the fixed CLAIM_FPC_SALT for a deterministic address, but tests
+  // Random salt: production uses each network's pinned salt for a deterministic address, but tests
   // deploy several differently-configured instances against one sandbox and configure is one-shot.
   console.log("Deploying ClaimFPC...")
   const passwordHash = await claimFpcPasswordHash(TEST_CLAIM_FPC_PASSWORD)

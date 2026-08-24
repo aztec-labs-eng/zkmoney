@@ -1,4 +1,6 @@
 import { useState } from "react"
+import { formatDateLabel } from "@obsidion/front-core"
+import { GradientText } from "@obsidion/web-ds"
 import { ActivityListSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -12,81 +14,68 @@ function matches(entry: ActivityEntry, filter: Filter): boolean {
   return true
 }
 
-/** Activity page: the unified feed with direction/pending filter chips. */
+/** Newest-first entries bucketed under their day label (Today / Yesterday / date). */
+function groupByDay(entries: ActivityEntry[]): [string, ActivityEntry[]][] {
+  const groups = new Map<string, ActivityEntry[]>()
+  for (const entry of entries) {
+    const label = formatDateLabel(entry.ts)
+    groups.set(label, [...(groups.get(label) ?? []), entry])
+  }
+  return [...groups]
+}
+
+/** Activity panel: the unified feed with direction/pending filter chips, grouped by day. */
 export function ActivityScreen() {
   const { entries, hydrated, detailModals } = useActivityEntries()
   const [filter, setFilter] = useState<Filter>("All")
   const visible = entries.filter((e) => matches(e, filter))
 
   return (
-    <>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+    <div className="ww-panel">
+      <div className="ww-panel__head">
+        <GradientText size={24} weight={700}>
           Activity
-        </span>
+        </GradientText>
       </div>
-
-      <div className="ww-chip-row">
-        {FILTERS.map((f) => {
-          const active = filter === f
-          return (
-            <button
-              key={f}
-              type="button"
-              className="zkm-btn-reset zkm-pressable"
-              style={{
-                padding: "8px 16px",
-                borderRadius: "var(--radius-full)",
-                fontFamily: "var(--font-display)",
-                fontSize: 13,
-                fontWeight: 600,
-                background: active ? "var(--gradient-brand)" : "var(--surface-faint)",
-                color: active ? "#fff" : "var(--text-tab-inactive)",
-                boxShadow: "inset 0 0 0 1px rgba(255,255,255,.08)",
-              }}
-              onClick={() => setFilter(f)}
-            >
-              {f}
-            </button>
-          )
-        })}
-      </div>
-
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "var(--space-8)",
-          maxWidth: 640,
-        }}
-      >
+      <div className="ww-panel__scroll">
+        <div className="ww-chip-row" style={{ marginBottom: 0 }}>
+          {FILTERS.map((f) => {
+            const active = filter === f
+            return (
+              <button
+                key={f}
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-activity__chip"
+                data-active={active || undefined}
+                onClick={() => setFilter(f)}
+              >
+                {f}
+              </button>
+            )
+          })}
+        </div>
         {!hydrated && <ActivityListSkeleton rows={5} />}
-        {hydrated && visible.map((entry) => entry.node)}
+        {hydrated && visible.length > 0 && (
+          <div className="ww-activity__list">
+            {groupByDay(visible).map(([label, group]) => (
+              <div key={label} className="ww-contacts__section">
+                <span className="ww-contacts__label">{label}</span>
+                <div className="ww-activity__group">{group.map((entry) => entry.node)}</div>
+              </div>
+            ))}
+          </div>
+        )}
         {hydrated && visible.length === 0 && (
-          <div
-            style={{
-              padding: "24px 16px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-              color: "var(--text-secondary)",
-              textAlign: "center",
-            }}
-          >
-            {entries.length === 0
-              ? "Nothing here yet. Transactions will show up as soon as you make your first one."
-              : `No ${filter.toLowerCase()} transactions yet.`}
+          <div className="ww-empty">
+            <span>
+              {entries.length === 0
+                ? "Nothing here yet. Transactions will show up as soon as you make your first one."
+                : `No ${filter.toLowerCase()} transactions yet.`}
+            </span>
           </div>
         )}
       </div>
       {detailModals}
-    </>
+    </div>
   )
 }

@@ -747,6 +747,10 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
+    const balanceAtomic =
+      isBalanceFetched && tokenBalance !== undefined
+        ? tokenBalance
+        : existingAsset?.balanceAtomic ?? 0n
 
     // A token's own decimals win over the network-derived constants, so each
     // token renders at its real scale. The active token's persisted decimals are
@@ -772,6 +776,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       symbol: constAssetParams.symbol,
       logo: constAssetParams.logo,
       balance,
+      balanceAtomic,
       publicBalance: 0,
       privateBalance: balance,
     }

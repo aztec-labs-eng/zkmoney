@@ -248,7 +248,7 @@ export const STRANGER_TAG = "kai"
 const DEMO_PAYLINK = "https://zk.money/link#demo"
 
 /**
- * The creator "Sent via link" rows, one per state the detail modal's recovery gate separates: a
+ * The creator "Sent via paylink" rows, one per state the detail modal's recovery gate separates: a
  * direct link still inside its claim window (offers Cancel link), an email link past its window
  * (offers Reclaim funds), and a claimed and a refunded row that offer neither. The settled two
  * carry no `paylink`: `markCreateRowClaimed` / `markCreateRowRefunded` scrub it as they set the

@@ -1,16 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 
-import { globalEventEmitter, type PaylinkTransaction } from "@obsidion/front-core"
-import type { IStorageAdapter } from "@obsidion/front-core"
+import { globalEventEmitter, type PaylinkTransaction } from "../../../src/index.js"
+import type { IStorageAdapter } from "../../../src/index.js"
 
-import {
-  PaylinkClaimedNotificationProducer,
-  resolvePaylinkClaimedTarget,
-} from "../../../src/platform/notifications/PaylinkClaimedNotificationProducer"
-import {
-  AppNotificationStore,
-  type AppNotificationEntry,
-} from "../../../src/platform/notifications/AppNotificationStore"
+import { PaylinkClaimedNotificationProducer } from "../../../src/index.js"
+import { AppNotificationStore, type AppNotificationEntry } from "../../../src/index.js"
 
 class InMemoryStorage implements IStorageAdapter {
   store = new Map<string, string>()
@@ -169,33 +163,5 @@ describe("PaylinkClaimedNotificationProducer", () => {
     await producer.flush()
     producer.stop()
     expect(store.list()).toHaveLength(1)
-  })
-})
-
-describe("resolvePaylinkClaimedTarget", () => {
-  const notification = {
-    target: { type: "paylink.claimed", txHash: "0xpay-1" },
-  } as AppNotificationEntry
-
-  it("projects a paylink tx-detail DTO for the matching row", () => {
-    const resolved = resolvePaylinkClaimedTarget(notification, [paylinkRow()])
-    expect(resolved?.type).toBe("txDetail")
-    if (resolved?.type === "txDetail") {
-      expect(resolved.detail.kind).toBe("paylink")
-      expect(resolved.detail.paylink?.paylinkStatus).toBe("claimed")
-    }
-  })
-
-  it("returns null when the row's link material was scrubbed", () => {
-    expect(
-      resolvePaylinkClaimedTarget(notification, [paylinkRow({ paylink: undefined })]),
-    ).toBeNull()
-  })
-
-  it("returns null for a non-paylink target", () => {
-    const other = {
-      target: { type: "transfer.txDetail", txHash: "0xpay-1" },
-    } as AppNotificationEntry
-    expect(resolvePaylinkClaimedTarget(other, [paylinkRow()])).toBeNull()
   })
 })

@@ -40,6 +40,7 @@ import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { DepositScreen } from "./features/deposit/DepositScreen"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
+import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -286,11 +287,15 @@ export function App() {
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
                         <Route path="deposit" element={<DepositScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
+                        <Route path="send" element={<SendScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
                         <Route path="contacts/my-code" element={<MyCodeScreen />} />
                         <Route path="connect" element={<ConnectReceiveScreen />} />
                         <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
-                        <Route path="contacts/:idOrTag/send" element={<ContactPayScreen />} />
+                        <Route
+                          path="contacts/:idOrTag/send"
+                          element={<ContactPayScreen mode="send" />}
+                        />
                         <Route path="withdraw" element={<WithdrawScreen />} />
                       </Route>
                     </Route>

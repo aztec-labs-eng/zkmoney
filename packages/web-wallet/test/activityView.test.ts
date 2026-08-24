@@ -158,7 +158,7 @@ describe("buildActivityRows — row projection", () => {
       ],
       directory([]),
     )
-    const paylink = rows.find((r) => r.counterparty === "Sent via link")
+    const paylink = rows.find((r) => r.counterparty === "Sent via paylink")
     expect(paylink?.amount).toBe("-$25.00")
     expect(paylink?.avatarIcon).toBe("link")
     const faucet = rows.find((r) => r.counterparty === "Faucet drip")
@@ -216,8 +216,8 @@ describe("buildActivityRows — row projection", () => {
       directory([]),
       nowSec,
     )
-    const pay = rows.find((r) => r.counterparty === "Sent via link")!
-    const claim = rows.find((r) => r.counterparty === "Received via link")!
+    const pay = rows.find((r) => r.counterparty === "Sent via paylink")!
+    const claim = rows.find((r) => r.counterparty === "Received via paylink")!
     expect(pay.paylink).toBe("https://wallet.example/link#frag")
     expect(pay.paylinkStatus).toBe("awaitingClaim")
     expect(pay.txHash).toBe("0x" + "1".repeat(64))

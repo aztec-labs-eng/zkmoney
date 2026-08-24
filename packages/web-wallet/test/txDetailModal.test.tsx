@@ -1,12 +1,17 @@
 /**
- * The transaction detail sheet's two layouts: plain (pill over the amount) and contact (avatar +
- * handle, Type / Note rows, "See all N transactions" only from Home / Activity). The explorer is
- * reachable through the Tx Hash row alone.
+ * The transaction detail sheet: chrome header, Type / Amount / Note / Date / Tx Hash / Status card,
+ * and the "See all transactions" jump to the counterparty's chat (hidden inside that chat and on
+ * pending rows). The explorer is reachable through the Tx Hash row alone.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import type { ActivityRowView } from "../src/ui/screens/activityView"
+
+const h = vi.hoisted(() => ({
+  pathname: "/",
+  navigate: vi.fn(),
+}))
 
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -19,6 +24,10 @@ vi.mock("../src/lib/explorer", () => ({
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ viewLink: vi.fn() }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => h.navigate,
+  useLocation: () => ({ pathname: h.pathname }),
+}))
 vi.mock("@obsidion/web-ds", () => ({
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div data-testid="row">
@@ -30,7 +39,9 @@ vi.mock("@obsidion/web-ds", () => ({
   GradientInitialAvatar: ({ name }: { name: string }) => <span data-testid="avatar">{name}</span>,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
+  IconCircle: () => null,
   PrimaryGradientButton: ({ title }: { title: string }) => <button>{title}</button>,
+  StatusBadge: ({ label }: { label: string }) => <span data-testid="status-badge">{label}</span>,
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
@@ -80,10 +91,12 @@ describe("TxDetailModal", () => {
       .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
       ?.querySelector("[data-testid='value']")?.textContent
   const links = () => Array.from(container.querySelectorAll("a")).map((a) => a.href)
-  const cta = () => container.querySelector<HTMLButtonElement>(".ww-glass-pill")!
+  const seeAll = () => container.querySelector<HTMLButtonElement>(".ww-txd__all")
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    h.pathname = "/"
+    h.navigate.mockReset()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -99,64 +112,66 @@ describe("TxDetailModal", () => {
       root.render(node)
     })
 
-  it("plain layout: pill over the amount, four rows, Close", async () => {
+  it("plain receive: Received header, five rows, dialog with a working close", async () => {
     const onClose = vi.fn()
     await show(<TxDetailModal row={plain} onClose={onClose} />)
 
-    expect(container.querySelector(".ww-bubble__pill")?.textContent).toBe("Received")
-    expect(container.querySelector(".ww-tx-detail__amount")?.textContent).toBe("$100.00")
-    expect(labels()).toEqual(["Date", "Amount", "Tx Hash", "Status"])
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Received")
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("Private Money")
+    expect(labels()).toEqual(["Type", "Amount", "Date", "Tx Hash", "Status"])
+    expect(value("Type")).toBe("Receive")
     expect(value("Amount")).toBe("$100.00")
     expect(value("Status")).toBe("Completed")
     expect(links()).toEqual([`https://l2.example/tx/${HASH}`])
+    expect(seeAll()).toBeNull()
 
-    expect(cta().textContent).toBe("Close")
-    await act(async () => cta().click())
+    const dialog = container.querySelector("[role='dialog']")
+    expect(dialog?.getAttribute("aria-label")).toBe("Received $100.00")
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
+    )
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it("contact layout from Home: handle header, Type + Note rows, See all N", async () => {
-    const open = vi.fn()
-    await show(
-      <TxDetailModal
-        row={fromContact}
-        note="Pizza dinner"
-        contactChat={{ count: 3, open }}
-        onClose={vi.fn()}
-      />,
-    )
+  it("contact row from Home: handle subtitle, Note override, See all jumps to the chat", async () => {
+    const onClose = vi.fn()
+    await show(<TxDetailModal row={fromContact} note="Pizza dinner" onClose={onClose} />)
 
     expect(container.querySelector("[data-testid='avatar']")?.textContent).toBe("Cypher Girl")
-    expect(container.textContent).toContain("cyphergirl.zk.money")
-    expect(container.querySelector(".ww-tx-detail__hero")).toBeNull()
+    expect(container.querySelector(".ww-pay__handle")?.textContent).toBe("cyphergirl.zk.money")
     expect(labels()).toEqual(["Type", "Amount", "Note", "Date", "Tx Hash", "Status"])
-    expect(value("Type")).toBe("Receive")
     expect(value("Note")).toBe("Pizza dinner")
 
-    expect(cta().textContent).toBe("See all 3 transactions")
-    await act(async () => cta().click())
-    expect(open).toHaveBeenCalledOnce()
+    expect(seeAll()?.textContent).toBe("See all transactions")
+    await act(async () => seeAll()!.click())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(h.navigate).toHaveBeenCalledWith("/contacts/c_1")
   })
 
-  it("contact layout inside the chat: no Note without one, Close instead of See all", async () => {
-    await show(<TxDetailModal row={{ ...fromContact, amount: "-$45.00" }} onClose={vi.fn()} />)
+  it("inside that contact's chat: the row's own note, no See all", async () => {
+    h.pathname = "/contacts/c_1"
+    await show(
+      <TxDetailModal row={{ ...fromContact, amount: "-$45.00", note: "Rent" }} onClose={vi.fn()} />,
+    )
 
     expect(value("Type")).toBe("Send")
-    expect(labels()).not.toContain("Note")
-    expect(cta().textContent).toBe("Close")
+    expect(value("Note")).toBe("Rent")
+    expect(seeAll()).toBeNull()
   })
 
-  it("shows a pending send with no hash as -- and no link", async () => {
+  it("pending send: -- date and hash, Sending badge, no See all", async () => {
     await show(
       <TxDetailModal
-        row={{ ...plain, amount: "-$5.00", status: "pending", txHash: undefined }}
+        row={{ ...fromContact, amount: "-$5.00", status: "pending", txHash: undefined }}
         onClose={vi.fn()}
       />,
     )
 
-    expect(container.querySelector(".ww-bubble__pill")?.textContent).toBe("Sent")
+    expect(container.querySelector(".ww-pay__title")?.textContent).toBe("Send")
+    expect(value("Date")).toBe("--")
     expect(value("Tx Hash")).toBe("--")
-    expect(value("Status")).toBe("Pending")
+    expect(value("Status")).toBe("Sending")
     expect(links()).toEqual([])
+    expect(seeAll()).toBeNull()
   })
 })

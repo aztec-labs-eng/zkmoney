@@ -27,6 +27,9 @@ function useDialogFocus() {
  * badge over a centered title. `label` names the dialog for assistive tech when that header
  * isn't a `title`.
  *
+ * `variant="bare"` renders no chrome at all — dialog semantics only, for sheets that own their
+ * whole surface (e.g. a `PayModalChrome` header with its own close X).
+ *
  * Keyboard: Tab cycles inside the sheet, Escape closes when `onClose` exists.
  */
 export function Modal({
@@ -43,7 +46,7 @@ export function Modal({
   onBack?: () => void
   onClose?: () => void
   className?: string
-  variant?: "create"
+  variant?: "create" | "bare"
   children: ReactNode
 }) {
   const ref = useDialogFocus()
@@ -82,6 +85,15 @@ export function Modal({
     "onClick": (e: MouseEvent) => e.stopPropagation(),
   }
 
+  if (variant === "bare") {
+    return (
+      <div className="ww-modal-overlay" onClick={onClose}>
+        <div {...dialogProps} className={["ww-modal", className].filter(Boolean).join(" ")}>
+          {children}
+        </div>
+      </div>
+    )
+  }
   if (variant === "create") {
     return (
       <div className="ww-modal-overlay" onClick={onClose}>

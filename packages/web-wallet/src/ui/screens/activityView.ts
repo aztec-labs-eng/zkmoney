@@ -55,7 +55,7 @@ export interface ActivityRowView {
   status: TransactionStatus
   /** On-chain hash — drives the detail modal's explorer link. Unset for pre-submit synth rows. */
   txHash?: string
-  /** Sender's memo on an XMTP-ingested receive. */
+  /** Sender-attached memo, when the stored row carries one. */
   note?: string
   /** Stored claim URL — creator paylink rows only; drives the detail modal's share section. */
   paylink?: string
@@ -203,7 +203,7 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 function paylinkLabel(action: string): string {
-  return action === PaylinkActionEnum.PAY ? "Sent via link" : "Received via link"
+  return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {

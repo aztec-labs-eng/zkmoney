@@ -14,6 +14,6 @@ export interface PaymentLink {
   flavor: LinkFlavor
   /** Email the claim is locked to (email flavor only; display hint from the fragment). */
   email?: string
-  /** L2 tx that funded the escrow (carried in the fragment). */
+  /** L2 tx that funded the escrow — set on create, carried in the fragment. */
   txHash?: string
 }
