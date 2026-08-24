@@ -12,6 +12,7 @@
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
+import type { PackedUserOperation } from "@oxide/l1-contracts"
 
 /** Produces the platform attestation assertion over a base64 clientDataHash. */
 export interface AssertionProvider {
@@ -42,11 +43,40 @@ export interface UserOpJson {
   signature: Hex
 }
 
-export interface NameClaimResponse {
+/** An operator campaign fee waiver — the `FeeWaiver` calldata struct `register()` reads, or absent. */
+export interface FeeWaiverResponse {
   signature: Hex
   nonce: string
   deadline: string
 }
+
+export interface NameClaimResponse {
+  signature: Hex
+  nonce: string
+  deadline: string
+  /**
+   * Present when this name is fee-free under the campaign waiver policy (registration-fee.md
+   * Campaign; backend `SignNameOutput.waiver`). The three fields are exactly the `FeeWaiver` struct
+   * the registration sweep forwards — passed straight through, never re-derived on the client.
+   */
+  waiver?: FeeWaiverResponse
+}
+
+/**
+ * Produces the bootstrap-key request-auth header for `/domain/sign` (backend `BootstrapKeyCredential`,
+ * PR #1174). The wallet's own bootstrap key signs the request's `clientDataHash` directly — a RAW
+ * secp256k1 signature over the 32-byte digest, no EIP-191/712 prefix — and the server recovers the
+ * subject from it. This is a REQUEST-AUTH signature, distinct from the on-chain `consentSig`.
+ */
+export interface BootstrapKeyProvider {
+  /** The bootstrap EOA address (lowercased) — the subject the server binds the claim to, sent as `keyId`. */
+  readonly subject: string
+  /** Raw ECDSA (secp256k1) signature over the 32-byte `clientDataHash`. */
+  signClientDataHash(clientDataHash: Uint8Array): Promise<Hex>
+}
+
+/** The request-auth header the bootstrap-key gate reads (mirrors backend `BOOTSTRAP_SIGNATURE_HEADER`). */
+export const BOOTSTRAP_SIGNATURE_HEADER = "x-obsidion-bootstrap-signature"
 
 /**
  * The op fields the sponsorship fixed (the sponsor re-prices gas, so all four are
@@ -161,6 +191,24 @@ export function claimRefusalReason(err: unknown): string | undefined {
   return (err.body as { reason?: string } | undefined)?.reason
 }
 
+/** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
+export function isNameReserved(err: unknown): boolean {
+  return (
+    err instanceof AccountServiceError &&
+    err.status === 409 &&
+    (err.body as { reason?: string } | undefined)?.reason === "name_reserved"
+  )
+}
+
+/** The name-policy 403: the name is blocklisted and can never be claimed. */
+export function isNameBlocked(err: unknown): boolean {
+  return (
+    err instanceof AccountServiceError &&
+    err.status === 403 &&
+    (err.body as { reason?: string } | undefined)?.reason === "name_blocked"
+  )
+}
+
 const DEFAULT_TIMEOUT_MS = 120_000
 
 export class AccountServiceClient {
@@ -170,6 +218,7 @@ export class AccountServiceClient {
   private readonly readOnly: boolean
   private readonly assertionProvider?: AssertionProvider
   private readonly sessionProvider?: SessionCredentialProvider
+  private readonly bootstrapProvider?: BootstrapKeyProvider
 
   constructor(
     baseUrl: string,
@@ -184,12 +233,20 @@ export class AccountServiceClient {
       readOnly?: boolean
       assertionProvider?: AssertionProvider
       sessionProvider?: SessionCredentialProvider
+      /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
+      bootstrapProvider?: BootstrapKeyProvider
     } = {},
   ) {
     if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
-    if (!opts.readOnly && !opts.testMode && !opts.assertionProvider && !opts.sessionProvider) {
+    if (
+      !opts.readOnly &&
+      !opts.testMode &&
+      !opts.assertionProvider &&
+      !opts.sessionProvider &&
+      !opts.bootstrapProvider
+    ) {
       throw new Error(
-        "AccountServiceClient: an assertionProvider or sessionProvider is required outside testMode",
+        "AccountServiceClient: an assertionProvider, sessionProvider, or bootstrapProvider is required outside testMode",
       )
     }
     this.baseUrl = baseUrl.replace(/\/$/, "")
@@ -198,11 +255,12 @@ export class AccountServiceClient {
     this.readOnly = opts.readOnly ?? false
     this.assertionProvider = opts.assertionProvider
     this.sessionProvider = opts.sessionProvider
+    this.bootstrapProvider = opts.bootstrapProvider
   }
 
-  /** The subject gated calls must carry as `keyId`, when a session credential is in use. */
+  /** The subject gated calls must carry as `keyId` (bootstrap-key or session credential). */
   get subject(): string | undefined {
-    return this.sessionProvider?.subject
+    return this.bootstrapProvider?.subject ?? this.sessionProvider?.subject
   }
 
   /** POST /attest/key — open route; relays the one-time attestation. No assertion header. */
@@ -210,14 +268,41 @@ export class AccountServiceClient {
     return this.post("/attest/key", req)
   }
 
-  /** POST /domain/sign — gated; returns the EIP-712 NameClaim. */
+  /**
+   * POST /domain/sign — gated; returns the EIP-712 NameClaim plus an optional campaign fee waiver.
+   *
+   * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
+   * the recovered address is both the header signer and the `keyId` the server binds the claim to,
+   * so `keyId` is taken from the provider, not the caller. Under `testMode` (sandbox, the e2e) the
+   * gate is a pass-through and the caller's synthetic `keyId` is sent as-is.
+   */
   async signDomain(req: {
-    keyId: string
     nameHash: Hex
     userAddress: Hex
+    /** Synthetic keyId for testMode only; ignored when a bootstrap provider is set. */
+    keyId?: string
   }): Promise<NameClaimResponse> {
+    if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
     const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
-    return this.postGated("/domain/sign", req.keyId, preimage, req)
+
+    if (this.bootstrapProvider && !this.testMode) {
+      const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
+      const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
+      const keyId = this.bootstrapProvider.subject
+      return this.post(
+        "/domain/sign",
+        { keyId, nameHash: req.nameHash, userAddress: req.userAddress },
+        { [BOOTSTRAP_SIGNATURE_HEADER]: signature },
+      )
+    }
+
+    // testMode / legacy providers: keyId is the caller's synthetic id (or a placeholder).
+    const keyId = req.keyId ?? "test"
+    return this.postGated("/domain/sign", keyId, preimage, {
+      keyId,
+      nameHash: req.nameHash,
+      userAddress: req.userAddress,
+    })
   }
 
   /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */
@@ -306,5 +391,66 @@ export class AccountServiceClient {
       throw new AccountServiceError(res.status, message, errBody, retryAfterSec)
     }
     return res.json() as Promise<T>
+  }
+}
+
+// ── Sponsored-op helpers ────────────────────────────────────────────────────────
+//
+// The 4337 sponsored-op tail (sponsor → adopt → sign → bundle → receipt) the migration relay's
+// `updateUserL2Address` self-heal drives. Bundling is async: /bundler/bundle returns a userOpHash
+// and the client polls /bundler/receipt until the op lands.
+
+const RECEIPT_POLL_MS = 1000
+const RECEIPT_TIMEOUT_MS = 180_000
+
+/** PackedUserOperation → the account-service JSON wire shape (bigints → decimal strings). */
+export function packedToJson(op: PackedUserOperation): UserOpJson {
+  return {
+    sender: op.sender,
+    nonce: op.nonce.toString(),
+    initCode: op.initCode,
+    callData: op.callData,
+    accountGasLimits: op.accountGasLimits,
+    preVerificationGas: op.preVerificationGas.toString(),
+    gasFees: op.gasFees,
+    paymasterAndData: op.paymasterAndData,
+    signature: op.signature,
+  }
+}
+
+/**
+ * Adopt the sponsored fields into the locally-built op. ONLY the four fields the
+ * sponsorship fixes are taken from the server — sender, nonce, initCode, and
+ * callData stay ours, so a malicious sponsor can re-price gas (its own spend) but
+ * never redirect what the op does.
+ */
+export function adoptSponsorship(
+  op: PackedUserOperation,
+  sponsored: SponsorResponse,
+): PackedUserOperation {
+  return {
+    ...op,
+    accountGasLimits: sponsored.accountGasLimits,
+    preVerificationGas: BigInt(sponsored.preVerificationGas),
+    gasFees: sponsored.gasFees,
+    paymasterAndData: sponsored.paymasterAndData,
+  }
+}
+
+/** Polls the bundler until the op lands. Throws on timeout. */
+export async function waitForUserOpReceipt(
+  accountService: Pick<AccountServiceClient, "receipt">,
+  userOpHash: Hex,
+  sleep: (ms: number) => Promise<void>,
+  timeoutMs: number = RECEIPT_TIMEOUT_MS,
+): Promise<UserOpReceipt> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const { receipt } = await accountService.receipt({ userOpHash })
+    if (receipt) return receipt
+    if (Date.now() >= deadline) {
+      throw new Error(`userOp ${userOpHash} not included within ${Math.round(timeoutMs / 1000)}s`)
+    }
+    await sleep(RECEIPT_POLL_MS)
   }
 }
