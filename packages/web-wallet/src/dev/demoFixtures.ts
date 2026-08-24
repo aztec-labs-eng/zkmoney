@@ -181,7 +181,7 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
     },
-    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 4 * MINUTE, fee: DEMO_FEE },
+    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: STUCK_SWEEP_MS - MINUTE, fee: DEMO_FEE },
     {
       seed: "d4",
       phase: "recovered" as const,
