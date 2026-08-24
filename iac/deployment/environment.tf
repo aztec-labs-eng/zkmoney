@@ -74,6 +74,8 @@ module "backend_tier" {
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
+  # Preview hosts serve unreviewed PR bundles — never on prod.
+  enable_web_wallet_previews = var.environment != "prod"
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both

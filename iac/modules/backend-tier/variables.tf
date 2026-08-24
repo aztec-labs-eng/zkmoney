@@ -205,6 +205,12 @@ variable "enable_web_wallet" {
   type        = bool
 }
 
+variable "enable_web_wallet_previews" {
+  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
+  type        = bool
+  default     = false
+}
+
 variable "web_wallet_proxy_lambda_zip_path" {
   description = "Pre-built svc-proxy Lambda zip (stub-zip-friendly — the publish script's update-function-code owns the real code post-bring-up)."
   type        = string
