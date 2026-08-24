@@ -7,9 +7,13 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import {
+  appendToSipaPool,
   decideSipaCache,
   publishKey,
   readCachedSipa,
+  readSipaPool,
+  stampSipaPoolPublished,
+  takeFromSipaPool,
   writeCachedSipa,
 } from "../src/features/deposit/sipaGateway"
 
@@ -88,6 +92,50 @@ describe("readCachedSipa", () => {
   it("fails soft on corrupt JSON", () => {
     localStorage.setItem(KEY, "{not json")
     expect(readCachedSipa(KEY)).toBeNull()
+  })
+})
+
+describe("sipa pool", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("round-trips entries and reads empty when absent", () => {
+    expect(readSipaPool(KEY)).toEqual([])
+    appendToSipaPool(KEY, entry({ nonce: 1 }))
+    appendToSipaPool(KEY, entry({ nonce: 2 }))
+    expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1, 2])
+  })
+
+  it("drops malformed entries instead of failing the read", () => {
+    // A lost pooled entry costs a proof; a trusted malformed one routes funds to a wrong address.
+    localStorage.setItem(
+      `${KEY}.pool`,
+      JSON.stringify([entry({ nonce: 1 }), { address: ADDR, day: DAY, published: false }]),
+    )
+    expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
+    localStorage.setItem(`${KEY}.pool`, "{not json")
+    expect(readSipaPool(KEY)).toEqual([])
+  })
+
+  it("take prefers a published entry and removes what it hands out", () => {
+    appendToSipaPool(KEY, entry({ nonce: 1 }))
+    appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
+    expect(takeFromSipaPool(KEY)?.nonce).toBe(2)
+    // The published one is gone — a second take must never hand the same address out twice.
+    expect(takeFromSipaPool(KEY)?.nonce).toBe(1)
+    expect(takeFromSipaPool(KEY)).toBeNull()
+  })
+
+  it("stamps a pooled entry published by (day, nonce)", () => {
+    appendToSipaPool(KEY, entry({ nonce: 7 }))
+    stampSipaPoolPublished(KEY, entry({ nonce: 7 }))
+    expect(readSipaPool(KEY)[0]?.published).toBe(true)
+  })
+
+  it("stamping an entry popped mid-publish does not resurrect it", () => {
+    appendToSipaPool(KEY, entry({ nonce: 7 }))
+    const popped = takeFromSipaPool(KEY)!
+    stampSipaPoolPublished(KEY, popped)
+    expect(readSipaPool(KEY)).toEqual([])
   })
 })
 
