@@ -1,0 +1,62 @@
+name: Setup web wallet preview dependencies
+description: Restore or build the compiled workspace dependencies consumed by UI previews.
+
+inputs:
+  aztec-version:
+    description: Aztec version used to key the canonical contract artifact cache.
+    required: false
+    default: "5.2.0"
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          packages/core/dist
+          packages/contracts/dist
+          packages/proving-progress/dist
+          packages/sdk/dist
+          packages/front-core/dist
+          vendor/oxide/yarn-project/oxide-lib/dest
+          vendor/oxide/yarn-project/resolver-lib/dest
+          vendor/oxide/yarn-project/tee-enclave/dest
+          vendor/oxide/yarn-project/l1-contracts/dest
+          vendor/oxide/yarn-project/refund-proof/dest
+          vendor/oxide/yarn-project/oxide-client/dest
+          vendor/oxide/noir-projects/frozen_notes_refund/target
+          vendor/oxide/noir-projects/frozen_deposit_refund/target
+          vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+        key:
+          web-wallet-preview-deps-v1-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
+          'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
+          'packages/contracts/src/**', 'packages/contracts/package.json',
+          'packages/contracts/tsconfig.json', 'packages/proving-progress/src/**',
+          'packages/proving-progress/package.json', 'packages/proving-progress/tsconfig.json',
+          'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
+          'packages/front-core/src/**', 'packages/front-core/package.json',
+          'packages/front-core/tsconfig.json', 'scripts/build-oxide-tee.mjs', 'vendor/oxide/**' ) }}
+
+    - uses: actions/cache/restore@v4
+      with:
+        path: packages/contracts/src/artifacts/target
+        key:
+          contract-artifacts-${{ inputs.aztec-version }}-${{
+          hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+          'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'scripts/build_contracts.sh',
+          'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+          'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+          'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+          }}
+        fail-on-cache-miss: true
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: .github/scripts/install-foundry.sh
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build

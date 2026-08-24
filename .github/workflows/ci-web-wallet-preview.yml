@@ -1,4 +1,4 @@
-# Builds a per-PR web-wallet bundle against the STAGING backend + contracts stack and uploads it
+# Builds a per-PR web-wallet UI bundle against the deployed STAGING stack and uploads it
 # as an artifact. Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over
 # `workflow_run` so the default branch's copy of the deploy file runs and AWS credentials never
 # sit beside PR code (the ci-vercel-pages / deploy-desktop-download-web split).
@@ -9,17 +9,25 @@
 # mirror staging's WEB_WALLET_* environment config. That is deliberate, not a leak: each of those
 # values is already baked verbatim into the publicly served staging bundle.
 #
-# Previews are OPT-IN via the `ui` label (a gantry contract compile per push is not
-# free). The preview serves at https://wallet-pr-<n>.<zone> against staging's live backend and
-# DEPLOYED contracts — a PR that changes Noir contracts or the backend API previews against the
-# old ones. The RP ID is the preview host, so passkeys/accounts are fresh per preview; X/Google
-# OAuth stay bound to the canonical origin and won't complete on a preview.
+# Previews are OPT-IN via the `ui` label. They never compile contracts: non-UI changes are
+# deliberately previewed against the already-deployed staging stack.
 #
 # One-time setup: set the repo Actions variables named in the `guard` job below.
 
 name: CI — Web Wallet Preview
 
 on:
+  push:
+    branches: [next]
+    paths:
+      - packages/front-core/**
+      - packages/sdk/**
+      - packages/core/**
+      - packages/proving-progress/**
+      - packages/contracts/**
+      - pnpm-lock.yaml
+      - .github/workflows/ci-web-wallet-preview.yml
+      - .github/actions/setup-web-wallet-preview-deps/**
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
@@ -34,9 +42,7 @@ on:
       - .github/workflows/ci-web-wallet-preview.yml
       - .github/workflows/deploy-web-wallet-preview.yml
       - .github/scripts/web-wallet-publish.sh
-
-env:
-  AZTEC_VERSION: 5.2.0
+      - .github/actions/setup-web-wallet-preview-deps/**
 
 permissions:
   contents: read
@@ -46,11 +52,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  warm-dependencies:
+    name: Warm preview dependencies
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-web-wallet-preview-deps
+
   guard:
-    # Label opt-in + one-time-setup preflight, BEFORE the gantry compile spends anything.
+    # Label opt-in + one-time-setup preflight.
     if: >-
-      (github.event.action != 'labeled' || github.event.label.name == 'ui') &&
-      contains(github.event.pull_request.labels.*.name, 'ui')
+      github.event_name == 'pull_request' && (github.event.action != 'labeled' ||
+      github.event.label.name == 'ui') && contains(github.event.pull_request.labels.*.name, 'ui')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: Preview
@@ -88,63 +115,9 @@ jobs:
             echo "provisioned=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # Same job as deploy-web-wallet's `toolchain`: the aztec pool bakes the toolchain, so the Noir
-  # compile costs a cache lookup instead of a toolchain download on a hosted runner.
-  toolchain:
-    name: Compile contracts
-    needs: guard
-    if: needs.guard.outputs.provisioned == 'true'
-    runs-on: gantry-aztec-8cpu
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
-      # setup-pnpm's `corepack enable` symlinks into node's prefix; a tool-cache node leading PATH
-      # keeps that writable on any runner.
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - uses: ./.github/actions/setup-pnpm
-
-      - uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache compiled Noir contracts
-        uses: actions/cache@v4
-        with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
-
-      - name: Build contracts + codegen
-        run: |
-          [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
-          pnpm codegen
-
-      # A poisoned artifact cache would otherwise surface downstream as a wrong-class-id bundle.
-      - name: Assert codegen matches the commit
-        run: .github/scripts/assert-no-drift.sh "pnpm build-contracts && pnpm codegen" packages/contracts/src/artifacts
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: preview-contract-artifacts
-          path: packages/contracts/src/artifacts
-          retention-days: 1
-          if-no-files-found: error
-
   build:
     name: Build preview bundle
-    needs: [guard, toolchain]
+    needs: guard
     if: needs.guard.outputs.provisioned == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -163,20 +136,7 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: preview-contract-artifacts
-          path: packages/contracts/src/artifacts
-
-      # The sdk build shells out to build-oxide-tee.mjs, which forge-builds the vendored
-      # oxide L1 contracts; ubuntu-latest bakes no Foundry the way the gantry AMI does.
-      - name: Install Foundry
-        run: .github/scripts/install-foundry.sh
-
-      # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist (only
-      # @obsidion/web-ds is aliased to source), so build the front-core chain first.
-      - name: Build @obsidion deps
-        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+      - uses: ./.github/actions/setup-web-wallet-preview-deps
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config. The RP ID is the preview host — passkeys are per-preview.
@@ -187,13 +147,19 @@ jobs:
           VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
           VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
+          # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
+          # this value independently from the canonical staging wallet build.
+          VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
-          VITE_PASSKEY_RP_ID: wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+          VITE_PASSKEY_RP_ID:
+            wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE
+            }}
           VITE_ZKMONEY_API_URL: /svc/usage
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_MANIFEST_URL }}
           VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_VERSION }}
-          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_VERIFICATION_HASH:
+            ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
         run: pnpm --filter @obsidion/web-wallet build
 

@@ -103,9 +103,9 @@ module "backend_tier" {
     ? "https://wallet.zk.money/auth/x/callback"
     : "https://wallet.staging.zk.money/auth/x/callback"
   )
-  # Sandbox-parity onboarding escape hatch (any tag, no X / App Attest, no rate limits). Pinned
-  # off on prod regardless of the tfvar — it is a full auth bypass on a funded paymaster.
-  account_service_test_mode = var.environment == "prod" ? false : var.account_service_test_mode
+  # Sandbox-parity onboarding escape hatch (any tag, no X / App Attest, no rate limits). Prod
+  # never — it is a full auth bypass on a funded paymaster (the module refuses it there too).
+  account_service_test_mode = var.environment == "prod" ? false : true
   # 120 for prod's long onboarding/proving requests (= this account's current "Response timeout
   # per origin" quota; AWS max 180 by increase); null = cloudfront-origin default (30).
   account_service_origin_read_timeout = var.environment == "prod" ? 120 : null
