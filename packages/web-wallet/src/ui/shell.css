@@ -2452,6 +2452,119 @@
 .ww-fund__amount small {
   font-size: 11px;
 }
+
+/* Withdraw — deposit chrome plus label-above inputs, saved-wallet rows, and a success toast. */
+.ww-withdraw__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-withdraw__box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-withdraw__box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.ww-withdraw__box input::placeholder {
+  color: var(--text-primary);
+  opacity: 0.5;
+}
+.zkm-btn-reset.ww-withdraw__paste {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.zkm-btn-reset.ww-withdraw__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+}
+.ww-withdraw__amount-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ww-withdraw__amount-label b {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.ww-withdraw__amount-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ww-withdraw__saved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-withdraw__saved-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-withdraw__saved-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  text-align: left;
+}
+.ww-withdraw__saved-row b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-withdraw__saved-row span {
+  color: var(--text-secondary);
+}
+.ww-shell .ww-withdraw__toast {
+  position: fixed;
+  top: 104px;
+  right: 40px;
+  z-index: 30;
+  display: flex;
+  padding: 14px 16px;
+}
+.ww-withdraw__toast .zkm-toast__message {
+  text-align: left;
+}
 .ww-logout {
   display: flex;
   flex-direction: column;

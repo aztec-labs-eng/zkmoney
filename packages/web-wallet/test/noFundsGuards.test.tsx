@@ -77,6 +77,9 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   hasPendingDeposits: () => pendingDeposits,
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
+}))
 vi.mock("../src/features/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
 }))
@@ -107,12 +110,24 @@ vi.mock("@obsidion/web-ds", () => ({
   DoubleCheckIcon: () => null,
   GradientInitialAvatar: () => null,
   GradientSpinner: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Toast: ({ message }: { message: string }) => <span>{message}</span>,
   TopNavIconButton: () => null,
   avatarColors: () => ["#000", "#fff"],
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
-    <button disabled={isDisabled}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
   ),
   ScreenNavBar: () => null,
   TextField: ({
@@ -174,18 +189,27 @@ describe.each([
         </ScreeningProvider>
       </MemoryRouter>
     ),
-    // Recipient first, amount second.
-    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[1] as HTMLInputElement,
+    // Wallet name, recipient, then the amount inside the modal Continue opens.
+    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[2] as HTMLInputElement,
     cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Continue")!,
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Withdraw money")!,
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         typeInto(
-          c.querySelectorAll("input")[0] as HTMLInputElement,
+          c.querySelectorAll("input")[1] as HTMLInputElement,
           "0x1111111111111111111111111111111111111111",
         )
       })
-      // Continue also gates on recipient screening; let the debounced pass-through verdict land.
+      // Continue gates on recipient screening; let the debounced pass-through verdict land.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 350))
+      })
+      await act(async () => {
+        Array.from(c.querySelectorAll("button"))
+          .find((b) => b.textContent === "Continue")!
+          .click()
+      })
+      // The modal screens the recipient again before its CTA can enable.
       await act(async () => {
         await new Promise((r) => setTimeout(r, 350))
       })
