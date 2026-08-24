@@ -152,6 +152,17 @@ variable "account_service_x_min_account_age_days" {
   type        = string
 }
 
+variable "account_service_test_mode" {
+  description = "Run account-service with IS_TEST_MODE + ALLOW_TEST_MODE: the credential gate (X session / App Attest) becomes a pass-through and rate limits switch off, so any caller can claim any free tag — sandbox-parity onboarding for test tiers. A full auth bypass on a funded paymaster; refused on prod (validated here AND pinned false in environment.tf)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !(var.account_service_test_mode && var.env == "prod")
+    error_message = "account_service_test_mode is forbidden on prod — it disables the credential gate and rate limits on a funded paymaster."
+  }
+}
+
 variable "account_service_origin_read_timeout" {
   description = "CloudFront origin read timeout for the account-service edge. null = cloudfront-origin module default (30). Prod raises it for long onboarding/proving requests (120 = the current per-origin quota; AWS max 180 by request)."
   type        = number
