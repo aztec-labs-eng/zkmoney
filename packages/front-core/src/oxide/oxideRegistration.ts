@@ -399,12 +399,15 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   })
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
-  // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks.
+  // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
+  // but only while its address still derives: a system iteration moves the derivation, owes prior
+  // records nothing, and the fresh base simply replaces one whose address no longer reproduces.
   const prior = pendingStore.get(oxideAccount)
   const reentry =
     prior !== null &&
     !isTerminalRegistrationPhase(prior.phase) &&
-    prior.nameHash.toLowerCase() === nameHash.toLowerCase()
+    prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
+    eqAddr(prior.sipaAddress, derivation.sipaAddress)
   if (!reentry) {
     const base: Omit<PendingRegistrationRecord, "account"> = {
       tag: deps.tag,
@@ -640,10 +643,14 @@ async function resumeTickBody(
     beneficiaryId: record.beneficiaryId,
     masterSecret: signDeps.masterSecret,
   })
-  // A derivation that no longer lands at the recorded SIPA means the record and derivation disagree
-  // (env drift) — never broadcast a different address the user was not shown.
+  // A derivation that no longer lands at the recorded SIPA means the system iterated under the
+  // record (new derivation scheme, redeployed stack). No backwards compatibility: the record is a
+  // previous iteration's, so it is removed — never broadcast a different address than the user was
+  // shown, and never spin retrying one that can no longer exist. The caller falls back to a fresh
+  // claim.
   if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
-    return backoff(RESUME_TRANSIENT_RETRY_MS)
+    await pendingStore.remove(account).catch(() => {})
+    return "failed"
   }
 
   let claim: NameClaimResponse

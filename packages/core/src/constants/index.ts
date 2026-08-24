@@ -197,7 +197,7 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
-export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-3"
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -238,8 +238,8 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127",
+    passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
+    address: "0x1a86dafa91013f24d460463ffd5ec73a5452b51d7b82362d8e1affcd9fe3e14b",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
   // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC

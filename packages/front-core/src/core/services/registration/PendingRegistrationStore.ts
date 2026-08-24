@@ -70,10 +70,6 @@ export interface PendingRegistrationRecord {
   sweepTxHash?: Hex
 
   phase: PendingRegistrationPhase
-  /** How the SIPA address was derived. Absent = the pre-intents registration derivation. Stamped at
-   *  creation so a deploy that changes the derivation (sipa-intents.md) can classify survivors:
-   *  records under a retired scheme either drain to terminal or re-derive under the new one. */
-  derivation?: { scheme: string; implementation?: Hex }
   /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */
   nextAttemptAt?: number
   /** Armed re-broadcast cycles — incremented only once sign-deps are in hand, right before signDomain. */
