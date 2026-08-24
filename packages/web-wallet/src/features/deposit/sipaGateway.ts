@@ -169,7 +169,7 @@ export function publishKey(cacheKey: string, entry: CachedSipa): string {
 }
 
 /**
- * How many pre-broadcast addresses the pool keeps ready. A landed broadcast never expires — the
+ * How many broadcast addresses the pool keeps ready. A landed broadcast never expires — the
  * SIPANote is on-chain and the relayer watches it with no listen timeout — so pooled entries are
  * good until popped. Each fill burns one sponsored-broadcast slot of the daily quota.
  */
@@ -178,8 +178,10 @@ export const SIPA_POOL_TARGET = 5
 const poolStorageKey = (cacheKey: string) => `${cacheKey}.pool`
 
 /**
- * The pool of never-handed-out derivations, scoped by the same cache key as the single slot — a
- * deployment roll or account change orphans the whole batch at once. Malformed entries are dropped
+ * The pool of never-handed-out addresses, scoped by the same cache key as the single slot — a
+ * deployment roll or account change orphans the whole batch at once. POOL MEMBERSHIP MEANS
+ * BROADCAST: an entry is appended only after its broadcast tx mined, and the read drops anything
+ * else, so every pooled address is sweepable the moment it is shown. Malformed entries are dropped
  * rather than failing the read: losing a pooled entry costs a proof, not funds.
  */
 export function readSipaPool(cacheKey: string): CachedSipa[] {
@@ -187,7 +189,7 @@ export function readSipaPool(cacheKey: string): CachedSipa[] {
     const raw = localStorage.getItem(poolStorageKey(cacheKey))
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(isCachedSipa) : []
+    return Array.isArray(parsed) ? parsed.filter((e) => isCachedSipa(e) && e.published) : []
   } catch {
     return []
   }
@@ -197,33 +199,16 @@ function writeSipaPool(cacheKey: string, entries: CachedSipa[]): void {
   localStorage.setItem(poolStorageKey(cacheKey), JSON.stringify(entries))
 }
 
-/**
- * Pop one derivation, removing it so it can never be handed out twice. Prefers a published entry
- * (instantly sweepable); an unpublished one still beats a fresh derivation because adopting it
- * joins the refill's in-flight publish instead of starting a second proof.
- */
+/** Pop the oldest entry, removing it so it can never be handed out twice. */
 export function takeFromSipaPool(cacheKey: string): CachedSipa | null {
-  const pool = readSipaPool(cacheKey)
-  const pick = pool.find((e) => e.published) ?? pool[0] ?? null
-  if (pick)
-    writeSipaPool(
-      cacheKey,
-      pool.filter((e) => e !== pick),
-    )
-  return pick
+  const [pick, ...rest] = readSipaPool(cacheKey)
+  if (pick) writeSipaPool(cacheKey, rest)
+  return pick ?? null
 }
 
+/** Callers append only entries whose broadcast has landed (`published: true`). */
 export function appendToSipaPool(cacheKey: string, entry: CachedSipa): void {
   writeSipaPool(cacheKey, [...readSipaPool(cacheKey), entry])
-}
-
-/** No-op when the entry was popped mid-publish — stamping must never resurrect a handed-out one. */
-export function stampSipaPoolPublished(cacheKey: string, entry: CachedSipa): void {
-  const pool = readSipaPool(cacheKey)
-  const hit = pool.find((e) => e.day === entry.day && e.nonce === entry.nonce)
-  if (!hit) return
-  hit.published = true
-  writeSipaPool(cacheKey, pool)
 }
 
 export type SipaCacheDecision = "republish" | "derive"
@@ -451,19 +436,14 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         }
       }
 
-      // Pool entries were derived in the background and never shown to anyone, so popping one is
-      // as unlinkable as a fresh derivation — and a published one is instantly sweepable, skipping
-      // the proof entirely. It becomes the slot entry so an interrupted publish is still finished.
+      // Pool entries were broadcast in the background and never shown to anyone, so popping one is
+      // as unlinkable as a fresh derivation and instantly sweepable — no proof. It becomes the
+      // slot entry so the handed-out-once bookkeeping is shared with the derive path.
       const pooled = takeFromSipaPool(cacheKey)
       if (pooled) {
         writeCachedSipa(cacheKey, pooled)
-        return {
-          address: pooled.address,
-          name,
-          published: pooled.published
-            ? undefined
-            : this.publish(wallet, contractService, tuple, pooled, cacheKey, opts?.onStage),
-        }
+        await this.rearmDepositRecord(pooled.address)
+        return { address: pooled.address, name }
       }
 
       const keys = await this.unlockedKeys(wallet)
@@ -498,30 +478,50 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     this.bind(wallet)
     const tuple = await getOxideTuple(this.config)
     const cacheKey = this.addressCacheKey(tuple, tag)
-    // Published entries only — an unpublished one would need a proof to finish, and this path
-    // promises to cost nothing. Check and take share one synchronous block, so the take cannot
-    // land on an unpublished entry.
-    const entry = readSipaPool(cacheKey).some((e) => e.published)
-      ? takeFromSipaPool(cacheKey)
-      : null
+    const entry = takeFromSipaPool(cacheKey)
     if (!entry) return null
     writeCachedSipa(cacheKey, entry)
+    await this.rearmDepositRecord(entry.address)
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
+  }
+
+  /**
+   * Put a just-handed-out address back on the deposit scanner's per-tick lane and stamp the feed
+   * time as hand-out. Its record was created when the background broadcast was discovered, so by
+   * hand-out it has aged onto the slow scan lane (funding would surface minutes late) and its
+   * `startTime` is the pool-fill moment (the activity row would sort as if it were old). Only the
+   * hidden unfunded shape is touched — a record with any evidence of funds is the scanner's.
+   */
+  private async rearmDepositRecord(address: Address): Promise<void> {
+    try {
+      await this.store.load()
+      const record = this.store.get(address)
+      if (!record || record.phase !== "broadcast" || Number(record.amount) !== 0) return
+      await this.store.upsert(record.sipaAddress, {
+        phase: record.phase,
+        reorgEpoch: record.reorgEpoch,
+        startTime: Date.now(),
+        lastScanAt: 0,
+      })
+    } catch (err) {
+      console.warn("[sipaGateway] could not rearm the deposit record", err)
+    }
   }
 
   private refilling = false
   private refillBlockedUntil = 0
 
   /**
-   * Keep SIPA_POOL_TARGET pre-broadcast addresses ready so a Receive or paylink hands one out
-   * without proving. Serial on purpose — one in-browser proof at a time — and it yields to any
-   * user-initiated publish AND to user tx flows (`userFlowActive`): local proving is
-   * single-flight, so a refill proof in the wrong place makes a user's send/withdraw THROW, not
-   * just wait. The flag is re-checked after every await, and an entry left unpublished by a
-   * mid-loop bail is finished on the next refill. Unpublished stragglers (an interrupted fill)
-   * are finished before new ones are derived. Never runs while the account still needs its setup
-   * tx: that broadcast batches a passkey assertion, which only a live user click can provide.
+   * Keep SIPA_POOL_TARGET broadcast addresses ready so a Receive or paylink hands one out without
+   * proving. An entry is appended only AFTER its broadcast tx mined (the sponsored send resolves
+   * on the L2 receipt) — pool membership means broadcast. A fill interrupted mid-proof loses at
+   * most one never-shown derivation: nothing can strand, the worst case is an orphan note the
+   * relayer watches for an address nobody funds. Serial on purpose — one in-browser proof at a
+   * time — and it yields to any user-initiated publish AND to user tx flows (`userFlowActive`):
+   * local proving is single-flight, so a refill proof in the wrong place makes a user's
+   * send/withdraw THROW, not just wait. Never runs while the account still needs its setup tx:
+   * that broadcast batches a passkey assertion, which only a live user click can provide.
    */
   private async refillPool(
     wallet: ObsidionWallet,
@@ -536,20 +536,15 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       if (!keys) return
       if (await accountNeedsInit(keys.account)) return
       while (this.publishing.size === 0 && !userFlowActive()) {
-        const pool = readSipaPool(cacheKey)
-        let entry = pool.find((e) => !e.published)
-        if (!entry) {
-          if (pool.length >= SIPA_POOL_TARGET) return
-          const day = await chainEpochDay(wallet)
-          const { address, nonce } = await this.deriveSipa(wallet, tuple, keys, day)
-          entry = { address, day, nonce, published: false }
-          appendToSipaPool(cacheKey, entry)
-        }
+        if (readSipaPool(cacheKey).length >= SIPA_POOL_TARGET) return
+        const day = await chainEpochDay(wallet)
+        const { address, nonce } = await this.deriveSipa(wallet, tuple, keys, day)
+        const entry: CachedSipa = { address, day, nonce, published: false }
         // Same synchronous block as the publish below — a user flow starting during the derive
         // above bails here, before a proof is committed to.
         if (userFlowActive()) return
         await this.publish(wallet, contractService, tuple, entry, cacheKey)
-        stampSipaPoolPublished(cacheKey, entry)
+        appendToSipaPool(cacheKey, { ...entry, published: true })
       }
     } catch (err) {
       // ponytail: flat 5-min cooldown; the sync loop retries after it. No backoff ladder.

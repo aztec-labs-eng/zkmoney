@@ -12,7 +12,6 @@ import {
   publishKey,
   readCachedSipa,
   readSipaPool,
-  stampSipaPoolPublished,
   takeFromSipaPool,
   writeCachedSipa,
 } from "../src/features/deposit/sipaGateway"
@@ -98,44 +97,36 @@ describe("readCachedSipa", () => {
 describe("sipa pool", () => {
   beforeEach(() => localStorage.clear())
 
-  it("round-trips entries and reads empty when absent", () => {
+  it("round-trips broadcast entries and reads empty when absent", () => {
     expect(readSipaPool(KEY)).toEqual([])
-    appendToSipaPool(KEY, entry({ nonce: 1 }))
-    appendToSipaPool(KEY, entry({ nonce: 2 }))
+    appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
+    appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1, 2])
   })
 
-  it("drops malformed entries instead of failing the read", () => {
-    // A lost pooled entry costs a proof; a trusted malformed one routes funds to a wrong address.
+  it("drops malformed and unbroadcast entries instead of failing the read", () => {
+    // Pool membership means broadcast: an unpublished entry is not sweepable, and handing one out
+    // as if it were invites a deposit nobody sweeps. A malformed one routes funds wrong.
     localStorage.setItem(
       `${KEY}.pool`,
-      JSON.stringify([entry({ nonce: 1 }), { address: ADDR, day: DAY, published: false }]),
+      JSON.stringify([
+        entry({ nonce: 1, published: true }),
+        entry({ nonce: 2, published: false }),
+        { address: ADDR, day: DAY, published: true },
+      ]),
     )
     expect(readSipaPool(KEY).map((e) => e.nonce)).toEqual([1])
     localStorage.setItem(`${KEY}.pool`, "{not json")
     expect(readSipaPool(KEY)).toEqual([])
   })
 
-  it("take prefers a published entry and removes what it hands out", () => {
-    appendToSipaPool(KEY, entry({ nonce: 1 }))
+  it("take pops oldest-first and removes what it hands out", () => {
+    appendToSipaPool(KEY, entry({ nonce: 1, published: true }))
     appendToSipaPool(KEY, entry({ nonce: 2, published: true }))
-    expect(takeFromSipaPool(KEY)?.nonce).toBe(2)
-    // The published one is gone — a second take must never hand the same address out twice.
     expect(takeFromSipaPool(KEY)?.nonce).toBe(1)
+    // The popped one is gone — a second take must never hand the same address out twice.
+    expect(takeFromSipaPool(KEY)?.nonce).toBe(2)
     expect(takeFromSipaPool(KEY)).toBeNull()
-  })
-
-  it("stamps a pooled entry published by (day, nonce)", () => {
-    appendToSipaPool(KEY, entry({ nonce: 7 }))
-    stampSipaPoolPublished(KEY, entry({ nonce: 7 }))
-    expect(readSipaPool(KEY)[0]?.published).toBe(true)
-  })
-
-  it("stamping an entry popped mid-publish does not resurrect it", () => {
-    appendToSipaPool(KEY, entry({ nonce: 7 }))
-    const popped = takeFromSipaPool(KEY)!
-    stampSipaPoolPublished(KEY, popped)
-    expect(readSipaPool(KEY)).toEqual([])
   })
 })
 
