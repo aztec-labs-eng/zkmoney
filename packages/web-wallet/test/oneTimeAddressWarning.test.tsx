@@ -60,7 +60,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
+const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { hideOneTimeAddressWarning, isOneTimeAddressWarningHidden } = await import(
   "../src/features/deposit/OneTimeAddressWarning"
@@ -80,7 +80,7 @@ function checkbox(container: HTMLElement) {
   return container.querySelector("input[type='checkbox']") as HTMLInputElement
 }
 
-describe("ReceiveScreen — one-time address warning", () => {
+describe("DepositScreen — one-time address warning", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -89,7 +89,7 @@ describe("ReceiveScreen — one-time address warning", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <ReceiveScreen />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )

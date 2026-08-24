@@ -9,6 +9,8 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { peekClaimStash } from "../../features/paylink/claimStash"
+import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -78,7 +80,24 @@ export function HomeScreen() {
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [inviteOpen, setInviteOpen] = useState(true)
+  // An inbound paylink stashed by /link — prompts until claimed or dismissed.
+  const [claimFragment, setClaimFragment] = useState(peekClaimStash)
+  const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const requestEntries = entries.filter((entry) => entry.incomingRequest)
+  const txnEntries = entries.filter((entry) => !entry.incomingRequest)
+  const feedEntries: ActivityEntry[] = claim.pendingRow
+    ? [
+        {
+          id: "pending-paylink-claim",
+          ts: claim.pendingRow.ts,
+          direction: "in",
+          pending: true,
+          node: claim.pendingRow.node,
+        },
+        ...txnEntries,
+      ]
+    : txnEntries
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -128,24 +147,26 @@ export function HomeScreen() {
           </div>
           <HomeQuickActionsRow
             actions={[
-              { title: "Deposit", icon: "coins", onClick: () => navigate("/receive") },
+              { title: "Deposit", icon: "coins", onClick: () => navigate("/deposit") },
               { title: "Send", icon: "send", onClick: () => navigate("/send") },
-              {
-                title: "Receive",
-                icon: "arrow-down",
-                onClick: () => navigate("/contacts/my-code"),
-              },
+              { title: "Receive", icon: "arrow-down", onClick: () => navigate("/receive") },
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
-          {hydrated && entries.length === 0 ? (
+          {hydrated &&
+            requestEntries.map((e) => (
+              <div key={e.id} className="ww-home__request">
+                {e.node}
+              </div>
+            ))}
+          {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
-              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/receive")} />
+              <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/deposit")} />
             </div>
           ) : (
             <HomeTransactions
-              entries={entries}
+              entries={feedEntries}
               hydrated={hydrated}
               onViewAll={() => navigate("/activity")}
             />
@@ -153,6 +174,7 @@ export function HomeScreen() {
         </section>
 
         <aside className="ww-home__rail">
+          {claim.toast}
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--paylink"
@@ -230,6 +252,7 @@ export function HomeScreen() {
         </aside>
       </div>
 
+      {claim.modal}
       {detailModals}
     </>
   )

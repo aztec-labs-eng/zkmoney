@@ -216,9 +216,7 @@
   font-weight: 500;
 }
 .ww-shell .ww-search:focus-within {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-    0 0 8px 2px rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 0 8px 2px rgba(255, 255, 255, 0.15);
 }
 .ww-shell .ww-search input {
   flex: 1;
@@ -424,6 +422,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* Incoming request awaiting a reply: purple-outlined card above the transactions widget. */
+.ww-home__request {
+  width: 100%;
+  border-radius: var(--radius-12);
+  box-shadow: 0 0 0 1px #9c04ff;
 }
 .ww-home-txns__empty {
   padding: 16px 0;
@@ -663,6 +667,10 @@
   padding: var(--space-24);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   animation: ww-modal-in 0.22s ease;
+}
+
+.ww-modal:focus {
+  outline: none;
 }
 
 @keyframes ww-modal-in {
@@ -1035,6 +1043,22 @@
   justify-content: flex-end;
   margin-bottom: 4px;
 }
+/* Flow-modal header (src/ui/Modal.tsx): centered title between fixed control slots. */
+.ww-modal__head {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.ww-modal__head-slot {
+  display: flex;
+}
+.ww-modal__head-slot:last-of-type {
+  justify-content: flex-end;
+}
+.ww-modal__head-title {
+  text-align: center;
+}
 .ww-modal--create {
   position: relative;
 }
@@ -1052,7 +1076,8 @@
   --modal-pad-x: 64px;
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid #303030;
   border-radius: 24px;
   box-shadow: 0 0 40px 33px rgba(0, 0, 0, 0.15);
@@ -1393,6 +1418,357 @@
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.05);
 }
+/* Receive flow (ULT-671) */
+.ww-receive-page {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ww-receive-card {
+  width: min(434px, 100%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 40px;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  border: 1px solid var(--border-hairline);
+}
+.ww-receive-card__title {
+  text-align: center;
+  margin-bottom: 40px;
+}
+@media (max-width: 640px) {
+  .ww-receive-page {
+    align-items: flex-start;
+  }
+  .ww-receive-card {
+    padding: 24px;
+  }
+}
+.zkm-btn-reset.ww-receive-paylink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+  text-align: left;
+}
+.ww-receive-paylink__icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+}
+.ww-receive-paylink__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-receive-paylink__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-receive-paylink__body {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-labeled-divider {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 24px 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.ww-labeled-divider::before,
+.ww-labeled-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-hairline);
+}
+.zkm-btn-reset.ww-receive-viewall {
+  width: 100%;
+  margin-top: 16px;
+  padding: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--text-primary);
+}
+/* Create-sheet modal content: icon badge over a centered title, then the step's fields. */
+.ww-create-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ww-create-modal__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+}
+.ww-create-modal__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+}
+.ww-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}
+.ww-review-card__divider {
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* Share-paylink modal: URL subline under the title, paired CTAs, info card, red cancel pill. */
+.ww-share-modal__title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.zkm-btn-reset.ww-share-modal__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-request-contact__handle {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Request detail modal: colored status + hash rows, red cancel pill, cancel-confirm art card. */
+.ww-request-detail__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.ww-request-detail__hash {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.ww-shell .ww-danger-btn {
+  width: 100%;
+  padding: 16px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(254, 112, 139, 0.05);
+  color: var(--accent-pink);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+.ww-shell .ww-danger-btn:disabled {
+  opacity: 0.6;
+}
+.ww-cancel-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  text-align: center;
+}
+.ww-cancel-confirm__title {
+  font-size: 20px;
+  font-weight: 700;
+}
+.ww-cancel-confirm__sub {
+  max-width: 260px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.ww-share-modal__buttons {
+  display: flex;
+  gap: 8px;
+}
+.ww-share-modal__buttons > * {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Claim-link modal: status pill over the amount, flavor-dependent CTA block. */
+.ww-claim-modal__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ww-claim-modal__amount {
+  font-size: 50px;
+  font-weight: 600;
+}
+.ww-claim-modal__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+.ww-claim-modal__title {
+  font-size: 24px;
+  font-weight: 700;
+}
+.ww-claim-modal__sub {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-claim-modal__actions {
+  display: flex;
+  gap: 8px;
+}
+.ww-claim-modal__actions > * {
+  flex: 1;
+  min-width: 0;
+}
+.ww-claim-modal__brand-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-shell .ww-brand-claim-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+.ww-claim-modal__or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-claim-modal__or::before,
+.ww-claim-modal__or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-hairline);
+}
+/* Claim proving sheet + the rail toast it collapses into. */
+.ww-claim-proving {
+  align-items: center;
+  gap: 40px;
+}
+.ww-claim-proving__status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ww-claim-proving__label {
+  font-size: 16px;
+  color: var(--text-secondary);
+}
+.ww-claim-proving__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+.ww-claim-proving__warning {
+  font-size: 12px;
+  font-weight: 500;
+  color: #eed04e;
+  text-align: center;
+  line-height: 1.45;
+}
+.ww-shell .ww-claim-toast {
+  display: flex;
+  width: 100%;
+  padding: 14px 16px;
+}
+.ww-claim-toast .zkm-toast__message {
+  flex: 1;
+  text-align: left;
+}
+.ww-claim-toast .zkm-toast__action {
+  color: #3d9bff;
+}
+.ww-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ww-info-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 12px;
+  border-radius: var(--radius-12);
+  background: var(--surface-card);
+}
+.ww-info-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ww-info-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-info-card__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-info-card__body {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-cancel-paylink {
+  width: 100%;
+  padding: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
+  color: var(--accent-pink);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .ww-empty {
   flex: 1;
   display: flex;
@@ -1493,6 +1869,19 @@
 .ww-bubble[data-error] {
   background: rgba(254, 112, 139, 0.1);
 }
+.ww-bubble__body {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+  gap: 8px;
+  width: 100%;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ww-bubble__body:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 4px;
+}
 .ww-bubble__pill {
   display: inline-flex;
   align-items: center;
@@ -1512,6 +1901,10 @@
 .ww-bubble__pill[data-gold] {
   color: #eed04e;
   background: rgba(238, 208, 78, 0.03);
+}
+.ww-bubble__pill[data-settled] {
+  color: #2ecc71;
+  background: rgba(46, 204, 113, 0.08);
 }
 .ww-bubble__amount {
   font-size: 24px;
@@ -1540,6 +1933,7 @@
   flex: 1;
   padding: 8px 12px;
   border-radius: 9999px;
+  text-align: center;
   font-size: 12px;
   font-weight: 600;
   color: #fff;
@@ -2353,6 +2747,17 @@
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
+.ww-txd--request .ww-pay__title {
+  font-size: 40px;
+}
+.ww-txd__owe {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
 .ww-txd__hash {
   display: inline-flex;
   align-items: center;
@@ -2392,4 +2797,153 @@
   font-weight: 500;
   color: var(--text-primary);
 }
+/* Settings: same 560 panel as contacts; head carries a hairline under the title. */
+.ww-panel--settings .ww-panel__head {
+  padding: 24px 40px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-panel--settings .ww-panel__scroll {
+  gap: 32px;
+  padding: 24px 40px 12px;
+  align-items: center;
+}
+.ww-panel--settings .ww-contacts__section {
+  width: 100%;
+}
+.ww-settings__user {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ww-settings__user > :last-child {
+  margin-top: -8px;
+}
+.ww-settings__domain,
+.ww-settings__trailing,
+.ww-settings__version {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.ww-settings__domain {
+  font-size: 16px;
+  font-weight: 500;
+}
+/* .ww-shell scope outranks .zkm-btn-reset's background: none. */
+.ww-shell .ww-settings__banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+  text-align: left;
+}
+.ww-settings__banner-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+}
+.ww-settings__banner-text > :last-child {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
 
+/* Feedback / bug report sheets. */
+.ww-feedback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+}
+.ww-feedback__body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
+.ww-feedback__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ww-feedback__textarea {
+  width: 100%;
+  min-height: 147px;
+  padding: 16px;
+  box-sizing: border-box;
+  resize: vertical;
+  border: none;
+  outline: none;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font: 500 14px/1.5 var(--font-body);
+}
+.ww-feedback__textarea::placeholder {
+  color: var(--text-secondary);
+}
+.ww-feedback__rate {
+  display: flex;
+  gap: 12px;
+}
+.ww-shell .ww-feedback__rate-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+.ww-shell .ww-feedback__rate-btn[data-active] {
+  background: linear-gradient(90deg, #9c04ff, #0693ff);
+}
+.ww-feedback__file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 57px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+}
+/* Kept in the tab order (not `hidden`) so keyboard users can open the picker. */
+.ww-feedback__file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.ww-feedback__field:has(.ww-feedback__file-input:focus-visible) .ww-feedback__file {
+  outline: 2px solid var(--purple-400);
+}
+.ww-feedback__thanks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0 16px;
+  text-align: center;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+}

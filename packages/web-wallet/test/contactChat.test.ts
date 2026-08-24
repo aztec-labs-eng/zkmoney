@@ -11,6 +11,7 @@ import type {
 import {
   bubbleViewOf,
   buildContactChat,
+  chatMessageSource,
   selectedContactOf,
 } from "../src/features/contacts/contactChat"
 
@@ -213,6 +214,45 @@ describe("buildContactChat", () => {
       transactions: [tokenTx({ action: "send", to: "xmtp:0xdeadbeef" })],
     })
     expect(messages).toEqual([])
+  })
+})
+
+describe("chatMessageSource", () => {
+  it("opens a fulfilled request's stand-in bubble as the request, not a transaction", () => {
+    const sources = { requests: [request({ status: "fulfilled", fulfillmentTxHash: "0xpaid" })] }
+    const [bubble] = buildContactChat(l2Entry, sources)
+    expect(bubble.role).toBe("received-confirmed")
+    expect(chatMessageSource(bubble, sources)).toEqual({ kind: "request", id: "req-1" })
+  })
+
+  it("resolves transfers, deposits and withdrawals by the id their bubble carries", () => {
+    const tx = tokenTx({ action: "receive", from: L2_ADDR })
+    const l2 = { transactions: [tx], requests: [request({ createdAt: 1_700_000_001_000 })] }
+    const [transfer, req] = buildContactChat(l2Entry, l2)
+    expect(chatMessageSource(req, l2)).toEqual({ kind: "request", id: "req-1" })
+    expect(chatMessageSource(transfer, l2)).toEqual({ kind: "transaction", transaction: tx })
+
+    const l1 = { sipaDeposits: [sipaDeposit({})], withdrawals: [withdrawal({})] }
+    const [deposit, burn] = buildContactChat(l1Entry, l1)
+    expect(chatMessageSource(deposit, l1)).toEqual({ kind: "deposit", record: l1.sipaDeposits[0] })
+    expect(chatMessageSource(burn, l1)).toEqual({ kind: "withdrawal", record: l1.withdrawals[0] })
+  })
+
+  it("falls back to the queue id and then the timestamp for an unhashed transfer", () => {
+    const queued = {
+      ...tokenTx({ action: "send", to: L2_ADDR, status: "pending" }),
+      txHash: undefined,
+      queueId: "q-1",
+    }
+    const bare = {
+      ...tokenTx({ action: "send", to: L2_ADDR, timestamp: 1_700_000_005_000 }),
+      txHash: undefined,
+    }
+    const sources = { transactions: [queued, bare] as unknown as Transaction[] }
+    const [first, second] = buildContactChat(l2Entry, sources)
+    expect(chatMessageSource(first, sources)?.kind).toBe("transaction")
+    expect(chatMessageSource(second, sources)?.kind).toBe("transaction")
+    expect(chatMessageSource({ ...first, id: "nope" }, sources)).toBeUndefined()
   })
 })
 

@@ -65,7 +65,7 @@ vi.mock("@obsidion/web-ds", () => ({
   TopNavIconButton: () => null,
 }))
 
-const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
+const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../src/features/onboarding/webRegistration"
@@ -77,7 +77,7 @@ const { getConfig } = await import("../src/config/env")
  * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
  * every derivation costs a proof and a sponsored-broadcast slot.
  */
-describe("ReceiveScreen — claiming gate", () => {
+describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -107,7 +107,7 @@ describe("ReceiveScreen — claiming gate", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <ReceiveScreen />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )

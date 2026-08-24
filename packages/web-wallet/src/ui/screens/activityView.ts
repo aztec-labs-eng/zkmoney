@@ -20,6 +20,7 @@ import {
   type FaucetTransaction,
   type PaylinkStatusKind,
   type PaylinkTransaction,
+  type PaymentRequest,
   type SIPADepositPhase,
   type SIPADepositRecord,
   type TokenTransaction,
@@ -227,6 +228,14 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
+/** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
+export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): string | undefined {
+  if (row.note) return row.note
+  const hash = row.txHash?.toLowerCase()
+  if (!hash) return undefined
+  return requests.find((r) => r.fulfillmentTxHash?.toLowerCase() === hash)?.note || undefined
+}
+
 /** Projects TransactionStorage rows to enriched activity rows, newest first. */
 export function buildActivityRows(
   transactions: Transaction[],
@@ -278,8 +287,14 @@ export function buildActivityRows(
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
         contact,
-        avatarIcon: isPaylink ? "link" : undefined,
-        timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+        // A tx still waiting for the network says so where its time will go.
+        timestamp:
+          tx.status === "pending"
+            ? outgoing
+              ? "Sending…"
+              : "Receiving…"
+            : `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
         // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
         amount: outgoing
@@ -288,7 +303,7 @@ export function buildActivityRows(
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         txHash: tx.txHash || undefined,
-        note: "memo" in tx && typeof tx.memo === "string" ? tx.memo : undefined,
+        note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
         paylinkStatus,
         refundTxHash:

@@ -50,6 +50,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   CopyableLinkRow: () => null,
   GradientInitialAvatar: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   avatarColors: () => ["#000", "#fff"],
   Icon: () => null,
   IconCircle: () => null,

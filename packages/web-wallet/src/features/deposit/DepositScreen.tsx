@@ -74,7 +74,7 @@ function pendingDepositRecord(sent: SentDeposit, l1ChainId: number): SIPADeposit
  * the user (copy / QR) or funds it from a connected wallet. Anything sent there is discovered and
  * credited automatically by the SIPA sync loop mounted in WalletGate.
  */
-export function ReceiveScreen() {
+export function DepositScreen() {
   const navigate = useNavigate()
   const handle = loadWalletIdentity()?.handle
   // The gate is effectful, not cosmetic: while the registration is unconfirmed, deriving and

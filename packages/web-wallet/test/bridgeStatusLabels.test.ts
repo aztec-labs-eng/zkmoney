@@ -56,6 +56,11 @@ describe("depositStatus", () => {
     expect(depositStatus(deposit("sweeping", SWEEP_TX)).badge).toBe("pending")
   })
 
+  it("does not imply a sweep transaction exists until its hash is known", () => {
+    expect(depositStatus(deposit("sweeping")).label).toBe("Waiting to be swept")
+    expect(depositStatus(deposit("sweeping", SWEEP_TX)).label).toBe("Sweeping into Aztec")
+  })
+
   it("uses Figma's Completed / Canceled on the terminal phases the sheet draws", () => {
     expect(depositStatus(deposit("claimed")).label).toBe("Completed")
     expect(depositStatus(deposit("failed")).label).toBe("Canceled")

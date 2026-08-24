@@ -379,7 +379,7 @@ export async function createSponsoredLink(
     maybeRefuelFpc(deps)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email), txHash: params.txHash }
+    link = linkShape(fragment, amount, decimals, flavor, email, params.txHash)
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -552,6 +552,7 @@ function linkShape(
   decimals: number,
   flavor: LinkFlavor,
   email?: string,
+  txHash?: string,
 ): PaymentLink {
   return {
     url: `${location.origin}/link#${fragment}`,
@@ -560,6 +561,7 @@ function linkShape(
     status: "unclaimed",
     flavor,
     email,
+    txHash,
   }
 }
 
@@ -577,6 +579,7 @@ export function decodeLink(fragment: string): PaymentLink {
     tokenDecimalsForNetwork(getConfig().network),
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
     params.email,
+    params.txHash,
   )
 }
 

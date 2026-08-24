@@ -354,12 +354,11 @@ describe("activity scenario", () => {
     expect(await ContactStorage.get(adapter).getEntries()).toHaveLength(6)
 
     const requests = await RequestStorage.get(adapter).list()
-    // `link` is absent: the web request writers only ever mint `contact` rows.
     expect(
       new Set(
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
-    ).toEqual(new Set(["incoming:contact", "outgoing:contact"]))
+    ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
     // Settled requests (fulfilled + declined), which the pending filter drops from the list.
     expect(requests.filter((r) => r.status !== "pending")).toHaveLength(2)
     // The announce carries the token trio and the network with every row, so no row lacks them.
