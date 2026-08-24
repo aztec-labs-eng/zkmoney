@@ -111,7 +111,7 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
 }))
 
-const { ReceiveScreen } = await import("../src/features/deposit/ReceiveScreen")
+const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
 const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
 const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
   "../src/features/onboarding/webRegistration"
@@ -122,7 +122,7 @@ const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import
  * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
  * every derivation costs a proof and a sponsored-broadcast slot.
  */
-describe("ReceiveScreen — claiming gate", () => {
+describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -152,7 +152,7 @@ describe("ReceiveScreen — claiming gate", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <ReceiveScreen />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -218,7 +218,7 @@ describe("ReceiveScreen — claiming gate", () => {
  * The overspend gate. Balance is fetched on connect and used as the amount ceiling while typing —
  * Deposit stays disabled (with an inline error) when the field exceeds it.
  */
-describe("ReceiveScreen — overspend gate", () => {
+describe("DepositScreen — overspend gate", () => {
   let container: HTMLDivElement
   let root: Root
 
@@ -241,7 +241,7 @@ describe("ReceiveScreen — overspend gate", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screener={passThroughScreener}>
-            <ReceiveScreen />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )

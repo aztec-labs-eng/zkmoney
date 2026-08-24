@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -6,13 +6,16 @@ import {
   RequestStorage,
   getActiveNetworkId,
   globalEventEmitter,
+  contactRowFromEntry,
+  isPaymentContactEntry,
   resolveAssetConstants,
   updateSavedL1WalletContact,
   useAssetContext,
   useContactsDirectory,
   type ChatMessage,
   type Contact,
-  type Transaction,
+  type SIPADepositRecord,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   DestructiveActionButton,
@@ -41,10 +44,16 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "./ChatBubble"
-import { buildActivityRows, type ActivityRowView } from "../../ui/screens/activityView"
+import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
-import { l2TxUrl } from "../../lib/explorer"
-import { buildContactChat, selectedContactOf } from "./contactChat"
+import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
+import { buildActivityRows, txNoteFor, type ActivityRowView } from "../../ui/screens/activityView"
+import {
+  buildContactChat,
+  chatMessageSource,
+  selectedContactOf,
+  type ContactChatSources,
+} from "./contactChat"
 import {
   addressKindLabel,
   findContactEntry,
@@ -52,13 +61,9 @@ import {
   l1ContactHeader,
   removeIdentityOf,
 } from "./contactsView"
-import {
-  cancelRequestById,
-  declineRequestById,
-  remindRequestById,
-  resolveXmtpAddress,
-} from "./requestActions"
+import { declineRequestById, remindRequestById, resolveXmtpAddress } from "./requestActions"
 import { announceOutgoingRequest, newOutgoingRequest } from "./requestFlow"
+import { RequestDetailModal } from "./RequestDetailModal"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -68,6 +73,7 @@ export function ContactDetailScreen() {
   const back = useBack("/contacts")
   const { idOrTag } = useParams()
   const { tokenService } = useAssetContext()
+  const directory = useContactsDirectory()
   const [entry, setEntry] = useState<Contact | null | undefined>(undefined)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -76,16 +82,19 @@ export function ContactDetailScreen() {
   const [requesting, setRequesting] = useState(false)
   const [requestAmount, setRequestAmount] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()
+  const [remindedIds, setRemindedIds] = useState<ReadonlySet<string>>(new Set())
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [transactions, setTransactions] = useState<Transaction[]>([])
-  const [detail, setDetail] = useState<ActivityRowView | null>(null)
-  const directory = useContactsDirectory()
-  // Chat bubbles and activity rows share the same id formula, so a bubble opens its row's detail.
-  const rowsById = useMemo(
-    () => new Map(buildActivityRows(transactions, directory).map((r) => [r.id, r])),
-    // directory is a fresh object each render; contacts is the state that actually feeds the rows.
-    [transactions, directory.contacts],
-  )
+  const [sources, setSources] = useState<ContactChatSources>({})
+  const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
+  const [depositDetail, setDepositDetail] = useState<{
+    record: SIPADepositRecord
+    amount: string
+  }>()
+  const [withdrawalDetail, setWithdrawalDetail] = useState<{
+    record: WithdrawalRecord
+    amount: string
+  }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
   const chatBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -112,8 +121,6 @@ export function ContactDetailScreen() {
     if (!entry) return
     let cancelled = false
     const storage = webStorage
-    const config = getConfig()
-    const txUrl = (txHash: string) => l2TxUrl(config.network, config.nodeUrl, txHash)
     const rebuild = async () => {
       const [transactions, requests] = await Promise.all([
         TransactionStorage.get(storage)
@@ -127,14 +134,9 @@ export function ContactDetailScreen() {
       const withdrawalStore = getWithdrawalStore()
       await withdrawalStore.load().catch(() => {})
       if (cancelled) return
-      setTransactions(transactions)
-      setMessages(
-        buildContactChat(
-          entry,
-          { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() },
-          txUrl,
-        ),
-      )
+      const next = { transactions, requests, sipaDeposits, withdrawals: withdrawalStore.list() }
+      setSources(next)
+      setMessages(buildContactChat(entry, next))
     }
     void rebuild()
     const onUpdate = () => void rebuild()
@@ -183,7 +185,7 @@ export function ContactDetailScreen() {
     }
   }
 
-  // Compose: persist the outgoing row (the chat subscription renders the "Requested" bubble
+  // Compose: persist the outgoing row (the chat subscription renders the "Owes you" bubble
   // immediately), then announce over XMTP in the background — delivery is best-effort, mirroring
   // mobile's addOutgoing pipeline.
   const submitRequest = async () => {
@@ -223,33 +225,59 @@ export function ContactDetailScreen() {
 
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
-  const payRequest = (m: ChatMessage) => {
-    // ponytail: amount is the formatted "+$12.00" — strip to the number; carry the raw value on
-    // ChatMessage if formatting ever gets locale-aware.
-    const amount = Number(m.amount.replace(/[^0-9.]/g, ""))
+  const payRequest = async (m: ChatMessage) => {
+    const row = await RequestStorage.get().findById(m.id)
+    if (!row) return
     navigate(`/contacts/${idOrTag}/send`, {
-      state: { request: { id: m.id, tag: entry?.tag, amount }, from: "detail" },
+      state: {
+        request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
+        from: "detail",
+      },
     })
   }
 
-  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind.
+  const remind = (id: string) =>
+    void remindRequestById(id, tokenService?.tokenAddress?.toString())
+      .then((ok) => ok && setRemindedIds((prev) => new Set(prev).add(id)))
+      .catch(console.warn)
+
+  // Every bubble opens its own sheet.
+  const openMessage = (m: ChatMessage) => {
+    const source = chatMessageSource(m, sources)
+    if (!source) return
+    if (source.kind === "request") return setRequestDetail({ id: source.id, step: "detail" })
+    if (source.kind === "deposit")
+      return setDepositDetail({ record: source.record, amount: m.amount })
+    if (source.kind === "withdrawal")
+      return setWithdrawalDetail({ record: source.record, amount: m.amount })
+    if (!entry || !isPaymentContactEntry(entry)) return
+    const row = buildActivityRows([source.transaction], directory)[0]
+    if (!row) return
+    setTxDetail({
+      row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
+      note: txNoteFor(row, sources.requests ?? []),
+    })
+  }
+
+  // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
+  // through the detail modal's confirm step.
   const requestActions = (m: ChatMessage) => {
     if (m.role === "request-in")
       return [
         { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
-        { label: "Send", onClick: () => payRequest(m) },
+        { label: "Send", onClick: () => void payRequest(m).catch(console.warn) },
       ]
-    if (m.role === "request-out")
+    if (m.role === "request-out") {
+      const reminded = remindedIds.has(m.id)
       return [
-        { label: "Cancel", onClick: () => void cancelRequestById(m.id).catch(console.warn) },
+        { label: "Cancel", onClick: () => setRequestDetail({ id: m.id, step: "confirm" }) },
         {
-          label: "Remind",
-          onClick: () =>
-            void remindRequestById(m.id, tokenService?.tokenAddress?.toString()).catch(
-              console.warn,
-            ),
+          label: reminded ? "Reminder sent" : "Remind",
+          disabled: reminded,
+          onClick: () => remind(m.id),
         },
       ]
+    }
     return undefined
   }
 
@@ -361,7 +389,7 @@ export function ContactDetailScreen() {
                 leftName={avatarKey}
                 rightName={ownHandle}
                 actions={requestActions(m)}
-                onOpen={rowsById.has(m.id) ? () => setDetail(rowsById.get(m.id)!) : undefined}
+                onOpen={() => openMessage(m)}
               />
             </Fragment>
           ))}
@@ -374,7 +402,7 @@ export function ContactDetailScreen() {
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-chat__glassbtn"
-              onClick={() => navigate("/receive")}
+              onClick={() => navigate("/deposit")}
             >
               Deposit
             </button>
@@ -507,7 +535,36 @@ export function ContactDetailScreen() {
           </div>
         )}
       </div>
-      {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+
+      {requestDetail && (
+        <RequestDetailModal
+          requestId={requestDetail.id}
+          initialStep={requestDetail.step}
+          tag={handle}
+          onClose={() => setRequestDetail(undefined)}
+        />
+      )}
+      {txDetail && (
+        <TxDetailModal
+          row={txDetail.row}
+          note={txDetail.note}
+          onClose={() => setTxDetail(undefined)}
+        />
+      )}
+      {depositDetail && (
+        <DepositDetailModal
+          record={depositDetail.record}
+          amount={depositDetail.amount}
+          onClose={() => setDepositDetail(undefined)}
+        />
+      )}
+      {withdrawalDetail && (
+        <WithdrawalDetailModal
+          record={withdrawalDetail.record}
+          amount={withdrawalDetail.amount}
+          onClose={() => setWithdrawalDetail(undefined)}
+        />
+      )}
     </div>
   )
 }

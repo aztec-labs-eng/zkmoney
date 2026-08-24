@@ -196,6 +196,10 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
+          # Optional; pairs with the tier's account_service_test_mode tfvar (sandbox-parity
+          # onboarding). Unset bakes "" and loadConfig treats anything but "true" as off; on
+          # mainnet loadConfig refuses "true" outright. Never set it on the production environment.
+          VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: /svc/usage

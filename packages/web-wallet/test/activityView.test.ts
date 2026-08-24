@@ -12,6 +12,7 @@ import {
   depositRowAmount,
   linkFragmentOf,
   mergePaylinkLiveStatus,
+  txNoteFor,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -121,6 +122,30 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
   })
 })
 
+describe("txNoteFor", () => {
+  const hash = "0x" + "2".repeat(64)
+  const request = (over: Record<string, unknown>) =>
+    ({ id: "req", contactTag: "alice", amount: 25, note: "Pizza dinner", ...over } as never)
+
+  it("prefers the transfer's own memo", () => {
+    const [row] = buildActivityRows([receive("alice", { memo: "thanks!" })], directory([alice]))
+    expect(row.note).toBe("thanks!")
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash })])).toBe("thanks!")
+  })
+
+  it("falls back to the note of the request the transfer fulfilled", () => {
+    const [row] = buildActivityRows([receive("alice")], directory([alice]))
+    expect(row.note).toBeUndefined()
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash.toUpperCase() })])).toBe(
+      "Pizza dinner",
+    )
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: "0x" + "9".repeat(64) })])).toBeUndefined()
+    expect(txNoteFor({ ...row, txHash: undefined }, [request({ fulfillmentTxHash: hash })])).toBe(
+      undefined,
+    )
+  })
+})
+
 describe("buildActivityRows — row projection", () => {
   it("labels paylink and faucet rows and signs their amounts like mobile", () => {
     const rows = buildActivityRows(
@@ -168,6 +193,11 @@ describe("buildActivityRows — row projection", () => {
   it("marks pending and failed rows", () => {
     const [pending] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
     expect(pending.statusLabel).toBe("Pending")
+    expect(pending.timestamp).toBe("Sending…")
+    expect(pending.avatarIcon).toBe("clock-outline")
+    const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], directory([]))
+    expect(receiving.timestamp).toBe("Receiving…")
+    expect(receiving.avatarIcon).toBe("clock-outline")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
   })
