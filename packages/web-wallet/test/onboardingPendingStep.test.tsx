@@ -41,8 +41,10 @@ const h = vi.hoisted(() => ({
   amounts: { minimum: 0n, fee: 0n },
   /** What the fake token answers for balanceOf(sipa). */
   balance: 0n,
-  /** The oxide tuple the fake manifest serves; tests arm the intent probe by adding impl fields. */
+  /** The oxide tuple the fake manifest serves. */
   tuple: { registry: "0x00000000000000000000000000000000000000e4" } as Record<string, string>,
+  /** Registry intent-getter answers; a missing entry reverts like the pre-intents registry. */
+  impls: {} as Record<string, string>,
 }))
 
 vi.mock("react-router-dom", async (importOriginal) => {
@@ -249,12 +251,15 @@ vi.mock("../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/oxideTuple")>()),
   getOxideTuple: vi.fn(async () => h.tuple),
   l1PublicClient: () => ({
-    readContract: async ({ functionName }: { functionName: string }) =>
-      functionName === "REGISTRATION_MIN"
-        ? h.amounts.minimum
-        : functionName === "REGISTRATION_FEE"
-        ? h.amounts.fee
-        : h.balance,
+    readContract: async ({ functionName }: { functionName: string }) => {
+      if (functionName === "REGISTRATION_MIN") return h.amounts.minimum
+      if (functionName === "REGISTRATION_FEE") return h.amounts.fee
+      if (functionName.endsWith("SIPAImplementation")) {
+        if (h.impls[functionName]) return h.impls[functionName]
+        throw new Error("execution reverted")
+      }
+      return h.balance
+    },
   }),
   oxideEnvFor: vi.fn(async () => ({
     tuple: {
@@ -402,6 +407,7 @@ beforeEach(async () => {
   h.useRealLandingStep = false
   h.getClaimStatus.mockResolvedValue("reserved")
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
+  h.impls = {}
   h.createAccount.mockResolvedValue(fakeAccount)
   h.collectOnboardingKeys.mockResolvedValue(fakeKeys)
   h.reusePasskeyAccount.mockResolvedValue(fakeKeys)
@@ -1196,10 +1202,7 @@ describe("pending step — deposit feedback", () => {
 
 describe("pending step — the intent cutover", () => {
   it("a clean legacy record under a live intent stack leads with re-reserve, address hidden", async () => {
-    h.tuple = {
-      registry: "0x00000000000000000000000000000000000000e4",
-      registrationSIPAImplementation: `0x${"5a".repeat(20)}`,
-    }
+    h.impls = { depositSIPAImplementation: `0x${"5a".repeat(20)}` }
     await seedRecord()
     await render()
     await settleReads()
@@ -1212,10 +1215,7 @@ describe("pending step — the intent cutover", () => {
   })
 
   it("a funded legacy record drains: the normal pending UI stays", async () => {
-    h.tuple = {
-      registry: "0x00000000000000000000000000000000000000e4",
-      registrationSIPAImplementation: `0x${"5a".repeat(20)}`,
-    }
+    h.impls = { depositSIPAImplementation: `0x${"5a".repeat(20)}` }
     await seedRecord({ fundedAt: Date.now() })
     await render()
     await settleReads()
@@ -1258,6 +1258,7 @@ describe("pending step — an expired reservation", () => {
     await render()
     h.getClaimStatus.mockResolvedValue("reserved")
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
+  h.impls = {}
     const freshDeadline = String(Math.floor(Date.now() / 1000) + 7200)
     h.buildRetrySignDeps.mockReturnValue({
       accountService: { signDomain: vi.fn(async () => ({ ...CLAIM, deadline: freshDeadline })) },

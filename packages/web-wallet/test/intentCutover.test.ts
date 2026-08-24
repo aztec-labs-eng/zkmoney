@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest"
-import type { Hex } from "viem"
+import type { Hex, PublicClient } from "viem"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import {
   INTENT_SCHEME,
   cutoverActionFor,
-  intentStackLive,
+  readIntentStackLive,
 } from "../src/features/onboarding/intentCutover"
+import { joinIntentHash, splitIntentHash } from "../src/features/intents/contract"
 
 const IMPL = `0x${"5a".repeat(20)}`
+const REGISTRY = `0x${"e4".repeat(20)}` as `0x${string}`
+
+const clientAnswering = (impl: string | Error): PublicClient =>
+  ({
+    readContract: async () => {
+      if (impl instanceof Error) throw impl
+      return impl
+    },
+  }) as unknown as PublicClient
 
 const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrationRecord =>
   ({
@@ -26,34 +36,49 @@ const record = (over: Partial<PendingRegistrationRecord> = {}): PendingRegistrat
     ...over,
   }) as PendingRegistrationRecord
 
-describe("intentStackLive", () => {
-  it("is off until the manifest carries a live per-intent implementation", () => {
-    expect(intentStackLive({})).toBe(false)
-    expect(intentStackLive({ registry: `0x${"e4".repeat(20)}` })).toBe(false)
-    expect(intentStackLive({ registrationSIPAImplementation: `0x${"00".repeat(20)}` })).toBe(false)
-    expect(intentStackLive({ registrationSIPAImplementation: "not-an-address" })).toBe(false)
+describe("readIntentStackLive", () => {
+  it("fails closed on a pre-intents registry (the getter reverts)", async () => {
+    expect(await readIntentStackLive(clientAnswering(new Error("execution reverted")), REGISTRY)).toBe(
+      false,
+    )
   })
 
-  it("arms on either per-intent implementation field", () => {
-    expect(intentStackLive({ registrationSIPAImplementation: IMPL })).toBe(true)
-    expect(intentStackLive({ depositSIPAImplementation: IMPL })).toBe(true)
+  it("stays off on a zero or malformed implementation", async () => {
+    expect(await readIntentStackLive(clientAnswering(`0x${"00".repeat(20)}`), REGISTRY)).toBe(false)
+    expect(await readIntentStackLive(clientAnswering("not-an-address"), REGISTRY)).toBe(false)
+  })
+
+  it("arms on a live deposit implementation", async () => {
+    expect(await readIntentStackLive(clientAnswering(IMPL), REGISTRY)).toBe(true)
   })
 })
 
 describe("cutoverActionFor", () => {
-  const live = { registrationSIPAImplementation: IMPL }
-
   it("does nothing while the intent stack is not deployed", () => {
-    expect(cutoverActionFor(record(), {})).toBeNull()
+    expect(cutoverActionFor(record(), false)).toBeNull()
   })
 
   it("re-derives a clean legacy record once the stack is live", () => {
-    expect(cutoverActionFor(record(), live)).toBe("rederive")
+    expect(cutoverActionFor(record(), true)).toBe("rederive")
   })
 
   it("never re-derives a record money touched, a terminal one, or a current-scheme one", () => {
-    expect(cutoverActionFor(record({ fundedAt: 5 }), live)).toBeNull()
-    expect(cutoverActionFor(record({ phase: "confirmed" }), live)).toBeNull()
-    expect(cutoverActionFor(record({ derivation: { scheme: INTENT_SCHEME } }), live)).toBeNull()
+    expect(cutoverActionFor(record({ fundedAt: 5 }), true)).toBeNull()
+    expect(cutoverActionFor(record({ phase: "confirmed" }), true)).toBeNull()
+    expect(cutoverActionFor(record({ derivation: { scheme: INTENT_SCHEME } }), true)).toBeNull()
+  })
+})
+
+describe("intent hash limbs (mirror)", () => {
+  it("split and join round-trip a full 256-bit keccak word", () => {
+    const hash = `0x${"ab".repeat(16)}${"cd".repeat(16)}` as Hex
+    const { hi, lo } = splitIntentHash(hash)
+    expect(hi).toBe(BigInt(`0x${"ab".repeat(16)}`))
+    expect(lo).toBe(BigInt(`0x${"cd".repeat(16)}`))
+    expect(joinIntentHash(hi, lo)).toBe(hash)
+  })
+
+  it("joins zero limbs to the zero hash a plain deposit carries", () => {
+    expect(joinIntentHash(0n, 0n)).toBe(`0x${"00".repeat(32)}`)
   })
 })

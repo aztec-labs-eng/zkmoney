@@ -3,34 +3,40 @@
  * live deployment derives addresses under the intent scheme, and steer any record whose retired-
  * scheme address is still clean into a re-claim — a stale address must never be shown for new
  * deposits, because the retired counterfactual stops being relayer-served once the old rail drains.
- * Custodial records keep their address and drain (classifyRegistrationCutover). Until the intent
- * stack is deployed the probe finds no implementation and everything here is a no-op.
+ * Custodial records keep their address and drain (classifyRegistrationCutover).
+ *
+ * Liveness comes from the same source the shared lib resolves implementations from: the Registry's
+ * per-intent getters, deployment constants of the new registry. A pre-intents registry has no such
+ * function and the read reverts, so the probe fails closed and everything here is a no-op on the
+ * deployed stack.
  */
 
 import { useEffect, useState } from "react"
+import type { Address, PublicClient } from "viem"
 import {
   classifyRegistrationCutover,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { SIPA_DERIVATION_SCHEME_V2, readDepositSIPAImplementation } from "../intents/contract"
 
 /** The scheme new records are stamped with once the intent stack derives their address. */
-export const INTENT_SCHEME = "sipa-intents-v2"
-
-/**
- * Manifest fields that carry the per-intent implementation addresses. Candidate names from the
- * deploy plan (registry seeds a deposit impl + registrationSIPAImplementation); confirmed at the
- * deploy phase — arming the probe is this one list.
- */
-const IMPLEMENTATION_FIELDS = ["registrationSIPAImplementation", "depositSIPAImplementation"]
+export const INTENT_SCHEME = SIPA_DERIVATION_SCHEME_V2
 
 const isLiveAddress = (value: unknown): boolean =>
   typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value) && BigInt(value) !== 0n
 
-/** The deployment carries at least one per-intent implementation: the new derivation is live. */
-export function intentStackLive(tuple: Record<string, unknown>): boolean {
-  return IMPLEMENTATION_FIELDS.some((field) => isLiveAddress(tuple[field]))
+/** The registry answers the deposit intent-type getter with a live address: the stack is live. */
+export async function readIntentStackLive(
+  publicClient: PublicClient,
+  registry: Address,
+): Promise<boolean> {
+  try {
+    return isLiveAddress(await readDepositSIPAImplementation(publicClient, registry))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -40,14 +46,14 @@ export function intentStackLive(tuple: Record<string, unknown>): boolean {
  */
 export function cutoverActionFor(
   record: PendingRegistrationRecord,
-  tuple: Record<string, unknown>,
+  stackLive: boolean,
 ): "rederive" | null {
-  if (!intentStackLive(tuple)) return null
+  if (!stackLive) return null
   const plan = classifyRegistrationCutover([record], { currentScheme: INTENT_SCHEME })
   return plan.rederive.length > 0 ? "rederive" : null
 }
 
-/** `cutoverActionFor` over the fetched manifest; null while the tuple loads or on a fetch error. */
+/** `cutoverActionFor` over the live registry; null while reads are out or on any failure. */
 export function useIntentCutover(
   config: WebWalletConfig,
   record: PendingRegistrationRecord | null,
@@ -64,8 +70,14 @@ export function useIntentCutover(
     }
     let live = true
     getOxideTuple(config)
-      .then((tuple) => {
-        if (live) setAction(cutoverActionFor(record, tuple as unknown as Record<string, unknown>))
+      .then((tuple) =>
+        readIntentStackLive(
+          l1PublicClient(config),
+          requireTupleField(tuple, "registry") as Address,
+        ),
+      )
+      .then((stackLive) => {
+        if (live) setAction(cutoverActionFor(record, stackLive))
       })
       .catch(() => {
         if (live) setAction(null)
