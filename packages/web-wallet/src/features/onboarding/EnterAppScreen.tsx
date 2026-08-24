@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { isValidTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
@@ -37,9 +38,17 @@ export function EnterAppScreen() {
 
   const toClaim = () => navigate("/claim", { replace: true, ...(next ? { state: { next } } : {}) })
 
+  // The account active when this screen opened. Entering a different one must reload, like
+  // logout(): the front-core store singletons still cache the previous account's state.
+  const previousStorageId = useRef(getActiveStorageId())
+
   const finish = (account: ObsidionAccount, entered: { handle: string; address: string }) => {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
+    if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
+      location.assign(next ?? "/")
+      return
+    }
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
     navigate(next ?? "/", { replace: true })
   }

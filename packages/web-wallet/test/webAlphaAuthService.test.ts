@@ -12,6 +12,7 @@ import {
   type PasskeyCreateResult,
 } from "../src/platform/auth/passkeyCeremony"
 import { WebAlphaAuthService } from "../src/platform/auth/WebAlphaAuthService"
+import { getActiveCredentialId, setActiveCredentialId } from "../src/platform/storage/activeStorage"
 
 class MemoryStorage implements IStorageAdapter {
   private map = new Map<string, string>()
@@ -224,5 +225,70 @@ describe("WebAlphaAuthService key/session management", () => {
     expect(provider).toBeDefined()
     const [x, y] = await provider!.getPubkeys()
     expect(Buffer.concat([x, y]).toString("hex")).toBe(created.pubkey)
+  })
+})
+
+describe("WebAlphaAuthService active session (localStorage-backed)", () => {
+  const stubLocalStorage = () => {
+    const map = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => void map.set(k, v),
+      removeItem: (k: string) => void map.delete(k),
+    })
+    return () => vi.unstubAllGlobals()
+  }
+
+  it("commitSecret pins the session passkey; unlock prefers it over the newest root", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = makeService()
+      const a = await service.createPasskey("@alice")
+      await service.recordRecoveryMetadata({
+        credentialId: a.credentialId,
+        l2Address: "0xa",
+        pubkey: a.pubkey,
+        isMskRoot: true,
+      })
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      expect(getActiveCredentialId()).toBe(a.credentialId)
+
+      service.clear()
+      const b = await service.createPasskey("@bob")
+      await service.recordRecoveryMetadata({
+        credentialId: b.credentialId,
+        l2Address: "0xb",
+        pubkey: b.pubkey,
+        isMskRoot: true,
+      })
+      // Bob is now the newest root on the device, but Alice's session is the active one.
+      setActiveCredentialId(a.credentialId)
+      service.clear()
+      await service.unlock()
+      expect((await service.getSecretKey())?.toString()).toBe(a.secretKey.toString())
+    } finally {
+      restore()
+    }
+  })
+
+  it("a failed recovery never moves the session passkey", async () => {
+    const restore = stubLocalStorage()
+    try {
+      const { service } = makeService()
+      const a = await service.createPasskey("@alice")
+      await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
+      service.clear()
+      const rotated = await service.createPasskey("@alice")
+      await service.recordRecoveryMetadata({
+        credentialId: rotated.credentialId,
+        l2Address: "0xa",
+        pubkey: rotated.pubkey,
+        isMskRoot: false,
+      })
+      await expect(service.recoverPasskey(rotated.credentialId)).rejects.toThrow(/rotated signing/)
+      expect(getActiveCredentialId()).toBe(a.credentialId)
+    } finally {
+      restore()
+    }
   })
 })
