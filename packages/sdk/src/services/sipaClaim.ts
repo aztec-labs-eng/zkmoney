@@ -20,6 +20,7 @@ import {
   OxidePortalEventsAbi,
   encodeDeploySIPAContract,
   encodeSweep,
+  type DomainAuthArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
@@ -364,6 +365,11 @@ export function buildSipaSweepCall(params: {
  */
 export { encodeSweep } from "@oxide/l1-contracts"
 export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+
+/** The registration sweep's domain-auth / fee-waiver struct (oxide `DomainAuthArg`). */
+export type SweepSigStruct = DomainAuthArg
+/** No waiver: a paid registration carries an empty domain-auth. */
+export const EMPTY_FEE_WAIVER: SweepSigStruct = { nonce: 0n, deadline: 0n, signature: "0x" }
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

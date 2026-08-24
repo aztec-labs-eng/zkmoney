@@ -146,11 +146,10 @@ export interface RegistrationBroadcastPayload {
 }
 
 /**
- * Publishes a registration SIPA to relayers so one can call the registration sweep (D3a). The sweep
- * payload dwarfs the private broadcast log, so it rides
- * `SIPABroadcaster.broadcast_registration_sipa` — a public `RegistrationSIPA` event carries the
- * abi-encoded args. Platform-specific (the send rides a sponsored L2 tx): web's impl is
- * `createWebRegistrationBroadcaster`, over `encodeRegistrationBroadcast` in the sdk.
+ * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the one
+ * generic `SIPABroadcaster.broadcast_sipa` — it is just one more intent, the registration record plus
+ * its consent/domain/waiver proofs packed as the intent payload. Platform-specific (the send rides a
+ * sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast` in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 

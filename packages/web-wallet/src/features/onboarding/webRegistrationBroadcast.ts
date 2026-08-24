@@ -3,19 +3,23 @@
  * ClaimFPC-sponsored rail as a plain self-broadcast — one tx that, first-ever on a fresh account, also
  * initializes and subscribes it against the NameClaim, so the broadcast pays for itself.
  *
- * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; the differences are the inner call
- * (`broadcast_registration_sipa` vs `broadcast_sipa`) and caching the fresh claim here so the subscribe
- * leg can find it (it can't be recovered from the `NameClaimed` log before registration).
+ * The plain-SIPA analogue is `sipaGateway.broadcastSipa`; registration rides the same generic
+ * `broadcast_sipa` — it is just one more intent (the registration record + its consent/domain/waiver
+ * proofs) — and caches the fresh claim here so the subscribe leg can find it (it can't be recovered
+ * from the `NameClaimed` log before registration).
  */
 import { NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  buildSipaBroadcast,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
-  encodeRegistrationBroadcast,
+  encodeRegistrationProofs,
   getSipaBroadcasterArtifact,
   ContractService,
   SIPABroadcasterContract,
@@ -99,30 +103,28 @@ export function createWebRegistrationBroadcaster(
       await pxe.registerContract(instance)
     }
     const broadcaster = SIPABroadcasterContract.at(broadcasterAddress, artifact, wallet as never)
-    const call = encodeRegistrationBroadcast({
-      recipient: payload.recipient,
-      sharedSecretSalt: payload.sharedSecretSalt,
-      sipaArgs: payload.sipaArgs,
-      registrationData: payload.registrationData,
-      consentSig: payload.consentSig,
-      domainAuth: payload.domainAuth,
-      feeWaiver: payload.feeWaiver,
-    })
+    // The registration intent: intentData is the record encoding (`registrationData`), proofs are the
+    // consent/domain/waiver the intent's `_execute` consumes. It publishes over the one generic
+    // `broadcast_sipa`, exactly like a deposit.
     const broadcastCall = (
-      await broadcaster.methods
-        .broadcast_registration_sipa(
-          call.recipient,
-          call.sharedSecretSalt,
-          call.registrationHi,
-          call.registrationLo,
-          call.recoveryAddress,
-          call.depositPool,
-          call.depositFeeStore,
-          call.resweepable,
-          call.payloadBytesLen,
-          call.payloadFields,
-        )
-        .request()
+      await buildSipaBroadcast(broadcaster, {
+        recipient: AztecAddress.fromStringUnsafe(payload.recipient),
+        sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
+        implementation: EthAddress.fromString(payload.sipaArgs.implementation),
+        recoveryAddress: EthAddress.fromString(payload.sipaArgs.recoveryAddress),
+        depositPool: EthAddress.fromString(payload.sipaArgs.depositPool),
+        depositFeeStore: EthAddress.fromString(payload.sipaArgs.depositFeeStore),
+        resweepable: payload.sipaArgs.resweepable,
+        intent: {
+          intentHash: payload.sipaArgs.intentHash,
+          intentData: payload.registrationData,
+          proofs: encodeRegistrationProofs({
+            consentSig: payload.consentSig,
+            domainAuth: payload.domainAuth,
+            feeWaiver: payload.feeWaiver,
+          }),
+        },
+      }).request()
     ).calls[0]!
 
     const common = {

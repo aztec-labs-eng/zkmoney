@@ -13,3 +13,9 @@ export * from "./services/index.js"
 export * from "./utils/index.js"
 export * from "./xmtp/index.js"
 export * from "./node/createNode.js"
+
+// RegistrationRecord + K1PointArg surface from both @obsidion/contracts (core's 7-field
+// registration-by-deposit mirror) and services/sipaIntents (oxide's 8-field intent record with
+// recipientCommitment). The intent record is canonical; re-export it explicitly to resolve the
+// star-export ambiguity.
+export type { RegistrationRecord, K1PointArg } from "./services/sipaIntents.js"

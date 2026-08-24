@@ -8,11 +8,13 @@ import type { Address, Hex, PublicClient } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type R1PublicKeyArg,
+  type SipaDeployArgs,
   getAccountNonce,
   getAuthKeys,
   getUser,
   getUserOpHash,
   predictAccountAddress,
+  predictSIPA,
   readUserAddress,
 } from "@oxide/l1-contracts"
 import type { OxideEnvTuple, RegistrationRecord } from "@obsidion/core/types"
@@ -25,6 +27,7 @@ import {
   fetchSipaResolverRecords,
   readDepositFee,
   readFundingTransfers,
+  readRegistrationSIPAImplementation,
   readSweepEvents,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
@@ -186,21 +189,35 @@ export function createRegistrationSipaDeriver(deps: {
       beneficiaryId: BigInt(input.beneficiaryId),
     }
     const registrationData = encodeRegistrationData(record)
+    // The registration SIPA is the registration intent: a RegistrationSIPA clone whose single
+    // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
+    // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(record)
     const { day, nonce } = registrationDayNonce(input.nameHash)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
-    const { sipaAddress, sipaArgs, resolution } = await selfResolver.resolveAddress({
-      user: AztecAddress.fromStringUnsafe(input.l2Address),
-      day,
-      nonce,
-      publicClient: deps.publicClient,
-      accountRegistry: deps.env.registry,
+    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
+    const implementation = await readRegistrationSIPAImplementation(deps.publicClient, deps.env.registry)
+    const recoveryAddress = resolution.recoveryAddress.toString() as Address
+    const sipaArgs: SipaDeployArgs = {
+      implementation,
+      intentHash: registration,
+      recoveryAddress,
+      rollupVersion: deps.env.rollupVersion,
       depositPool: resolver.depositPool,
       depositFeeStore: resolver.depositFeeStore,
-      rollupVersion: deps.env.rollupVersion,
-      registration,
       resweepable: false,
-    })
+    }
+    const sipaAddress = await predictSIPA(
+      deps.publicClient,
+      deps.env.registry,
+      implementation,
+      registration,
+      recoveryAddress,
+      deps.env.rollupVersion,
+      resolver.depositPool,
+      resolver.depositFeeStore,
+      false,
+    )
     return {
       sipaAddress,
       sipaArgs,

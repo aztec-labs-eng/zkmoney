@@ -145,3 +145,6 @@ export function buildSipaBroadcast(
 /** Re-exported so a caller names the record/auth shapes the builders take from one import site. */
 export type { RegistrationRecord, DomainAuthArg }
 export type { RegistrationProofs, K1PointArg } from "@oxide/l1-contracts"
+/** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
+ *  registration intent's `proofs` without importing the vendored package directly. */
+export { encodeRegistrationProofs } from "@oxide/l1-contracts"

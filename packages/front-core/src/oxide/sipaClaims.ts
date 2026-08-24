@@ -2,9 +2,9 @@
  * SIPA deposit sync — discovery → claim → spendable, the recipient-side
  * composition over the sdk primitives and the front-core crypto/store:
  *
- *   1. page the discovered SIPANotes (`shared_secret_salt`, `resweepable`, and
- *      the `registration` commitment) off the registered Publisher (requires
- *      `setupSipaDiscovery` to have run in this PXE),
+ *   1. page the discovered SIPANotes (`shared_secret_salt` + `resweepable`)
+ *      off the registered Publisher (requires `setupSipaDiscovery` to have
+ *      run in this PXE),
  *   2. per note, derive the recipient commitment + recoveryAddress and compute
  *      the SIPA address offline — that address locates the L1 `Sweep` log that
  *      supplies the claim inputs,
@@ -358,10 +358,6 @@ async function syncOneNote(
     depositPool: EthAddress.fromString(tuple.pool!),
     depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
     resweepable: note.resweepable,
-    // The note's `registration` commitment (recombined from its two u128 limbs) is the SIPA's
-    // seventh create2 word: a registration SIPA derives to a different address than a plain deposit.
-    // The zero hash of a plain deposit yields the same address as omitting it.
-    registration: Buffer.from(note.registration.slice(2), "hex"),
   })
   const sipaAddress = sipa.toString() as Address
   result.discovered += 1

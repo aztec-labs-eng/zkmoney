@@ -2,9 +2,9 @@
  * Registration-by-deposit payload encoding (registration-fee.md §SIPA / §Registry).
  *
  * `registrationData` is the ABI encoding of the on-chain `AccountRegistry.RegistrationRecord`, the
- * full record the registry writes. A registration SIPA commits to `keccak256(registrationData)` in
- * its seventh `SIPA.Args` word, so any variant — a swapped routing key, a different beneficiary —
- * is a different SIPA address the payer never funded. `consentSig` (see
+ * full record the registry writes. The registration SIPA is a `RegistrationSIPA` intent whose single
+ * committed word is `intentHash = keccak256(registrationData)`, so any variant — a swapped routing
+ * key, a different beneficiary — is a different SIPA address the payer never funded. `consentSig` (see
  * {@link ./oxideAccountKeys.signRegistrationConsent}) signs `consentDigest` over the same bytes plus
  * the chain and registry, so it cannot be replayed across chains or registries.
  *
@@ -47,7 +47,7 @@ export function encodeRegistrationData(record: RegistrationRecord): Hex {
   return encodeAbiParameters(REGISTRATION_RECORD_ABI, [record])
 }
 
-/** `keccak256(registrationData)` — the SIPA's seventh arg (`SIPA.Args.registration`). */
+/** `keccak256(registrationData)` — the registration intent's `intentHash` (its single committed word). */
 export function registrationCommitment(record: RegistrationRecord): Hex {
   return keccak256(encodeRegistrationData(record))
 }
