@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { InMemoryStorage } from "../../helpers/InMemoryStorage"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import {
   APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
   toNativeNotificationDTO,
   type CreateAppNotificationInput,
-} from "../../../src/platform/notifications"
+} from "../../../src/index.js"
 
 const BASE_NOTIFICATION: CreateAppNotificationInput = {
   id: "bridge:deposit:0xabc:done",
@@ -35,11 +35,11 @@ function notification(
 }
 
 describe("AppNotificationStore", () => {
-  let storage: InMemoryStorage
+  let storage: InMemoryStorageAdapter
   let store: AppNotificationStore
 
   beforeEach(() => {
-    storage = new InMemoryStorage()
+    storage = new InMemoryStorageAdapter()
     store = new AppNotificationStore(storage)
   })
 
@@ -151,10 +151,9 @@ describe("AppNotificationStore", () => {
     expect(list[0].id).toBe(`legacy-${APP_NOTIFICATION_LIMIT + 1}`)
     expect(list.at(-1)?.id).toBe("legacy-2")
 
-    const persisted = JSON.parse(storage.raw(APP_NOTIFICATION_STORAGE_KEY) ?? "{}") as Record<
-      string,
-      unknown
-    >
+    const persisted = JSON.parse(
+      (await storage.getItem(APP_NOTIFICATION_STORAGE_KEY)) ?? "{}",
+    ) as Record<string, unknown>
     expect(Object.keys(persisted)).toHaveLength(APP_NOTIFICATION_LIMIT)
     expect(persisted["legacy-0"]).toBeUndefined()
     expect(persisted["legacy-1"]).toBeUndefined()

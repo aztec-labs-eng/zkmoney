@@ -88,14 +88,16 @@ export function isAllZeroHex(value: string): boolean {
 /** L1 address that is well-formed AND not the zero address (a zero address is truthy). */
 export function requireNonZeroL1Address(value: unknown, field: string): string {
   const v = requirePattern(value, L1_ADDRESS, field)
-  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  if (isAllZeroHex(v))
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
   return v
 }
 
 /** L2 address that is well-formed AND not the zero address. */
 export function requireNonZeroL2Address(value: unknown, field: string): string {
   const v = requirePattern(value, L2_ADDRESS, field)
-  if (isAllZeroHex(v)) throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
+  if (isAllZeroHex(v))
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is the zero address`)
   return v
 }
 
@@ -144,7 +146,10 @@ export interface ExtractOxideEnvTupleOptions {
  * OxideEnvTuple without re-parsing the raw manifest — can reuse the exact same
  * checks, so a stale/mismatched cached tuple cannot go live on mainnet.
  */
-export function assertProdOxideTuple(tuple: OxideEnvTuple, opts: ExtractOxideEnvTupleOptions): void {
+export function assertProdOxideTuple(
+  tuple: OxideEnvTuple,
+  opts: ExtractOxideEnvTupleOptions,
+): void {
   if (opts.requireProdSchema) {
     if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
       throw new OxideManifestValidationError(
@@ -266,6 +271,8 @@ export function extractOxideEnvTuple(
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
+    fpcBeneficiary: optionalString(current.fpcBeneficiary),
+    fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }
   if (opts) assertProdOxideTuple(tuple, opts)
   return { tuple: Object.freeze(tuple), timestampMs }

@@ -479,3 +479,16 @@ export function usePaylinkEmail(): never {
 export function useOidcKeyRegistryContext(): never {
   return unsupportedFrontCoreExport("useOidcKeyRegistryContext")
 }
+
+export {
+  displayReceiveFrom,
+  isReceiveTransaction,
+} from "../../../../front-core/src/core/services/notifications/TransferReceiveNotificationProducer"
+export { isPaylinkTransaction } from "../../../../front-core/src/core/services/notifications/PaylinkClaimedNotificationProducer"
+export type {
+  AppNotificationEntry,
+  BridgeNotificationTarget,
+  PaylinkClaimedNotificationTarget,
+  ReorgNotificationTarget,
+  TransferNotificationTarget,
+} from "../../../../front-core/src/core/services/notifications/AppNotificationStore"

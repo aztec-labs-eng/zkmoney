@@ -153,6 +153,11 @@ export interface OxideEnvTuple {
   unprocessedDepositRefundVerifier?: string
   frozenNotesRefundVkSha256?: string
   frozenDepositRefundVkSha256?: string
+  /** The ClaimFPC counterfactual oxide's FPCFunder deposits to, and the deploy salt it was derived
+   *  with. Oxide derives both from the seeded ClaimFPC inputs at its L1 deploy; our deploy rederives
+   *  the address from the salt and refuses to land anywhere else. */
+  fpcBeneficiary?: string
+  fpcBeneficiarySalt?: string
 }
 
 /** Persisted last-good tuple — the middle tier of the fallback chain. */

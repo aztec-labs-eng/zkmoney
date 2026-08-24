@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useContactsDirectory } from "@obsidion/front-core"
-import { ContactRow, Icon, SearchResultRow, avatarColors } from "@obsidion/web-ds"
+import {
+  ContactRow,
+  GradientSpinner,
+  Icon,
+  IconCircle,
+  ListRow,
+  RowChevron,
+  avatarColors,
+} from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { filterContacts } from "./contactsView"
 import { useInlineContactSearch } from "./useInlineContactSearch"
@@ -62,6 +70,7 @@ export function TagSearchBar() {
           {filtered.map((c) => (
             <ContactRow
               key={c.id}
+              className="ww-search__row"
               tag={c.tag}
               name={c.name}
               isL1={c.addressKind === "ethereum-l1"}
@@ -70,17 +79,37 @@ export function TagSearchBar() {
             />
           ))}
           {panel.kind === "looking-up" && (
-            <div className="ww-search__hint">Looking up @{panel.tag}.zk.money…</div>
+            <div className="ww-search__row ww-search__row--static">
+              <GradientSpinner size={48} />
+              <span className="ww-search__status">Looking up...</span>
+            </div>
           )}
           {panel.kind === "add-offer" && (
-            <SearchResultRow
-              title={`@${panel.tag}`}
-              subtitle={inline.isSaving ? "Adding…" : "zk.money — tap to add"}
+            <button
+              type="button"
+              className="zkm-btn-reset ww-search__row"
               onClick={() => void saveInline(panel.tag)}
-            />
+            >
+              <ListRow
+                title={`@${panel.tag}`}
+                subtitle="zk.money"
+                leading={<IconCircle name="user-follow" glyphSize={24} />}
+                trailing={
+                  <span className="ww-search__trailing">
+                    {inline.isSaving ? "Adding…" : "Not a contact"}
+                    <RowChevron />
+                  </span>
+                }
+              />
+            </button>
           )}
           {panel.kind === "no-user-found" && (
-            <div className="ww-search__hint">No user found for @{panel.tag}.zk.money</div>
+            <ListRow
+              className="ww-search__row ww-search__row--static"
+              title="User not found"
+              subtitle="To find a user type full @tag"
+              leading={<IconCircle name="user-unfollow" glyphSize={24} />}
+            />
           )}
         </div>
       )}

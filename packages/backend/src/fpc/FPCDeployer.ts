@@ -13,11 +13,10 @@ import {
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
-  CLAIM_FPC_SALT,
   claimFpcPasswordHash,
   getClaimFpcInstance,
 } from "@obsidion/sdk"
-import { CLAIM_FPC_ADDRESS_PINS, Network } from "@obsidion/core/constants"
+import { Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
@@ -34,6 +33,8 @@ import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { resolveClaimFpcPin } from "../claimFpcPin.js"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
@@ -296,36 +297,41 @@ export class FPCDeployer {
    * Deploy + configure ClaimFPC — campaign sponsorship for clients that cannot do App Attest.
    *
    * Two phases because the address must be deterministic (oxide's skim pool deposits to it before
-   * our config exists): a universal deploy at a fixed salt whose only initializer arg is the
+   * our config exists): a universal deploy at oxide's salt whose only initializer arg is the
    * password hash, then a one-shot password-gated `configure` carrying the whole policy (build it
    * with `buildClaimFpcConfig` so the constants match the target chain). Both phases are
    * idempotent: an already-live instance is not redeployed, an already-configured one is checked
-   * against the intended config and a mismatch fails loudly — changing config means bumping
-   * `CLAIM_FPC_SALT` (or the password) for a fresh address.
+   * against the intended config and a mismatch fails loudly — changing config means oxide seeding a
+   * new salt for a fresh address.
+   *
+   * `oxideTuple` is required: it carries the salt and address pair, and defaulting it would silently
+   * deploy against a fallback constant.
    */
   async deployClaimFPC(
     deployerAddress: AztecAddress,
     password: string,
     config: unknown,
     network: Network,
+    oxideTuple: Pick<OxideEnvTuple, "fpcBeneficiary" | "fpcBeneficiarySalt">,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
+    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
+    // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
+    // or password that drifted from what oxide seeded.
+    const pin = resolveClaimFpcPin(network, oxideTuple)
+    const salt = Fr.fromHexString(pin.salt)
+
     const passwordHash = await claimFpcPasswordHash(password)
-    const counterfactual = await getClaimFpcInstance(artifact, passwordHash)
+    const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
     const fpcAddress = counterfactual.address
 
-    // The pin is the address oxide's skim pool deposits to; deploying anywhere else would fund
-    // nothing. A divergence means the artifact, salt, or password moved — update
-    // CLAIM_FPC_ADDRESS_PINS (the sdk's claimFpcAddressPin test recomputes it) and re-share the
-    // address with oxide before deploying.
-    const pin = CLAIM_FPC_ADDRESS_PINS[network]
-    if (pin && fpcAddress.toString() !== pin.address) {
+    if (fpcAddress.toString() !== pin.address) {
       throw new Error(
-        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the pinned ${network} ` +
-          `address ${pin.address}`,
+        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the ${network} ` +
+          `address ${pin.address} (${pin.source}, salt ${pin.salt})`,
       )
     }
 
@@ -336,7 +342,7 @@ export class FPCDeployer {
       console.log(`ClaimFPC already live at: ${fpcAddress.toString()}`)
     } else {
       await ClaimFPCContract.deploy(this.wallet, artifact, passwordHash, {
-        salt: CLAIM_FPC_SALT,
+        salt,
         universalDeploy: true,
       }).send(sendOptions)
       console.log(`ClaimFPC deployed at: ${fpcAddress.toString()}`)
@@ -402,7 +408,8 @@ export class FPCDeployer {
     if (drifted.length > 0) {
       throw new Error(
         `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
-          `(${drifted.join(", ")}) — bump CLAIM_FPC_SALT (or the password) to deploy a fresh instance`,
+          `(${drifted.join(", ")}) — configure is one-shot, so this needs a fresh instance: ask oxide ` +
+          `to seed a new ClaimFPC salt`,
       )
     }
   }
