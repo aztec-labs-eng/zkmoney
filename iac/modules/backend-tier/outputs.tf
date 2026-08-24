@@ -136,6 +136,11 @@ output "web_wallet_distribution_id" {
   value       = one(module.web_wallet[*].distribution_id)
 }
 
+output "web_wallet_preview_distribution_id" {
+  description = "Shared PR-preview CloudFront distribution ID — null when previews are disabled."
+  value       = one(module.web_wallet[*].preview_distribution_id)
+}
+
 output "web_wallet_proxy_function" {
   description = "svc-proxy Lambda name — the publish script's update-function-code target."
   value       = one(module.web_wallet[*].proxy_function_name)

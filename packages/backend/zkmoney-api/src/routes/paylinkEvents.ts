@@ -9,7 +9,7 @@ import { ipKey } from "./events.js"
 /** Closed enums + hex/token grammars only — nothing free-form ever reaches the table. */
 export const PaylinkEventSchema = z.object({
   paylink_ph: z.string().regex(/^[0-9a-f]{64}$/),
-  stage: z.enum(["created", "claimed", "refunded"]),
+  stage: z.enum(["created", "link_opened", "claimed", "refunded"]),
   flavor: z.enum(["direct", "email", "zk"]),
   amount_bucket: z.enum(["<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"]),
   // 64 chars: deployed builds bake the full 40-char commit SHA, not a semver.

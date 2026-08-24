@@ -70,6 +70,13 @@ describe("POST /paylink-events", () => {
     expect(params).toEqual([pid, "created", "direct", "<50", "1.2.3", 1])
   })
 
+  it("accepts the link_opened stage (claim-funnel top)", async () => {
+    const res = await post({ ...valid, stage: "link_opened" })
+    expect(res.status).toBe(204)
+    const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
+    expect(params[1]).toBe("link_opened")
+  })
+
   it("gives the same pid for the same ph, append-only (no ON CONFLICT)", async () => {
     await post(valid)
     await post(valid)

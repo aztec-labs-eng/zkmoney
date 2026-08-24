@@ -28,7 +28,7 @@ import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analyt
 import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { StageProgress } from "../../ui/StageProgress"
-import { useBack } from "../../ui/hooks"
+import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
 type Phase = "form" | "confirm" | "proving" | "success"
@@ -69,6 +69,7 @@ export function WithdrawScreen() {
   const bridgeMode = isDesktopL1SubmitActive()
 
   const [phase, setPhase] = useState<Phase>("form")
+  const [failedOnce, setFailedOnce] = useState(false)
   // Prefill from contact-detail navigation; the form's own isAddress gate validates it.
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
@@ -96,8 +97,10 @@ export function WithdrawScreen() {
   useEffect(() => {
     fireEvent("withdraw_opened")
   }, [])
+  useProvingOutcome(phase === "proving", "withdraw", stage)
 
   const submit = async () => {
+    if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     setPhase("proving")
     setStage(undefined)
     fireEvent("withdraw_confirmed")
@@ -133,6 +136,7 @@ export function WithdrawScreen() {
     } catch (e) {
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }

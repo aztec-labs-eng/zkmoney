@@ -27,6 +27,7 @@ export type ChatMessageRole =
   | "sent-cancelled"
   | "request-out"
   | "request-in"
+  | "request-paid"
   | "request-declined"
 
 /** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
@@ -231,12 +232,15 @@ export function buildChatMessages(
       if (r.fulfillmentTxHash && renderedTxHashes.has(r.fulfillmentTxHash.toLowerCase())) continue
       role = "received-confirmed"
       amount = `+$${r.amount.toFixed(2)}`
+    } else if (r.direction === "incoming" && r.status === "fulfilled") {
+      role = "request-paid"
+      amount = `$${r.amount.toFixed(2)}`
     } else if (r.direction === "outgoing" && r.status === "declined") {
       // The contact rejected the request (strikethrough "Rejected" bubble).
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
     }
-    // cancelled (and non-pending incoming) requests don't surface in the chat.
+    // cancelled requests and declined incoming requests don't surface in the chat.
     if (!role) continue
 
     messages.push({

@@ -9,9 +9,11 @@ import {
 import {
   buildActivityRows,
   depositAttribution,
+  depositHeadline,
   depositRowAmount,
   linkFragmentOf,
   mergePaylinkLiveStatus,
+  txNoteFor,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -121,6 +123,30 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
   })
 })
 
+describe("txNoteFor", () => {
+  const hash = "0x" + "2".repeat(64)
+  const request = (over: Record<string, unknown>) =>
+    ({ id: "req", contactTag: "alice", amount: 25, note: "Pizza dinner", ...over } as never)
+
+  it("prefers the transfer's own memo", () => {
+    const [row] = buildActivityRows([receive("alice", { memo: "thanks!" })], directory([alice]))
+    expect(row.note).toBe("thanks!")
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash })])).toBe("thanks!")
+  })
+
+  it("falls back to the note of the request the transfer fulfilled", () => {
+    const [row] = buildActivityRows([receive("alice")], directory([alice]))
+    expect(row.note).toBeUndefined()
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash.toUpperCase() })])).toBe(
+      "Pizza dinner",
+    )
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: "0x" + "9".repeat(64) })])).toBeUndefined()
+    expect(txNoteFor({ ...row, txHash: undefined }, [request({ fulfillmentTxHash: hash })])).toBe(
+      undefined,
+    )
+  })
+})
+
 describe("buildActivityRows — row projection", () => {
   it("labels paylink and faucet rows and signs their amounts like mobile", () => {
     const rows = buildActivityRows(
@@ -168,6 +194,11 @@ describe("buildActivityRows — row projection", () => {
   it("marks pending and failed rows", () => {
     const [pending] = buildActivityRows([send(L2_ADDR, { status: "pending" })], directory([]))
     expect(pending.statusLabel).toBe("Pending")
+    expect(pending.timestamp).toBe("Sending…")
+    expect(pending.avatarIcon).toBe("clock-outline")
+    const [receiving] = buildActivityRows([receive("bob", { status: "pending" })], directory([]))
+    expect(receiving.timestamp).toBe("Receiving…")
+    expect(receiving.avatarIcon).toBe("clock-outline")
     const [failed] = buildActivityRows([send(L2_ADDR, { status: "failed" })], directory([]))
     expect(failed.statusLabel).toBe("Failed")
   })
@@ -335,16 +366,16 @@ describe("depositRowAmount", () => {
   // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
   it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
     // Over the fee: a net exists, and showing it would read as money arriving.
-    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("4200 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("$4200")
     // Under the fee: gross is all there ever was.
-    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("0.4 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("$0.40")
     // No exit to offer (no note secret) still shows the sum sitting at the address.
-    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("0.2 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("$0.20")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {
     const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
-    expect(depositRowAmount(record, false)).toBe("+249 DAI")
+    expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
@@ -352,7 +383,7 @@ describe("depositRowAmount", () => {
       "Detecting amount…",
     )
     expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
-      "0.4 DAI",
+      "$0.40",
     )
   })
 })
@@ -407,6 +438,39 @@ describe("depositAttribution", () => {
     expect(depositAttribution({ ...base, walletAddress: "0x22" } as never)).toEqual({
       funder: "0x22",
       fundingTxHash: undefined,
+    })
+  })
+})
+
+describe("depositHeadline", () => {
+  it("puts the source wallet over the funder address", () => {
+    expect(
+      depositHeadline({
+        ...{
+          sipaAddress: "0xdead",
+          recipientL2Address: "0xaa",
+          messageSecret: "0x1",
+          recipientHash: "0x2",
+          recoveryAddress: "0x3",
+          l1ChainId: 11155111,
+          amount: "25",
+          tokenSymbol: "DAI",
+          phase: "claimed" as const,
+          startTime: 1,
+        },
+        walletName: "Rainbow",
+        fundingFromAddress: "0x1111111111111111111111111111111111111111",
+      } as never),
+    ).toEqual({
+      title: "Rainbow",
+      address: "0x1111111111111111111111111111111111111111",
+    })
+  })
+
+  it("falls back to Wallet when the source is unnamed", () => {
+    expect(depositHeadline({ walletName: "  ", walletAddress: "0x22" } as never)).toEqual({
+      title: "Wallet",
+      address: "0x22",
     })
   })
 })

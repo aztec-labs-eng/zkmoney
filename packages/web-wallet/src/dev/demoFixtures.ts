@@ -8,8 +8,8 @@
  * run against the fake wallet, not a mocked one.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { Fr } from "@aztec/aztec.js/fields"
-import { deriveRecoveryAddress } from "@obsidion/sdk"
+import { Fr, Point } from "@aztec/aztec.js/fields"
+import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
 import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
 import type {
   Contact,
@@ -545,13 +545,33 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
 }
 
 /**
- * Every request row the list draws. All three are `kind: "contact"` — a `"link"` request is a
- * shape only mobile writes. The token trio and `networkId` come with every row: the announce (and
- * the receiver's ingest on the incoming one) carries them alongside the display amount.
+ * Every request row the list draws: contact requests in both directions plus a shareable link
+ * request. The token trio and `networkId` come with every row: the announce (and the receiver's
+ * ingest on the incoming one) carries them alongside the display amount.
  */
 export function demoRequests(now: number, networkId: string): PaymentRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [
+    {
+      ...token,
+      // The share URL re-encodes id / addresses as BN254 fields, so this row alone needs
+      // sub-modulus hex values (DEMO_L2_TOKEN's 0x5c… pattern exceeds the field).
+      id: hash("0d"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amount: 10,
+      amountAtomic: atomic("10"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      // Newest row in the feed so the Home pending tab's three-row cut keeps it visible.
+      createdAt: now - MINUTE,
+      kind: "link",
+      note: "Pizza dinner",
+      expiresAt: now + 7 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+    },
     {
       ...token,
       id: "req_demo_in",
@@ -589,6 +609,7 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
       status: "pending",
       createdAt: now - 40 * MINUTE,
       kind: "contact",
+      note: "Pizza dinner",
     },
     {
       ...token,
@@ -691,4 +712,36 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
     // Address published, never paid — the feed hides it.
     { seed: "e8", phase: "broadcast" as const, amount: "0", ageMs: 30 * MINUTE },
   ].map((spec) => depositFrom(spec, now))
+}
+
+/**
+ * Deterministic claimable paylink fragments — someone else's links, so /link#<fragment> hands off
+ * to the Home claim modal. The tagging key is the Grumpkin generator; nothing here can be spent.
+ */
+export function demoClaimFragments(): { direct: string; email: string } {
+  const taggingPublicKey = Point.fromString(
+    "0x00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c",
+  )
+  const txHash = "0x0093c3aabbccddeeff00112233445566778899aabbccddeeff00112233444623"
+  const amount = parseUnits("100", 18)
+  return {
+    direct: encodePaylinkInline({
+      secret: new Fr(0x11n),
+      initHash: new Fr(0x22n),
+      txHash,
+      paylinkType: "paylinkDirect",
+      amount,
+      taggingPublicKey,
+    }),
+    email: encodePaylinkInline({
+      secret: new Fr(0x33n),
+      initHash: new Fr(0x44n),
+      txHash,
+      paylinkType: "paylinkEmail",
+      amount,
+      taggingPublicKey,
+      email: "satoshi@gmail.com",
+      commitment: new Fr(0x55n),
+    }),
+  }
 }

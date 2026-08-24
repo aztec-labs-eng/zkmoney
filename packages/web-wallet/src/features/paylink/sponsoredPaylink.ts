@@ -379,7 +379,7 @@ export async function createSponsoredLink(
     maybeRefuelFpc(deps)
     onStage?.("submitting")
     const fragment = encodePaylinkInline(params)
-    link = { ...linkShape(fragment, amount, decimals, flavor, email), txHash: params.txHash }
+    link = linkShape(fragment, amount, decimals, flavor, email, params.txHash)
     await finishPaylinkRow(queueId, params.txHash, {
       payToEmailSecret: params.secret.toString(),
       partialAddress: params.initHash.toString(),
@@ -552,6 +552,7 @@ function linkShape(
   decimals: number,
   flavor: LinkFlavor,
   email?: string,
+  txHash?: string,
 ): PaymentLink {
   return {
     url: `${location.origin}/link#${fragment}`,
@@ -560,6 +561,7 @@ function linkShape(
     status: "unclaimed",
     flavor,
     email,
+    txHash,
   }
 }
 
@@ -577,7 +579,34 @@ export function decodeLink(fragment: string): PaymentLink {
     tokenDecimalsForNetwork(getConfig().network),
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
     params.email,
+    params.txHash,
   )
+}
+
+/**
+ * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
+ * prompt for a handed-off signed-in visitor. Everything needed rides the fragment (tagging key,
+ * flavor, amount), so this needs no PXE and no account — only the active network's rollup
+ * address. Consent-gated inside firePaylinkEvent; never throws.
+ */
+export function emitLinkOpened(rollupAddress: string, fragment: string): void {
+  try {
+    const params = decodePaylinkInline(fragment)
+    const flavor: LinkFlavor =
+      params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+    void paylinkPh({ rollupAddress, taggingPublicKey: params.taggingPublicKey })
+      .then((ph) =>
+        firePaylinkEvent({
+          stage: "link_opened",
+          flavor,
+          amount_bucket: amountBucket(params.amount, tokenDecimalsForNetwork(getConfig().network)),
+          paylink_ph: ph,
+        }),
+      )
+      .catch(() => {})
+  } catch {
+    // Malformed fragment: the screen shows its own error card; nothing to report.
+  }
 }
 
 /**
