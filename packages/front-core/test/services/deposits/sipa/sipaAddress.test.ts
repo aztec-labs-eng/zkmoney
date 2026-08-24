@@ -52,11 +52,9 @@ function cloneInitCode(implementation: EthAddress, args: Hex): Hex {
   )
 }
 
-const ZERO_REGISTRATION = `0x${"00".repeat(32)}` as Hex
-
-function abiEncodedArgs(inputs: typeof INPUTS & { registration?: Buffer }): Hex {
+function abiEncodedArgs(inputs: typeof INPUTS): Hex {
   return encodeAbiParameters(
-    parseAbiParameters("bytes32, address, uint256, address, address, bool, bytes32"),
+    parseAbiParameters("bytes32, address, uint256, address, address, bool"),
     [
       `0x${inputs.intentHash.toString("hex")}`,
       inputs.recoveryAddress.toString() as `0x${string}`,
@@ -64,9 +62,6 @@ function abiEncodedArgs(inputs: typeof INPUTS & { registration?: Buffer }): Hex 
       inputs.depositPool.toString() as `0x${string}`,
       inputs.depositFeeStore.toString() as `0x${string}`,
       inputs.resweepable,
-      inputs.registration
-        ? (`0x${inputs.registration.toString("hex")}` as Hex)
-        : ZERO_REGISTRATION,
     ],
   )
 }
@@ -103,22 +98,6 @@ describe("computeSIPAAddress (ERC-1167 clone)", () => {
         registry: EthAddress.fromString("0x239474855dff1eb58dca3ee877d599e3c6bd0bd2"),
       }).toString(),
     ).not.toBe(base)
-    // The seventh `registration` word: a nonzero commitment is a different SIPA address.
-    expect(
-      computeSIPAAddress({ ...INPUTS, registration: Buffer.alloc(32, 0xab) }).toString(),
-    ).not.toBe(base)
-  })
-
-  it("a nonzero registration matches the independent CREATE2 over the 7-word args", () => {
-    const registration = Buffer.alloc(32, 0x42)
-    const withReg = { ...INPUTS, registration }
-    const expected = getContractAddress({
-      opcode: "CREATE2",
-      from: INPUTS.registry.toString() as `0x${string}`,
-      salt: `0x${"00".repeat(32)}`,
-      bytecode: cloneInitCode(INPUTS.sipaImplementation, abiEncodedArgs(withReg)),
-    })
-    expect(computeSIPAAddress(withReg).toString()).toBe(expected.toLowerCase())
   })
 })
 

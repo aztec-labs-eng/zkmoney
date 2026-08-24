@@ -79,7 +79,7 @@ describe("readSweepEvents", () => {
     ])
     const sweeps = await readSweepEvents(client, SIPA)
     expect(sweeps).toEqual([{ index: 7n, amount: 990n, blockNumber: 100n, txHash: TX_HASH }])
-    const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0]![0]
+    const call = (client.getContractEvents as ReturnType<typeof vi.fn>).mock.calls[0][0]
     expect(call.address).toBe(SIPA)
     expect(call.eventName).toBe("Sweep")
   })
@@ -100,14 +100,14 @@ describe("readSweepEvents", () => {
     const client = clientAt(head)
     await readSweepEvents(client, SIPA)
     const r = ranges(client)
-    expect(r[0]![0]).toBe(head - 50_000n)
-    expect(r[r.length - 1]![1]).toBe(head)
+    expect(r[0][0]).toBe(head - 50_000n)
+    expect(r[r.length - 1][1]).toBe(head)
   })
 
   it("honours an explicit fromBlock for a deposit older than the look-back", async () => {
     const client = clientAt(25_000n)
     await readSweepEvents(client, SIPA, 1_000n)
-    expect(ranges(client)[0]![0]).toBe(1_000n)
+    expect(ranges(client)[0][0]).toBe(1_000n)
   })
 
   it("clamps to genesis on a chain shorter than the look-back", async () => {
@@ -128,7 +128,7 @@ describe("readSweepEvents", () => {
   it("derives the look-back from an explicit toBlock, not the live head", async () => {
     const client = clientAt(11_383_721n)
     await readSweepEvents(client, SIPA, undefined, 60_000n)
-    expect(ranges(client)[0]![0]).toBe(10_000n)
+    expect(ranges(client)[0][0]).toBe(10_000n)
   })
 })
 
@@ -332,11 +332,11 @@ describe("buildSipaSweepCall", () => {
     expect(decoded.functionName).toBe("aggregate3")
     const [calls] = decoded.args as [{ target: Address; allowFailure: boolean; callData: Hex }[]]
     expect(calls).toHaveLength(2)
-    expect(calls[0]!.target.toLowerCase()).toBe(registry)
-    expect(calls[0]!.allowFailure).toBe(false)
-    expect(calls[0]!.callData).toBe(encodeDeploySIPAContract(deployArgs))
-    expect(calls[1]!.target.toLowerCase()).toBe(SIPA)
-    expect(calls[1]!.callData).toBe(encodeSweep(sweepArgs))
+    expect(calls[0].target.toLowerCase()).toBe(registry)
+    expect(calls[0].allowFailure).toBe(false)
+    expect(calls[0].callData).toBe(encodeDeploySIPAContract(deployArgs))
+    expect(calls[1].target.toLowerCase()).toBe(SIPA)
+    expect(calls[1].callData).toBe(encodeSweep(sweepArgs))
   })
 })
 
@@ -349,8 +349,8 @@ describe("fetchSipaNotes", () => {
         storage: secrets.map((shared_secret_salt) => ({
           shared_secret_salt,
           resweepable: false,
-          registration_hi: 0n,
-          registration_lo: 0n,
+          intent_hash_hi: 0n,
+          intent_hash_lo: 0n,
         })),
       },
     })
@@ -371,39 +371,9 @@ describe("fetchSipaNotes", () => {
     const notes = await fetchSipaNotes(broadcaster, recipient)
     expect(notes).toHaveLength(12)
     expect(notes.every((note) => note.sharedSecretSalt instanceof Fr)).toBe(true)
-    expect(notes[11]!.sharedSecretSalt.toBigInt()).toBe(12n)
+    expect(notes[11].sharedSecretSalt.toBigInt()).toBe(12n)
     expect(notes.every((note) => note.resweepable === false)).toBe(true)
     // page offsets follow aztec.nr's view_notes cap
     expect(calls.map((args) => args[1])).toEqual([0, 10])
-  })
-
-  it("recombines the two u128 limbs into the full bytes32 registration without truncating", async () => {
-    // A keccak with the top bit set exceeds the BN254 field, so a single-`Fr` round-trip would lose
-    // the high bytes. hi = 0xff…ff (16 bytes), lo = 0x00…01 → the recombined bytes32 must be exact.
-    const recipient = AztecAddress.fromBigIntUnsafe(0xbee1n)
-    const hi = (1n << 128n) - 1n
-    const lo = 1n
-    const broadcaster = {
-      methods: {
-        get_sipa_notes: () => ({
-          simulate: async () => ({
-            result: {
-              len: 1n,
-              storage: [
-                { shared_secret_salt: 1n, resweepable: true, registration_hi: hi, registration_lo: lo },
-              ],
-            },
-          }),
-        }),
-      },
-    } as unknown as SIPABroadcasterContract
-
-    const notes = await fetchSipaNotes(broadcaster, recipient)
-    expect(notes).toHaveLength(1)
-    expect(notes[0]!.registration).toBe(`0x${"ff".repeat(16)}${"00".repeat(15)}01`)
-    // Both 128-bit halves survive — the recombination is not a lossy single-field round-trip.
-    expect(BigInt(notes[0]!.registration) >> 128n).toBe(hi)
-    expect(BigInt(notes[0]!.registration) & ((1n << 128n) - 1n)).toBe(lo)
-    expect(notes[0]!.resweepable).toBe(true)
   })
 })
