@@ -469,7 +469,8 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       const session = await signInWithX(tag, config, signInAbort.current.signal)
       credentialRef.current = session.credential
       setPendingReason(undefined)
-      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), retry: true, tag })
+      // retry only — the tag itself never leaves the device (it would pair with the device id).
+      fireEvent("onboarding_signin_completed", { duration_ms: elapsed(), retry: true })
       return true
     } catch (err) {
       if (err instanceof Error && err.message === "X sign-in was cancelled") return false

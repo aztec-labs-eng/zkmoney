@@ -11,11 +11,17 @@ import {
 } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
+import {
+  amountBucket,
+  failureCode,
+  fireEvent,
+  lapTimer,
+  requestAmountBucket,
+} from "../../lib/analytics"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
-import { useBack } from "../../ui/hooks"
+import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { runContactPay, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
@@ -63,6 +69,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [note, setNote] = useState(request?.note ?? "")
   const [stage, setStage] = useState<PayStage>("resolving")
+  const [failedOnce, setFailedOnce] = useState(false)
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
 
@@ -72,6 +79,22 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       .then((entries) => setEntry(findContactEntry(entries, idOrTag ?? "") ?? null))
       .catch(console.warn)
   }, [idOrTag])
+
+  // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
+  // contact pick. Fires once per screen entry.
+  useEffect(() => {
+    if (request) {
+      fireEvent("request_opened", {
+        source: request.source ?? "contact",
+        amount_bucket: requestAmountBucket(request.amount),
+      })
+    } else if (mode === "send") {
+      fireEvent("send_contact_selected")
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
+  }, [])
+
+  useProvingOutcome(phase === "working" && mode === "send", "send", stage)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -97,7 +120,15 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     return () => clearTimeout(timer)
   }, [phase, finish])
 
+  const toConfirm = () => {
+    // Plain sends only: a fulfilling send belongs to the request funnel, and letting it enter the
+    // contact-send funnel mid-way would fabricate step-2/3 conversions with no step 1.
+    if (isSend && !request) fireEvent("send_amount_confirmed")
+    setPhase("confirm")
+  }
+
   const submit = async () => {
+    if (failedOnce) fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
     setPhase("working")
     setStage("resolving")
     cancelled.current = false
@@ -144,6 +175,21 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         fireEvent("send_submitted", {
           duration_ms: elapsed(),
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
+          // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
+          // not send_contact_selected) while volume counts keep every send.
+          fulfills_request: !!request,
+        })
+        if (request) {
+          fireEvent("request_paid", {
+            source: request.source ?? "contact",
+            amount_bucket: requestAmountBucket(parsed),
+          })
+        }
+      }
+      if (!isSend) {
+        fireEvent("request_created", {
+          source: "contact",
+          amount_bucket: requestAmountBucket(parsed),
         })
       }
       setPhase("sent")
@@ -157,6 +203,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         code: failureCode(e),
       })
       showReportableError(e, isSend ? "contact:send" : "contact:request")
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }
@@ -208,7 +255,7 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
                   validAmount={validAmount}
                   onAmount={setAmount}
                   onNote={setNote}
-                  onContinue={() => setPhase("confirm")}
+                  onContinue={toConfirm}
                 />
               )}
 
