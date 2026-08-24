@@ -65,12 +65,16 @@ jobs:
           V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
           V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          V_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
                       V_REGISTRY:WEB_WALLET_PREVIEW_REGISTRY_URL \
                       V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
-                      V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE; do
+                      V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
+                      V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
+                      V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN; do
             var="${pair%%:*}"; name="${pair##*:}"
             [ -n "${!var}" ] || missing="$missing $name"
           done
@@ -185,17 +189,21 @@ jobs:
           VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
           VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_MANIFEST_URL }}
           VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_VERSION }}
+          VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
         env:
           V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
           V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
         run: |
           cd packages/web-wallet
           check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
           check "$V_NODE" "node URL"
           check "$V_L1" "L1 RPC URL"
+          check "$V_PREDICATE_HASH" "Predicate verification hash"
 
       - uses: actions/upload-artifact@v4
         with:

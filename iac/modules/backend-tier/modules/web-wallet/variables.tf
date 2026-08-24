@@ -10,13 +10,13 @@ variable "aliases" {
 }
 
 variable "preview_wildcard_alias" {
-  description = "Wildcard CNAME (e.g. \"*.staging.zk.money\") added to the distribution for per-PR preview hosts. The viewer-request function maps wallet-pr-<n>.<zone> to the previews/wallet-pr-<n>/ bucket prefix. Null disables previews."
+  description = "Wildcard CNAME (e.g. \"*.staging.zk.money\") on the shared PR-preview distribution. The viewer-request function maps wallet-pr-<n>.<zone> to the previews/wallet-pr-<n>/ bucket prefix. Null disables previews."
   type        = string
   default     = null
 }
 
 variable "acm_certificate_arn" {
-  description = "ACM cert ARN in us-east-1 (CloudFront requirement). Required when aliases is non-empty."
+  description = "ACM cert ARN in us-east-1 (CloudFront requirement). Required when aliases or preview_wildcard_alias is non-empty."
   type        = string
   default     = null
 }

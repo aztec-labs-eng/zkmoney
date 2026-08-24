@@ -19,7 +19,7 @@ module "web_wallet" {
 }
 
 # Wildcard record for preview hosts. Specific records (api., wallet., addresses., cdn.) win over
-# the wildcard, so only unclaimed subdomains land here.
+# the wildcard, so only unclaimed subdomains land on the shared preview distribution.
 resource "aws_route53_record" "web_wallet_previews" {
   count = var.publish_dns && var.enable_web_wallet && var.enable_web_wallet_previews ? 1 : 0
 
@@ -28,7 +28,7 @@ resource "aws_route53_record" "web_wallet_previews" {
   type    = "A"
 
   alias {
-    name                   = module.web_wallet[0].distribution_domain
+    name                   = module.web_wallet[0].preview_distribution_domain
     zone_id                = "Z2FDTNDATAQYW2" # CloudFront's global hosted-zone ID (constant)
     evaluate_target_health = false
   }

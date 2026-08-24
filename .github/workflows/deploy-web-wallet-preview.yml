@@ -1,4 +1,4 @@
-# Publishes a PR's web-wallet bundle to https://wallet-pr-<n>.<zone> — the staging wallet
+# Publishes a PR's web-wallet bundle to https://wallet-pr-<n>.<zone> — the shared preview
 # distribution's previews/wallet-pr-<n>/ bucket prefix, routed by host (viewer-request function).
 # The preview shares staging's backend, contracts, /svc proxy, headers policy, and basic-auth gate.
 #
@@ -70,6 +70,8 @@ jobs:
               owner: context.repo.owner, repo: context.repo.repo, pull_number: pr.number,
             });
 
+            if (full.state !== 'open') return skip(`PR #${pr.number} is ${full.state}`);
+
             // Fork PRs never reach the deploy role (their build already failed without the
             // submodule PAT, but the gate does not rely on that).
             if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
@@ -96,6 +98,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: staging
+    concurrency:
+      group: web-wallet-preview-${{ needs.gate.outputs.pr_number }}
+      cancel-in-progress: true
     env:
       AWS_REGION: eu-west-2
       HANDLE: wallet-pr-${{ needs.gate.outputs.pr_number }}

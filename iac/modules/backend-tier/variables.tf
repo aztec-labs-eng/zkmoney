@@ -195,7 +195,7 @@ variable "enable_web_wallet" {
 }
 
 variable "enable_web_wallet_previews" {
-  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via a wildcard alias + DNS record on the wallet distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
+  description = "Serve per-PR wallet previews at wallet-pr-<n>.<zone> via one shared wildcard CloudFront distribution. Staging-only by intent — a preview host serves unreviewed PR bundles."
   type        = bool
   default     = false
 }

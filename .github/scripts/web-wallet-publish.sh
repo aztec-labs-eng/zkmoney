@@ -57,6 +57,14 @@ for fact in "${BUCKET}" "${DIST_ID}" "${PROXY_FN}"; do
   }
 done
 
+if [ -n "${PREVIEW}" ]; then
+  DIST_ID="$(.github/scripts/read-ssm-facts.sh "${TARGET}" web-wallet/preview-distribution-id)"
+  [ "${DIST_ID}" != NONE ] || {
+    echo "web-wallet preview distribution fact is NONE — enable_web_wallet_previews and apply iac/deployment first" >&2
+    exit 1
+  }
+fi
+
 # The bucket prefix the viewer-request function maps the preview host to; empty for the tier host.
 KEY_PREFIX=""
 [ -z "${PREVIEW}" ] || KEY_PREFIX="previews/${PREVIEW}/"
@@ -95,9 +103,10 @@ aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then
-  # The cache key holds the rewritten URI, so preview objects live under /previews/<handle>/.
+  # One dedicated distribution serves every preview. Flush both the viewer paths and the
+  # host-rewritten prefix without touching the canonical wallet distribution.
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/previews/${PREVIEW}/*" --no-cli-pager >/dev/null
+    --paths "/*" --no-cli-pager >/dev/null
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
     --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \

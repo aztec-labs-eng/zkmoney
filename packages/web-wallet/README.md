@@ -202,23 +202,24 @@ completes. Pointing it at the deployed wallet takes local `:5173` out of service
 ### PR previews
 
 Adding the `ui` label to a PR builds its bundle against the STAGING stack and serves
-it at `https://wallet-pr-<n>.staging.zk.money` — the staging wallet distribution's
-`previews/wallet-pr-<n>/` bucket prefix, routed by host, sharing staging's backend, deployed
-contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
+it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
+to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
+deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
-deletes the prefix on close). The RP ID is the preview host, so each preview onboards fresh
+deletes the prefix on close or `ui` removal). The RP ID is the preview host, so each preview onboards fresh
 passkeys; X/Google sign-in stay bound to the canonical origin and won't complete on a preview; a
 PR that changes Noir contracts or the backend API previews against staging's deployed ones.
 
 One-time setup, two halves:
 
-1. Apply `iac/deployment` as staging with `enable_web_wallet_previews` on (the wildcard alias +
-   DNS record + preview-aware viewer-request function). The apply publishes the function itself —
-   no wallet redeploy is involved.
+1. Apply `iac/deployment` as staging with `enable_web_wallet_previews` on (the shared preview
+   distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
+   apply publishes the function itself — no wallet redeploy is involved.
 2. Copy the staging environment's `WEB_WALLET_*` values to repo-level Actions **variables** named
-   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`
-   plus `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` (`WEB_WALLET_PREVIEW_OXIDE_*` only if
-   staging sets them). Repo-level variables are readable by any PR build — acceptable here because
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` (`WEB_WALLET_PREVIEW_OXIDE_*` only if staging
+   sets them). Repo-level variables are readable by any PR build — acceptable here because
    every one of these values is already baked verbatim into the publicly served staging bundle.
    The RP ID is computed per PR, never configured.
 
