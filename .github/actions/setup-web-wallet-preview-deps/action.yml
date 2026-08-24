@@ -10,6 +10,21 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: actions/cache/restore@v4
+      with:
+        path: packages/contracts/src/artifacts/target
+        key:
+          contract-artifacts-${{ inputs.aztec-version }}-${{
+          hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+          'packages/contracts/contracts/**/Nargo.toml',
+          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
+          'scripts/build_contracts.sh',
+          'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+          'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+          'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
+          }}
+        fail-on-cache-miss: true
+
     - id: cache
       uses: actions/cache@v4
       with:
@@ -37,22 +52,6 @@ runs:
           'packages/sdk/src/**', 'packages/sdk/package.json', 'packages/sdk/tsconfig.json',
           'packages/front-core/src/**', 'packages/front-core/package.json',
           'packages/front-core/tsconfig.json', 'scripts/build-oxide-tee.mjs', 'vendor/oxide/**' ) }}
-
-    - if: steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/restore@v4
-      with:
-        path: packages/contracts/src/artifacts/target
-        key:
-          contract-artifacts-${{ inputs.aztec-version }}-${{
-          hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-          'packages/contracts/contracts/**/Nargo.toml',
-          'packages/contracts/circuits/**/src/**/*.nr', 'packages/contracts/circuits/**/Nargo.toml',
-          'scripts/build_contracts.sh',
-          'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-          'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-          'vendor/oxide/noir-projects/**/src/**/*.nr', 'vendor/oxide/noir-projects/**/Nargo.toml')
-          }}
-        fail-on-cache-miss: true
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
