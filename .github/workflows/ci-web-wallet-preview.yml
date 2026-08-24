@@ -162,6 +162,8 @@ jobs:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
+          # Previews always show flagged features; production builds decide per release.
+          VITE_ENABLE_SPLIT_LINKS: "true"
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
