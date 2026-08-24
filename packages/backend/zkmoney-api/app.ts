@@ -40,7 +40,9 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
   app.set("trust proxy", 1)
   app.use(cors())
-  app.use(express.json({ limit: "16kb" }))
+  // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
+  // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
+  app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 
   const pool = createPool()
 

@@ -67,6 +67,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
+  // paylink-web's identifier-free landing beacon.
+  "paylink_landing_view",
 ])
 
 type ForwardedPropSpec =
