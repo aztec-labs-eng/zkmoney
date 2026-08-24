@@ -33,10 +33,8 @@ const bridge = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("../src/platform/desktopBridge", () => bridge)
 
-const { SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP } = await import("@obsidion/sdk")
-const { buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } = await import(
-  "../src/features/deposit/sipaIntentsMirror"
-)
+const { SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
+  await import("@obsidion/sdk")
 const { canSelfSweep, selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom } =
   await import("../src/features/deposit/sipaSweep")
 const { STUCK_SWEEP_MS } = await import("../src/features/deposit/sipaRecovery")

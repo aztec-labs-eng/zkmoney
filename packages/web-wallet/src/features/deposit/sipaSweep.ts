@@ -18,22 +18,21 @@
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
+  buildDepositIntent,
+  buildSipaSweepCall,
+  readDepositSIPAImplementation,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
   TX_AMOUNT_CAP,
+  type SipaDeployArgs,
   type SipaFundingStatus,
 } from "@obsidion/sdk"
-import { depositAmounts, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
-// PHASE-4: swap this local mirror for the vendored lib — `computeSIPAAddress` +
-// `readDepositSIPAImplementation` move to `@obsidion/front-core`, and `buildDepositIntent` +
-// `buildSipaSweepCall` + `SipaDeployArgs` to `@obsidion/sdk`. Signatures are identical.
 import {
-  buildDepositIntent,
-  buildSipaSweepCall,
   computeSIPAAddress,
-  readDepositSIPAImplementation,
-  type SipaDeployArgs,
-} from "./sipaIntentsMirror"
+  depositAmounts,
+  SIPADepositStore,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"

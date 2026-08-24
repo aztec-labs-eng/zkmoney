@@ -15,11 +15,12 @@ import { useEffect, useState } from "react"
 import type { Address, PublicClient } from "viem"
 import {
   classifyRegistrationCutover,
+  SIPA_DERIVATION_SCHEME_V2,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { readDepositSIPAImplementation } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { SIPA_DERIVATION_SCHEME_V2, readDepositSIPAImplementation } from "../intents/contract"
 
 /** The scheme new records are stamped with once the intent stack derives their address. */
 export const INTENT_SCHEME = SIPA_DERIVATION_SCHEME_V2

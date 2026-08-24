@@ -6,7 +6,7 @@ import {
   cutoverActionFor,
   readIntentStackLive,
 } from "../src/features/onboarding/intentCutover"
-import { joinIntentHash, splitIntentHash } from "../src/features/intents/contract"
+import { joinIntentHash, splitIntentHash } from "@obsidion/sdk"
 
 const IMPL = `0x${"5a".repeat(20)}`
 const REGISTRY = `0x${"e4".repeat(20)}` as `0x${string}`
