@@ -95,6 +95,7 @@ function makeStore() {
   return {
     records,
     get: vi.fn((address: string) => records.get(address.toLowerCase()) ?? null),
+    list: vi.fn(() => Array.from(records, ([sipaAddress, r]) => ({ sipaAddress, ...r }))),
     upsert: vi.fn(
       async (
         address: string,
@@ -485,6 +486,76 @@ describe("syncSipaDeposits", () => {
  * The resumable cursor and the slow lane, plus the cases where holding either back is
  * what keeps a deposit claimable.
  */
+describe("syncSipaDeposits self-initiated records", () => {
+  it("claims a record with no note at its recorded address", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: `0x${"22".repeat(32)}`,
+      recipientL2Address: RECIPIENT_HEX,
+      startTime: 1,
+      amount: "0",
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([])
+    mocks.readSweepEvents.mockResolvedValue([
+      { index: 3n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH },
+    ])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(mocks.readSweepEvents.mock.calls[0][1]).toBe(SIPA_B)
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+    expect(store.records.get(SIPA_B)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["3"] })
+  })
+
+  it("skips another recipient's record and a settled one", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_B, {
+      phase: "broadcast",
+      messageSecret: `0x${"22".repeat(32)}`,
+      recipientL2Address: "0x9999999999999999999999999999999999999999999999999999999999999999",
+    })
+    store.records.set(SIPA_C, {
+      phase: "claimed",
+      messageSecret: `0x${"33".repeat(32)}`,
+      recipientL2Address: RECIPIENT_HEX,
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([])
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ discovered: 0, claimed: 0, failed: 0 })
+    expect(mocks.readSweepEvents).not.toHaveBeenCalled()
+    expect(tokenService.claimSweptDeposit).not.toHaveBeenCalled()
+  })
+
+  it("claims a note whose salt matches a local record at the recorded address, not the derived one", async () => {
+    const store = makeStore()
+    store.records.set(SIPA_C, {
+      phase: "broadcast",
+      messageSecret: SECRET_C.toString(),
+      recipientL2Address: RECIPIENT_HEX,
+    })
+    const { deps, tokenService } = makeDeps(store)
+    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_C)])
+    // The deposit-intent derivation points elsewhere; the recorded address must win.
+    mocks.computeSIPAAddress.mockImplementation(() => ({ toString: () => SIPA_A }))
+    mocks.readSweepEvents.mockImplementation(async (_pc: unknown, sipa: string) =>
+      sipa === SIPA_C ? [{ index: 5n, amount: 975_000n, blockNumber: 1n, txHash: TX_HASH }] : [],
+    )
+
+    const result = await syncSipaDeposits(deps)
+
+    expect(result).toMatchObject({ claimed: 1, failed: 0 })
+    expect(tokenService.claimSweptDeposit).toHaveBeenCalledOnce()
+    expect(store.records.get(SIPA_C)).toMatchObject({ phase: "claimed", claimedInboxIndexes: ["5"] })
+    expect(store.records.get(SIPA_A)).toBeUndefined()
+  })
+})
+
 describe("syncSipaDeposits scan rationing", () => {
   /** Args of the Nth readSweepEvents call: [client, sipa, fromBlock, toBlock]. */
   const scanArgs = (n = 0) => mocks.readSweepEvents.mock.calls[n] as unknown[]
