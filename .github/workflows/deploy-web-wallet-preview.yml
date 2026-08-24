@@ -77,6 +77,11 @@ jobs:
             if (full.head.repo.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
               return skip(`PR #${pr.number} is from a fork`);
             }
+            const defaultBranch = context.payload.repository.default_branch;
+            if (full.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
+                (full.base.ref !== defaultBranch && !full.base.ref.startsWith('feature/'))) {
+              return skip(`PR #${pr.number} targets disallowed base ${full.base.label}`);
+            }
             if (!(full.labels || []).map((l) => l.name).includes('ui')) {
               return skip(`PR #${pr.number} no longer carries the ui label`);
             }
