@@ -41,7 +41,8 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ ...accountState, retryUnlock }),
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
