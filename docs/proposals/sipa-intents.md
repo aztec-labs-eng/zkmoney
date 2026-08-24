@@ -46,12 +46,15 @@ Each intent is one contract `XxxSIPA is SIPABase` implementing only `_execute`:
 
 ## L2: one broadcast, one note
 
-`SIPABroadcaster` collapses to a single `broadcast_sipa(recipient, sipa_fields /* including intentHash */, intent_payload)`:
+`SIPABroadcaster` collapses to a single `broadcast_sipa(recipient, shared_secret_salt, intent_hash_hi, intent_hash_lo, implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len, intent_payload)`. The SIPA-address fields are passed flat; `intent_payload` is `abi.encode(intentData, proofs)` packed 31 bytes per field as a `[Field; 40]`, with `intent_payload_bytes_len` giving the real byte length so the reader unpacks exactly.
 
-- Inserts the recipient `SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo }`, the generic discovery note the recipient recomputes the address from. Every intent has a non-zero `intentHash` (a deposit's is `keccak256(recipientCommitment)`); there is no zero-intent case.
-- Publishes `intent_payload` (the abi-packed `intentData + proofs`, opaque) in public call args, the short-lived DA a relayer reads. For a deposit this is `abi.encode(recipientCommitment)` — small but not empty, since the recipient is no longer an embedded clone arg and the relayer needs it to sweep; registration adds the record and proofs.
+- Inserts the recipient `SIPANote { shared_secret_salt, resweepable, intent_hash_hi, intent_hash_lo }`, the generic discovery note the recipient recomputes the address from; `get_sipa_notes(recipient, offset)` returns a `BoundedVec<SIPANote>`. Every intent has a non-zero `intentHash` (a deposit's is `keccak256(recipientCommitment)`), so there is no zero-intent case.
+- The note carries no `implementation` word; the recipient resolves it by context. A note-discovered deposit is `DepositSIPA` (a deployment constant); a self-initiated intent (registration, migration) is tracked locally by the wallet that built it; the relayer takes `implementation` from the public broadcast metadata, never the note.
+- Publishes `intent_payload` (the abi-packed `intentData + proofs`, opaque) in public call args, the short-lived DA a relayer reads. For a deposit this is `abi.encode(recipientCommitment)`, small but not empty, since the recipient is no longer an embedded clone arg and the relayer needs it to sweep; registration adds the record and proofs.
 
 `broadcast_registration_sipa` is removed; registration is just a broadcast with a non-empty payload. The note is the generic discovery every beneficiary uses: a received payment's recipient cannot self-track, so the note is load-bearing for the deposit intent.
+
+Codec split: the abi-level encoders (`encodeIntentPayload`, `encodeDepositIntentData`, `encodeRegistrationRecord`, `encodeRegistrationProofs`) live in `@oxide/l1-contracts`; the viem-free field-packing (`packIntentPayload`, the `[Field; 40]` conversion) lives in `@oxide/oxide-lib`.
 
 ## Relayer
 
