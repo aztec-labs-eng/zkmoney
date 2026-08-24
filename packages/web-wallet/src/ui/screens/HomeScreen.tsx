@@ -15,7 +15,6 @@ import {
   useRegistrationEscalated,
   useTagPresentationPending,
 } from "../../features/onboarding/webRegistration"
-import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
@@ -23,9 +22,7 @@ import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
 /**
  * Home. Reached only with a claimed identity (App.tsx gate). Balance comes from
- * the shared front-core asset layer (same as mobile); the SIPA sync loop runs
- * here while the page is open and refreshes that layer when a deposit is
- * claimed.
+ * the shared front-core asset layer (same as mobile).
  */
 const HOME_TXN_TABS = ["Transactions", "Pending"] as const
 
@@ -86,7 +83,6 @@ export function HomeScreen() {
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
-  useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
   const requestEntries = entries.filter((entry) => entry.incomingRequest)
   const txnEntries = entries.filter((entry) => !entry.incomingRequest)

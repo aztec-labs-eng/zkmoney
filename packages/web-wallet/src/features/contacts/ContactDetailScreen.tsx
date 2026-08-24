@@ -554,7 +554,6 @@ export function ContactDetailScreen() {
       {depositDetail && (
         <DepositDetailModal
           record={depositDetail.record}
-          amount={depositDetail.amount}
           onClose={() => setDepositDetail(undefined)}
         />
       )}

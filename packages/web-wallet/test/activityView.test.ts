@@ -9,6 +9,7 @@ import {
 import {
   buildActivityRows,
   depositAttribution,
+  depositHeadline,
   depositRowAmount,
   linkFragmentOf,
   mergePaylinkLiveStatus,
@@ -365,16 +366,16 @@ describe("depositRowAmount", () => {
   // Neither phase can ever reach the L2 balance, so neither carries the "+" that colours a credit.
   it.each(["recoverable", "recovered"] as const)("shows the unsigned gross for %s", (phase) => {
     // Over the fee: a net exists, and showing it would read as money arriving.
-    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("4200 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "4200", fee: ONE }), true)).toBe("$4200")
     // Under the fee: gross is all there ever was.
-    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("0.4 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "0.4", fee: ONE }), true)).toBe("$0.40")
     // No exit to offer (no note secret) still shows the sum sitting at the address.
-    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("0.2 DAI")
+    expect(depositRowAmount(deposit({ phase, amount: "0.2", fee: ONE }), false)).toBe("$0.20")
   })
 
   it("credits the net once a deposit is on its way into the balance", () => {
     const record = deposit({ phase: "claimed", netAmount: "249000000000000000000", fee: ONE })
-    expect(depositRowAmount(record, false)).toBe("+249 DAI")
+    expect(depositRowAmount(record, false)).toBe("+$249")
   })
 
   it("reads a netless deposit as detecting, and as the gross where an exit is offered", () => {
@@ -382,7 +383,7 @@ describe("depositRowAmount", () => {
       "Detecting amount…",
     )
     expect(depositRowAmount(deposit({ phase: "sweeping", amount: "0.4", fee: ONE }), true)).toBe(
-      "0.4 DAI",
+      "$0.40",
     )
   })
 })
@@ -437,6 +438,39 @@ describe("depositAttribution", () => {
     expect(depositAttribution({ ...base, walletAddress: "0x22" } as never)).toEqual({
       funder: "0x22",
       fundingTxHash: undefined,
+    })
+  })
+})
+
+describe("depositHeadline", () => {
+  it("puts the source wallet over the funder address", () => {
+    expect(
+      depositHeadline({
+        ...{
+          sipaAddress: "0xdead",
+          recipientL2Address: "0xaa",
+          messageSecret: "0x1",
+          recipientHash: "0x2",
+          recoveryAddress: "0x3",
+          l1ChainId: 11155111,
+          amount: "25",
+          tokenSymbol: "DAI",
+          phase: "claimed" as const,
+          startTime: 1,
+        },
+        walletName: "Rainbow",
+        fundingFromAddress: "0x1111111111111111111111111111111111111111",
+      } as never),
+    ).toEqual({
+      title: "Rainbow",
+      address: "0x1111111111111111111111111111111111111111",
+    })
+  })
+
+  it("falls back to Wallet when the source is unnamed", () => {
+    expect(depositHeadline({ walletName: "  ", walletAddress: "0x22" } as never)).toEqual({
+      title: "Wallet",
+      address: "0x22",
     })
   })
 })

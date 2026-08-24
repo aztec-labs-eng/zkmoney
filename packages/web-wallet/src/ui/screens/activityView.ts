@@ -32,6 +32,7 @@ import {
   creatorLinkAction,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
+import { usdFigure } from "../format"
 
 export interface ActivityRowView {
   id: string
@@ -122,6 +123,14 @@ export function depositAttribution(record: SIPADepositRecord): {
   }
 }
 
+/** Source-wallet name and funder address the deposit detail sheet puts over the facts. */
+export function depositHeadline(record: SIPADepositRecord): { title: string; address?: string } {
+  return {
+    title: record.walletName?.trim() || "Wallet",
+    address: depositAttribution(record).funder,
+  }
+}
+
 /**
  * Phases whose funds will never reach the L2 balance: no sweep can move a `recoverable` deposit,
  * and a `recovered` one already went back out on L1. Their net is not a figure anyone is owed.
@@ -138,9 +147,9 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
  */
 export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
   const amounts = depositAmounts(record)
-  const gross = `${amounts.grossDisplay} ${record.tokenSymbol}`
+  const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  if (amounts.netAtomic > 0n) return `+${amounts.netDisplay} ${record.tokenSymbol}`
+  if (amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
   // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable ? gross : "Detecting amount…"
 }
@@ -160,7 +169,7 @@ export function depositRowStatusLabel(
   if (record.phase === "recoverable") return "Needs recovery"
   if (!isSettledSipaPhase(record.phase)) return "Pending"
   if (record.phase === "recovered") return "Recovered"
-  if (record.phase === "failed") return "Failed"
+  if (record.phase === "failed") return "Canceled"
   return undefined
 }
 
