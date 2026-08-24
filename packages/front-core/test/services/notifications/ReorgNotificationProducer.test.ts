@@ -1,17 +1,10 @@
 import { describe, it, expect, afterEach } from "vitest"
 
-import type { ConfirmationOutcome, TokenTransaction } from "@obsidion/front-core"
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { ConfirmationOutcome, TokenTransaction } from "../../../src/index.js"
+import type { IStorageAdapter } from "../../../src/index.js"
 
-import {
-  ReorgNotificationProducer,
-  reorgNotificationInput,
-  resolveReorgNotificationTarget,
-} from "../../../src/platform/notifications/ReorgNotificationProducer"
-import {
-  AppNotificationStore,
-  type AppNotificationEntry,
-} from "../../../src/platform/notifications/AppNotificationStore"
+import { ReorgNotificationProducer, reorgNotificationInput } from "../../../src/index.js"
+import { AppNotificationStore, type AppNotificationEntry } from "../../../src/index.js"
 
 class InMemoryStorage implements IStorageAdapter {
   store = new Map<string, string>()
@@ -183,30 +176,5 @@ describe("ReorgNotificationProducer", () => {
     expect(store.list()).toHaveLength(1)
     producer.stop()
     expect(sub.listener).toBeNull()
-  })
-})
-
-describe("resolveReorgNotificationTarget", () => {
-  const notification = {
-    target: { type: "reorg.txDetail", txHash: TX },
-  } as AppNotificationEntry
-
-  it("projects the affected row (case-insensitive txHash match)", () => {
-    const resolved = resolveReorgNotificationTarget(notification, [sendRow({ txHash: "0xabc1" })])
-    expect(resolved?.type).toBe("txDetail")
-    if (resolved?.type === "txDetail") {
-      expect(resolved.detail.highLevelStatus).toBe("failed")
-      expect(resolved.detail.amountFormatted).toBe("5 DAI")
-      expect(resolved.detail.counterparty).toBe("alice")
-    }
-  })
-
-  it("returns null when the row is missing", () => {
-    expect(resolveReorgNotificationTarget(notification, [])).toBeNull()
-  })
-
-  it("returns null for a non-reorg target", () => {
-    const other = { target: { type: "transfer.txDetail", txHash: TX } } as AppNotificationEntry
-    expect(resolveReorgNotificationTarget(other, [sendRow()])).toBeNull()
   })
 })

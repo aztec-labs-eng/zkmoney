@@ -21,12 +21,12 @@
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
         "stack": "v5",
-        "expectedGitSha": "e2a2d064a7ec671aa4134f9bfe800ee9e49cfc1e",
-        "expectedEntryTimestamp": "2026-08-18T18:03:40.489Z"
+        "expectedGitSha": "4b48dca8ec2f2f8c1aa13cdcfc5f18080bd3e214",
+        "expectedEntryTimestamp": "2026-08-23T14:26:26.459Z"
       },
       "contracts": {
         "accountFactory": {
-          "address": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
+          "address": "0xda4575ccdd5d8fac91fcca9c0e4d00a390bba1f4"
         },
         "sponsorFPC": {
           "address": "0x16b85b5f8c8ec5ba3f77327e4994c65396b113244b8149ac7074255685ccc185",
@@ -41,10 +41,10 @@
           "classId": "0x05c0419f2029dadb95fd75fc8fea90382d8d1f43261de91a3691f9db85b44220"
         },
         "claimFpc": {
-          "address": "0x1dfffeaa2377670665e5b02440533658fbf9b45b1579a4aef97317404e0027fd",
+          "address": "0x1c8226711be1a947f4d1cc3261a5d42087d082852df74652ab18aba6daaf1644",
           "classId": "0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69",
           "meta": {
-            "configHash": "0xe43e566d027e6234652dc7b7500c1120b69dad80ace3f6990ca7a76db3992ec0",
+            "configHash": "0xb4037cd55c647d4bdff51cebb63249a03ef46727352b3370f70a791212c6ec9d",
             "policyManifest": {
               "version": 1,
               "depth": 6,

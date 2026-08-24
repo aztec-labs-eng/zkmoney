@@ -1,8 +1,8 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { buildBridgeTxDetailDTO } from "../bridge/txDetail"
 import { SIPADepositStore, WithdrawalStorage } from "@obsidion/front-core"
+import type { AppNotificationEntry, BridgeNotificationTarget } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../adapters"
-import type { AppNotificationEntry, BridgeNotificationTarget } from "./AppNotificationStore"
 import {
   notificationTargetRegistry,
   type NotificationTargetRegistry,

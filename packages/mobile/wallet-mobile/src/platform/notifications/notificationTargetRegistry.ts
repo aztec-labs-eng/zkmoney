@@ -1,6 +1,6 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import type { Transaction } from "@obsidion/front-core"
-import type { AppNotificationEntry } from "./AppNotificationStore"
+import type { AppNotificationEntry } from "@obsidion/front-core"
 
 export interface NotificationTargetResolveContext {
   /**

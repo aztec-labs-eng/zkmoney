@@ -4,13 +4,13 @@ import type {
   BridgeActivityItem,
   SIPADepositRecord,
   WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "../../../src/index.js"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
-} from "../../../src/platform/notifications"
-import { InMemoryStorage } from "../../helpers/InMemoryStorage"
+} from "../../../src/index.js"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 
 const SIPA_ADDRESS = "0x00000000000000000000000000000000000000Aa"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
@@ -91,7 +91,7 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1_000)
     feed = new FakeBridgeFeed()
-    notifications = new AppNotificationStore(new InMemoryStorage())
+    notifications = new AppNotificationStore(new InMemoryStorageAdapter())
     producer = new BridgeNotificationProducer(feed, notifications)
   })
 
