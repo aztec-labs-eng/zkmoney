@@ -67,7 +67,7 @@ export function WithdrawScreen() {
 
   const { walletAsset } = useBalance()
   // Arms the chain watcher and live-updates the open detail sheet as phases advance.
-  const { records, checkAgain } = useWithdrawals()
+  const { records } = useWithdrawals()
   const saved = useSavedL1Wallets()
   // Connected-wallet pick — withdrawing back to the wallet you funded from is the common case,
   // and the injected provider already knows it.
@@ -261,9 +261,6 @@ export function WithdrawScreen() {
         <WithdrawalDetailModal
           record={liveRecord}
           amount={`-${usd(Number.parseFloat(liveRecord.amount))}`}
-          onCheckAgain={
-            liveRecord.l2TxHash ? () => void checkAgain(liveRecord.l2TxHash!) : undefined
-          }
           onClose={() => setDone(undefined)}
         />
       )}
