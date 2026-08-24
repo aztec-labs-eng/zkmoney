@@ -61,9 +61,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { TxDetailModal } = await import("../src/ui/screens/TxDetailModal")
-const { WithdrawalDetailModal, withdrawalStatus } = await import(
-  "../src/ui/screens/WithdrawalDetailModal"
-)
+const { WithdrawalDetailModal } = await import("../src/ui/screens/WithdrawalDetailModal")
 const { WITHDRAWAL_PHASE_LABEL } = await import("../src/ui/screens/useActivityEntries")
 
 declare global {
@@ -226,8 +224,32 @@ describe("detail sheet hero badge", () => {
       ?.textContent?.trim()
     // The sheet is finer-grained than the feed row: a released withdrawal reads Paid, a failed one
     // Failed, and every in-flight leg names what it waits on.
-    expect(status).toBe(withdrawalStatus(withdrawal(phase)).label)
-    if (phase === "done") expect(status).toBe("Paid")
-    if (phase === "failed") expect(status).toBe(WITHDRAWAL_PHASE_LABEL.failed)
+    expect(status).toBe(
+      {
+        submitting: "Waiting for Aztec confirmation",
+        l2_mined: "Waiting to be proven",
+        awaiting_proven: "Waiting to be proven",
+        finalizing_l1: "Releasing on Ethereum",
+        done: "Paid",
+        failed: WITHDRAWAL_PHASE_LABEL.failed,
+      }[phase],
+    )
+  })
+
+  it("names the user's own finalization once its tx is in flight", async () => {
+    await act(async () => {
+      root.render(
+        <WithdrawalDetailModal
+          record={{ ...withdrawal("finalizing_l1"), finalizeTxHash: `0x${"0b".repeat(32)}` }}
+          amount="-120 DAI"
+          onClose={vi.fn()}
+        />,
+      )
+    })
+    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === "Status")
+      ?.querySelector("b")
+      ?.textContent?.trim()
+    expect(status).toBe("Waiting for your finalization")
   })
 })

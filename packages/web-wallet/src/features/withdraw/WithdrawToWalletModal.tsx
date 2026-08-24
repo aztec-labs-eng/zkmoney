@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { formatUnits, type Address } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
   upsertSavedL1WalletContact,
@@ -22,6 +22,8 @@ import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
+
+const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. Cancel is only
@@ -59,16 +61,26 @@ export function WithdrawToWalletModal({
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
   const minimum = 1
-  const valid = Number.isFinite(parsed) && parsed >= minimum
-  const tip = Number.parseFloat(WITHDRAW_TIP_DISPLAY)
   // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
-  const charged = valid ? chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS) : undefined
+  // `charged` is the decimal-safe parse, so it is undefined for anything the burn would reject.
+  const charged = chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS)
+  const valid = charged !== undefined && parsed >= minimum
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && parsed + tip > (walletAsset?.balance ?? 0)
+  const overspent =
+    assetsLoaded &&
+    valid &&
+    parseUnits(charged, DEFAULT_DECIMALS) > (walletAsset?.balanceAtomic ?? 0n)
+  const maxAmount = walletAsset
+    ? formatUnits(
+        bigIntMax(walletAsset.balanceAtomic - WITHDRAW_PROCESSOR_TIP, 0n),
+        DEFAULT_DECIMALS,
+      )
+    : "0"
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
 
   const run = async () => {
+    if (!valid) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     setPhase("working")
     setStage("building")
@@ -86,11 +98,12 @@ export function WithdrawToWalletModal({
           screener,
         },
         recipient,
-        charged!,
+        charged,
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
           setStage(s)
         },
+        walletName,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -200,9 +213,7 @@ export function WithdrawToWalletModal({
                   <button
                     type="button"
                     className="zkm-btn-reset ww-withdraw__paste"
-                    onClick={() =>
-                      walletAsset && setAmount(String(Math.max(walletAsset.balance - tip, 0)))
-                    }
+                    onClick={() => walletAsset && setAmount(maxAmount)}
                   >
                     MAX
                   </button>
@@ -239,7 +250,7 @@ export function WithdrawToWalletModal({
             </div>
             <PrimaryGradientButton
               title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready || overspent}
+              isDisabled={!ready || !valid || overspent}
               onClick={run}
               style={{ width: "100%", height: 48 }}
             />

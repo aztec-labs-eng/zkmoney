@@ -104,9 +104,13 @@ describe("depositRowStatusLabel", () => {
 })
 
 describe("WITHDRAWAL_PHASE_LABEL", () => {
-  it("gives the legs between the burn and the release one shared wait", () => {
+  it("names each leg between the burn and the release distinctly", () => {
     const releasing = ["l2_mined", "awaiting_proven", "finalizing_l1"] as const
-    expect(new Set(releasing.map((phase) => WITHDRAWAL_PHASE_LABEL[phase])).size).toBe(1)
+    expect(releasing.map((phase) => WITHDRAWAL_PHASE_LABEL[phase])).toEqual([
+      "Mined",
+      "Proving",
+      "Finalizing",
+    ])
   })
 
   it("separates the unmined burn, the failure, and the released withdrawal that shows nothing", () => {

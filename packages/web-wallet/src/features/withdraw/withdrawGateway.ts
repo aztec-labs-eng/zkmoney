@@ -37,7 +37,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 
-/** Progress stages for the withdraw screen's StageProgress list. */
+/** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 export function getWithdrawalStore(): WithdrawalStorage {
@@ -108,6 +108,8 @@ export async function submitSponsoredWithdrawal(
   recipient: Address,
   amountDisplay: string,
   onStage: (stage: WithdrawStage) => void,
+  /** User label for the recipient; shown by the sheet and the activity row. */
+  recipientAlias?: string,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -131,6 +133,7 @@ export async function submitSponsoredWithdrawal(
     operationId,
     recipient,
     recipientProvenance: "saved-recipient",
+    recipientAlias: recipientAlias?.trim() || undefined,
     amount: amountDisplay,
     tokenSymbol: token.symbol,
     phase: "submitting",
