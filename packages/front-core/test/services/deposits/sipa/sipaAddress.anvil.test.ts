@@ -1,22 +1,33 @@
 // @vitest-environment node
 /**
- * Local-Solidity SIPA parity — the load-bearing pin for the ERC-1167 clone derivation, now covering
- * the seventh `registration` word (registration-fee.md §SIPA). Reads the deployed new-stack Registry
- * and asserts the offline `computeSIPAAddress` equals the Registry's own `predictSIPA` for BOTH a
- * plain deposit (`registration = 0`) and a registration SIPA (`registration = keccak256(record)`),
- * over the deployed SIPA implementation.
+ * Deployed-registry SIPA parity for the ERC-1167 clone derivation, intent shape. Reads the deployed
+ * Registry's SIPA implementation and asserts the offline `computeSIPAAddress` reconstructs the same
+ * address an independent viem CREATE2 over the OZ 5.6.1 clone init code does, for two intents: a
+ * deposit-shaped `intentHash` and a registration commitment (`keccak256(registrationData)`).
+ *
+ * Phase-4: restores the on-chain `Registry.predictSIPA(implementation, intentHash, …)` comparison and
+ * splits the read into the distinct DepositSIPA / RegistrationSIPA implementations. On the pre-rework
+ * base the registry exposes a single shared implementation, so both intents derive over it here.
  *
  * Gated on `SIPA_ANVIL_RPC_URL` (e.g. `http://127.0.0.1:8545`) so the default `pnpm test` neither
- * reads L1 nor requires a running anvil. Targets the shared sandbox's registration stack by default
- * (registry / expected impl overridable via `SIPA_REGISTRY_ADDRESS` / `SIPA_EXPECTED_IMPL`).
+ * reads L1 nor requires a running anvil. Registry / expected impl overridable via
+ * `SIPA_REGISTRY_ADDRESS` / `SIPA_EXPECTED_IMPL`.
  */
 
 import { describe, expect, it } from "vitest"
-import { createPublicClient, http, type Address, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  encodeAbiParameters,
+  encodePacked,
+  getContractAddress,
+  http,
+  parseAbiParameters,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem"
 import { foundry } from "viem/chains"
-import { Fr } from "@aztec/foundation/curves/bn254"
 import { EthAddress } from "@aztec/foundation/eth-address"
-import { predictSIPA } from "@obsidion/sdk"
 import { computeSIPAAddress } from "../../../../src/core/services/deposits/sipa"
 import {
   encodeRegistrationData,
@@ -42,14 +53,13 @@ const REGISTRY_ABI = [
 ] as const
 
 const BASE = {
-  recipientCommitment: new Fr(0x2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171n),
   recoveryAddress: EthAddress.fromString("0xfd9df8ea9d7350063da52e60e7e1b6d78449786a"),
   rollupVersion: 4127419662n,
   depositPool: EthAddress.fromString("0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF"),
   depositFeeStore: EthAddress.fromString("0x6f94c6c6014199ae899e086ec75b6a2245371ce3"),
 }
 
-// A representative record, so the nonzero `registration` is a real keccak256(registrationData).
+// A representative record, so the registration `intentHash` is a real keccak256(registrationData).
 const RECORD: RegistrationRecord = {
   nameHash: `0x${"11".repeat(32)}`,
   owner: "0x00000000000000000000000000000000000000a1",
@@ -60,64 +70,83 @@ const RECORD: RegistrationRecord = {
   beneficiaryId: 1n,
 }
 
+/** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
+function cloneInitCode(implementation: Address, args: Hex): Hex {
+  const argsByteLength = (args.length - 2) / 2
+  return encodePacked(
+    ["bytes1", "uint16", "bytes17", "address", "bytes15", "bytes"],
+    [
+      "0x61",
+      argsByteLength + 0x2d,
+      "0x3d81600a3d39f3363d3d373d3d3d363d73",
+      implementation,
+      "0x5af43d82803e903d91602b57fd5bf3",
+      args,
+    ],
+  )
+}
+
+/** abi.encode(SIPA.Args) — the six intent-shape words, `intentHash` first. */
+function abiEncodedArgs(intentHash: Buffer, resweepable: boolean): Hex {
+  return encodeAbiParameters(parseAbiParameters("bytes32, address, uint256, address, address, bool"), [
+    `0x${intentHash.toString("hex")}` as Hex,
+    BASE.recoveryAddress.toString() as `0x${string}`,
+    BASE.rollupVersion,
+    BASE.depositPool.toString() as `0x${string}`,
+    BASE.depositFeeStore.toString() as `0x${string}`,
+    resweepable,
+  ])
+}
+
 describe.runIf(!!process.env.SIPA_ANVIL_RPC_URL)("SIPA parity against the deployed Registry", () => {
   const rpc = process.env.SIPA_ANVIL_RPC_URL as string
   const publicClient = createPublicClient({ chain: foundry, transport: http(rpc) }) as PublicClient
 
-  const onChain = (impl: Address, resweepable: boolean, registration: `0x${string}`) =>
-    predictSIPA(
-      publicClient as never,
-      REGISTRY as never,
-      `0x${BASE.recipientCommitment.toBuffer().toString("hex")}` as never,
-      BASE.recoveryAddress.toString() as never,
-      BASE.rollupVersion,
-      BASE.depositPool.toString() as never,
-      BASE.depositFeeStore.toString() as never,
-      resweepable,
-      registration,
-    )
-
-  const offline = (impl: Address, resweepable: boolean, registration?: Buffer) =>
+  const offline = (impl: Address, intentHash: Buffer, resweepable: boolean) =>
     computeSIPAAddress({
       registry: EthAddress.fromString(REGISTRY),
-      sipaImplementation: EthAddress.fromString(impl),
+      implementation: EthAddress.fromString(impl),
+      intentHash,
       ...BASE,
       resweepable,
-      registration,
     })
 
+  const viemAddress = (impl: Address, intentHash: Buffer, resweepable: boolean) =>
+    getContractAddress({
+      opcode: "CREATE2",
+      from: REGISTRY as `0x${string}`,
+      salt: `0x${"00".repeat(32)}`,
+      bytecode: cloneInitCode(impl, abiEncodedArgs(intentHash, resweepable)),
+    }).toLowerCase()
+
+  const readImpl = () =>
+    publicClient.readContract({
+      address: REGISTRY,
+      abi: REGISTRY_ABI,
+      functionName: "sipaImplementation",
+    }) as Promise<Address>
+
   it("uses the expected deployed SIPA implementation", async () => {
-    const impl = (await publicClient.readContract({
-      address: REGISTRY,
-      abi: REGISTRY_ABI,
-      functionName: "sipaImplementation",
-    })) as Address
-    expect(impl.toLowerCase()).toBe(EXPECTED_IMPL)
+    expect((await readImpl()).toLowerCase()).toBe(EXPECTED_IMPL)
   })
 
-  it("offline == on-chain predictSIPA for a plain deposit (registration = 0)", async () => {
-    const impl = (await publicClient.readContract({
-      address: REGISTRY,
-      abi: REGISTRY_ABI,
-      functionName: "sipaImplementation",
-    })) as Address
-    const zero = `0x${"00".repeat(32)}` as const
-    expect(offline(impl, true).toString()).toBe((await onChain(impl, true, zero)).toLowerCase())
-  })
-
-  it("offline == on-chain predictSIPA for a registration SIPA (registration = keccak256(record))", async () => {
-    const impl = (await publicClient.readContract({
-      address: REGISTRY,
-      abi: REGISTRY_ABI,
-      functionName: "sipaImplementation",
-    })) as Address
-    const registration = registrationCommitment(RECORD)
-    // Sanity: the commitment is keccak256 of the encoded record.
-    expect(registration).toHaveLength(66)
-    expect(encodeRegistrationData(RECORD)).toHaveLength(2 + 512)
-    // A registration SIPA is one-shot (resweepable = false).
-    expect(offline(impl, false, Buffer.from(registration.slice(2), "hex")).toString()).toBe(
-      (await onChain(impl, false, registration)).toLowerCase(),
+  it("offline == viem CREATE2 for a deposit intent", async () => {
+    const impl = await readImpl()
+    const intentHash = Buffer.from(
+      "2d2b85117fb7b9c18c24f74d964a952070dc83713469c0493c8ac1bcbed0e171",
+      "hex",
     )
+    expect(offline(impl, intentHash, true).toString()).toBe(viemAddress(impl, intentHash, true))
+  })
+
+  it("offline == viem CREATE2 for a registration intent (intentHash = keccak256(record))", async () => {
+    const impl = await readImpl()
+    const commitment = registrationCommitment(RECORD)
+    // Sanity: the commitment is keccak256 of the encoded record.
+    expect(commitment).toHaveLength(66)
+    expect(encodeRegistrationData(RECORD)).toHaveLength(2 + 512)
+    const intentHash = Buffer.from(commitment.slice(2), "hex")
+    // A registration SIPA is one-shot (resweepable = false).
+    expect(offline(impl, intentHash, false).toString()).toBe(viemAddress(impl, intentHash, false))
   }, 30_000)
 })
