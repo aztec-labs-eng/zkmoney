@@ -11,7 +11,12 @@ import {
   RegistrationDepositDetailModal,
   useFundingTransfer,
 } from "./RegistrationDepositDetailModal"
-import { useDepositSkim, useRegistrationAmounts, useRegistrationTerms } from "./registrationTerms"
+import {
+  registrationDepositGross,
+  useDepositSkim,
+  useRegistrationAmounts,
+  useRegistrationTerms,
+} from "./registrationTerms"
 import { formatTokenAmount } from "./steps/DepositTermsRows"
 import { useDepositWatch } from "./useDepositWatch"
 import { getPendingStore } from "./webRegistration"
@@ -92,8 +97,11 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const skim = useDepositSkim(config, record?.depositToken)
   const [open, setOpen] = useState(false)
   if (!record) return null
-  const gross =
-    live > 0n ? live : terms?.depositAmount ? BigInt(terms.depositAmount) : funding?.amount ?? 0n
+  const gross = registrationDepositGross(
+    live,
+    funding?.amount ?? 0n,
+    terms?.depositAmount ? BigInt(terms.depositAmount) : 0n,
+  )
   const seen =
     record.phase === "confirmed" ||
     gross > 0n ||

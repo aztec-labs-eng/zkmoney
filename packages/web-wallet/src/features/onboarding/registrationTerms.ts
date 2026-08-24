@@ -67,6 +67,18 @@ export function useRegistrationTerms(account?: string): RegistrationTerms | null
   return raw === null ? null : loadRegistrationTerms(account)
 }
 
+/**
+ * The gross a registration deposit is credited against: the live balance while the address still
+ * holds it, else the summed on-chain funding (all tranches), with the stamped terms amount only as
+ * the pre-read fallback. A single funding tranche must never stand in for a topped-up total — the
+ * credit projection subtracts the fee from this, so a short gross would misreport the credit as the
+ * first tranche instead of the whole deposit.
+ */
+export function registrationDepositGross(live: bigint, fundedTotal: bigint, stamped: bigint): bigint {
+  if (live > 0n) return live
+  return fundedTotal > stamped ? fundedTotal : stamped
+}
+
 /** The deposit floor and fee, in the fee token's base units. */
 export interface RegistrationAmounts {
   minimum: bigint

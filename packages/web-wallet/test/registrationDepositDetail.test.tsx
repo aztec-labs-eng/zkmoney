@@ -50,6 +50,7 @@ const { RegistrationDepositDetailModal } = await import(
 const { DepositAddressBlock } = await import(
   "../src/features/onboarding/steps/DepositAddressBlock"
 )
+const { registrationDepositGross } = await import("../src/features/onboarding/registrationTerms")
 
 const SIPA = "0x00000000000000000000000000000000000000c3"
 const TOKEN = "0x00000000000000000000000000000000000000d4"
@@ -104,6 +105,32 @@ describe("DepositAddressBlock", () => {
     act(() => btn.click())
     expect(h.copied).toEqual([SIPA])
     expect(container.querySelector("svg")).toBeTruthy()
+  })
+})
+
+describe("registrationDepositGross", () => {
+  const dai = (n: bigint) => n * 10n ** 18n
+
+  it("credits the summed funding of a topped-up deposit, not the first tranche", () => {
+    // Case B: 5 DAI then +6 top-up = 11 deposited. The address is swept (live 0) and the stamped
+    // terms are stuck at the shortfall-time first tranche; the summed on-chain funding wins.
+    expect(registrationDepositGross(0n, dai(11n), dai(5n))).toBe(dai(11n))
+  })
+
+  it("matches a single-tranche deposit (Case A)", () => {
+    expect(registrationDepositGross(0n, dai(11n), dai(11n))).toBe(dai(11n))
+  })
+
+  it("prefers the live balance while the address still holds it", () => {
+    expect(registrationDepositGross(dai(11n), 0n, 0n)).toBe(dai(11n))
+  })
+
+  it("falls back to the stamped terms before the funding read lands", () => {
+    expect(registrationDepositGross(0n, 0n, dai(5n))).toBe(dai(5n))
+  })
+
+  it("leaves a genuinely short deposit short", () => {
+    expect(registrationDepositGross(0n, dai(5n), dai(5n))).toBe(dai(5n))
   })
 })
 
