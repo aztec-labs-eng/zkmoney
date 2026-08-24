@@ -19,6 +19,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readFundingTransfers: async () => [],
   readSweepEvents: async () => [],
 }))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  // The modal reads the Aztec context at render (manual-sweep action).
+  useAztecContext: () => ({ obsidionWallet: {} }),
+}))
 vi.mock("../src/ui/hooks", () => ({
   useCopy: () => ({
     copied: false,
