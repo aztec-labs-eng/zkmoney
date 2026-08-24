@@ -104,7 +104,7 @@ program
   .description(
     "Send <amount> DAI (human-readable, e.g. 10) to <recipient>; the sender tag rides the on-chain meta",
   )
-  .option("--note <text>", "memo carried in the on-chain Transfer.meta (max 124 UTF-8 bytes)")
+  .option("--note <text>", "memo carried in the on-chain Transfer.meta (max 145 UTF-8 bytes)")
   .action(async (recipient: string, amount: string, cmdOpts: { note?: string }) => {
     const { tag, config } = await buildConfig(program)
     await runSendPayment({ tag, recipient, amount, note: cmdOpts.note, config })

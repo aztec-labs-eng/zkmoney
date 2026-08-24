@@ -1,7 +1,7 @@
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 
-/** Request notes ride XMTP, not the on-chain 124-byte memo lane. */
+/** Request notes ride XMTP, not the on-chain memo (whose guaranteed budget is TRANSFER_MEMO_MAX_BYTES). */
 const REQUEST_NOTE_MAX_CHARS = 500
 
 export function PayAmountForm({

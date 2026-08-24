@@ -395,7 +395,7 @@ export class TokenService extends ServiceContractBase {
       resolveSpendMetadata?: SpendMetadataResolver
       /** Metadata for deposits this batch may spend; defaults from the ObsidionAccount. */
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfils; rides `meta[0]` of the on-chain `Transfer` event. */
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string
@@ -771,7 +771,7 @@ export class TokenService extends ServiceContractBase {
       useRawAmount?: boolean
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
-      /** Payment request this send fulfils; rides `meta[0]` of the on-chain `Transfer` event. */
+      /** Payment request this send fulfils; rides the `Transfer` event meta as its reference entry. */
       requestId?: string
       /** Sender's bare tag, carried in `meta` for recipient-side attribution. */
       senderTag?: string

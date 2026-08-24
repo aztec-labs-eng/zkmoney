@@ -41,7 +41,7 @@ export const ConnectBackContentSchema = z.object({
 
 export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
 
-/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta[0]` on a fulfilling send. */
+/** Wire `requestId`: a `0x`-hex BN254 field, so it always fits `Transfer.meta`'s reference entry on a fulfilling send. */
 const PaymentRequestIdSchema = z
   .string()
   .regex(/^0x[0-9a-fA-F]{1,64}$/)
