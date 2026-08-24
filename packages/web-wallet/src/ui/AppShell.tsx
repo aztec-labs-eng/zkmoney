@@ -37,7 +37,7 @@ export function OnboardingLayout() {
         <div className="ww-onboard__brand-row">
           <Icon name="lock-shield" size={20} color="#A000FF" />
           <GradientText gradient="brand" size={18} weight={700}>
-            zk.money preview
+            zk.money
           </GradientText>
         </div>
       </div>
@@ -60,7 +60,7 @@ export function BrandLockup() {
         <span>zk.</span>
         <span>money</span>
       </span>
-      <span className="ww-brand__name">zk.money preview</span>
+      <span className="ww-brand__name">zk.money</span>
     </div>
   )
 }
