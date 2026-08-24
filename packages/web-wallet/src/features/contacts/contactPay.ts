@@ -32,6 +32,7 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
 
@@ -68,7 +69,21 @@ async function resolveContact(tag: string) {
  * Send `amountDisplay` to the contact's registry-resolved L2 address, wait for the mine, record
  * the transaction (the contact chat + activity feed rebuild off it), and broadcast over XMTP.
  */
-export async function sendToContact(
+export function sendToContact(
+  deps: ContactPayDeps,
+  args: {
+    tag: string
+    senderTag: string
+    amountDisplay: string
+    expectedL2Address?: string
+    note?: string
+  },
+  onStage: (stage: PayStage) => void,
+): Promise<{ txHash: string }> {
+  return runUserFlow(() => sendToContactFlow(deps, args, onStage))
+}
+
+async function sendToContactFlow(
   deps: ContactPayDeps,
   args: {
     tag: string

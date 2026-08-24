@@ -36,6 +36,7 @@ import { getOxideTuple } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 
 /** Progress stages for the withdraw screen's StageProgress list. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -103,7 +104,16 @@ export interface WithdrawDeps {
  * errors (the sponsored send resolves only after the L2 receipt), and the
  * message is preserved for the activity row.
  */
-export async function submitSponsoredWithdrawal(
+export function submitSponsoredWithdrawal(
+  deps: WithdrawDeps,
+  recipient: Address,
+  amountDisplay: string,
+  onStage: (stage: WithdrawStage) => void,
+): Promise<WithdrawalRecord> {
+  return runUserFlow(() => submitSponsoredWithdrawalFlow(deps, recipient, amountDisplay, onStage))
+}
+
+async function submitSponsoredWithdrawalFlow(
   deps: WithdrawDeps,
   recipient: Address,
   amountDisplay: string,

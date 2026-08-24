@@ -77,6 +77,7 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { accountNeedsInit, claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { trackBackgroundProve, userFlowActive } from "../provingGate"
 import { getL1Clients } from "./l1Wallet"
 import { InsufficientL1BalanceError, readL1DepositTokenBalance } from "./l1DepositTokenBalance"
 
@@ -486,9 +487,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
   /**
    * Keep SIPA_POOL_TARGET pre-broadcast addresses ready so a Receive or paylink hands one out
    * without proving. Serial on purpose — one in-browser proof at a time — and it yields to any
-   * user-initiated publish. Unpublished stragglers (an interrupted fill) are finished before new
-   * ones are derived. Never runs while the account still needs its setup tx: that broadcast
-   * batches a passkey assertion, which only a live user click can provide.
+   * user-initiated publish AND to user tx flows (`userFlowActive`): local proving is
+   * single-flight, so a refill proof in the wrong place makes a user's send/withdraw THROW, not
+   * just wait. The flag is re-checked after every await, and an entry left unpublished by a
+   * mid-loop bail is finished on the next refill. Unpublished stragglers (an interrupted fill)
+   * are finished before new ones are derived. Never runs while the account still needs its setup
+   * tx: that broadcast batches a passkey assertion, which only a live user click can provide.
    */
   private async refillPool(
     wallet: ObsidionWallet,
@@ -502,7 +506,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const keys = await this.unlockedKeys(wallet)
       if (!keys) return
       if (await accountNeedsInit(keys.account)) return
-      while (this.publishing.size === 0) {
+      while (this.publishing.size === 0 && !userFlowActive()) {
         const pool = readSipaPool(cacheKey)
         let entry = pool.find((e) => !e.published)
         if (!entry) {
@@ -512,6 +516,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
           entry = { address, day, nonce, published: false }
           appendToSipaPool(cacheKey, entry)
         }
+        // Same synchronous block as the publish below — a user flow starting during the derive
+        // above bails here, before a proof is committed to.
+        if (userFlowActive()) return
         await this.publish(wallet, contractService, tuple, entry, cacheKey)
         stampSipaPoolPublished(cacheKey, entry)
       }
@@ -573,8 +580,12 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const key = publishKey(cacheKey, entry)
     const inflight = this.publishing.get(key)
     if (inflight) return inflight
-    const run = this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage).finally(
-      () => this.publishing.delete(key),
+    // Every publish — user-facing or refill — registers as a background proof so a send/withdraw
+    // starting mid-broadcast waits it out instead of dying on the proving single-flight.
+    const run = trackBackgroundProve(() =>
+      this.runPublish(wallet, contractService, tuple, entry, cacheKey, onStage).finally(() =>
+        this.publishing.delete(key),
+      ),
     )
     this.publishing.set(key, run)
     return run
