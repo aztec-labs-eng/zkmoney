@@ -28,7 +28,6 @@ import { ccipRequest, createPublicClient, formatUnits, http, type Address, type 
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
   useAccountContext,
-  SIPA_DERIVATION_SCHEME_V2,
   SIPADepositStore,
   depositAmounts,
   type SIPADepositRecord,
@@ -268,7 +267,6 @@ export function useReceiveFromEth({
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
-        derivation: { scheme: SIPA_DERIVATION_SCHEME_V2 },
         ...senderWalletIdentity(),
       },
     )

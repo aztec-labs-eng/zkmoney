@@ -63,7 +63,6 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   isSettledSipaPhase,
-  SIPA_DERIVATION_SCHEME_V2,
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
@@ -372,7 +371,6 @@ async function syncOneNote(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
-    derivation: { scheme: SIPA_DERIVATION_SCHEME_V2 },
   }
   const existing = deps.store.get(sipaAddress)
   if (!existing) {
