@@ -1,8 +1,6 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { RecoveryMetadata } from "@obsidion/sdk"
-import { WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
-
-const STORAGE_KEY = "obsidion_web_passkey_identity_map"
+import { PASSKEY_IDENTITY_MAP_KEY as STORAGE_KEY, WEB_STORAGE_PREFIX } from "../storage/WebStorageAdapter"
 const MAP_VERSION = 1
 
 type StoredEntry = RecoveryMetadata & { rpId: string; createdAt: number }
