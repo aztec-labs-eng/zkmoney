@@ -1349,6 +1349,17 @@
 .ww-deposit-actions__link {
   width: fit-content;
 }
+
+.ww-manual-sweep__destination {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.15));
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+}
 .ww-deposit-actions__link {
   color: var(--text-secondary);
   font-size: 13px;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { Address } from "viem"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { useAztecContext, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { readFundingTransfers, readSweepEvents } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
@@ -18,6 +18,10 @@ import {
   l1TxUrl,
   whenLabel,
 } from "../../ui/detailRows"
+import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import type { L1ExitStage } from "../deposit/sipaRecovery"
+import { reusePasskeyAccount } from "./oxideOnboarding"
+import { canManualRegistrationSweep, manualRegistrationSweep } from "./registrationSweep"
 import type { RegistrationTerms } from "./registrationTerms"
 import { DepositAddressBlock } from "./steps/DepositAddressBlock"
 
@@ -203,7 +207,81 @@ export function RegistrationDepositDetailModal({
         <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
           The sweep registers the name and bridges what is left after the fee into this wallet.
         </p>
+        {canManualRegistrationSweep(record) && <ManualSweepAction record={record} />}
       </div>
+    </div>
+  )
+}
+
+const SWEEP_STAGE_LABELS: Record<L1ExitStage, string> = {
+  "signing": "Waiting for your wallet…",
+  "awaiting-browser": "Finish in your browser…",
+  "confirming": "Confirming…",
+}
+
+/**
+ * The small escape hatch: submit the registration sweep yourself instead of waiting for a relayer.
+ * One passkey assertion recovers the keys; manual skips the relayer, never the fee.
+ */
+function ManualSweepAction({ record }: { record: PendingRegistrationRecord }) {
+  const { obsidionWallet } = useAztecContext()
+  const [stage, setStage] = useState<"idle" | "destination" | "passkey" | L1ExitStage>("idle")
+  const [destination, setDestination] = useState("")
+  const [error, setError] = useState<string>()
+  const busy = stage !== "idle" && stage !== "destination"
+
+  const run = async () => {
+    setError(undefined)
+    if (isDesktopL1SubmitActive() && stage !== "destination") {
+      setStage("destination")
+      return
+    }
+    if (!obsidionWallet) {
+      setError("The wallet is still starting. Try again in a moment.")
+      return
+    }
+    try {
+      setStage("passkey")
+      const keys = await reusePasskeyAccount(obsidionWallet, record.l2Address)
+      const opts = isDesktopL1SubmitActive() ? { destination: destination as Address } : {}
+      await manualRegistrationSweep(record, { keys, ...opts, onStage: setStage })
+      setStage("idle")
+    } catch (err) {
+      setStage("idle")
+      setError(err instanceof Error ? err.message.split("\n")[0] : "The sweep didn't go through.")
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 10, textAlign: "center" }}>
+      {stage === "destination" && (
+        <input
+          className="ww-manual-sweep__destination"
+          placeholder="Ethereum address for the network tip"
+          value={destination}
+          onChange={(e) => setDestination(e.target.value)}
+        />
+      )}
+      <button
+        type="button"
+        className="zkm-btn-reset ww-deposit-actions__link"
+        onClick={() => void run()}
+        disabled={busy || (stage === "destination" && !destination)}
+      >
+        {busy
+          ? stage === "passkey"
+            ? "Confirm your passkey…"
+            : SWEEP_STAGE_LABELS[stage as L1ExitStage]
+          : "Sweep manually"}
+      </button>
+      {error && (
+        <p
+          className="zkm-type-body-sm"
+          style={{ color: "var(--accent-red, #e5484d)", marginTop: 6 }}
+        >
+          {error}
+        </p>
+      )}
     </div>
   )
 }
