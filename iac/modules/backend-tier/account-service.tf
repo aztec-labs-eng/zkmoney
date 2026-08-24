@@ -75,11 +75,13 @@ module "account_service" {
     } : {},
     # Sandbox-parity onboarding: any tag, no X / App Attest, rate limits off. ALLOW_TEST_MODE is
     # the deliberate override for config.ts's fail-closed refusal of IS_TEST_MODE on a deployed
-    # tier. Declared here, not in the SSM bundle, for the same reviewable-diff reason as above.
-    var.account_service_test_mode ? {
-      IS_TEST_MODE    = "true"
-      ALLOW_TEST_MODE = "true"
-    } : {},
+    # tier. Always declared (not merged conditionally): the task def outranks the SSM bundle, so
+    # pinning "false" here means an SSM parameter named IS_TEST_MODE can never flip a tier — the
+    # only path to test mode is this reviewable tfvar, which prod refuses outright.
+    {
+      IS_TEST_MODE    = var.account_service_test_mode ? "true" : "false"
+      ALLOW_TEST_MODE = var.account_service_test_mode ? "true" : "false"
+    },
     # ALLOW_RAW_KEYS lets config.ts accept a raw key outside IS_TEST_MODE; kms tiers wire the ARN
     # instead.
     var.domain_owner_key_mode == "raw" ? {
