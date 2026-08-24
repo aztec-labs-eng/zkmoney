@@ -65,6 +65,90 @@ describe("POST /events", () => {
     expect(await res.json()).toEqual({ error: "internal error" })
   })
 
+  it("forwards to PostHog after the insert, keyed by the client analytics id", async () => {
+    const capture = vi.fn()
+    const app2 = express()
+    app2.use(express.json())
+    app2.use(
+      "/events",
+      createEventsRouter(pool, { capture } as unknown as import("../src/posthog/forwarder.js").PosthogForwarder),
+    )
+    const server2 = await new Promise<Server>((resolve) => {
+      const s = app2.listen(0, () => resolve(s))
+    })
+    try {
+      const port = (server2.address() as AddressInfo).port
+      const post2 = (body: unknown) =>
+        fetch(`http://127.0.0.1:${port}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+      const sid = "3b9f2c1a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+      const res = await post2({
+        event: "send_submitted",
+        session_id: sid,
+        platform: "web",
+        app_version: "dev",
+        props: {
+          duration_ms: 1234.6, // rounded server-side
+          amount_bucket: "<50",
+          email_locked: false,
+          code: "tag_taken",
+          unknown_key: "anything", // key not in the schema
+          stage: "dGVzdGV4ZmlsdA", // allowlisted key, out-of-enum (base64-shaped) value
+          reason: "alice", // allowlisted key, out-of-enum (name-shaped) value
+          action: "smuggledtag", // allowlisted key, out-of-enum value
+          flavor: "carrier-pigeon", // enum key, out-of-enum value
+          notes_used: Number.POSITIVE_INFINITY, // int key, unbounded
+          l1_wait_ms: -5, // int key, negative
+        },
+      })
+      expect(res.status).toBe(204)
+      // Positive boundary: each value must fit its key's declared domain.
+      expect(capture).toHaveBeenCalledWith({
+        event: "send_submitted",
+        distinctId: sid,
+        properties: {
+          duration_ms: 1235,
+          amount_bucket: "<50",
+          email_locked: false,
+          code: "tag_taken",
+          platform: "web",
+          app_version: "dev",
+        },
+      })
+
+      // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
+      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      capture.mockClear()
+      await post2({
+        event: "send_submitted",
+        session_id: "0x" + "ab".repeat(20),
+        platform: "web\nweird",
+        app_version: "smuggle@1.2.3",
+      })
+      expect(capture).toHaveBeenCalledWith({
+        event: "send_submitted",
+        distinctId: "anonymous",
+        properties: {},
+      })
+
+      // Unknown event names land in Postgres (lenient ingest) but are never exported.
+      capture.mockClear()
+      expect((await post2({ event: "totally_unknown_event" })).status).toBe(204)
+      expect(capture).not.toHaveBeenCalled()
+
+      // A failed insert must not forward — Postgres is authoritative.
+      capture.mockClear()
+      query.mockRejectedValueOnce(new Error("down"))
+      await post2({ event: "send_submitted" })
+      expect(capture).not.toHaveBeenCalled()
+    } finally {
+      await new Promise<void>((resolve) => server2.close(() => resolve()))
+    }
+  })
+
   // Last: the limiter counts every request this file has sent from 127.0.0.1.
   it("rate limits past the per-IP threshold", async () => {
     let last = 0
