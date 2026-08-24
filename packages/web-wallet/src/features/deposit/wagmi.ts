@@ -12,7 +12,6 @@ import {
   walletConnectWallet,
   zerionWallet,
 } from "@rainbow-me/rainbowkit/wallets"
-import { createStorage, noopStorage } from "wagmi"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
 const base = darkTheme({
@@ -92,10 +91,14 @@ export function wagmiConfig() {
     ],
     chains: [chain],
     transports: { [chain.id]: l1Transport(config) },
-    // localStorage, not cookies: a cookie would ride every same-origin API call.
-    storage: createStorage({
-      storage: typeof window !== "undefined" ? window.localStorage : noopStorage,
-    }),
+    // No storage. A persisted connection is never revived (reconnectOnMount is off), but wagmi
+    // rehydrates it as a method-less {id,name,type,uid} stub with `current` set — and a cancelled
+    // connect then flips status back to "connected" on that stub, so the app claims a session the
+    // wallet never had and every connector call throws. RainbowKit's "Recent" badge is its own
+    // rk-recent key, so nothing about reconnecting gets harder.
+    storage: null,
   })
+  // Sweep up the store earlier builds persisted, so a returning browser carries no stale connection.
+  if (typeof window !== "undefined") window.localStorage.removeItem("wagmi.store")
   return cached
 }

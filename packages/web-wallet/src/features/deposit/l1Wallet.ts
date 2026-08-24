@@ -4,18 +4,31 @@
  */
 import { createWalletClient, custom, type Chain, type Hex, type WalletClient } from "viem"
 import { useCallback, useState } from "react"
-import { useAccount, useDisconnect, useSwitchChain } from "wagmi"
+import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import { getAccount, switchChain as wagmiSwitchChain } from "wagmi/actions"
+import {
+  disconnect as wagmiDisconnect,
+  getAccount,
+  switchChain as wagmiSwitchChain,
+} from "wagmi/actions"
 import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
 import { wagmiConfig } from "./wagmi"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
+/**
+ * The connected wallet, but only if it can actually be called: wagmi will hand back a
+ * method-less stub rehydrated from storage, which reads as connected and answers nothing.
+ */
+function liveConnector() {
+  const { connector } = getAccount(wagmiConfig())
+  return typeof connector?.getProvider === "function" ? connector : undefined
+}
+
 /** The wagmi-connected wallet's provider, else the injected one (demo mode installs a fake). */
 async function connectorProvider(): Promise<Eip1193> {
-  const { connector } = getAccount(wagmiConfig())
+  const connector = liveConnector()
   if (connector) return (await connector.getProvider()) as Eip1193
   if (window.ethereum) return window.ethereum as Eip1193
   throw new Error("No wallet connected")
@@ -23,8 +36,8 @@ async function connectorProvider(): Promise<Eip1193> {
 
 async function ensureChain(provider: Eip1193, chainId: number): Promise<void> {
   const config = wagmiConfig()
-  const { connector, chainId: current } = getAccount(config)
-  if (connector) {
+  const { chainId: current } = getAccount(config)
+  if (liveConnector()) {
     if (current !== chainId) await wagmiSwitchChain(config, { chainId })
     return
   }
@@ -62,7 +75,7 @@ export async function getL1Clients(chainId: number, from?: Hex): Promise<L1Clien
   const chain = l1ChainFor(chainId)
   const walletClient = createWalletClient({ chain, transport: custom(provider) })
   // A wagmi connector already holds permission; the bare injected fallback must still prompt.
-  const addresses = getAccount(wagmiConfig()).connector
+  const addresses = liveConnector()
     ? await walletClient.getAddresses()
     : await walletClient.requestAddresses()
   const account = from
@@ -105,7 +118,6 @@ interface L1WalletState {
 export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }): L1WalletState {
   const { addresses, chainId, connector, isConnecting, isReconnecting } = useAccount()
   const { switchChainAsync, isPending: switching } = useSwitchChain()
-  const { disconnect: wagmiDisconnect } = useDisconnect()
   const { openConnectModal } = useConnectModal()
   const { openAccountModal } = useAccountModal()
   const [selected, setSelected] = useState<Hex | null>(null)
@@ -147,8 +159,19 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
 
   const disconnect = useCallback(() => {
     setSelected(null)
-    wagmiDisconnect()
-  }, [wagmiDisconnect])
+    const config = wagmiConfig()
+    // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
+    // state only after the wallet answers, and a phone that dropped the session answers a
+    // disconnect no sooner than it answers anything else — the button has to work anyway.
+    const connector = liveConnector()
+    if (connector) void wagmiDisconnect(config, { connector }).catch(() => {})
+    config.setState({
+      ...config.state,
+      connections: new Map(),
+      current: null,
+      status: "disconnected",
+    })
+  }, [])
 
   return {
     account,
