@@ -36,6 +36,20 @@ export const UnclaimedPaylink: Story = {
   },
 }
 
+export const UnpaidRequestLink: Story = {
+  args: {
+    counterparty: "Requested via paylink",
+    avatarIcon: "link",
+    timestamp: "Today, 18:00",
+    amount: "+$10.00",
+    statusLabel: "Unpaid",
+    actions: [
+      { title: "Cancel", actionStyle: "neutral" },
+      { title: "Share", actionStyle: "gradient" },
+    ],
+  },
+}
+
 export const RequestYouOwe: Story = {
   args: {
     counterparty: "@archie",

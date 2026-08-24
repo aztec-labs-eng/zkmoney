@@ -1,0 +1,208 @@
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
+import {
+  PendingRegistrationStore,
+  ScreeningProvider,
+  passThroughScreener,
+} from "@obsidion/front-core"
+import type { Hex } from "viem"
+
+const ACCOUNT = "0x00000000000000000000000000000000000000aa"
+const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
+
+const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
+const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
+
+// Stable identities so `resolveAddress` keeps one identity across renders.
+const aztec = { obsidionWallet: {} }
+const contracts = { contractService: {} }
+
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => vi.fn(),
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => aztec,
+  useContractServiceContext: () => contracts,
+}))
+// One instance, like the real singleton — the screen keys effects off the gateway identity.
+const gateway = { depositAddress }
+vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
+vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
+  loadDepositDisplayFacts: async () => ({ fee: "0.25", token: MANIFEST_TOKEN }),
+}))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
+// No WagmiProvider in the test tree; the gate under test never touches the L1 wallet.
+const l1 = vi.hoisted(() => ({
+  account: null as string | null,
+  accounts: [] as string[],
+  chainId: null as number | null,
+  connecting: false,
+  wrongChain: false,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+vi.mock("../src/features/deposit/l1Wallet", () => ({
+  useL1Wallet: () => l1,
+}))
+vi.mock("uqr", () => ({
+  renderSVG: (value: string) => `<svg data-uri="${value}"></svg>`,
+}))
+// The DS drags in liquid-glass optics jsdom can't render; this test is about which surface shows.
+vi.mock("@obsidion/web-ds", () => ({
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Icon: () => null,
+  PrimaryGradientButton: ({ title, onClick }: { title: string; onClick?: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {title}
+    </button>
+  ),
+  Spinner: () => null,
+  TopNavIconButton: () => null,
+}))
+
+const { DepositScreen } = await import("../src/features/deposit/DepositScreen")
+const { saveWalletIdentity } = await import("../src/features/identity/walletIdentity")
+const { applyIdentityOutcome, getPendingStore, runBootDetection } = await import(
+  "../src/features/onboarding/webRegistration"
+)
+const { getConfig } = await import("../src/config/env")
+
+/**
+ * The deposit gates are effectful, not cosmetic: no address may be derived or published while the
+ * tag is unconfirmed, and even a settled one derives nothing until the user hits the primary CTA —
+ * every derivation costs a proof and a sponsored-broadcast slot.
+ */
+describe("DepositScreen — claiming gate", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  async function seedPendingClaim() {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    const store = getPendingStore()
+    await store.upsert(
+      ACCOUNT,
+      {},
+      {
+        tag: "alice",
+        nameHash: `0x${"77".repeat(32)}` as Hex,
+        l2Address: L2_ADDRESS,
+        l1ChainId: 11155111,
+        phase: "submitted",
+        retries: 0,
+        startTime: Date.now(),
+      },
+    )
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    return store
+  }
+
+  const render = () =>
+    act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <DepositScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    l1.account = null
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("derives nothing while the tag is unconfirmed, then only on the explicit generate click", async () => {
+    const store = await seedPendingClaim()
+    await render()
+
+    expect(container.textContent).toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+
+    // Confirmation as detection applies it: the identity write, then the record close whose
+    // listener is what re-renders this screen.
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // Settling opens the form but derives nothing — generation waits for the primary CTA click.
+    expect(container.textContent).not.toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate",
+    )
+    expect(generate).toBeDefined()
+    await act(async () => generate!.click())
+    expect(depositAddress).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("0xdeadbeef")
+  })
+
+  it("stays shut after a boot that found no record to settle the pending identity", async () => {
+    // Fail closed: a missing record is not evidence the name was won, and this screen is where
+    // that difference costs a derivation and a broadcast.
+    const store = await seedPendingClaim()
+    await store.remove(ACCOUNT)
+    expect(await runBootDetection({} as never)).toBe("idle")
+
+    await render()
+    expect(container.textContent).toContain("still being claimed")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await render()
+
+    const generate = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Generate",
+    )
+    await act(async () => generate!.click())
+
+    const show = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Show"),
+    )
+    await act(async () => show!.click())
+    const gotIt = [...container.querySelectorAll("button")].find((b) => b.textContent === "Got it!")
+    await act(async () => gotIt!.click())
+
+    const qr = container.querySelector("[aria-label='Deposit address QR code']")
+    expect(qr?.innerHTML).toContain(
+      `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
+    )
+  })
+
+  it("offers disconnect only while a wallet is connected", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    await render()
+    expect(container.textContent).not.toContain("Disconnect")
+
+    l1.account = ACCOUNT
+    await render()
+    const disconnect = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Disconnect",
+    )
+    expect(disconnect).toBeDefined()
+    await act(async () => disconnect!.click())
+    expect(l1.disconnect).toHaveBeenCalledOnce()
+  })
+})

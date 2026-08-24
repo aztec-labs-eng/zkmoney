@@ -27,6 +27,7 @@ export type ChatMessageRole =
   | "sent-cancelled"
   | "request-out"
   | "request-in"
+  | "request-paid"
   | "request-declined"
 
 /** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
@@ -213,13 +214,11 @@ export function buildChatMessages(
   for (const r of requests) {
     if (r.contactTag.toLowerCase() !== tag) continue
 
-    // Map the request's lifecycle to a bubble. Outgoing requests (the ones the
-    // user creates) render pending + terminal states, driven by RequestStorage
-    // status: the delivery layer flips a row to fulfilled/declined when the
-    // requestee pays or declines over XMTP. Incoming requests render only while
-    // pending — once the user pays, the send transaction itself renders the
-    // payment (so a fulfilled incoming row would double-show), and a declined
-    // incoming request is hidden.
+    // Map the request's lifecycle to a bubble, driven by RequestStorage status:
+    // the delivery layer flips a row to fulfilled/declined when the peer pays or
+    // declines over XMTP. Incoming requests render while pending and as "Paid"
+    // once the user pays (the send tx renders separately); a declined incoming
+    // request is hidden.
     let role: ChatMessageRole | null = null
     let amount = `${r.direction === "outgoing" ? "-" : "+"}$${r.amount.toFixed(2)}`
     if (r.status === "pending") {
@@ -233,12 +232,15 @@ export function buildChatMessages(
       if (r.fulfillmentTxHash && renderedTxHashes.has(r.fulfillmentTxHash.toLowerCase())) continue
       role = "received-confirmed"
       amount = `+$${r.amount.toFixed(2)}`
+    } else if (r.direction === "incoming" && r.status === "fulfilled") {
+      role = "request-paid"
+      amount = `$${r.amount.toFixed(2)}`
     } else if (r.direction === "outgoing" && r.status === "declined") {
       // The contact rejected the request (strikethrough "Rejected" bubble).
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
     }
-    // cancelled (and non-pending incoming) requests don't surface in the chat.
+    // cancelled requests and declined incoming requests don't surface in the chat.
     if (!role) continue
 
     messages.push({

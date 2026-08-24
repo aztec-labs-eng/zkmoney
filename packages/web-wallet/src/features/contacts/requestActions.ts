@@ -5,6 +5,7 @@
  */
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
+import { isDemoMode } from "../../dev/demoFlag"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
@@ -60,6 +61,8 @@ export async function fulfillLinkRequestById(
 
 /** Re-announce a stored outgoing request over XMTP. `tokenAddress` comes from the asset context. */
 export async function remindRequestById(id: string, tokenAddress?: string): Promise<boolean> {
+  // Demo mounts no XMTP; the reminder is acknowledged without a delivery.
+  if (import.meta.env.DEV && isDemoMode()) return true
   const target = await RequestStorage.get().findById(id)
   const broadcaster = getRequestBroadcaster()
   const requesterTag = loadWalletIdentity()?.handle

@@ -21,11 +21,11 @@ import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
   StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
+import { Modal } from "../Modal"
 import { waitingNote } from "../../features/withdraw/waitingNote"
 import { HashRow, l1TxUrl, whenLabel } from "../detailRows"
 import { StageProgress } from "../StageProgress"
@@ -73,106 +73,90 @@ export function WithdrawalDetailModal({
   const showBreakdown = amounts.tipKnown && amounts.netAtomic > 0n && record.phase !== "failed"
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
+    <Modal title="Withdrawal" onClose={onClose}>
+      {notice && <p className="ww-txd__notice">{notice}</p>}
+
+      <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
+        <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
+        <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
+          <StatusBadge
+            label={WITHDRAWAL_PHASE_LABEL[record.phase] ?? "Complete"}
+            badgeStyle={badgeStyleFor(record.phase)}
+          />
+        </div>
+      </div>
+
+      {pending && (
+        <div style={{ marginBottom: 16 }}>
+          <StageProgress
+            stages={WITHDRAWAL_STEPS.map((step) => ({ key: step.phase, label: step.label }))}
+            activeKey={WITHDRAWAL_STEPS[withdrawalStepIndex(record.phase)]?.phase}
+          />
+        </div>
+      )}
+
+      <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+      {record.endTime && (
+        <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
+      )}
+      {showBreakdown && (
+        <>
+          <ConfirmationSheetDetailRow
+            label="Withdrawal fee"
+            value={`${amounts.tipDisplay} ${record.tokenSymbol}`}
+          />
+          <ConfirmationSheetDetailRow
+            label="Recipient receives"
+            value={`${amounts.netDisplay} ${record.tokenSymbol}`}
+          />
+        </>
+      )}
+      <ConfirmationSheetDetailRow
+        label="Recipient"
+        value={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
+      />
+      {record.l2TxHash && (
+        <HashRow
+          label="L2 transaction"
+          hash={record.l2TxHash}
+          url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
+        />
+      )}
+      {record.l1TxHash && (
+        <HashRow label="L1 transaction" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
+      )}
+      {record.finalizeTxHash && (
+        <HashRow
+          label="Finalization"
+          hash={record.finalizeTxHash}
+          url={l1TxUrl(record.finalizeTxHash)}
+        />
+      )}
+
+      {note && (
+        <p
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
+            color: "var(--text-secondary)",
+            fontSize: 13,
+            lineHeight: 1.5,
+            margin: "16px 0 0",
           }}
         >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Withdrawal
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          {note}
+        </p>
+      )}
+      {(onCheckAgain || onFinalize) && (
+        <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+          {onCheckAgain && (
+            <PrimaryGradientButton
+              title="Check again"
+              buttonStyle={onFinalize ? "dark" : undefined}
+              onClick={onCheckAgain}
+            />
+          )}
+          {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
         </div>
-
-        {notice && <p className="ww-txd__notice">{notice}</p>}
-
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge
-              label={WITHDRAWAL_PHASE_LABEL[record.phase] ?? "Complete"}
-              badgeStyle={badgeStyleFor(record.phase)}
-            />
-          </div>
-        </div>
-
-        {pending && (
-          <div style={{ marginBottom: 16 }}>
-            <StageProgress
-              stages={WITHDRAWAL_STEPS.map((step) => ({ key: step.phase, label: step.label }))}
-              activeKey={WITHDRAWAL_STEPS[withdrawalStepIndex(record.phase)]?.phase}
-            />
-          </div>
-        )}
-
-        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-        {record.endTime && (
-          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
-        )}
-        {showBreakdown && (
-          <>
-            <ConfirmationSheetDetailRow
-              label="Withdrawal fee"
-              value={`${amounts.tipDisplay} ${record.tokenSymbol}`}
-            />
-            <ConfirmationSheetDetailRow
-              label="Recipient receives"
-              value={`${amounts.netDisplay} ${record.tokenSymbol}`}
-            />
-          </>
-        )}
-        <ConfirmationSheetDetailRow
-          label="Recipient"
-          value={record.recipientAlias ?? truncateMiddle(record.recipient, 12)}
-        />
-        {record.l2TxHash && (
-          <HashRow
-            label="L2 transaction"
-            hash={record.l2TxHash}
-            url={l2TxUrl(config.network, config.nodeUrl, record.l2TxHash)}
-          />
-        )}
-        {record.l1TxHash && (
-          <HashRow label="L1 transaction" hash={record.l1TxHash} url={l1TxUrl(record.l1TxHash)} />
-        )}
-        {record.finalizeTxHash && (
-          <HashRow
-            label="Finalization"
-            hash={record.finalizeTxHash}
-            url={l1TxUrl(record.finalizeTxHash)}
-          />
-        )}
-
-        {note && (
-          <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              margin: "16px 0 0",
-            }}
-          >
-            {note}
-          </p>
-        )}
-        {(onCheckAgain || onFinalize) && (
-          <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 8 }}>
-            {onCheckAgain && (
-              <PrimaryGradientButton
-                title="Check again"
-                buttonStyle={onFinalize ? "dark" : undefined}
-                onClick={onCheckAgain}
-              />
-            )}
-            {onFinalize && <PrimaryGradientButton title="Finalize manually" onClick={onFinalize} />}
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </Modal>
   )
 }
