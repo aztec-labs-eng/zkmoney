@@ -19,12 +19,15 @@ import {
   SIPAAbi,
   OxidePortalEventsAbi,
   encodeDeploySIPAContract,
+  encodeRegistrationProofs,
   encodeSweep,
+  type DomainAuthArg,
   type SipaDeployArgs,
   type SweepArgs,
 } from "@oxide/l1-contracts"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { joinIntentHash } from "./sipaIntents.js"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
 const MAX_NOTES_PER_PAGE = 10
@@ -32,15 +35,28 @@ const MAX_NOTES_PER_PAGE = 10
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+/** A recipient's decoded `SIPANote`: the discovery inputs the recipient re-derives the SIPA from. */
 export interface SipaNote {
   sharedSecretSalt: Fr
   resweepable: boolean
+  /** `keccak256(intentData)`, recombined from the note's two big-endian u128 limbs. */
+  intentHash: Hex
+}
+
+/** Coerce a decoded note field (`Fr`/`U128` wrapper | bigint | number | hex) to a bigint. */
+function toBigInt(value: unknown): bigint {
+  if (typeof value === "bigint") return value
+  if (value && typeof (value as { toBigInt?: unknown }).toBigInt === "function") {
+    return (value as { toBigInt(): bigint }).toBigInt()
+  }
+  return BigInt(value as number | string)
 }
 
 /**
  * Page `recipient`'s SIPA notes off the registered Publisher. Requires U2's
- * discovery setup (sender + contract registered) to have run in this PXE.
+ * discovery setup (sender + contract registered) to have run in this PXE. The generic
+ * `SIPANote` carries the intentHash as two big-endian u128 limbs (`intent_hash_hi/lo`),
+ * recombined here into the committed `bytes32`.
  */
 export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
@@ -59,6 +75,7 @@ export async function fetchSipaNotes(
       notes.push({
         sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
         resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+        intentHash: joinIntentHash(toBigInt(note.intent_hash_hi), toBigInt(note.intent_hash_lo)),
       })
     }
     if (len < MAX_NOTES_PER_PAGE) {
@@ -342,6 +359,53 @@ export function buildSipaSweepCall(params: {
 }
 
 /**
+ * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
+ * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
+ * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
+ * record as `intentData` and packs the consent/domain/waiver as `proofs`. Naming the user's own L1
+ * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
+ * of the deposit — bypassing the relayer changes who submits, not what is charged.
+ */
+export function buildRegistrationSweepCall(params: {
+  /** Whether the SIPA already has code (`getCode` non-empty). */
+  deployed: boolean
+  registry: Address
+  sipa: Address
+  /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
+  deployArgs: SipaDeployArgs
+  /** ABI-encoded `RegistrationRecord` — the sweep's revealed `intentData`. */
+  registrationData: Hex
+  consentSig: Hex
+  domainAuth: DomainAuthArg
+  /** {@link EMPTY_FEE_WAIVER} for a paid registration. */
+  feeWaiver: DomainAuthArg
+  token: Address
+  /** Credited the pool tip — the user's own L1 address for a self-sweep. */
+  relayer: Address
+  subsidyManager: Address
+  multicall3?: Address
+}): SipaSweepCall {
+  return buildSipaSweepCall({
+    deployed: params.deployed,
+    registry: params.registry,
+    sipa: params.sipa,
+    deployArgs: params.deployArgs,
+    sweepArgs: {
+      token: params.token,
+      relayer: params.relayer,
+      subsidyManager: params.subsidyManager,
+      intentData: params.registrationData,
+      proofs: encodeRegistrationProofs({
+        consentSig: params.consentSig,
+        domainAuth: params.domainAuth,
+        feeWaiver: params.feeWaiver,
+      }),
+    },
+    multicall3: params.multicall3,
+  })
+}
+
+/**
  * The sweep encoder and the two argument shapes `buildSipaSweepCall` takes,
  * re-exported so callers outside this workspace (the web wallet) name the
  * vendored types directly instead of re-deriving them from the builder's
@@ -349,6 +413,11 @@ export function buildSipaSweepCall(params: {
  */
 export { encodeSweep } from "@oxide/l1-contracts"
 export type { SipaDeployArgs, SweepArgs } from "@oxide/l1-contracts"
+
+/** The registration sweep's domain-auth / fee-waiver struct (oxide `DomainAuthArg`). */
+export type SweepSigStruct = DomainAuthArg
+/** No waiver: a paid registration carries an empty domain-auth. */
+export const EMPTY_FEE_WAIVER: SweepSigStruct = { nonce: 0n, deadline: 0n, signature: "0x" }
 
 /** The per-transaction deposit ceiling `sweepable` measures against, for callers that name it in UI. */
 export { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"

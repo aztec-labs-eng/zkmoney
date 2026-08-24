@@ -177,11 +177,20 @@ export async function deployRegistrationSet(params: {
   )
 
   const { verifier } = await deployResolverVerifierAndZkTranscriptLib(deployerWallet, publicClient)
+  // The registry ctor also takes the fee wiring (factory, beneficiary id 0, fee token, min, fee).
+  // Nothing here exercises `register()` — `userSignup` is fee-free — so the beneficiary and
+  // fee-token slots take the deployer address (the ctor only rejects zeroes) and min/fee are 0.
+  const deployerAddress = deployerWallet.account!.address
   const { accountRegistry: registry } = await deployAccountRegistryAndSIPAFactory(
     deployerWallet,
     publicClient,
     verifier,
     domainOwner,
+    factory,
+    deployerAddress,
+    deployerAddress,
+    0n,
+    0n,
   )
 
   return { entryPoint, factory, paymaster, registry }

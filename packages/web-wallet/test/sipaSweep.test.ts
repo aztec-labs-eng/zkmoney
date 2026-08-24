@@ -1,7 +1,8 @@
 /**
- * The web side of the self-sweep exit: who is offered it, the pre-submit funding guard, the CREATE2
- * args the deploy-and-sweep is bound to, and the two submission channels. `buildSipaSweepCall` runs
- * for real, so the target and calldata assertions are byte-exact against the vendored encoder.
+ * The web side of the self-sweep exit: who is offered it, the pre-submit funding guard, the deposit
+ * intent's create2 args the deploy-and-sweep is bound to, and the two submission channels.
+ * `buildSipaSweepCall` runs for real, so the target and calldata assertions are byte-exact against
+ * the SIPA-intents encoder (the local mirror until it vendors).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
@@ -20,6 +21,7 @@ const FEE_STORE = `0x${"88".repeat(20)}` as Address
 const SUBSIDY = `0x${"aa".repeat(20)}` as Address
 const COMMITMENT = `0x${"1f".repeat(32)}` as Hex
 const RECOVERY_ADDRESS = `0x${"bb".repeat(20)}` as Address
+const IMPL = `0x${"ee".repeat(20)}` as Address
 const HASH = `0x${"ab".repeat(32)}` as Hex
 
 const l1Clients = vi.hoisted(() => ({ getL1Clients: vi.fn() }))
@@ -31,19 +33,28 @@ const bridge = vi.hoisted(() => ({
 vi.mock("../src/features/deposit/l1Wallet", () => l1Clients)
 vi.mock("../src/platform/desktopBridge", () => bridge)
 
-const { encodeSweep, MULTICALL3_ADDRESS, SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP } = await import(
-  "@obsidion/sdk"
-)
+const { SELF_BROADCAST_RESWEEPABLE, TX_AMOUNT_CAP, buildDepositIntent, encodeSweep, MULTICALL3_ADDRESS } =
+  await import("@obsidion/sdk")
 const { canSelfSweep, selfSweepDeposit, sweepChannel, sweepDeployArgs, sweepManifestFrom } =
   await import("../src/features/deposit/sipaSweep")
 const { STUCK_SWEEP_MS } = await import("../src/features/deposit/sipaRecovery")
 
+/** The deposit intent this wallet's stealth `recipientHash` (COMMITMENT) commits to. */
+const depositIntent = buildDepositIntent({ implementation: IMPL, recipientCommitment: COMMITMENT })
+
 /**
- * The sweep calldata the vendored encoder produces for `token` tipped to `relayer` — byte equality
- * against it pins the selector, the argument order, and the values in one assertion.
+ * The sweep calldata the encoder produces for `token` tipped to `relayer`, revealing the deposit
+ * intent — byte equality against it pins the selector, the argument order, and the values in one
+ * assertion.
  */
 const sweepCalldata = (token: Address, relayer: Address): Hex =>
-  encodeSweep({ token, relayer, subsidyManager: SUBSIDY })
+  encodeSweep({
+    token,
+    relayer,
+    subsidyManager: SUBSIDY,
+    intentData: depositIntent.intentData,
+    proofs: depositIntent.proofs,
+  })
 
 const NOW = 1_700_000_000_000
 
@@ -145,11 +156,13 @@ describe("sweepManifestFrom", () => {
 })
 
 describe("sweepDeployArgs", () => {
-  it("reproduces predictSIPA's own arguments from the record and the manifest", () => {
-    // Field-for-field against what `sipaGateway` passed `predictSIPA` when the address was handed
-    // out: any drift here deploys to a different address and the sweep reverts.
-    expect(sweepDeployArgs(record(), manifest)).toEqual({
-      recipientCommitment: COMMITMENT,
+  it("reproduces the deposit intent's create2 arguments from the record and the manifest", () => {
+    // Field-for-field against the deposit intent the address was derived under: any drift here
+    // deploys to a different address and the sweep reverts. `intentHash` binds the recipient
+    // commitment, `implementation` the deposit intent type.
+    expect(sweepDeployArgs(record(), manifest, IMPL)).toEqual({
+      implementation: IMPL,
+      intentHash: depositIntent.intentHash,
       recoveryAddress: RECOVERY_ADDRESS,
       rollupVersion: 4127419662n,
       depositPool: POOL,
@@ -176,6 +189,7 @@ describe("selfSweepDeposit", () => {
     return {
       channel,
       manifest,
+      implementation: IMPL,
       readDeployed: vi.fn(async () => over.deployed ?? false),
       readFunding: vi.fn(async () => ({
         balance,
@@ -258,7 +272,7 @@ describe("selfSweepDeposit", () => {
   it("refuses to deploy when the args predict a different address", async () => {
     const d = deps({ predicted: OTHER_SIPA })
     await expect(selfSweepDeposit(record(), d)).rejects.toThrow(/different address/)
-    expect(d.predict).toHaveBeenCalledWith(sweepDeployArgs(record(), manifest))
+    expect(d.predict).toHaveBeenCalledWith(sweepDeployArgs(record(), manifest, IMPL))
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
