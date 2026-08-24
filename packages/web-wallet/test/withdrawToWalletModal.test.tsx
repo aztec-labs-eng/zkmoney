@@ -10,6 +10,7 @@ import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
 
 const submit = vi.fn()
+const fireEvent = vi.fn()
 const balance = { walletAsset: null as { balance: number; balanceAtomic: bigint } | null }
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -23,13 +24,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 vi.mock("../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+  fireEvent: (...args: unknown[]) => fireEvent(...args),
   failureCode: () => "x",
   lapTimer: () => () => 0,
   amountBucket: () => "under_50",
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
-vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -77,6 +77,7 @@ describe("WithdrawToWalletModal", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     submit.mockReset()
+    fireEvent.mockReset()
     submit.mockImplementation(() => new Promise(() => {}))
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) }
     container = document.createElement("div")
@@ -135,5 +136,41 @@ describe("WithdrawToWalletModal", () => {
     expect(button("Withdraw money").disabled).toBe(true)
     await type("1e2")
     expect(button("Withdraw money").disabled).toBe(true)
+  })
+
+  it("does not report a successful withdrawal as proving-cancelled when the modal closes", async () => {
+    submit.mockResolvedValue({ localId: "withdrawal-1" })
+    const onDone = vi.fn()
+
+    function SuccessHarness() {
+      const [open, setOpen] = React.useState(true)
+      return open ? (
+        <WithdrawToWalletModal
+          recipient={RECIPIENT}
+          walletName="Rainbow"
+          onClose={vi.fn()}
+          onDone={(record) => {
+            onDone(record)
+            setOpen(false)
+          }}
+        />
+      ) : null
+    }
+
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <SuccessHarness />
+        </ScreeningProvider>,
+      )
+      await new Promise((r) => setTimeout(r, 350))
+    })
+    await type("2")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(fireEvent).toHaveBeenCalledWith("withdraw_submitted", expect.any(Object))
+    expect(fireEvent).not.toHaveBeenCalledWith("proving_cancelled", expect.any(Object))
   })
 })

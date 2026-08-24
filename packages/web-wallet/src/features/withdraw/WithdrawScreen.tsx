@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router-dom"
 import { getAddress, isAddress, type Address } from "viem"
 import {
@@ -61,6 +61,11 @@ export function WithdrawScreen() {
   const prefill = (location.state ?? {}) as { recipient?: string; alias?: string }
   const [walletName, setWalletName] = useState(prefill.alias ?? "")
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
+  // Names supplied by navigation or a wallet pick belong to that address. Keep separately typed
+  // names editable, but never carry an inferred label onto a recipient the user later replaces.
+  const suggestedNameAddress = useRef(
+    prefill.alias && prefill.recipient ? prefill.recipient.toLowerCase() : undefined,
+  )
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
@@ -90,15 +95,28 @@ export function WithdrawScreen() {
     fireEvent("withdraw_opened")
   }, [])
 
+  const setSuggestedWallet = (address: string, name?: string) => {
+    setRecipient(address)
+    setWalletName(name === L1_PLACEHOLDER_NAME ? "" : name ?? "")
+    suggestedNameAddress.current = address.toLowerCase()
+  }
+
+  const changeRecipient = (next: string) => {
+    if (suggestedNameAddress.current && next.toLowerCase() !== suggestedNameAddress.current) {
+      setWalletName("")
+      suggestedNameAddress.current = undefined
+    }
+    setRecipient(next)
+  }
+
   const pick = (wallet: SavedL1Wallet) => {
-    setRecipient(wallet.address)
-    setWalletName(wallet.name === L1_PLACEHOLDER_NAME ? "" : wallet.name)
+    setSuggestedWallet(wallet.address, wallet.name)
   }
 
   const paste = () =>
     navigator.clipboard
       .readText()
-      .then((text) => setRecipient(text.trim()))
+      .then((text) => changeRecipient(text.trim()))
       .catch(() => {})
 
   const liveRecord = done ? records.find((r) => r.localId === done.localId) ?? done : undefined
@@ -117,7 +135,10 @@ export function WithdrawScreen() {
               <input
                 placeholder="e.g. Rainbow"
                 value={walletName}
-                onChange={(e) => setWalletName(e.target.value)}
+                onChange={(e) => {
+                  setWalletName(e.target.value)
+                  suggestedNameAddress.current = undefined
+                }}
               />
             </span>
           </label>
@@ -128,14 +149,14 @@ export function WithdrawScreen() {
                 placeholder="Enter or paste address"
                 spellCheck={false}
                 value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
+                onChange={(e) => changeRecipient(e.target.value)}
               />
               {recipient ? (
                 <button
                   type="button"
                   className="zkm-btn-reset ww-withdraw__clear"
                   aria-label="Clear address"
-                  onClick={() => setRecipient("")}
+                  onClick={() => changeRecipient("")}
                 >
                   <Icon name="x" size={12} />
                 </button>
@@ -214,8 +235,7 @@ export function WithdrawScreen() {
             className="zkm-btn-reset zkm-pressable ww-deposit__connect"
             onClick={() => {
               if (!l1.account) return void l1.connect()
-              setRecipient(l1.account)
-              setWalletName(l1.walletName ?? "")
+              setSuggestedWallet(l1.account, l1.walletName ?? undefined)
             }}
           >
             <span className="ww-deposit__connect-icon">
@@ -253,6 +273,7 @@ export function WithdrawScreen() {
             setDone(record)
             setRecipient("")
             setWalletName("")
+            suggestedNameAddress.current = undefined
           }}
         />
       )}

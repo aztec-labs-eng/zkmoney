@@ -424,6 +424,44 @@ describe("WithdrawScreen — saved wallets", () => {
     ).toBeTruthy()
   })
 
+  it("does not carry a picked wallet name onto an edited recipient", async () => {
+    const savedWallet = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Rainbow"),
+    )!
+    const addressInput = container.querySelector(
+      'input[placeholder="Enter or paste address"]',
+    ) as HTMLInputElement
+
+    await act(async () => savedWallet.click())
+    expect(
+      (container.querySelector('input[placeholder="e.g. Rainbow"]') as HTMLInputElement).value,
+    ).toBe("Rainbow")
+
+    await act(async () => {
+      typeInto(addressInput, "0x2222222222222222222222222222222222222222")
+    })
+
+    expect(
+      (container.querySelector('input[placeholder="e.g. Rainbow"]') as HTMLInputElement).value,
+    ).toBe("")
+  })
+
+  it("keeps a wallet name the user typed while entering its address", async () => {
+    const nameInput = container.querySelector(
+      'input[placeholder="e.g. Rainbow"]',
+    ) as HTMLInputElement
+    const addressInput = container.querySelector(
+      'input[placeholder="Enter or paste address"]',
+    ) as HTMLInputElement
+
+    await act(async () => {
+      typeInto(nameInput, "Cold wallet")
+      typeInto(addressInput, "0x2222222222222222222222222222222222222222")
+    })
+
+    expect(nameInput.value).toBe("Cold wallet")
+  })
+
   it("offers disconnect below the connected-wallet button", async () => {
     l1Wallet.account = "0x1111111111111111111111111111111111111111"
     l1Wallet.walletName = "Rainbow"

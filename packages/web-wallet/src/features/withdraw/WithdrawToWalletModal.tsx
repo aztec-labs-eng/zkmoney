@@ -56,7 +56,7 @@ export function WithdrawToWalletModal({
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
 
-  useProvingOutcome(phase === "working", "withdraw", stage)
+  const settleProvingOutcome = useProvingOutcome(phase === "working", "withdraw", stage)
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
@@ -112,6 +112,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
+      settleProvingOutcome()
       onDone(record)
     } catch (e) {
       if (cancelled.current) {
