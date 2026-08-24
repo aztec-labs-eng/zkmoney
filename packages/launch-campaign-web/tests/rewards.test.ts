@@ -1,15 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
 import { awardReward, listRewardActions, queuePosition, totalPoints } from "../src/api/rewards"
-import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
-
-afterEach(() => vi.unstubAllGlobals())
+import { createTestBackend, signInWithSiwe, type TestBackend } from "./helpers"
 
 async function signedInBackend(): Promise<{ backend: TestBackend; cookie: string }> {
   const backend = await createTestBackend()
-  mockXOAuth()
-  const jar = await signInWithMockedX(backend)
-  vi.unstubAllGlobals()
+  const jar = await signInWithSiwe(backend)
   return { backend, cookie: jar.header() }
 }
 

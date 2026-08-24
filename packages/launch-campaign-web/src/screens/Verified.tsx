@@ -39,8 +39,11 @@ export function Verified() {
   if (!user) return null
 
   const onShare = () => {
-    if (!ready) return
-    openXCompose(shareUrl)
+    // Only production posts the invite link to X, so only production must wait for a real,
+    // attributable URL. Outside it the share just credits and advances — a URL it never posts must
+    // not gate the button (that left it permanently disabled whenever /api/invites/mine was unset).
+    if (IS_PRODUCTION && !ready) return
+    if (IS_PRODUCTION) openXCompose(shareUrl)
     postRewardAction("share-tag-on-x")
     arriveAtQueue(true)
   }
@@ -72,11 +75,10 @@ export function Verified() {
             <p className="lcw-verified__jump">Jump the queue by sharing your @tag on X</p>
           </div>
           <div className="lcw-verified__actions">
-            {/* Sharing outside production would post links to a gated environment. */}
             <GradientButton
               className="lcw-verified__share"
               onClick={onShare}
-              disabled={!ready || !IS_PRODUCTION}
+              disabled={IS_PRODUCTION && !ready}
             >
               Share on <XGlyph />
             </GradientButton>

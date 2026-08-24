@@ -43,9 +43,10 @@ const FLAVOR: Record<
   zk: {
     role: "past-zk-user",
     title: "Past zk.money user",
-    subtext: "Sign with the wallet address you used on zk.money",
+    subtext:
+      "Past zk.money users get free access. Sign with the wallet address you used on zk.money.",
     chipTitle: "Past zk.money user",
-    chipSub: "Early access",
+    chipSub: "Free early access",
     art: verifyCoinsZk,
   },
   aztec: {
@@ -328,7 +329,7 @@ export function VerifyFlow({ flavor }: { flavor: VerifyFlavor }) {
           </h2>
           <p>
             {zkSuccess
-              ? "You've unlocked Early access. Watch for your invitation soon."
+              ? "You've unlocked free early access. Watch for your invitation soon."
               : "You've jumped the queue. Watch for your invitation soon."}
           </p>
           <GlassPill onClick={closeFlow}>

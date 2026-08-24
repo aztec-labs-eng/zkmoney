@@ -44,7 +44,7 @@ interface AppState {
   flow: Flow
   /** True when the notifications modal was auto-opened on first arrival (vs the footer link). */
   notificationsAutoOpened: boolean
-  /** True while the return leg from X OAuth (/?joined=1) waits for get-session. */
+  /** True while a `?joined=1` page load waits for get-session before painting. */
   completingSignIn: boolean
   /** True while a restored session waits for get-session; the shell shows the boot splash
    * instead of user-bearing screens, so placeholder identity is never painted. */
@@ -78,8 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     initialScreenParam === "queue"
       ? initialScreenParam
       : null
-  // A joined user reloading (including the return from a real X OAuth redirect at integration)
-  // resumes at Queue Actions; the one-time verified screen is not repeated.
+  // A joined user reloading resumes at Queue Actions; the one-time verified screen is not repeated.
   const initialScreen = devScreen ?? (isJoined() ? "queue" : "landing")
   const [screen, setScreen] = useState<Screen>(initialScreen)
   // Only dev screen jumps start on the placeholder identity; a real restored session starts
