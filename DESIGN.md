@@ -3180,11 +3180,27 @@ third-party sender has no client guard), and `recoverable` records surface the `
 fail-closed on an address mismatch, EIP-191 signature, submitted through the connected wallet to the
 user's own L1 address, record flips `recovered` on confirmation).
 
-**Deposit fee display (net vs gross).** The flat deposit fee (`depositFeeFloor`, ~\$0.25 at 18dp) is
-not only the floor gate — it is surfaced as the net a deposit actually credits. It is persisted on
+**Deposit fee display (net vs gross).** Depositing costs two things: the relayer's L1 fee, which
+lives on-chain in oxide's `DepositFeeStore` and is read from there (`readDepositFee`), and
+`FEE_JUICE_FUNDING_FEE`, the fee juice the L2 claim burns, which has no on-chain counterpart and is
+set in `@obsidion/core/constants`. `quotedDepositFee(relayerFee, network)` sums them and is the
+single place the two meet, so the user is quoted one number (~\$0.50 at 18dp) and never sees the
+split. Every fee the user is shown or gated against goes through it: the web deposit screen, both
+receive-from-Ethereum screens, the manual-transfer card, the request-link EIP-681 gross-up, and
+every send gate. Sandbox is quoted the relayer half alone — its FPC is funded by the local deploy
+with nothing to reimburse, so charging the fee-juice half there would quote a cost that never
+lands and set the send gate above what the pool actually takes.
+
+Two things deliberately use the relayer half alone, and would be bugs on the total. Sweepability
+(`readSipaFundingStatus`) asks the chain, because the pool's revert floor is that half — quoting
+the total there would mark a movable deposit unsweepable and push it to manual recovery. And the
+`fee` persisted on `SIPADepositRecord` is settlement data feeding `gross = netAmount + fee`; the
+pool only ever took that half, so stamping the total would misreport what the user sent.
+
+The fee is not only the floor gate — it is surfaced as the net a deposit actually credits. It is persisted on
 `SIPADepositRecord` (`fee`, raw token units) at the funding-observation write in **both** flows: the
-self-initiated hooks stamp it from the fee floor, and the third-party sync path (`sipaClaims.ts`)
-from the on-chain funding status alongside the gross `amount` — so the net derives before the sweep
+self-initiated hooks stamp it from the on-chain relayer fee, and the third-party sync path
+(`sipaClaims.ts`) from the on-chain funding status alongside the gross `amount` — so the net derives before the sweep
 lands (post-sweep uses the authoritative `netAmount`). A shared exact helper (`depositAmounts`,
 front-core) reconstructs gross / net / fee in base units (`gross = netAmount + fee` once claimed,
 `parseUnits(amount)` while pending, net clamped at zero) and owns the display strings across the
