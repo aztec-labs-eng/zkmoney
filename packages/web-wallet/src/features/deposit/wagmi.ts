@@ -1,4 +1,11 @@
 import { darkTheme, getDefaultConfig, type Theme } from "@rainbow-me/rainbowkit"
+import {
+  coinbaseWallet,
+  injectedWallet,
+  metaMaskWallet,
+  rainbowWallet,
+  walletConnectWallet,
+} from "@rainbow-me/rainbowkit/wallets"
 import { createStorage, noopStorage } from "wagmi"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
@@ -58,6 +65,12 @@ export function wagmiConfig() {
     projectId,
     chains: [chain],
     transports: { [chain.id]: l1Transport(config) },
+    // The default four plus a plain window.ethereum entry: wallets that don't announce
+    // EIP-6963 (and headless harnesses) get a "Browser Wallet" row instead of no path in.
+    wallets: [
+      { groupName: "Popular", wallets: [rainbowWallet, coinbaseWallet, metaMaskWallet, walletConnectWallet] },
+      { groupName: "Browser", wallets: [injectedWallet] },
+    ],
     // localStorage, not cookies: a cookie would ride every same-origin API call.
     storage: createStorage({
       storage: typeof window !== "undefined" ? window.localStorage : noopStorage,
