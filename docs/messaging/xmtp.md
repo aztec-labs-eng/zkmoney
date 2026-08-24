@@ -92,7 +92,7 @@ Payment requests are shipped. A request is off-chain metadata plus a notificatio
 - `request` carries the requester tag, token, base-unit amount, decimals, network, and optional note/expiry.
 - `request-declined` carries the request id and network.
 
-`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id in the on-chain `Transfer.meta[0]`.
+`requestId` is a `0x`-hex BN254 field. Fulfilment has no XMTP message: the fulfilling L2 send carries the request id as the on-chain `Transfer.meta` reference entry.
 
 Fallback text is generic: `Payment request` or `Request declined`. This keeps request details out of fallback rendering for clients without the codec.
 

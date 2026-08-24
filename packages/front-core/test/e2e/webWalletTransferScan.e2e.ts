@@ -19,7 +19,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
  * Sandbox e2e for the chain-native web-wallet receive path: two wallets with no prior contact,
  * everything B learns rides the on-chain `Transfer.meta` and B's own `TransferEventScanner` — no
  * XMTP, no off-chain hint anywhere. A sends with a tag + memo and the row lands attributed on one
- * scanner tick; a link-request row flips through the same tick via `meta[0]`; a forged sender tag
+ * scanner tick; a link-request row flips through the same tick via the meta reference entry; a forged sender tag
  * (registry resolves it to someone else) falls back to the raw address and adds no contact.
  *
  * The name registry is modeled by an in-test resolver pinned to the real on-chain addresses — the
@@ -168,7 +168,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
   )
 
   it(
-    "flips B's link-request row from the scanned event's meta[0] alone",
+    "flips B's link-request row from the scanned event's meta reference alone",
     async () => {
       const row = pendingLinkRow()
       await requests.add(row)

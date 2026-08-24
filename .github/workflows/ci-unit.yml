@@ -46,6 +46,14 @@ jobs:
             build_core: true
             run: node scripts/verify-core-isolation.mjs
 
+          # ── SDK Transfer.meta codec ──────────────────────────────────────
+          # Sandbox-free wire-format guard: the TLV encode/decode unit suite.
+          # needs_oxide only so the root install resolves the sdk's workspace deps.
+          - name: sdk-transfer-meta
+            needs_oxide: true
+            build_core: true
+            run: cd packages/sdk && CI=true pnpm exec vitest run transferMeta.test.ts
+
           # ── Mobile wallet ────────────────────────────────────────────────
           # Needs the oxide submodule + Foundry: vitest aliases @obsidion/sdk to source,
           # which reaches @oxide/oxide-client's compiled dest/ through its exports map.

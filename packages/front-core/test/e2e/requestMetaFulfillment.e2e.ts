@@ -18,7 +18,7 @@ import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapt
 /**
  * Sandbox e2e for the on-chain payment-request join: B requests from A (a contact request and a
  * link request), A pays through the RequestPay rail's service leg — `TokenService.sendToken` with
- * the `requestId` option — and B's rows flip via `Transfer.meta[0]` alone. **No XMTP anywhere in
+ * the `requestId` option — and B's rows flip via the `Transfer.meta` reference entry alone. **No XMTP anywhere in
  * this file**: B's ingest is exactly what the receive pipeline writes after verification
  * (`verifyTransferClaims` → `addIncomingTokenTransaction` → `incomingTransfer` → reconciler).
  * A plain send of the same amount without a `requestId` leaves a pending row untouched.
