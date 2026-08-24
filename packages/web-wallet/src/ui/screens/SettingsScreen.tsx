@@ -1,203 +1,133 @@
-import { useEffect, useState } from "react"
+import { useState, type ReactNode } from "react"
 import {
-  DestructiveActionButton,
   GradientInitialAvatar,
   GradientText,
   GradientToggle,
+  Icon,
+  IconCircle,
+  RowChevron,
   SettingsRow,
-  StatusPill,
+  type IconName,
 } from "@obsidion/web-ds"
 import { useConfigValue } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
-import { useAccountContext } from "@obsidion/front-core"
-import { accountNeedsInit } from "../../features/onboarding/accountSetup"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
-import { logout } from "../../features/identity/logout"
-import { LogoutModal } from "../LogoutModal"
-import { ANALYTICS_SETTINGS_COPY } from "../../lib/analytics"
-import { shortAddr } from "../format"
-import { useCopy } from "../hooks"
+import { appVersion } from "../../lib/analytics"
+import { BugReportModal, FeedbackModal } from "../FeedbackModals"
 import { useHideBalances } from "../prefs"
 
-function TrailingText({ children }: { children: string }) {
-  return <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{children}</span>
+// ponytail: mirrors wallet-mobile PROFILE_EXTERNAL_URLS; hoist to config once a FAQ page exists.
+const FAQ_URL = "https://obsidion.xyz/support"
+const X_URL = "https://x.com/AztecLabs_"
+
+function Trailing({ children }: { children: string }) {
+  return <span className="ww-settings__trailing">{children}</span>
 }
 
-/** Settings: identity header, privacy/security/general groups, log out. */
+function ExternalLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
+  return (
+    <SettingsRow
+      icon={icon}
+      label={label}
+      onClick={() => window.open(href, "_blank", "noopener")}
+      trailing={<Icon name="share-box" size={16} color="var(--text-primary)" />}
+    />
+  )
+}
+
+function Section({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="ww-contacts__section">
+      <span className="ww-contacts__label">{label}</span>
+      <div className="ww-contacts__group">{children}</div>
+    </div>
+  )
+}
+
+/** Settings card: identity, feedback banner, general/others/socials groups, version. */
 export function SettingsScreen() {
   const config = getConfig()
   const identity = loadWalletIdentity()
   const [hideBal, setHideBal] = useHideBalances()
   const { value: consent, setValue: setConsent } = useConfigValue("analyticsConsent")
-  const { copied, copy } = useCopy()
-  const [confirmingLogout, setConfirmingLogout] = useState(false)
-  // Chain-derived, so it also reads "Complete" for an account initialized by a rail that never
-  // touched ClaimFPC. Undefined until the read settles.
-  const [setupPending, setSetupPending] = useState<boolean>()
-  const { obsidionAccount } = useAccountContext()
-  useEffect(() => {
-    if (!obsidionAccount) return
-    let cancelled = false
-    accountNeedsInit(obsidionAccount).then((v) => {
-      if (!cancelled) setSetupPending(v)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [obsidionAccount])
+  const [modal, setModal] = useState<"feedback" | "bug">()
 
   return (
-    <>
-      <div style={{ display: "flex", alignItems: "center", gap: 20, marginBottom: 32 }}>
-        <GradientInitialAvatar name={identity?.handle ?? "?"} size={72} ringed />
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" }}>
-          <GradientText gradient="title" size={26} weight={700}>
+    <div className="ww-panel ww-panel--settings">
+      <div className="ww-panel__head">
+        <GradientText size={24} weight={700}>
+          Settings
+        </GradientText>
+      </div>
+      <div className="ww-panel__scroll">
+        <div className="ww-settings__user">
+          <GradientInitialAvatar name={identity?.handle ?? "?"} size={80} />
+          <GradientText gradient="title" size={24} weight={600}>
             @{identity?.handle ?? "unknown"}
           </GradientText>
-          <StatusPill label="Verified handle" icon="check-seal" iconColor="var(--accent-green)" />
+          <span className="ww-settings__domain">.zk.money</span>
         </div>
+
+        <button
+          type="button"
+          className="zkm-btn-reset ww-settings__banner"
+          onClick={() => setModal("feedback")}
+        >
+          <IconCircle name="megaphone" glyphSize={24} />
+          <span className="ww-settings__banner-text">
+            <span>Help us improve zk.money</span>
+            <span>How do you find the wallet?</span>
+          </span>
+          <Icon name="chevron-right" size={16} color="#fff" />
+        </button>
+
+        <Section label="General">
+          <SettingsRow
+            icon="eye-off"
+            label="Hide balance"
+            trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
+          />
+          <SettingsRow
+            icon="database"
+            label="Share anonymous usage data"
+            trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
+          />
+          <SettingsRow
+            icon="at"
+            label="Tag"
+            trailing={
+              <>
+                <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
+                <Icon name="lock" size={16} color="var(--text-secondary)" />
+              </>
+            }
+          />
+          <SettingsRow
+            icon="link"
+            label="Network"
+            trailing={<Trailing>{config.network}</Trailing>}
+          />
+        </Section>
+
+        <Section label="Others">
+          <SettingsRow
+            icon="bug"
+            label="Report a bug"
+            onClick={() => setModal("bug")}
+            trailing={<RowChevron />}
+          />
+          <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
+        </Section>
+
+        <Section label="Socials">
+          <ExternalLink icon="share" label="Follow us on X" href={X_URL} />
+        </Section>
+
+        <span className="ww-settings__version">V {appVersion}</span>
       </div>
 
-      <div
-        style={{
-          maxWidth: 560,
-          display: "flex",
-          flexDirection: "column",
-          gap: "var(--space-24)",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            Privacy
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="eye-off"
-              label="Hide balances"
-              trailing={<GradientToggle isOn={hideBal} onChange={setHideBal} />}
-            />
-            <SettingsRow
-              icon="eye"
-              label="Share anonymous usage data"
-              trailing={<GradientToggle isOn={consent} onChange={(on) => void setConsent(on)} />}
-            />
-          </div>
-          <span className="zkm-type-caption" style={{ color: "var(--text-secondary)" }}>
-            {ANALYTICS_SETTINGS_COPY}
-          </span>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            Security
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="fingerprint"
-              label="Passkey"
-              trailing={<TrailingText>Platform authenticator</TrailingText>}
-            />
-            <SettingsRow
-              icon="lock-shield"
-              label="Account setup"
-              trailing={
-                <TrailingText>
-                  {setupPending === undefined
-                    ? "Checking…"
-                    : setupPending
-                    ? "Runs with your first transaction"
-                    : "Complete"}
-                </TrailingText>
-              }
-            />
-          </div>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <span
-            className="zkm-type-caption"
-            style={{
-              color: "var(--text-secondary)",
-              letterSpacing: ".1em",
-              textTransform: "uppercase",
-            }}
-          >
-            General
-          </span>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 16,
-              padding: "16px 20px",
-              borderRadius: "var(--radius-12)",
-              background: "var(--surface-card)",
-            }}
-          >
-            <SettingsRow
-              icon="at"
-              label="Handle"
-              trailing={<TrailingText>{identity ? `@${identity.handle}` : "—"}</TrailingText>}
-            />
-            <SettingsRow
-              icon="wallet"
-              label="L2 address"
-              onClick={identity ? () => void copy(identity.address) : undefined}
-              trailing={
-                <TrailingText>
-                  {copied ? "Copied" : identity ? shortAddr(identity.address) : "—"}
-                </TrailingText>
-              }
-            />
-            <SettingsRow
-              icon="link"
-              label="Network"
-              trailing={<TrailingText>{config.network}</TrailingText>}
-            />
-          </div>
-        </div>
-
-        <DestructiveActionButton
-          title="Log out"
-          icon="arrow-right"
-          onClick={() => setConfirmingLogout(true)}
-        />
-        {confirmingLogout && (
-          <LogoutModal onClose={() => setConfirmingLogout(false)} onConfirm={logout} />
-        )}
-      </div>
-    </>
+      {modal === "feedback" && <FeedbackModal onClose={() => setModal(undefined)} />}
+      {modal === "bug" && <BugReportModal onClose={() => setModal(undefined)} />}
+    </div>
   )
 }
