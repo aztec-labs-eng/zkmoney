@@ -1,5 +1,6 @@
 import { GradientSpinner } from "@obsidion/web-ds"
 import { useEffect, useState } from "react"
+import { PASSKEY_SIGNED_EVENT } from "../../platform/auth/webauthnSigning"
 import type { PayStage } from "./contactPay"
 
 const STAGE_LABEL: Record<PayStage, string> = {
@@ -20,13 +21,22 @@ export function provingPercent(elapsedMs: number): number {
   )
 }
 
+// The clock starts at the passkey confirmation, not when proving is entered — the prompt can sit
+// for as long as the user takes and shouldn't eat into the curve.
 function useFakePercent(stage: PayStage): number {
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     if (stage !== "proving") return
-    const start = performance.now()
-    const id = setInterval(() => setElapsed(performance.now() - start), 100)
-    return () => clearInterval(id)
+    let id: ReturnType<typeof setInterval> | undefined
+    const start = () => {
+      const t0 = performance.now()
+      id = setInterval(() => setElapsed(performance.now() - t0), 100)
+    }
+    window.addEventListener(PASSKEY_SIGNED_EVENT, start, { once: true })
+    return () => {
+      window.removeEventListener(PASSKEY_SIGNED_EVENT, start)
+      clearInterval(id)
+    }
   }, [stage])
   if (stage === "resolving") return PROVING_FLOOR
   if (stage === "submitting") return 100

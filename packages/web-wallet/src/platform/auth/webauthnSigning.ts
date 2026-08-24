@@ -12,6 +12,9 @@ import type { PasskeyCeremony } from "./passkeyCeremony"
  * locked session commit the MSK as a side-effect of its first signature (see
  * `WebAlphaAuthService`), collapsing unlock+sign into a single prompt.
  */
+/** Fired after each passkey assertion; progress UIs start their clock here, not at prompt time. */
+export const PASSKEY_SIGNED_EVENT = "ww:passkey-signed"
+
 export function makeWebauthnSignFn(
   ceremony: PasskeyCeremony,
   rpId: string,
@@ -28,8 +31,11 @@ export function makeWebauthnSignFn(
       credentialIds: [credentialId],
       prfFirstSalt: opts?.prfSalt,
     })
+    window.dispatchEvent(new Event(PASSKEY_SIGNED_EVENT))
     opts?.onPrf?.(assertion.prfFirst)
-    const signature = p256.Signature.fromDER(assertion.signatureDer).normalizeS().toCompactRawBytes()
+    const signature = p256.Signature.fromDER(assertion.signatureDer)
+      .normalizeS()
+      .toCompactRawBytes()
     return {
       signature,
       authenticatorData: assertion.authenticatorData,
