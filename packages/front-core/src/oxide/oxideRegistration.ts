@@ -121,6 +121,24 @@ export interface RegistrationDerivation {
   recipient: Hex
   /** The SIPANote `shared_secret_salt` (ECDH secret) the recipient commitment binds to. */
   sharedSecretSalt: Hex
+  /** The stealth recipient commitment the post-fee remainder bridges to (`RegistrationRecord.recipientCommitment`). */
+  recipientCommitment: Hex
+}
+
+/**
+ * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
+ * identified from its discovery note (the note carries no intent type), so the wallet records the
+ * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
+ * wherever the derivation is in hand; idempotent by address.
+ */
+export interface RegistrationSipaSeed {
+  sipaAddress: Address
+  /** The note's shared_secret_salt — the rail's `messageSecret`. */
+  messageSecret: Hex
+  /** The stealth recipient commitment — the rail's `recipientHash`. */
+  recipientHash: Hex
+  recoveryAddress: Hex
+  recipientL2Address: Hex
 }
 
 /** Derives the registration SIPA for a record; closes over env + resolver so the session stays pure. */
@@ -250,6 +268,8 @@ export interface OxideSignDeps {
   deriveRegistrationSipa: RegistrationSipaDeriver
   broadcast: RegistrationBroadcaster
   persistStealthScalar?: (scalar: bigint) => Promise<void>
+  /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
+  seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
 }
 
 export interface OxideRegistrationDeps {
@@ -265,6 +285,8 @@ export interface OxideRegistrationDeps {
   beneficiaryId: number
   /** The device passkey's P-256 public key — pinned into the record for the later account setup. */
   r1Key?: R1PublicKeyArg
+  /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
+  seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
   broadcast: RegistrationBroadcaster
@@ -397,6 +419,18 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     beneficiaryId: deps.beneficiaryId,
     masterSecret: deps.masterSecret,
   })
+
+  // The rail's claim inputs are recorded the moment the derivation exists — the discovery note
+  // cannot identify a registration deposit, so this local seed is what credits the funds.
+  await deps
+    .seedSipaDeposit?.({
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
+      recipientL2Address: deps.l2Address,
+    })
+    .catch((err) => logger.warn("[oxideRegistration] deposit seed failed (rail re-seeds on retry):", err))
 
   // Durable checkpoint BEFORE the claim: a crash in claim / broadcast leaves an `awaiting_deposit`
   // record the resume tick re-drives. A live record for the SAME name keeps its deposit bookmarks —
@@ -644,14 +678,26 @@ async function resumeTickBody(
     masterSecret: signDeps.masterSecret,
   })
   // A derivation that no longer lands at the recorded SIPA means the system iterated under the
-  // record (new derivation scheme, redeployed stack). No backwards compatibility: the record is a
-  // previous iteration's, so it is removed — never broadcast a different address than the user was
-  // shown, and never spin retrying one that can no longer exist. The caller falls back to a fresh
-  // claim.
+  // record (new derivation scheme, redeployed stack). No backwards compatibility for a CLEAN
+  // record: it is removed and the caller falls back to a fresh claim. A record money already
+  // touched is never dropped — funds follow the address, so it holds for manual recovery instead
+  // of being silently forgotten.
   if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
+    const custodial =
+      record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
+    if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }
+  await signDeps
+    .seedSipaDeposit?.({
+      sipaAddress: derivation.sipaAddress,
+      messageSecret: derivation.sharedSecretSalt,
+      recipientHash: derivation.recipientCommitment,
+      recoveryAddress: derivation.sipaArgs.recoveryAddress as Hex,
+      recipientL2Address: record.l2Address,
+    })
+    .catch(() => {})
 
   let claim: NameClaimResponse
   try {

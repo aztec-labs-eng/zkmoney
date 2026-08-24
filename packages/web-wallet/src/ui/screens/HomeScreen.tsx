@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
@@ -10,6 +10,8 @@ import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { getConfig } from "../../config/env"
+import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
@@ -73,6 +75,13 @@ function HomeTransactions({
 }
 
 export function HomeScreen() {
+  // Registration funds ride the SIPA rail only once their claim inputs are recorded; one pass here
+  // seeds any funds-bearing registration the rail does not know (self-initiated intent tracking).
+  useEffect(() => {
+    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(() => {}), 4_000)
+    return () => clearTimeout(timer)
+  }, [])
+
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
