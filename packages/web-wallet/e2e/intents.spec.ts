@@ -1,0 +1,96 @@
+import { execFileSync } from "node:child_process"
+import { expect, test, type Page } from "@playwright/test"
+import { addVirtualAuthenticator } from "./helpers"
+
+/**
+ * Intent-flow walks (docs/proposals/sipa-intents.md): every intent shares one shape — derive an
+ * address bound to the intent, fund it, the relayer sweeps and executes, the recipient wallet
+ * rediscovers through the generic note. One runner drives that shape per intent.
+ *
+ * Heavier than the default suite (live sandbox + relayer + L1 mint), so the whole file is opt-in:
+ *   INTENT_E2E=1 pnpm exec playwright test intents
+ */
+const LIVE = Boolean(process.env.INTENT_E2E)
+const FLOW_TIMEOUT = Number(process.env.E2E_TIMEOUT_MS ?? 900_000)
+const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8082/oxide/sandbox.json"
+const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
+// The sandbox fee token's mint owner (the oxide deployer). Anvil #5 on the current deploy.
+const MINT_KEY =
+  process.env.E2E_MINT_KEY ?? "0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba"
+
+async function manifestToken(): Promise<string> {
+  const manifest = (await (await fetch(MANIFEST_URL)).json()) as { shared: { token: string } }
+  return manifest.shared.token
+}
+
+function mint(token: string, to: string, amount: bigint): void {
+  execFileSync(
+    "cast",
+    ["send", token, "mint(address,uint256)", to, amount.toString(), "--private-key", MINT_KEY, "--rpc-url", L1_RPC],
+    { encoding: "utf8" },
+  )
+}
+
+const bodyText = async (page: Page) =>
+  (await page.locator("body").innerText()).replace(/\s+/g, " ")
+
+/** Walk the claim wizard to the revealed deposit address; returns it. */
+async function claimToAddress(page: Page, tag: string): Promise<string> {
+  await page.goto(`/claim/${tag}`, { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: "No thanks" }).click({ timeout: 60_000 })
+  await page.getByRole("button", { name: /Unlock access/ }).click({ timeout: 30_000 })
+  await page.getByRole("button", { name: /^Deposit/ }).click({ timeout: 30_000 })
+  await expect
+    .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
+      timeout: 180_000,
+    })
+    .toMatch(/^0x/)
+  return (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)![0]
+}
+
+test.describe("registration intent — fund, sweep, rediscover, claim", () => {
+  test.skip(!LIVE, "opt-in: needs the live sandbox stack (INTENT_E2E=1)")
+  test.setTimeout(FLOW_TIMEOUT)
+
+  test("a funded registration lands as a claimed balance with the tag registered", async ({
+    context,
+    page,
+  }) => {
+    await addVirtualAuthenticator(context, page)
+    const tag = `it${Date.now().toString(36)}`
+    const address = await claimToAddress(page, tag)
+
+    mint(await manifestToken(), address, 11n * 10n ** 18n)
+
+    // Instant access on the covered quote, then the sweep credits through note discovery.
+    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 240_000 })
+    await page.getByRole("button", { name: /^Next/ }).first().click({ timeout: 30_000 })
+    await page.getByRole("button", { name: /Let's go!/ }).click({ timeout: 30_000 })
+    await page.getByText("Balance", { exact: true }).waitFor({ timeout: 180_000 })
+
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => {
+            const raw = localStorage.getItem("obsidion.@obsidion/sipa-deposits/records") ?? "{}"
+            const first = Object.values(JSON.parse(raw))[0] as { phase?: string } | undefined
+            return first?.phase ?? "absent"
+          }),
+        { timeout: FLOW_TIMEOUT - 300_000, intervals: [10_000] },
+      )
+      .toBe("claimed")
+    expect(await bodyText(page)).toContain(`@${tag}`)
+  })
+})
+
+test.describe("deposit intent — note-driven discovery", () => {
+  // Phase 2 (sipa-intents.md L2): the plain deposit becomes the deposit intent — recipient inside
+  // intentData, no recipient word in CREATE2, discovery through the same generic note. This walk
+  // arms when the shared-lib deriver + broadcast_sipa(recipient, sipa_fields, intent_payload) land.
+  test.fixme(true, "awaits the intent-stack deploy and the shared-lib deriver")
+
+  test("a third-party deposit to an intent address is rediscovered from the note alone", () => {
+    // fund(deriveDepositIntentAddress(recipient)) → relayer sweeps via DepositSIPA._execute →
+    // recipient wallet pages the note, recombines intentHash, derives the address, claims.
+  })
+})
