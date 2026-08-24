@@ -156,8 +156,8 @@ jobs:
               `🔭 **Web wallet preview:** ${url} (deployed \`${process.env.HEAD_SHA.slice(0, 7)}\`)`,
               '',
               'Runs against staging\'s live backend and **deployed** contracts — Noir or backend',
-              'API changes in this PR are not reflected. Passkeys are scoped to the preview host;',
-              'X/Google sign-in stays bound to the canonical origin and will not complete here.',
+              'API changes in this PR are not reflected. PXE and browser proving are enabled;',
+              'each preview origin needs a fresh wallet. X/Google sign-in will not complete here.',
             ].join('\n');
             const number = Number(process.env.PR_NUMBER);
             const comments = await github.paginate(github.rest.issues.listComments, {
