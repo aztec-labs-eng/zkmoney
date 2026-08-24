@@ -13,11 +13,11 @@ import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
   StatusBadge,
-  TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
+import { Modal } from "../Modal"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
 import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
 import { depositAttribution, neverCreditsL2 } from "./activityView"
@@ -69,100 +69,84 @@ export function DepositDetailModal({
   const { funder, fundingTxHash } = depositAttribution(record)
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div className="ww-modal" onClick={(e) => e.stopPropagation()}>
-        <div
+    <Modal title="Deposit" onClose={onClose}>
+      <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
+        <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
+        <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
+          <StatusBadge label={status.label} badgeStyle={status.badge} />
+        </div>
+      </div>
+
+      <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
+      {record.endTime && (
+        <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
+      )}
+      {/* Only where the hero is the net figure. A deposit that never credits L2 heroes its gross
+          and was never charged a fee, so the breakdown would restate the hero and name a charge
+          that never happened; a recoverable one's note names what does bar it instead. */}
+      {!neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n && (
+        <>
+          <ConfirmationSheetDetailRow
+            label="Deposited"
+            value={`${amounts.grossDisplay} ${record.tokenSymbol}`}
+          />
+          <ConfirmationSheetDetailRow
+            label="Deposit fee"
+            value={`${amounts.feeDisplay} ${record.tokenSymbol}`}
+          />
+        </>
+      )}
+      <ConfirmationSheetDetailRow
+        label="Deposit address"
+        value={truncateMiddle(record.sipaAddress, 12)}
+      />
+      {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
+          whether or not the funding transfer has been read yet. */}
+      {funder ? <AddressRow label="Funder" address={funder} /> : <DetectingRow label="Funder" />}
+      {fundingTxHash ? (
+        <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
+      ) : (
+        <DetectingRow label="Funding transaction" />
+      )}
+      {record.sweepTxHash && (
+        <HashRow
+          label="Sweep transaction"
+          hash={record.sweepTxHash}
+          url={l1TxUrl(record.sweepTxHash)}
+        />
+      )}
+      {record.recoveryTxHash && (
+        <HashRow
+          label="Recovery transaction"
+          hash={record.recoveryTxHash}
+          url={l1TxUrl(record.recoveryTxHash)}
+        />
+      )}
+      {record.claimTxHash && (
+        <HashRow
+          label="Claim transaction"
+          hash={record.claimTxHash}
+          url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
+        />
+      )}
+
+      {record.phase === "recoverable" && (
+        <p
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 8,
+            color: "var(--text-secondary)",
+            fontSize: 13,
+            lineHeight: 1.5,
+            margin: "16px 0 0",
           }}
         >
-          <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Deposit
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+          {unsweepableCopy(record)}
+        </p>
+      )}
+      {exit && (
+        <div style={{ marginTop: 16 }}>
+          <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />
         </div>
-
-        <div style={{ textAlign: "center", padding: "16px 0 20px" }}>
-          <div style={{ fontSize: 36, fontWeight: 700 }}>{amount}</div>
-          <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
-            <StatusBadge label={status.label} badgeStyle={status.badge} />
-          </div>
-        </div>
-
-        <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
-        {record.endTime && (
-          <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
-        )}
-        {/* Only where the hero is the net figure. A deposit that never credits L2 heroes its gross
-            and was never charged a fee, so the breakdown would restate the hero and name a charge
-            that never happened; a recoverable one's note names what does bar it instead. */}
-        {!neverCreditsL2(record.phase) && amounts.feeKnown && amounts.netAtomic > 0n && (
-          <>
-            <ConfirmationSheetDetailRow
-              label="Deposited"
-              value={`${amounts.grossDisplay} ${record.tokenSymbol}`}
-            />
-            <ConfirmationSheetDetailRow
-              label="Deposit fee"
-              value={`${amounts.feeDisplay} ${record.tokenSymbol}`}
-            />
-          </>
-        )}
-        <ConfirmationSheetDetailRow
-          label="Deposit address"
-          value={truncateMiddle(record.sipaAddress, 12)}
-        />
-        {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
-            whether or not the funding transfer has been read yet. */}
-        {funder ? <AddressRow label="Funder" address={funder} /> : <DetectingRow label="Funder" />}
-        {fundingTxHash ? (
-          <HashRow label="Funding transaction" hash={fundingTxHash} url={l1TxUrl(fundingTxHash)} />
-        ) : (
-          <DetectingRow label="Funding transaction" />
-        )}
-        {record.sweepTxHash && (
-          <HashRow
-            label="Sweep transaction"
-            hash={record.sweepTxHash}
-            url={l1TxUrl(record.sweepTxHash)}
-          />
-        )}
-        {record.recoveryTxHash && (
-          <HashRow
-            label="Recovery transaction"
-            hash={record.recoveryTxHash}
-            url={l1TxUrl(record.recoveryTxHash)}
-          />
-        )}
-        {record.claimTxHash && (
-          <HashRow
-            label="Claim transaction"
-            hash={record.claimTxHash}
-            url={l2TxUrl(config.network, config.nodeUrl, record.claimTxHash)}
-          />
-        )}
-
-        {record.phase === "recoverable" && (
-          <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              margin: "16px 0 0",
-            }}
-          >
-            {unsweepableCopy(record)}
-          </p>
-        )}
-        {exit && (
-          <div style={{ marginTop: 16 }}>
-            <PrimaryGradientButton title={exit.title} onClick={exit.onStart} />
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </Modal>
   )
 }

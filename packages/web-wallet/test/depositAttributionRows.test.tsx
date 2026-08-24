@@ -21,6 +21,7 @@ vi.mock("../src/lib/explorer", () => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's rows.
 vi.mock("@obsidion/web-ds", () => ({
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div data-testid="row">
       <span data-testid="label">{label}</span>

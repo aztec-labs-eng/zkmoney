@@ -37,7 +37,8 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
-import { ReceiveScreen } from "./features/deposit/ReceiveScreen"
+import { DepositScreen } from "./features/deposit/DepositScreen"
+import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
@@ -284,6 +285,7 @@ export function App() {
                         <Route path="settings" element={<SettingsScreen />} />
                         <Route path="links/new" element={<NewLinkScreen />} />
                         <Route path="requests/new" element={<NewRequestLinkScreen />} />
+                        <Route path="deposit" element={<DepositScreen />} />
                         <Route path="receive" element={<ReceiveScreen />} />
                         <Route path="send" element={<SendScreen />} />
                         <Route path="contacts" element={<ContactsScreen />} />
@@ -293,10 +295,6 @@ export function App() {
                         <Route
                           path="contacts/:idOrTag/send"
                           element={<ContactPayScreen mode="send" />}
-                        />
-                        <Route
-                          path="contacts/:idOrTag/request"
-                          element={<ContactPayScreen mode="request" />}
                         />
                         <Route path="withdraw" element={<WithdrawScreen />} />
                       </Route>

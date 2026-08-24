@@ -26,11 +26,8 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  cancelRequestById,
-  declineRequestById,
-  remindRequestById,
-} from "../../features/contacts/requestActions"
+import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
+import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
@@ -39,7 +36,7 @@ import type { CreatorLinkAction } from "../../features/paylink/creatorLinkAction
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
 import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
-import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
+import { SharePaylinkModal } from "../../features/requests/SharePaylinkModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
 import { getWithdrawalStore } from "../../features/withdraw/withdrawGateway"
@@ -51,6 +48,7 @@ import {
   depositRowStatusLabel,
   isUnfundedSipaDeposit,
   linkFragmentOf,
+  txNoteFor,
   type ActivityRowView,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
@@ -190,7 +188,7 @@ type BridgeExit =
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel action sets. */
+/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel/Share action sets. */
 export function RequestRow({
   row,
   reminded,
@@ -208,6 +206,7 @@ export function RequestRow({
   onRemind: (id: string) => void
   onOpen?: () => void
 }) {
+  const isLink = row.kind === "outgoingLink"
   const actions =
     row.kind === "incoming"
       ? [
@@ -223,14 +222,19 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [{ title: "Cancel", onClick: () => onCancel(row.id) }]
+      : [
+          { title: "Cancel", onClick: () => onCancel(row.id) },
+          ...(onOpen
+            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+            : []),
+        ]
   const content = (
     <ActivityListRow
-      counterparty={row.counterparty}
-      counterpartyBadge="Requested"
+      counterparty={isLink ? "Requested via paylink" : row.counterparty}
+      counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={row.statusLabel}
+      statusLabel={isLink ? "Unpaid" : row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -302,6 +306,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
   const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
@@ -341,7 +346,8 @@ export function useActivityEntries(): ActivityEntriesState {
   }, [])
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
-  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  // Every cancel goes through the shared confirm sheet (RequestDetailModal at its confirm step).
+  const onCancel = useCallback((id: string) => setCancelRequestId(id), [])
   const requestsById = useMemo(
     () => new Map(requests.map((request) => [request.id, request])),
     [requests],
@@ -588,7 +594,13 @@ export function useActivityEntries(): ActivityEntriesState {
     hydrated: depositsHydrated && withdrawalsHydrated && transactionsHydrated && requestsHydrated,
     detailModals: (
       <>
-        {detail && <TxDetailModal row={detail} onClose={() => setDetail(null)} />}
+        {detail && (
+          <TxDetailModal
+            row={detail}
+            note={txNoteFor(detail, requests)}
+            onClose={() => setDetail(null)}
+          />
+        )}
         {withdrawalDetail && (
           <WithdrawalDetailModal
             record={withdrawalDetail}
@@ -662,11 +674,18 @@ export function useActivityEntries(): ActivityEntriesState {
           />
         )}
         {requestLinkDetail && (
-          <RequestLinkDetailModal
+          <SharePaylinkModal
             request={requestLinkDetail}
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
             onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+        {cancelRequestId && (
+          <RequestDetailModal
+            requestId={cancelRequestId}
+            initialStep="confirm"
+            onClose={() => setCancelRequestId(null)}
           />
         )}
       </>

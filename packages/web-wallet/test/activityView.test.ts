@@ -12,6 +12,7 @@ import {
   depositRowAmount,
   linkFragmentOf,
   mergePaylinkLiveStatus,
+  txNoteFor,
 } from "../src/ui/screens/activityView"
 
 const L2_ADDR = "0x" + "0a".repeat(32)
@@ -118,6 +119,30 @@ describe("buildActivityRows — unsaved fallbacks (mobile parity)", () => {
     expect(faucet.counterparty).toBe("Faucet")
     const [unknown] = buildActivityRows([receive(OTHER_L2)], dir)
     expect(unknown.counterparty).toBe("Private Money")
+  })
+})
+
+describe("txNoteFor", () => {
+  const hash = "0x" + "2".repeat(64)
+  const request = (over: Record<string, unknown>) =>
+    ({ id: "req", contactTag: "alice", amount: 25, note: "Pizza dinner", ...over } as never)
+
+  it("prefers the transfer's own memo", () => {
+    const [row] = buildActivityRows([receive("alice", { memo: "thanks!" })], directory([alice]))
+    expect(row.note).toBe("thanks!")
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash })])).toBe("thanks!")
+  })
+
+  it("falls back to the note of the request the transfer fulfilled", () => {
+    const [row] = buildActivityRows([receive("alice")], directory([alice]))
+    expect(row.note).toBeUndefined()
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: hash.toUpperCase() })])).toBe(
+      "Pizza dinner",
+    )
+    expect(txNoteFor(row, [request({ fulfillmentTxHash: "0x" + "9".repeat(64) })])).toBeUndefined()
+    expect(txNoteFor({ ...row, txHash: undefined }, [request({ fulfillmentTxHash: hash })])).toBe(
+      undefined,
+    )
   })
 })
 
