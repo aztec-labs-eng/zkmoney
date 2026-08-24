@@ -1,21 +1,12 @@
 /**
- * THE shared interface mirror of the SIPA-intents lib (coordinator-ruled single source; A and B
- * import this file read-only, additions route through the coordinator to this lane). Every export
- * name and shape below is copied VERBATIM from `feat/sipa-intents-wallet` @ 3ff9903fe — the final
- * interface — so Phase 4 is a mechanical flip per symbol:
- *
- *   SipaIntent, buildDepositIntent, buildRegistrationIntent, buildSipaBroadcast,
- *   splitIntentHash, joinIntentHash, readDepositSIPAImplementation,
- *   readRegistrationSIPAImplementation           → @obsidion/sdk  (services/sipaIntents)
- *   SipaNote, fetchSipaNotes                     → @obsidion/sdk  (services/sipaClaim)
- *   SipaAddressInputs, computeSIPAAddress        → @obsidion/front-core (deposits/sipa/sipaAddress)
- *   SIPA_DERIVATION_SCHEME_V2, SipaDerivationScheme → @obsidion/front-core (SIPADepositStore)
- *   RegistrationRecord, DomainAuthArg            → @oxide/l1-contracts (via the sdk re-export)
- *
- * Pure, dependency-free pieces are implemented here so call sites run pre-flip (the limb math and
- * the registry getters); everything that needs the vendor codecs at the new pin is a TYPE mirror
- * (`Build*` / `ComputeSIPAAddress` / `FetchSipaNotes` function aliases) that call sites type
- * against behind a PHASE-4 marker.
+ * The wallet's mirror of the SIPA-intents lib's HIGH-LEVEL intent module — every export name and
+ * shape copied VERBATIM from `feat/sipa-intents-wallet` @ 3ff9903fe (`@obsidion/sdk`
+ * services/sipaIntents, the final interface), so Phase 4 is a mechanical import flip.
+ * Coordinator-scoped to the intent-triple layer: the low-level note/address/codec shapes
+ * (fetchSipaNotes, computeSIPAAddress, sweep encoders) belong to the deposit and discovery lanes'
+ * own thin mirrors, not here. Pure, dependency-free pieces are implemented so call sites run
+ * pre-flip (the limb math and the registry getters); the codec-dependent builders are TYPE mirrors
+ * (`Build*` function aliases) call sites type against behind a PHASE-4 marker.
  */
 
 import type { Fr } from "@aztec/aztec.js/fields"
@@ -144,34 +135,3 @@ export interface SipaBroadcastParams {
 /** `buildSipaBroadcast(broadcaster, params)` — the one generic `broadcast_sipa` interaction.
  *  The broadcaster contract type and return live with the sdk; opaque here. */
 export type BuildSipaBroadcast = (broadcaster: unknown, params: SipaBroadcastParams) => unknown
-
-// ── Discovery note (sdk services/sipaClaim) ─────────────────────────────────
-
-/** A recipient's decoded `SIPANote`. */
-export interface SipaNote {
-  sharedSecretSalt: Fr
-  resweepable: boolean
-  /** `keccak256(intentData)`, recombined from the note's two big-endian u128 limbs. */
-  intentHash: Hex
-}
-
-export type FetchSipaNotes = (broadcaster: unknown, recipient: AztecAddress) => Promise<SipaNote[]>
-
-// ── Address derivation (front-core deposits/sipa/sipaAddress) ───────────────
-
-export interface SipaAddressInputs {
-  /** The CREATE2 deployer — the Registry. */
-  registry: EthAddress
-  /** The intent-type implementation the clone delegates to (deposit / registration impl). */
-  implementation: EthAddress
-  /** `keccak256(intentData)` — the single committed word, as its raw 32 bytes. */
-  intentHash: Buffer
-  recoveryAddress: EthAddress
-  rollupVersion: bigint
-  depositPool: EthAddress
-  depositFeeStore: EthAddress
-  /** Whether the SIPA may be swept more than once; part of the CREATE2 commitment. */
-  resweepable: boolean
-}
-
-export type ComputeSIPAAddress = (inputs: SipaAddressInputs) => EthAddress
