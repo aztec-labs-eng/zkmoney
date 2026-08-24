@@ -255,6 +255,15 @@ export interface SipaDepositGateway {
     opts?: { fresh?: boolean; onStage?: (stage: DepositStage) => void },
   ): Promise<DepositAddress>
   /**
+   * A pooled, already-broadcast address, or null when the pool holds none. Never proves, never
+   * prompts a passkey, so screens may call it on open without a click. Popping consumes the entry.
+   */
+  pooledDepositAddress(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tag: string,
+  ): Promise<DepositAddress | null>
+  /**
    * Full self-initiated deposit: transfer `amountDisplay` of the token from the connected L1 wallet
    * to `target` (optionally minting first on the sandbox faucet token), waiting for that address's
    * broadcast to land first so the relayer will sweep it. `from` pins the sending account to the
@@ -479,6 +488,26 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     // defers to it (one proof at a time) and the sync loop retries later.
     void this.refillPool(wallet, contractService, tuple, cacheKey)
     return result
+  }
+
+  async pooledDepositAddress(
+    wallet: ObsidionWallet,
+    contractService: ContractService,
+    tag: string,
+  ): Promise<DepositAddress | null> {
+    this.bind(wallet)
+    const tuple = await getOxideTuple(this.config)
+    const cacheKey = this.addressCacheKey(tuple, tag)
+    // Published entries only — an unpublished one would need a proof to finish, and this path
+    // promises to cost nothing. Check and take share one synchronous block, so the take cannot
+    // land on an unpublished entry.
+    const entry = readSipaPool(cacheKey).some((e) => e.published)
+      ? takeFromSipaPool(cacheKey)
+      : null
+    if (!entry) return null
+    writeCachedSipa(cacheKey, entry)
+    void this.refillPool(wallet, contractService, tuple, cacheKey)
+    return { address: entry.address, name: tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag }
   }
 
   private refilling = false

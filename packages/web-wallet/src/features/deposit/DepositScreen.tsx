@@ -127,9 +127,32 @@ export function DepositScreen() {
       .catch((e) => showReportableError(e, "deposit:facts"))
   }, [])
 
-  // Always behind a click: every derivation costs an in-browser proof and one sponsored-broadcast
-  // slot, and a first-ever publish batches the account-setup passkey assertion, which browsers only
-  // honour inside a live user-activation window.
+  // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
+  // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
+  // open shows a different address, same as clicking Generate.
+  useEffect(() => {
+    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    let stale = false
+    gateway
+      .pooledDepositAddress(obsidionWallet, contractService, handle)
+      .then((pooled) => {
+        if (!pooled || stale) return
+        // The started/succeeded pair keeps the resolve funnel balanced; `cached` marks the
+        // pool hit. A miss fires nothing — the funnel then measures the Generate click as before.
+        fireEvent("address_resolve_started", { fresh: false })
+        fireEvent("address_resolve_succeeded", { duration_ms: 0, cached: true, fresh: false })
+        setDeposit(pooled)
+      })
+      // An empty pool is not an error — the Generate button below is the fallback.
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+
+  // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
+  // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
+  // assertion, which browsers only honour inside a live user-activation window.
   const resolveAddress = useCallback((): Promise<boolean> => {
     if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
     setGenerating(true)

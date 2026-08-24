@@ -15,7 +15,9 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 const depositAddress = vi.fn(async () => ({ address: "0xdeadbeef", name: "alice.oxide.eth" }))
-const gateway = { depositAddress }
+// Auto-show only fires on a pool hit; null keeps these tests on the click path.
+const pooledDepositAddress = vi.fn(async () => null)
+const gateway = { depositAddress, pooledDepositAddress }
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),

@@ -29,7 +29,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress }
+// Auto-show only fires on a pool hit; null keeps these tests on the click path.
+const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
+  async () => null,
+)
+const gateway = { depositAddress, pooledDepositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -115,6 +119,8 @@ describe("DepositScreen — claiming gate", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
+    pooledDepositAddress.mockImplementation(async () => null)
     l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -151,6 +157,29 @@ describe("DepositScreen — claiming gate", () => {
     await act(async () => generate!.click())
     expect(depositAddress).toHaveBeenCalledTimes(1)
     expect(container.textContent).toContain("0xdeadbeef")
+  })
+
+  it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
+    const store = await seedPendingClaim()
+    pooledDepositAddress.mockImplementation(async () => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }))
+    await render()
+
+    // The claiming gate holds for the free path too: an unconfirmed name gets no address at all.
+    expect(container.textContent).toContain("still being claimed")
+    expect(pooledDepositAddress).not.toHaveBeenCalled()
+
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // A pool hit costs nothing, so the address appears without the Generate click — and the
+    // expensive path was never touched.
+    expect(container.textContent).toContain("0xp001ed")
+    expect(depositAddress).not.toHaveBeenCalled()
   })
 
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
