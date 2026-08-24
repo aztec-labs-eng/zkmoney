@@ -9,7 +9,7 @@ import type { Hex } from "viem"
 import type { SIPADepositPhase, SIPADepositRecord } from "@obsidion/front-core"
 import { depositRowStatusLabel } from "../src/ui/screens/activityView"
 import { depositStatus } from "../src/ui/screens/DepositDetailModal"
-import { WITHDRAWAL_PHASE_LABEL } from "../src/ui/screens/WithdrawalDetailModal"
+import { WITHDRAWAL_PHASE_LABEL } from "../src/ui/screens/useActivityEntries"
 
 const SWEEP_TX = `0x${"5e".repeat(32)}` as Hex
 
