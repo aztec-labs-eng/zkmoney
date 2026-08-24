@@ -87,6 +87,19 @@ function depositExitOffer(record: SIPADepositRecord): {
   return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
 }
 
+/**
+ * The detail sheet's offer: the row's clocked offer when it exists, else a manual sweep for any
+ * still-pending deposit that carries its derived pair — opening the detail IS the "I want to act
+ * now" signal, so the sheet never makes the user wait out the row's stuck clock.
+ */
+function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof depositExitOffer> {
+  const clocked = depositExitOffer(record)
+  if (clocked) return clocked
+  if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
+  if (!record.recipientHash || !record.recoveryAddress) return null
+  return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
+}
+
 function WithdrawalRow({
   record,
   onCheckAgain,
@@ -423,7 +436,7 @@ export function useActivityEntries(): ActivityEntriesState {
   }
 
   const openDepositExit = (record: SIPADepositRecord) => {
-    const offer = depositExitOffer(record)
+    const offer = depositDetailOffer(record)
     if (!offer) return
     setDepositDetailId(null)
     setExit({ kind: "deposit", record, reason: offer.reason, canSweep: offer.canSweep })
@@ -460,7 +473,7 @@ export function useActivityEntries(): ActivityEntriesState {
         item.kind === "bridge.sipaDeposit" &&
         item.record.sipaAddress.toLowerCase() === depositDetailId?.toLowerCase(),
     )?.record ?? null
-  const depositDetailExit = depositDetail ? depositExitOffer(depositDetail) : null
+  const depositDetailExit = depositDetail ? depositDetailOffer(depositDetail) : null
 
   const withdrawalDetail =
     items.find(
