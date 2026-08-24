@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   isPaylinkAlreadySpentRevert,
@@ -22,7 +22,7 @@ import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { useAsyncAction, useCopy } from "../../ui/hooks"
+import { useAsyncAction, useCopy, useProvingOutcome } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
@@ -30,6 +30,7 @@ import {
   claimSponsoredLink,
   creatorRowFor,
   decodeLink,
+  emitLinkOpened,
   refundSponsoredLink,
   viewLink,
   type ViewLinkDeps,
@@ -56,7 +57,7 @@ const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
 export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, rollupAddress } = useAztecContext()
   const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
@@ -82,7 +83,12 @@ export function LinkViewScreen() {
   const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
   const [chainNow, setChainNow] = useState<number>()
+  const [failedOnce, setFailedOnce] = useState(false)
+  const [reclaimFailedOnce, setReclaimFailedOnce] = useState(false)
   const { copied, copy } = useCopy()
+
+  useProvingOutcome(phase === "claiming", "paylink-claim", stage)
+  useProvingOutcome(phase === "reclaiming", "paylink-reclaim", stage)
 
   // ULT-671: a signed-in visitor claims someone else's link in a modal over Home. /link keeps
   // serving accountless visitors and this device's own created links (cancel / reclaim live here).
@@ -112,6 +118,16 @@ export function LinkViewScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff, fragment])
+
+  // Claim-funnel top: once per mounted link, as soon as the network identity (part of the join
+  // key) is known. Waits on nothing else — no PXE, no account. A handoff mount stays silent —
+  // useClaimLinkFlow emits for the Home claim surface instead.
+  const openedFragment = useRef<string>(undefined)
+  useEffect(() => {
+    if (handoff || !fragment || !rollupAddress || openedFragment.current === fragment) return
+    openedFragment.current = fragment
+    emitLinkOpened(rollupAddress, fragment)
+  }, [handoff, fragment, rollupAddress])
 
   // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
   // unrefunded, not migrated or from a failed create, refund material intact, outside the
@@ -193,6 +209,7 @@ export function LinkViewScreen() {
       return
     }
     const isEmail = link?.flavor === "email"
+    if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-claim" })
     setPhase("claiming")
     try {
       // Email flavor: Google sign-in (nonce-bound to this account) + the in-browser zkJWT
@@ -215,6 +232,7 @@ export function LinkViewScreen() {
       } else {
         showReportableError(e, "paylink:claim")
         fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+        setFailedOnce(true)
       }
       setPhase("view")
     }
@@ -228,6 +246,7 @@ export function LinkViewScreen() {
       )
       return
     }
+    if (reclaimFailedOnce) fireEvent("retry_clicked", { flow: "paylink-reclaim" })
     setPhase("reclaiming")
     try {
       await refundSponsoredLink(claimDeps, fragment, setStage)
@@ -242,6 +261,9 @@ export function LinkViewScreen() {
         })
       } else {
         showReportableError(e, "paylink:reclaim")
+        // The already-spent revert is terminal (a claim won the race) — only genuine failures
+        // arm the retry signal.
+        setReclaimFailedOnce(true)
       }
       fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
       setPhase("view")
