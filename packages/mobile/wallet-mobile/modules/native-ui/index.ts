@@ -449,6 +449,7 @@ export interface NativeContactChatMessageDTO {
     | "sent-cancelled"
     | "request-out"
     | "request-in"
+    | "request-paid"
     | "request-declined"
   /** Block-explorer URL for the message's tx hash (Aztec Scan for L2,
    *  Etherscan for L1). Unset when `id` isn't an on-chain tx hash

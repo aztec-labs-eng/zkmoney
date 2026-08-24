@@ -93,7 +93,7 @@ export interface BubbleView {
   side: "left" | "right"
   label: string
   /** Status-pill icon (web-ds Icon name). */
-  icon: "reply" | "forward" | "clock" | "clock-outline" | "reply-slash"
+  icon: "reply" | "forward" | "clock" | "clock-outline" | "reply-slash" | "check"
   /** Red tint (declined / failed). */
   error: boolean
   /** Strikethrough amount (rejected request, failed/cancelled transfer). */
@@ -102,14 +102,18 @@ export interface BubbleView {
   confirmed: boolean
   /** Open request: gold pill, unsigned amount, action buttons instead of a time. */
   request: boolean
+  /** Request the user has paid: green pill, unsigned amount, no arrow — distinct from a transfer. */
+  settled: boolean
 }
 
 export function bubbleViewOf(role: ChatMessageRole): BubbleView {
-  const base = { error: false, struck: false, confirmed: false, request: false }
+  const base = { error: false, struck: false, confirmed: false, request: false, settled: false }
   if (role === "request-out")
     return { ...base, side: "right", label: "Owes you", icon: "clock", request: true }
   if (role === "request-in")
     return { ...base, side: "left", label: "You owe", icon: "clock", request: true }
+  if (role === "request-paid")
+    return { ...base, side: "left", label: "You paid", icon: "check", settled: true }
   if (role === "request-declined")
     return {
       ...base,

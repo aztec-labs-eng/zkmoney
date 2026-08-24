@@ -88,12 +88,20 @@ export function HomeScreen() {
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
   useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const requestEntries = entries.filter((entry) => entry.incomingRequest)
+  const txnEntries = entries.filter((entry) => !entry.incomingRequest)
   const feedEntries: ActivityEntry[] = claim.pendingRow
     ? [
-        { ts: claim.pendingRow.ts, direction: "in", pending: true, node: claim.pendingRow.node },
-        ...entries,
+        {
+          id: "pending-paylink-claim",
+          ts: claim.pendingRow.ts,
+          direction: "in",
+          pending: true,
+          node: claim.pendingRow.node,
+        },
+        ...txnEntries,
       ]
-    : entries
+    : txnEntries
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -149,6 +157,12 @@ export function HomeScreen() {
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
+          {hydrated &&
+            requestEntries.map((e) => (
+              <div key={e.id} className="ww-home__request">
+                {e.node}
+              </div>
+            ))}
           {hydrated && feedEntries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />

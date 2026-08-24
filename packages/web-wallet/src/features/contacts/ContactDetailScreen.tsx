@@ -225,12 +225,14 @@ export function ContactDetailScreen() {
 
   // Same route as the activity feed's Send-on-request: ContactPayScreen fulfills the row and
   // signals the requester over XMTP once the transfer lands.
-  const payRequest = (m: ChatMessage) => {
-    // ponytail: amount is the formatted "+$12.00" — strip to the number; carry the raw value on
-    // ChatMessage if formatting ever gets locale-aware.
-    const amount = Number(m.amount.replace(/[^0-9.]/g, ""))
+  const payRequest = async (m: ChatMessage) => {
+    const row = await RequestStorage.get().findById(m.id)
+    if (!row) return
     navigate(`/contacts/${idOrTag}/send`, {
-      state: { request: { id: m.id, tag: entry?.tag, amount }, from: "detail" },
+      state: {
+        request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
+        from: "detail",
+      },
     })
   }
 
@@ -263,7 +265,7 @@ export function ContactDetailScreen() {
     if (m.role === "request-in")
       return [
         { label: "Decline", onClick: () => void declineRequestById(m.id).catch(console.warn) },
-        { label: "Send", onClick: () => payRequest(m) },
+        { label: "Send", onClick: () => void payRequest(m).catch(console.warn) },
       ]
     if (m.role === "request-out") {
       const reminded = remindedIds.has(m.id)
