@@ -77,6 +77,12 @@ variable "account_service_x_redirect_uri" {
   default     = null
 }
 
+variable "account_service_test_mode" {
+  description = "Sandbox-parity onboarding on the tier: account-service accepts any tag claim with no X / App-Attest credential and no rate limits (IS_TEST_MODE + ALLOW_TEST_MODE). Staging only — environment.tf pins prod false regardless of this value. Pair with VITE_ACCOUNT_SERVICE_TEST_MODE=true in the tier's web-wallet build (WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE environment var) or the UI still routes users through X sign-in."
+  type        = bool
+  default     = false
+}
+
 # ─── Lambda packaging ────────────────────────────────────────────────────────
 
 variable "web_wallet_proxy_lambda_zip_path" {
