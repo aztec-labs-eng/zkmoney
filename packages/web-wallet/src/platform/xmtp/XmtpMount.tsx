@@ -71,7 +71,7 @@ async function createLeaderClient(
   })
   // Sends are usable the moment the client exists — don't hold them behind the catch-up drain
   // below, which can run for a long time on a fresh installation.
-  setXmtpSender(client)
+  setXmtpSender(client, client.xmtpAddress)
 
   try {
     return await mountReceivePipeline(client, storage, services)

@@ -55,13 +55,21 @@ export const subscribeXmtpInboxState = inboxState.subscribe
 // local write (delivery is best-effort, mirroring mobile).
 
 let xmtpSender: IXmtpSender | null = null
+let xmtpSenderAddress: string | null = null
 
-export function setXmtpSender(next: IXmtpSender | null): void {
+export function setXmtpSender(next: IXmtpSender | null, address?: string): void {
   xmtpSender = next
+  xmtpSenderAddress = next ? (address ?? null) : null
 }
 
 export function getXmtpSender(): IXmtpSender | null {
   return xmtpSender
+}
+
+/** The live client's own XMTP identity address — what receivers see as `peer` on our sends.
+ *  Callers compare it against the registry binding for our tag to catch a stale client. */
+export function getXmtpSenderAddress(): string | null {
+  return xmtpSenderAddress
 }
 
 /** A RequestBroadcaster over the live leader sender, or null while this tab is not the leader. */

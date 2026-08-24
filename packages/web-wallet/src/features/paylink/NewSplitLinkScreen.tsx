@@ -21,7 +21,7 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { getRequestBroadcaster, getXmtpSenderAddress } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import type { CreateStage, PaymentLink } from "./types"
@@ -90,6 +90,9 @@ export function NewSplitLinkScreen() {
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const [shareOutcomes, setShareOutcomes] = useState<PotShareOutcome[]>()
+  // tag → delivered, from the last invite announce per member. False renders "Not delivered" +
+  // Resend — without it a skipped/failed XMTP send is indistinguishable from a delivered one.
+  const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const { copied, copy } = useCopy()
   const { contacts } = useContactsDirectory()
@@ -150,6 +153,22 @@ export function NewSplitLinkScreen() {
       showReportableError(new Error("wallet identity not ready"), "paylink:pot-invite")
       return
     }
+    // Receivers drop any message whose sender doesn't own the claimed tag's published binding, so
+    // a stale client (identity changed since it was built) means every invite silently vanishes.
+    // Catch it here instead: same registry read the receiver's gate does, against our live client.
+    const senderAddress = getXmtpSenderAddress()
+    if (senderAddress) {
+      const published = await resolveXmtpAddress(xmtp.requesterTag).catch(() => null)
+      if (published && published.toLowerCase() !== senderAddress.toLowerCase()) {
+        showReportableError(
+          new Error(
+            `messaging identity out of sync — sends go out as ${senderAddress} but @${xmtp.requesterTag} is bound to ${published}; reload the wallet`,
+          ),
+          "paylink:pot-invite",
+        )
+        return
+      }
+    }
     setBusy(true)
     const next: PotDraft = {
       draftId: newPotDraftId(),
@@ -159,12 +178,25 @@ export function NewSplitLinkScreen() {
       createdAt: Date.now(),
     }
     persistDraft(next)
-    await sendPotInvites(next.draftId, next.members, next.members.length + 1, {
+    const outcomes = await sendPotInvites(next.draftId, next.members, next.members.length + 1, {
       ...xmtp,
       store: RequestStorage.get(),
     })
+    setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
     setBusy(false)
     setPhase("waiting")
+  }
+
+  /** Re-announce one member's invite (the row already exists; delivery is the point). */
+  const resendInvite = async (member: PotDraftMember) => {
+    if (!draft) return
+    const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
+    if (!xmtp) return
+    const [outcome] = await sendPotInvites(draft.draftId, [member], draft.members.length + 1, {
+      ...xmtp,
+      store: RequestStorage.get(),
+    })
+    if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
   }
 
   const inviteMore = async (member: PotDraftMember) => {
@@ -174,10 +206,11 @@ export function NewSplitLinkScreen() {
     persistDraft(next)
     setSelected(next.members)
     if (xmtp) {
-      await sendPotInvites(next.draftId, [member], next.members.length + 1, {
+      const [outcome] = await sendPotInvites(next.draftId, [member], next.members.length + 1, {
         ...xmtp,
         store: RequestStorage.get(),
       })
+      if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
     }
   }
 
@@ -434,9 +467,25 @@ export function NewSplitLinkScreen() {
                     {m.name} <span style={{ color: "var(--text-secondary)" }}>@{m.tag}</span>
                   </span>
                   <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                      {joinLabel(m.tag)}
-                    </span>
+                    {inviteOutcomes[m.tag] === false && joinStatuses[m.tag] !== "accepted" ? (
+                      <>
+                        <span style={{ color: "var(--accent-red, #ff6b6b)", fontSize: 13 }}>
+                          Not delivered
+                        </span>
+                        <button
+                          type="button"
+                          className="zkm-btn-reset zkm-pressable"
+                          style={{ color: "var(--text-primary)", fontSize: 13, padding: 4 }}
+                          onClick={() => void resendInvite(m)}
+                        >
+                          Resend
+                        </button>
+                      </>
+                    ) : (
+                      <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                        {joinLabel(m.tag)}
+                      </span>
+                    )}
                     <button
                       type="button"
                       className="zkm-btn-reset zkm-pressable"
