@@ -49,6 +49,7 @@ import { InvitationStep, type InviteNotice } from "./steps/InvitationStep"
 import { AllSetModal, ClaimTagModal } from "./steps/ClaimTagModal"
 import { OnboardingCarousel } from "./steps/OnboardingCarousel"
 import { DepositTermsModal } from "./steps/DepositTermsModal"
+import { useIntentCutover } from "./intentCutover"
 import { useDepositWatch } from "./useDepositWatch"
 import { RegistrationDepositPanel } from "./steps/RegistrationDepositPanel"
 import {
@@ -916,6 +917,10 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- checkPendingStatus reads live state
   }, [step, openPending, wrongChain, mock])
+  // The live deployment derives under a newer scheme and this address is still clean: the retired
+  // address must not take new deposits, so the step leads with the re-claim instead.
+  const cutover = useIntentCutover(config, openPending && record ? record : null)
+  const rederiveNeeded = openPending && !wrongChain && cutover === "rederive"
   // Wall clock against the claim's chain-time deadline; custody keeps the machine's own recovery.
   const reservationExpired =
     awaitingDeposit &&
@@ -924,6 +929,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     claimDeadline !== undefined &&
     nowMs > claimDeadline * 1000
   const pendingTitle = (() => {
+    if (rederiveNeeded) return `Re-reserve @${pendingTag}`
     if ((custodyHeld || depositReceived) && !wrongChain)
       return `Deposit received for @${pendingTag}`
     if (reservationExpired && !wrongChain) return "Reservation expired"
@@ -933,6 +939,9 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const pendingBody = (() => {
     if (wrongChain) {
       return "This claim was started on a different network. Open the wallet on that network to finish it."
+    }
+    if (rederiveNeeded) {
+      return `The deposit system was upgraded and this address was retired before any funds arrived. Re-reserve @${pendingTag} to get a fresh deposit address — nothing is lost.`
     }
     if (pendingUrgent) {
       return `@${pendingTag} has been waiting longer than expected. Retry below to give it another push. Nothing is lost.`
@@ -1054,7 +1063,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "8px 4px" }}>
             <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{pendingBody}</span>
-            {openPending && !wrongChain && !reservationExpired && record && (
+            {openPending && !wrongChain && !reservationExpired && !rederiveNeeded && record && (
               <RegistrationDepositPanel
                 address={record.sipaAddress as Address}
                 token={record.depositToken as Address}
@@ -1075,7 +1084,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
             {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
             {openPending && !wrongChain && (
               <div className="ww-deposit-actions">
-                {reservationExpired && (
+                {reservationExpired && !rederiveNeeded && (
                   <PrimaryGradientButton
                     title={
                       busy && busyStage ? BUSY_LABELS[busyStage] : `Register @${pendingTag} again`
@@ -1084,7 +1093,16 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                     onClick={reregisterAfterExpiry}
                   />
                 )}
-                {!reservationExpired && awaitingDeposit && feeWaived && (
+                {rederiveNeeded && (
+                  <PrimaryGradientButton
+                    title={
+                      busy && busyStage ? BUSY_LABELS[busyStage] : `Re-reserve @${pendingTag}`
+                    }
+                    isDisabled={busy}
+                    onClick={reregisterAfterExpiry}
+                  />
+                )}
+                {!reservationExpired && !rederiveNeeded && awaitingDeposit && feeWaived && (
                   <PrimaryGradientButton
                     title="Enter now, deposit later"
                     isDisabled={busy}
@@ -1094,7 +1112,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 {/* Deliberately secondary: the deposit address stays valid across a failed
                     broadcast, and the retry costs a passkey prompt when no keys are in memory.
                     The check lives beside the address as the clickable spinner. */}
-                {!reservationExpired && showRetry && (
+                {!reservationExpired && !rederiveNeeded && showRetry && (
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-invite-pill"
