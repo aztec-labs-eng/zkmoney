@@ -3,8 +3,8 @@
 # Lambda's code (Terraform ships the stub zip; this script owns the real code — the same contract
 # as the paylink Lambdas). Dispatch via `scripts/deployctl web deploy --target <t>`.
 #
-# Upload order is load-bearing: hashed assets first (immutable), the unhashed sqlite pair next
-# (no-cache — same names every release), index.html last (no-cache) so a live index never
+# Upload order is load-bearing: hashed assets first (immutable), the unhashed sqlite pair next,
+# index.html last, so a live index never
 # references a missing asset. A missing asset must 404, never SPA-fallback: index.html served
 # where sqlite3.wasm was expected hangs the PXE boot (docs/deploy-runbook.md Part 3).
 #
@@ -68,6 +68,8 @@ fi
 # The bucket prefix the viewer-request function maps the preview host to; empty for the tier host.
 KEY_PREFIX=""
 [ -z "${PREVIEW}" ] || KEY_PREFIX="previews/${PREVIEW}/"
+RUNTIME_CACHE_CONTROL="no-cache"
+[ -z "${PREVIEW}" ] || RUNTIME_CACHE_CONTROL="no-store,max-age=0"
 
 if [ -z "${PREVIEW}" ]; then
   echo "== roll svc-proxy code (${PROXY_FN})"
@@ -89,24 +91,23 @@ for wasm in "${DIST}"/assets/*.wasm; do
     --content-type application/wasm --cache-control "public,max-age=31536000,immutable"
 done
 
-echo "== unhashed sqlite runtime pair (no-cache — same names every release)"
+echo "== unhashed sqlite runtime pair (${RUNTIME_CACHE_CONTROL} — same names every release)"
 aws s3 cp "${DIST}/assets/sqlite3.wasm" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3.wasm" \
-  --content-type application/wasm --cache-control "no-cache"
+  --content-type application/wasm --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/assets/sqlite3-opfs-async-proxy.js" "s3://${BUCKET}/${KEY_PREFIX}assets/sqlite3-opfs-async-proxy.js" \
-  --content-type application/javascript --cache-control "no-cache"
+  --content-type application/javascript --cache-control "${RUNTIME_CACHE_CONTROL}"
 
 echo "== root files, index.html LAST"
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" \
-  --exclude "assets/*" --exclude "index.html" --cache-control "no-cache"
+  --exclude "assets/*" --exclude "index.html" --cache-control "${RUNTIME_CACHE_CONTROL}"
 aws s3 cp "${DIST}/index.html" "s3://${BUCKET}/${KEY_PREFIX}index.html" \
-  --content-type "text/html; charset=utf-8" --cache-control "no-cache"
+  --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
 
 echo "== invalidate"
 if [ -n "${PREVIEW}" ]; then
-  # One dedicated distribution serves every preview. Flush both the viewer paths and the
-  # host-rewritten prefix without touching the canonical wallet distribution.
-  aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/*" --no-cli-pager >/dev/null
+  # Every preview shares this distribution. Entrypoints and unhashed runtime files are no-store;
+  # assets are content-hashed, so publishing one PR must not flush every other PR's cache.
+  echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
     --paths "/" "/index.html" "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
