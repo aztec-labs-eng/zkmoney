@@ -38,7 +38,7 @@ import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
-import type { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -133,7 +133,7 @@ export interface SipaDepositSyncDeps {
   /** Publisher handle at the manifest `l2SipaBroadcaster` (bundled artifact). */
   broadcaster: SIPABroadcasterContract
   tokenService: Pick<TokenService, "claimSweptDeposit">
-  store: Pick<SIPADepositStore, "get" | "upsert">
+  store: Pick<SIPADepositStore, "get" | "upsert" | "list">
   tuple: OxideEnvTuple
   /** The recipient account this PXE discovers notes for. */
   recipient: AztecAddress
@@ -258,6 +258,14 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
   const seen = new Set<string>()
 
+  // A self-initiated intent (e.g. registration) commits to intentData the note does not carry, so
+  // its address cannot be re-derived note-side; the wallet recorded it at derivation. Index those
+  // records by salt so their notes claim at the recorded address, not a deposit-intent phantom.
+  const localBySalt = new Map<string, Address>()
+  for (const r of deps.store.list()) {
+    if (r.messageSecret) localBySalt.set(r.messageSecret.toLowerCase(), r.sipaAddress)
+  }
+
   // One head bounds every SIPA's scan this run, and is what each persists as scanned-through — so
   // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
@@ -279,10 +287,32 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee })
+      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee, localBySalt })
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
+    }
+  }
+
+  // Records are the authoritative list of self-initiated SIPAs, so one whose note is absent
+  // (discovery raced the broadcast, PXE reset) still syncs — synthesized into the same pipeline,
+  // where `localBySalt` pins it to its recorded address.
+  for (const r of deps.store.list()) {
+    if (!r.messageSecret || isSettledSipaPhase(r.phase)) continue
+    if (r.recipientL2Address?.toLowerCase() !== deps.recipient.toString().toLowerCase()) continue
+    const secretHex = r.messageSecret.toLowerCase()
+    if (seen.has(secretHex)) continue
+    seen.add(secretHex)
+    try {
+      const pseudo: SipaNote = {
+        sharedSecretSalt: Fr.fromString(r.messageSecret),
+        resweepable: false,
+        intentHash: "0x0",
+      }
+      await syncOneNote(deps, pseudo, depositImplementation, result, { head, now, depositFee, localBySalt })
+    } catch (err) {
+      result.failed += 1
+      logger.warn("[sipaClaims] record sync failed (will retry next sync):", err)
     }
   }
   return result
@@ -333,6 +363,8 @@ interface SyncRunContext {
   head: bigint
   now: number
   depositFee: () => Promise<bigint>
+  /** salt -> recorded address of locally-initiated SIPAs; overrides the deposit-intent derivation. */
+  localBySalt: Map<string, Address>
 }
 
 async function syncOneNote(
@@ -349,17 +381,19 @@ async function syncOneNote(
   // A received deposit is the deposit intent: intentData is the 32-byte recipient commitment,
   // so intentHash = keccak256 of it. Self-derived here rather than trusting the note's limbs.
   const intentHash = keccak256(recipientCommitment.toBuffer())
-  const sipa = computeSIPAAddress({
-    registry: EthAddress.fromString(tuple.registry!),
-    implementation: depositImplementation,
-    intentHash,
-    recoveryAddress,
-    rollupVersion: BigInt(tuple.rollupVersion),
-    depositPool: EthAddress.fromString(tuple.pool!),
-    depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
-    resweepable: note.resweepable,
-  })
-  const sipaAddress = sipa.toString() as Address
+  const local = run.localBySalt.get(sharedSecretSalt.toString().toLowerCase())
+  const sipaAddress =
+    local ??
+    (computeSIPAAddress({
+      registry: EthAddress.fromString(tuple.registry!),
+      implementation: depositImplementation,
+      intentHash,
+      recoveryAddress,
+      rollupVersion: BigInt(tuple.rollupVersion),
+      depositPool: EthAddress.fromString(tuple.pool!),
+      depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
+      resweepable: note.resweepable,
+    }).toString() as Address)
   result.discovered += 1
 
   const fallback: Omit<SIPADepositRecord, "sipaAddress" | "phase"> = {
