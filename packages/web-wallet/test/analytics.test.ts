@@ -5,11 +5,95 @@ import {
   failureCode,
   fireEvent,
   lapTimer,
+  reportId,
+  requestAmountBucket,
+  sessionId,
+  viewportBucket,
 } from "../src/lib/analytics"
 
 describe("fireEvent", () => {
   it("is a no-op without VITE_ZKMONEY_API_URL", () => {
     expect(() => fireEvent("onboarding_started", { has_claim_link: true })).not.toThrow()
+  })
+})
+
+describe("sessionId", () => {
+  it("persists a stable id in localStorage under the unchanged zkm_sid key", () => {
+    localStorage.removeItem("zkm_sid")
+    const id = sessionId()
+    expect(localStorage.getItem("zkm_sid")).toBe(id)
+    expect(sessionId()).toBe(id)
+  })
+})
+
+describe("reportId", () => {
+  it("is stable but never the analytics id — a report must not join the event stream", () => {
+    localStorage.removeItem("zkm_rid")
+    const id = reportId()
+    expect(reportId()).toBe(id)
+    expect(id).not.toBe(sessionId())
+  })
+})
+
+// Private mode / quota exhaustion / disabled storage: the id helpers must degrade to a stable
+// in-memory id instead of throwing into the wallet action that fired the event.
+describe("storage-hostile environments", () => {
+  it("ids stay stable and distinct when localStorage throws on every access", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError")
+    })
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError")
+    })
+    try {
+      bindAnalyticsConsent(() => true)
+      expect(() => fireEvent("send_submitted", { flow: "send" })).not.toThrow()
+      expect(sessionId()).toBe(sessionId())
+      expect(reportId()).toBe(reportId())
+      expect(reportId()).not.toBe(sessionId())
+    } finally {
+      getItem.mockRestore()
+      setItem.mockRestore()
+      bindAnalyticsConsent(() => false)
+    }
+  })
+
+  it("read-only storage (writes throw) still yields a stable id", () => {
+    localStorage.removeItem("zkm_sid")
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError")
+    })
+    try {
+      expect(sessionId()).toBe(sessionId())
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+})
+
+describe("viewportBucket", () => {
+  it("maps widths to sm/md/lg", () => {
+    const widths: [number, string][] = [
+      [375, "sm"],
+      [640, "sm"],
+      [800, "md"],
+      [1080, "md"],
+      [1440, "lg"],
+    ]
+    for (const [width, bucket] of widths) {
+      vi.stubGlobal("innerWidth", width)
+      expect(viewportBucket()).toBe(bucket)
+    }
+    vi.unstubAllGlobals()
+  })
+})
+
+describe("requestAmountBucket", () => {
+  it("reports any-amount links as 'any' and buckets the rest", () => {
+    expect(requestAmountBucket(0)).toBe("any")
+    expect(requestAmountBucket(Number.NaN)).toBe("any")
+    expect(requestAmountBucket(3)).toBe("<5")
+    expect(requestAmountBucket(2000)).toBe(">=1k")
   })
 })
 

@@ -70,6 +70,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime and build configuration, dry-run limits, sequencing, smoke tests, and rollback expectations. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
 | `ops` | [`mobile/sandbox.md`](mobile/sandbox.md) | Local mobile sandbox setup with the same Oxide manifest structure as hosted environments, including contract and service deployment, funding, app configuration, smoke checks, and troubleshooting. |
+| `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, and the gated Postgres precision views. |
 
 ## Mobile implementation and contributor guides
 

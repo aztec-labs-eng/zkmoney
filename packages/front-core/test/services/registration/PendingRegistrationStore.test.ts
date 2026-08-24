@@ -27,12 +27,11 @@ function fallback(
       qy: ("0x" + "33".repeat(32)) as `0x${string}`,
     },
     l1ChainId: 11155111,
-    attempt: { userOpHash: ("0x" + "ee".repeat(32)) as `0x${string}`, attemptedAt: 1_700_000_000_000 },
-    userOpHash: ("0x" + "dd".repeat(32)) as `0x${string}`,
-    receiptConfirmedAt: 1_700_000_100_000,
-    receiptFailedHash: ("0x" + "ff".repeat(32)) as `0x${string}`,
-    phase: "submitted",
-    submittedAt: 1_700_000_000_500,
+    sipaAddress: "0x" + "5a".repeat(20),
+    beneficiaryId: 0,
+    depositToken: ("0x" + "bb".repeat(20)) as `0x${string}`,
+    broadcast: true,
+    phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
     ...over,
@@ -127,29 +126,23 @@ describe("PendingRegistrationStore", () => {
     expect(store.latestFailed(WALLET_B)).toBeNull()
   })
 
-  it("claiming is a non-terminal phase visible to current()", async () => {
+  it("funded is a non-terminal phase visible to current()", async () => {
     const store = freshStore()
-    await store.upsert(
-      ACCOUNT,
-      {},
-      fallback({ phase: "claiming", attempt: undefined, userOpHash: undefined }),
-    )
-    expect(store.current()?.phase).toBe("claiming")
+    await store.upsert(ACCOUNT, {}, fallback({ phase: "funded" }))
+    expect(store.current()?.phase).toBe("funded")
     expect(registrationUiState(store.current())).toBe("pending")
   })
 
   describe("terminal lifecycle", () => {
-    it("a close clears the in-flight bookmarks and keeps hash/submittedAt as diagnostics", async () => {
+    it("a close stamps endTime and the terminal phase, keeping the record's identity", async () => {
       const store = freshStore()
       await store.upsert(ACCOUNT, {}, fallback())
       const closed = await store.close(ACCOUNT, "confirmed")
 
       expect(closed.endTime).toBeGreaterThan(0)
-      expect(closed.attempt).toBeUndefined()
-      expect(closed.receiptConfirmedAt).toBeUndefined()
-      expect(closed.receiptFailedHash).toBeUndefined()
-      expect(closed.userOpHash).toBe(fallback().userOpHash)
-      expect(closed.submittedAt).toBe(fallback().submittedAt)
+      expect(closed.phase).toBe("confirmed")
+      expect(closed.tag).toBe("alice")
+      expect(closed.sipaAddress).toBe(fallback().sipaAddress)
     })
 
     it("a failed_* close leaves the record discoverable through latestFailed()", async () => {
@@ -157,8 +150,7 @@ describe("PendingRegistrationStore", () => {
       await store.upsert(ACCOUNT, {}, fallback())
       const closed = await store.close(ACCOUNT, "failed_taken")
 
-      expect(closed.attempt).toBeUndefined()
-      expect(closed.userOpHash).toBe(fallback().userOpHash)
+      expect(closed.phase).toBe("failed_taken")
       expect(store.latestFailed()?.phase).toBe("failed_taken")
     })
 
@@ -167,8 +159,8 @@ describe("PendingRegistrationStore", () => {
       await store.upsert(ACCOUNT, {}, fallback())
       await store.close(ACCOUNT, "failed_taken")
 
-      const reopened = await store.upsert(ACCOUNT, { phase: "submitted", tag: "fresh" })
-      expect(reopened.phase).toBe("submitted")
+      const reopened = await store.upsert(ACCOUNT, { phase: "awaiting_deposit", tag: "fresh" })
+      expect(reopened.phase).toBe("awaiting_deposit")
       expect(reopened.tag).toBe("fresh")
       expect(store.latestFailed()).toBeNull()
     })
@@ -240,20 +232,18 @@ describe("PendingRegistrationStore", () => {
         clear: () => backing.clear(),
       }
       const store = freshStore(flaky)
-      await store.upsert(ACCOUNT, {}, fallback({ attempt: undefined }))
+      await store.upsert(ACCOUNT, {}, fallback())
 
       failNext = true
       await expect(
-        store.upsert(ACCOUNT, {
-          attempt: { userOpHash: ("0x" + "77".repeat(32)) as `0x${string}`, attemptedAt: 1 },
-        }),
+        store.upsert(ACCOUNT, { fundingTxHash: ("0x" + "77".repeat(32)) as `0x${string}` }),
       ).rejects.toThrow("transient")
 
       failNext = false
       await store.upsert(ACCOUNT, { retries: 1 })
       const persisted = freshStore(flaky)
       await persisted.load()
-      expect(persisted.get(ACCOUNT)?.attempt).toBeUndefined()
+      expect(persisted.get(ACCOUNT)?.fundingTxHash).toBeUndefined()
       expect(persisted.get(ACCOUNT)?.retries).toBe(1)
     })
   })
@@ -265,7 +255,7 @@ describe("registrationUiState", () => {
   it("projects the phases to none / pending / failed", () => {
     expect(registrationUiState(null)).toBe("none")
     expect(registrationUiState({ ...base, phase: "confirmed" })).toBe("none")
-    expect(registrationUiState({ ...base, phase: "submitted" })).toBe("pending")
+    expect(registrationUiState({ ...base, phase: "awaiting_deposit" })).toBe("pending")
     expect(registrationUiState({ ...base, phase: "failed_taken" })).toBe("failed")
     expect(registrationUiState({ ...base, phase: "failed_terminal" })).toBe("failed")
   })

@@ -77,6 +77,35 @@ export async function writeClipboard(text: string): Promise<boolean> {
   return ok
 }
 
+/**
+ * Proving-outcome signals for a screen with a long-running in-flight phase. While `active`:
+ * page teardown (tab close, hard navigation) fires `proving_abandoned` via the keepalive POST,
+ * and an in-app unmount (route change) fires `proving_cancelled`. A tx that completes or fails
+ * flips `active` off first, so neither fires. `active` spans the whole in-flight phase (building,
+ * proving, submitting, and any pre-prove sign-in) — `stage` is stamped on the event so analysis
+ * can separate a true mid-prove exit from the surrounding stages.
+ */
+export function useProvingOutcome(active: boolean, flow: string, stage?: string): void {
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const stageRef = useRef(stage)
+  stageRef.current = stage
+
+  useEffect(() => {
+    if (!active) return
+    const onPageHide = () => fireEvent("proving_abandoned", { flow, stage: stageRef.current })
+    window.addEventListener("pagehide", onPageHide)
+    return () => window.removeEventListener("pagehide", onPageHide)
+  }, [active, flow])
+
+  useEffect(
+    () => () => {
+      if (activeRef.current) fireEvent("proving_cancelled", { flow, stage: stageRef.current })
+    },
+    [flow],
+  )
+}
+
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */
 export function useCopy() {
   const [copied, setCopied] = useState(false)

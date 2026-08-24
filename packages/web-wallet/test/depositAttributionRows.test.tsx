@@ -1,7 +1,6 @@
 /**
- * Where a deposit came from, in the deposit detail sheet. The funder and the funding transaction are
- * the pair that identifies the transfer, so both hold their row from the moment the sheet opens —
- * a record whose funding transfer has not been read yet says so rather than dropping the row.
+ * Deposit detail sheet — source wallet, dollar facts, and the Figma status words
+ * (Receiving / Completed / Canceled). Funding hash holds its row from the moment the sheet opens.
  */
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,15 +8,6 @@ import { createRoot, type Root } from "react-dom/client"
 import type { Address, Hash } from "viem"
 import type { SIPADepositRecord } from "@obsidion/front-core"
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  readFundingTransfers: async () => [
-    { from: `0x${"f0".repeat(20)}`, txHash: `0x${"e6".repeat(32)}`, amount: 11n * 10n ** 18n },
-  ],
-}))
-vi.mock("../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({}),
-}))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
   getConfig: () => ({ l1ChainId: 11155111, network: "testnet", nodeUrl: "http://node.invalid" }),
@@ -28,17 +18,11 @@ vi.mock("../src/lib/explorer", () => ({
     `https://etherscan.invalid/address/${address}`,
   l2TxUrl: () => undefined,
 }))
-// The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's rows.
 vi.mock("@obsidion/web-ds", () => ({
-  ConfirmationSheetDetailRow: ({ label, value }: { label: string; value: React.ReactNode }) => (
-    <div data-testid="row">
-      <span data-testid="label">{label}</span>
-      <span data-testid="value">{value}</span>
-    </div>
-  ),
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: () => null,
-  StatusBadge: () => null,
+  Spinner: () => null,
   TopNavIconButton: () => null,
 }))
 
@@ -52,6 +36,7 @@ declare global {
 const FUNDER = `0x${"f0".repeat(20)}` as Address
 const WALLET = `0x${"a1".repeat(20)}`
 const FUNDING_TX = `0x${"e6".repeat(32)}` as Hash
+const FEE = "500000000000000000"
 
 const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
   ({
@@ -61,32 +46,31 @@ const record = (patch: Partial<SIPADepositRecord> = {}): SIPADepositRecord =>
     recipientHash: "0x02",
     recoveryAddress: `0x${"bb".repeat(20)}`,
     l1ChainId: 11155111,
-    amount: "18",
+    amount: "115",
     tokenSymbol: "DAI",
+    fee: FEE,
+    netAmount: "114500000000000000000",
     phase: "claimed",
     startTime: 1_700_000_000_000,
+    endTime: 1_700_000_000_000,
+    walletName: "Rainbow",
     ...patch,
   } as SIPADepositRecord)
 
-describe("DepositDetailModal attribution rows", () => {
+describe("DepositDetailModal", () => {
   let container: HTMLDivElement
   let root: Root
 
   const valueOf = (label: string) =>
-    Array.from(container.querySelectorAll("[data-testid='row']"))
-      .find((row) => row.querySelector("[data-testid='label']")?.textContent === label)
-      ?.querySelector("[data-testid='value']")?.textContent
+    Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === label)
+      ?.querySelector("b, a")
+      ?.textContent?.replace(/\s+/g, " ")
+      .trim()
 
-  const show = (r: SIPADepositRecord, registrationTag?: string) =>
+  const show = (r: SIPADepositRecord) =>
     act(async () => {
-      root.render(
-        <DepositDetailModal
-          record={r}
-          registrationTag={registrationTag}
-          amount="+18 DAI"
-          onClose={vi.fn()}
-        />,
-      )
+      root.render(<DepositDetailModal record={r} onClose={vi.fn()} />)
     })
 
   beforeEach(() => {
@@ -101,41 +85,66 @@ describe("DepositDetailModal attribution rows", () => {
     container.remove()
   })
 
-  it("names the L1 account that paid, linked to its explorer page", async () => {
+  it("names the source wallet over the funder address", async () => {
     await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
 
-    expect(valueOf("Funder")).toBeTruthy()
-    expect(container.querySelector<HTMLAnchorElement>("a[href*='address']")?.href).toContain(FUNDER)
-    expect(valueOf("Funding transaction")).toBeTruthy()
+    expect(container.textContent).toContain("Rainbow")
+    expect(container.textContent).toContain(FUNDER.slice(0, 6))
   })
 
   it("falls back to the account this wallet funded from", async () => {
-    await show(record({ walletAddress: WALLET }))
+    await show(record({ walletName: undefined, walletAddress: WALLET }))
 
-    expect(container.querySelector<HTMLAnchorElement>("a[href*='address']")?.href).toContain(WALLET)
+    expect(container.textContent).toContain("Wallet")
+    expect(container.textContent).toContain(WALLET.slice(0, 6))
   })
 
-  it("holds both rows while the funding transfer is still unread", async () => {
-    await show(record({ phase: "broadcast" }))
+  it("holds the tx-hash row while the funding transfer is still unread", async () => {
+    await show(record({ phase: "broadcast", endTime: undefined, fundingTxHash: undefined }))
 
-    expect(valueOf("Funder")).toBe("Detecting…")
-    expect(valueOf("Funding transaction")).toBe("Detecting…")
+    expect(valueOf("Tx Hash")).toBe("--")
+    expect(container.textContent).toContain("--")
+    expect(valueOf("Status")).toContain("Detecting funds")
   })
 
-  it("a registration deposit's breakdown reconciles the fee the registry took", async () => {
+  it("shows dollar amounts and Completed once the deposit has credited", async () => {
+    await show(record({ fundingFromAddress: FUNDER, fundingTxHash: FUNDING_TX }))
+
+    expect(valueOf("Sent")).toBe("$115")
+    expect(valueOf("Fee")).toBe("$0.50")
+    expect(valueOf("Received")).toBe("$114.50")
+    expect(valueOf("Status")).toContain("Completed")
+    expect(container.querySelector<HTMLAnchorElement>("a[href*='tx']")?.href).toContain(FUNDING_TX)
+  })
+
+  it("keeps the deposit address and every on-chain leg as explorer rows", async () => {
+    const sweep = `0x${"5e".repeat(32)}` as Hash
+    const recovery = `0x${"4e".repeat(32)}` as Hash
+    const claim = `0x${"c1".repeat(64)}`
     await show(
       record({
-        netAmount: (9_750n * 10n ** 15n).toString(),
-        fee: (250n * 10n ** 15n).toString(),
-        amount: "9.75",
-        tokenAddress: `0x${"da".repeat(20)}` as Address,
+        fundingFromAddress: FUNDER,
+        fundingTxHash: FUNDING_TX,
+        sweepTxHash: sweep,
+        recoveryTxHash: recovery,
+        claimTxHash: claim,
       }),
-      "taga",
     )
-    // The transfer read resolves after the first paint.
-    await act(async () => {})
-    expect(valueOf("Deposited")).toBe("11 DAI")
-    expect(valueOf("Registration fee")).toBe("1 DAI")
-    expect(valueOf("Deposit fee")).toBe("0.25 DAI")
+
+    expect(valueOf("Deposit address")).toContain(record().sipaAddress.slice(0, 6))
+    expect(
+      Array.from(container.querySelectorAll("a")).some((a) =>
+        a.href.includes(record().sipaAddress),
+      ),
+    ).toBe(true)
+    expect(valueOf("Sweep tx")).toContain(sweep.slice(0, 6))
+    expect(valueOf("Recovery tx")).toContain(recovery.slice(0, 6))
+    expect(valueOf("Claim tx")).toContain(claim.slice(0, 6))
+  })
+
+  it("calls an unexpected error Canceled", async () => {
+    await show(record({ phase: "failed", endTime: 1_700_000_000_000 }))
+
+    expect(valueOf("Status")).toContain("Canceled")
   })
 })

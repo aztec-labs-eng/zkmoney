@@ -22,6 +22,7 @@ import {
 import { useState } from "react"
 import { renderSVG } from "uqr"
 import { showReportableError } from "../../errors/errorModal"
+import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { requestAmountLabel } from "../../ui/format"
 import { useBack } from "../../ui/hooks"
 import {
@@ -111,6 +112,10 @@ export function NewRequestLinkScreen() {
         RequestStorage.get(),
       )
       setResult(minted)
+      fireEvent("request_created", {
+        source: "link",
+        amount_bucket: requestAmountBucket(minted.row.amount),
+      })
     } catch (cause) {
       const message =
         cause instanceof RequestLinkMintError

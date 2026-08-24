@@ -10,6 +10,13 @@ export function usd(amount: number): string {
   return `$${amount.toFixed(2)}`
 }
 
+/** `$115` / `$0.50` — dollars from a decimal display string; whole amounts drop the cents. */
+export function usdFigure(display: string): string {
+  const n = Number(display)
+  if (!Number.isFinite(n)) return display
+  return `$${n.toFixed(2)}`.replace(/\.00$/, "")
+}
+
 /** `$1,234.56` — a balance string with thousands separators. */
 export function usdBalance(balance: string): string {
   const n = Number(balance)

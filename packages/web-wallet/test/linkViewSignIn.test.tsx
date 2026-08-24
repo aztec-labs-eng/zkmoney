@@ -14,6 +14,7 @@ const showErrorModal = vi.fn()
 const showReportableError = vi.fn()
 const obtainEmailClaimProof = vi.fn()
 const claimSponsoredLink = vi.fn()
+const emitLinkOpened = vi.fn()
 /** Resolves when the in-flight status check should finish — hang it to assert sign-in stays parallel. */
 let resolveViewLink: ((value: unknown) => void) | undefined
 const viewLinkMock = vi.fn(
@@ -45,6 +46,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
   useContractServiceContext: () => contracts,
+  NETWORK_STORAGE_KEY: "obsidion_network",
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
@@ -60,6 +62,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
   creatorRowFor: vi.fn(async () => null),
+  emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
   refundSponsoredLink: vi.fn(),
 }))
 vi.mock("../src/features/paylink/emailClaim", () => ({
@@ -169,6 +172,23 @@ describe("LinkViewScreen sign-in", () => {
     await settleStatus()
     expect(cta()?.textContent).toBe("Claim privately")
     expect(cta()?.disabled).toBe(false)
+  })
+
+  // Claim-funnel top: exactly one link_opened per mounted fragment, carrying only the network
+  // identity and the fragment (both stay on-device; emitLinkOpened derives the hashed join key).
+  it("emits link_opened once per fragment, as soon as the rollup address is known", async () => {
+    await render()
+    expect(emitLinkOpened).toHaveBeenCalledTimes(1)
+    expect(emitLinkOpened).toHaveBeenCalledWith(ROLLUP_ADDRESS, FRAGMENT)
+    await settleStatus()
+    await render() // re-render with the same fragment must not re-fire
+    expect(emitLinkOpened).toHaveBeenCalledTimes(1)
+  })
+
+  it("holds link_opened until the rollup address hydrates", async () => {
+    aztec.rollupAddress = ""
+    await render()
+    expect(emitLinkOpened).not.toHaveBeenCalled()
   })
 
   it("disables the claim CTA until the rollup address hydrates", async () => {

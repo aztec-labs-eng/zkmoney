@@ -90,6 +90,7 @@ export function computeFlags(rawFiles) {
         "packages/mobile/noir/",
         "packages/mobile/patches/",
         "packages/mobile/scripts/",
+        "packages/paylink-web/",
       ) ||
       exact(
         "packages/mobile/package.json",

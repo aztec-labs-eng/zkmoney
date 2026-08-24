@@ -6,7 +6,11 @@
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import { drainFundingTxStash, stampFundingTx } from "../src/features/deposit/sipaGateway"
+import {
+  drainFundingTxStash,
+  stampFundingTx,
+  type FundingStamp,
+} from "../src/features/deposit/sipaGateway"
 
 const SIPA = `0x${"ab".repeat(20)}` as Address
 /** The same address as a wallet or an explorer hands it back. */
@@ -39,7 +43,7 @@ function makeStore() {
 }
 
 describe("stampFundingTx", () => {
-  let pending: Map<string, Hex>
+  let pending: Map<string, FundingStamp>
 
   beforeEach(() => {
     pending = new Map()
@@ -49,17 +53,26 @@ describe("stampFundingTx", () => {
     const store = makeStore()
     store.discover(SIPA, "sweeping")
 
-    await stampFundingTx(store as never, pending, SIPA, HASH)
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
 
     expect(store.records.get(SIPA)).toMatchObject({ phase: "sweeping", fundingTxHash: HASH })
     expect(pending.size).toBe(0)
+  })
+
+  it("never blanks a stored field with an undefined stamp value", async () => {
+    const store = makeStore()
+    store.records.set(SIPA, { sipaAddress: SIPA, phase: "sweeping", tokenSymbol: "DAI" })
+
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH, tokenSymbol: undefined })
+
+    expect(store.records.get(SIPA)).toMatchObject({ tokenSymbol: "DAI", fundingTxHash: HASH })
   })
 
   it("carries the record's reorg epoch, so the store's fence cannot silently drop the stamp", async () => {
     const store = makeStore()
     store.records.set(SIPA, { sipaAddress: SIPA, phase: "pendingClaim", reorgEpoch: 2 })
 
-    await stampFundingTx(store as never, pending, SIPA, HASH)
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
 
     expect(store.records.get(SIPA)).toMatchObject({ reorgEpoch: 2, fundingTxHash: HASH })
   })
@@ -68,7 +81,7 @@ describe("stampFundingTx", () => {
     const store = makeStore()
     store.discover(SIPA, "sweeping")
 
-    await stampFundingTx(store as never, pending, MIXED_CASE_SIPA, HASH)
+    await stampFundingTx(store as never, pending, MIXED_CASE_SIPA, { fundingTxHash: HASH })
 
     expect(store.upsertKeys).toEqual([SIPA])
   })
@@ -76,16 +89,16 @@ describe("stampFundingTx", () => {
   it("stashes a hash that beats note discovery rather than losing it", async () => {
     const store = makeStore()
 
-    await stampFundingTx(store as never, pending, SIPA, HASH)
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
 
     // Nothing may be created here: the note fields recovery needs are not in hand.
     expect(store.records.size).toBe(0)
-    expect(pending.get(SIPA)).toBe(HASH)
+    expect(pending.get(SIPA)).toEqual({ fundingTxHash: HASH })
   })
 
   it("lands the stashed hash on the sync pass that creates the record", async () => {
     const store = makeStore()
-    await stampFundingTx(store as never, pending, SIPA, HASH)
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
 
     store.discover(SIPA, "broadcast")
     await drainFundingTxStash(store as never, pending)
@@ -96,13 +109,13 @@ describe("stampFundingTx", () => {
 
   it("holds a hash whose record is still undiscovered for a later pass", async () => {
     const store = makeStore()
-    await stampFundingTx(store as never, pending, SIPA, HASH)
-    await stampFundingTx(store as never, pending, OTHER, OTHER_HASH)
+    await stampFundingTx(store as never, pending, SIPA, { fundingTxHash: HASH })
+    await stampFundingTx(store as never, pending, OTHER, { fundingTxHash: OTHER_HASH })
 
     store.discover(OTHER, "broadcast")
     await drainFundingTxStash(store as never, pending)
 
     expect(store.records.get(OTHER)).toMatchObject({ fundingTxHash: OTHER_HASH })
-    expect([...pending]).toEqual([[SIPA, HASH]])
+    expect([...pending]).toEqual([[SIPA, { fundingTxHash: HASH }]])
   })
 })

@@ -30,12 +30,8 @@ vi.mock("@obsidion/web-ds", () => ({
       <span>{value}</span>
     </div>
   ),
-  CopyableLinkRow: ({ url, onCopy }: { url: string; onCopy: () => void }) => (
-    <button aria-label="Copy request link" onClick={onCopy}>
-      {url}
-    </button>
-  ),
   GradientInitialAvatar: () => null,
+  GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   Icon: () => null,
   PrimaryGradientButton: ({ title, onClick }: { title: string; onClick: () => void }) => (
     <button onClick={onClick}>{title}</button>
@@ -48,13 +44,23 @@ vi.mock("@obsidion/web-ds", () => ({
   avatarColors: () => ["#000", "#fff"],
 }))
 
-const { RequestLinkDetailModal } = await import("../src/features/requests/RequestLinkDetailModal")
+const cancelRequestById = vi.fn(async (_id: string) => true)
+vi.mock("../src/features/contacts/requestActions", () => ({
+  cancelRequestById: (id: string) => cancelRequestById(id),
+}))
+const showErrorModal = vi.fn()
+vi.mock("../src/errors/errorModal", () => ({
+  showErrorModal: (...a: unknown[]) => showErrorModal(...a),
+  showReportableError: vi.fn(),
+}))
+
+const { SharePaylinkModal } = await import("../src/features/requests/SharePaylinkModal")
 const { RequestRow } = await import("../src/ui/screens/useActivityEntries")
 
 const FIELD_ID = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
 const REQUESTER_ADDRESS = `0x${"2c".repeat(32)}`
-const NOW = 1_800_000_000_000
+const NOW = Date.now()
 
 const request: PaymentRequest = {
   id: FIELD_ID,
@@ -80,7 +86,7 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-describe("RequestLinkDetailModal", () => {
+describe("SharePaylinkModal", () => {
   let container: HTMLDivElement
   let root: Root
   const writeText = vi.fn(async (_text: string) => {})
@@ -103,20 +109,26 @@ describe("RequestLinkDetailModal", () => {
     container.remove()
     writeText.mockClear()
     share.mockClear()
+    cancelRequestById.mockClear()
+    showErrorModal.mockClear()
   })
 
-  async function render() {
+  async function render(overrides: Partial<PaymentRequest> = {}, onClose = () => {}) {
     await act(async () => {
       root.render(
-        <RequestLinkDetailModal request={request} requesterTag="renamed" onClose={() => {}} />,
+        <SharePaylinkModal
+          request={{ ...request, ...overrides }}
+          requesterTag="renamed"
+          onClose={onClose}
+        />,
       )
     })
   }
 
   it("reopens a stored link request and copies its reconstructed URL", async () => {
     await render()
-    const copy = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Copy link"),
+    const copy = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Copy paylink",
     )
 
     await act(async () => copy?.click())
@@ -125,12 +137,14 @@ describe("RequestLinkDetailModal", () => {
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
     expect(container.textContent).toContain("$1,250.00")
+    expect(container.textContent).toContain("Unclaimed")
+    expect(container.textContent).toContain("days remaining")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
     await render()
-    const shareButton = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Share link"),
+    const shareButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Share",
     )
 
     await act(async () => shareButton?.click())
@@ -142,20 +156,11 @@ describe("RequestLinkDetailModal", () => {
   })
 
   it("shows Paid when the stored request is fulfilled", async () => {
-    await act(async () => {
-      root.render(
-        <RequestLinkDetailModal
-          request={{ ...request, status: "fulfilled" }}
-          requesterTag="alice"
-          onClose={() => {}}
-        />,
-      )
-    })
+    await render({ status: "fulfilled" })
     expect(container.textContent).toContain("Paid")
-    expect(container.textContent).not.toContain("Pending")
-    expect(container.textContent).not.toContain("Share link")
-    expect(container.textContent).not.toContain("Copy link")
-    expect(container.textContent).not.toContain("/request#")
+    expect(container.textContent).not.toContain("Unclaimed")
+    expect(container.textContent).not.toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Cancel paylink")
     expect(container.textContent).not.toContain("cannot be shared")
     expect(container.textContent).not.toContain("Paid by")
   })
@@ -163,7 +168,7 @@ describe("RequestLinkDetailModal", () => {
   it("shows who paid a fulfilled link when a payer is supplied", async () => {
     await act(async () => {
       root.render(
-        <RequestLinkDetailModal
+        <SharePaylinkModal
           request={{ ...request, status: "fulfilled" }}
           requesterTag="alice"
           payer={{ displayName: "@bob" }}
@@ -178,8 +183,8 @@ describe("RequestLinkDetailModal", () => {
   it("copies the URL when the browser has no Web Share API", async () => {
     Object.defineProperty(navigator, "share", { configurable: true, value: undefined })
     await render()
-    const shareButton = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Share link"),
+    const shareButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Share",
     )
 
     await act(async () => shareButton?.click())
@@ -188,7 +193,43 @@ describe("RequestLinkDetailModal", () => {
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
   })
 
-  it("opens link-request details from the activity row without hijacking its actions", async () => {
+  const clickButton = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === label)
+        ?.click(),
+    )
+
+  it("cancels the paylink through the confirm sheet", async () => {
+    const onClose = vi.fn()
+    await render({}, onClose)
+
+    await clickButton("Cancel paylink")
+    // Nothing cancelled yet — the confirm sheet gates it.
+    expect(cancelRequestById).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Cancel request?")
+
+    await clickButton("Cancel request")
+    expect(cancelRequestById).toHaveBeenCalledWith(request.id)
+    expect(container.textContent).toContain("Request cancelled")
+    expect(showErrorModal).not.toHaveBeenCalled()
+  })
+
+  it("explains a refused cancel instead of pretending it worked", async () => {
+    cancelRequestById.mockResolvedValueOnce(false)
+    const onClose = vi.fn()
+    await render({}, onClose)
+
+    await clickButton("Cancel paylink")
+    await clickButton("Cancel request")
+
+    expect(showErrorModal).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Paylink not cancelled" }),
+    )
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("opens link-request details from the activity row, with Share reusing the open path", async () => {
     const onOpen = vi.fn()
     const onCancel = vi.fn()
     await act(async () => {
@@ -214,6 +255,8 @@ describe("RequestLinkDetailModal", () => {
       )
     })
 
+    expect(container.textContent).toContain("Requested via paylink")
+
     await act(async () => {
       container.querySelector<HTMLElement>("[data-testid='activity-row']")?.click()
     })
@@ -221,10 +264,16 @@ describe("RequestLinkDetailModal", () => {
 
     await act(async () => {
       ;[...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Share")
+        ?.click()
+    })
+    expect(onOpen).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      ;[...container.querySelectorAll("button")]
         .find((button) => button.textContent === "Cancel")
         ?.click()
     })
     expect(onCancel).toHaveBeenCalledOnce()
-    expect(onOpen).toHaveBeenCalledOnce()
   })
 })

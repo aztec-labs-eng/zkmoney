@@ -17,6 +17,11 @@ SELECT DISTINCT ON (paylink_pid, stage)
 FROM paylink_events
 ORDER BY paylink_pid, stage, ts_hour, amount_bucket;
 
+-- link_opened is excluded here, not in a later file: the runner replays every file per migrate,
+-- and each file commits separately — an unfiltered definition here would republish exact
+-- link_opened cells for the gap until a later file re-filtered them. Exact opened cells beside
+-- exact claimed cells let the reporting role subtract a sub-k complement (6 opens next to 5
+-- claims exposes the one non-claimer); open→claim conversion has its own k-floored view instead.
 CREATE OR REPLACE VIEW paylink_funnel_weekly AS
 SELECT
   date_trunc('week', ts_hour) AS week,
@@ -24,6 +29,7 @@ SELECT
   amount_bucket,
   count(DISTINCT paylink_pid) AS paylinks
 FROM paylink_events_deduped
+WHERE stage <> 'link_opened'
 GROUP BY 1, 2, 3
 HAVING count(DISTINCT paylink_pid) >= 5; -- k-anonymity, k=5
 
