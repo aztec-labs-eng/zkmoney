@@ -26,6 +26,7 @@ import {
 import { renderSVG } from "uqr"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
+import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -162,6 +163,16 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
   const decimals = packet.tokenDecimals ?? 6
   const symbol = packet.tokenSymbol ?? "zkUSD"
   const amountDisplay = requestAmountDisplay(packet)
+
+  // The signed-in path reports its open from the contact send screen; this covers the
+  // accountless surface (usually a no-op — a visitor with no account granted no consent).
+  useEffect(() => {
+    fireEvent("request_opened", {
+      source: "link",
+      amount_bucket: requestAmountBucket(amountDisplay ? Number(amountDisplay) : 0),
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
+  }, [])
   const sipaAddress = state.kind === "resolved" ? state.result.sipaAddress : embeddedSipa
   const tagWarning = state.kind === "resolved" ? state.result.tagWarning : undefined
   // An any-amount link is fully payable from the fragment once the token is known. A fixed-amount

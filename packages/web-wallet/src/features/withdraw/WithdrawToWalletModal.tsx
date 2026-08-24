@@ -16,6 +16,7 @@ import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { shortAddr, usd, usdFigure } from "../../ui/format"
+import { useProvingOutcome } from "../../ui/hooks"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -50,7 +51,10 @@ export function WithdrawToWalletModal({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [amount, setAmount] = useState("")
+  const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
+
+  useProvingOutcome(phase === "working", "withdraw", stage)
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
@@ -65,6 +69,7 @@ export function WithdrawToWalletModal({
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
 
   const run = async () => {
+    if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     setPhase("working")
     setStage("building")
     cancelled.current = false
@@ -102,6 +107,7 @@ export function WithdrawToWalletModal({
       }
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
+      setFailedOnce(true)
       setPhase("confirm")
     }
   }
