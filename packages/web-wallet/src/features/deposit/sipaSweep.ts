@@ -6,8 +6,8 @@
  *
  * A received deposit is the deposit intent: the deploy-and-sweep binds the SIPA clone to
  * `(depositImplementation, intentHash = keccak256(abi.encode(recipientCommitment)))` and reveals
- * `abi.encode(recipientCommitment)` at sweep with no proofs. The sdk owns the intent builders and
- * the calldata (`buildDepositIntent`, `buildSipaSweepCall`); this file supplies the browser
+ * `abi.encode(recipientCommitment)` at sweep with no proofs. The intent builders + calldata come
+ * from the SIPA-intents lib (via the local mirror until it vendors); this file supplies the browser
  * collaborators — the manifest addresses the create2 derivation binds to, the deposit
  * implementation read, the pre-submit funding read, and the submission channel it shares with the
  * recovery exit.
@@ -16,10 +16,10 @@
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
-  predictSIPA,
   readDepositSIPAImplementation,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
@@ -27,7 +27,12 @@ import {
   type SipaDeployArgs,
   type SipaFundingStatus,
 } from "@obsidion/sdk"
-import { depositAmounts, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  computeSIPAAddress,
+  depositAmounts,
+  SIPADepositStore,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -81,7 +86,7 @@ export interface SweepDeps {
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
-  /** Registry CREATE2 prediction, checked before any deploy. */
+  /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
   predict: (args: SipaDeployArgs) => Promise<Address>
   store: Pick<SIPADepositStore, "upsert" | "get">
   /** Injectable for tests. */
@@ -93,9 +98,9 @@ export interface SweepDeps {
  * the intent's `recipientCommitment`; the clone commits to `(implementation, intentHash)` where
  * `intentHash = keccak256(abi.encode(recipientCommitment))` and `implementation` is the deposit
  * intent type. `resweepable` is the web wallet's own broadcast flag — every address this wallet
- * hands out is derived under it — and the args are checked against the Registry's `predictSIPA`
- * before they are used, so a record derived under anything else fails closed rather than deploying
- * to a stranger's address.
+ * hands out is derived under it — and the args are checked against `computeSIPAAddress` before they
+ * are used, so a record derived under anything else fails closed rather than deploying to a
+ * stranger's address.
  */
 export function sweepDeployArgs(
   record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
@@ -278,20 +283,27 @@ export async function selfSweep(
         token,
         depositFeeStore: manifest.depositFeeStore,
       }),
-    predict: (args) =>
-      predictSIPA(
-        publicClient as never,
-        manifest.registry,
-        args.implementation,
-        args.intentHash,
-        args.recoveryAddress,
-        args.rollupVersion,
-        args.depositPool,
-        args.depositFeeStore,
-        args.resweepable,
-      ),
+    predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.registry, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })
+}
+
+/**
+ * Offline create2 prediction from the viem-shaped deploy args — the deposit intent's SIPA address.
+ * Mirrors `SIPAFactory.computeSIPA`; the on-chain `Registry.predictSIPA` stays the source of truth,
+ * this is the pre-deploy parity check.
+ */
+function sipaAddressFromArgs(registry: Address, args: SipaDeployArgs): Address {
+  return computeSIPAAddress({
+    registry: EthAddress.fromString(registry),
+    implementation: EthAddress.fromString(args.implementation),
+    intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
+    recoveryAddress: EthAddress.fromString(args.recoveryAddress),
+    rollupVersion: args.rollupVersion,
+    depositPool: EthAddress.fromString(args.depositPool),
+    depositFeeStore: EthAddress.fromString(args.depositFeeStore),
+    resweepable: args.resweepable,
+  }).toString() as Address
 }
 
 /** Whether the SIPA clone already exists on L1. */

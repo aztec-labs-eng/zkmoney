@@ -34,6 +34,8 @@ export default defineConfig({
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
+      // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
+      ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
     },
     port: PORT,
     timeout: 420_000,

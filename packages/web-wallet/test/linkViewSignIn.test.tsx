@@ -47,6 +47,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
   useContractServiceContext: () => contracts,
+  NETWORK_STORAGE_KEY: "obsidion_network",
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({

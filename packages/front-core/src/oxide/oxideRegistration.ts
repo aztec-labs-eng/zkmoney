@@ -46,12 +46,6 @@ import {
   isNameReserved,
 } from "./accountServiceClient"
 import { deriveBootstrapKey, signRegistrationConsent, type FieldLike } from "./oxideAccountKeys"
-import {
-  legacyResumeTick,
-  legacySessionBody,
-  type OxideLegacySessionResult,
-  type OxideOptimisticSessionDeps,
-} from "./oxideRegistrationLegacy"
 import { logger } from "src/utils/logger"
 
 /** The Registry `User` fields recovery and the reverse lookup consume; nameHash zero means unregistered. */
@@ -88,9 +82,6 @@ export type RegistrationL1Reads = Pick<
 
 /** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
 export type OxideAccountServiceRoutes = Pick<AccountServiceClient, "signDomain">
-
-/** 4337 rail: the open detection route; a read-only AccountServiceClient satisfies it. */
-export type OxideAccountServiceReadRoutes = Pick<AccountServiceClient, "receipt">
 
 /** Resolved registration environment (from the OxideEnvTuple + the resolved factory/resolver). */
 export interface OxideRegistrationEnv {
@@ -180,8 +171,7 @@ export interface RegistrationBroadcastPayload {
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
 
-/** `derive`/`broadcast` are the deposit rail's phases; `sponsor`/`bundle` the 4337 rail's. */
-export type OxideRegistrationStage = "derive" | "claim" | "sponsor" | "bundle" | "broadcast"
+export type OxideRegistrationStage = "derive" | "claim" | "broadcast"
 
 const eqAddr = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 const ZERO_HASH_RE = /^0x0+$/
@@ -270,23 +260,16 @@ export interface RegistrationDepositReader {
   floor(token: Address, account: string): Promise<bigint>
 }
 
-/**
- * What an armed retry cycle needs — loaded lazily, only when a tick actually enters that branch.
- * One shape serves both rails: the deposit rail's re-broadcast supplies `beneficiaryId` /
- * `deriveRegistrationSipa` / `broadcast`; the 4337 rail's re-sign supplies `attest` (and the
- * ticks guard on what their rail requires).
- */
+/** What a re-broadcast cycle needs — loaded lazily, only when a tick actually enters that branch. */
 export interface OxideSignDeps {
   masterSecret: FieldLike
   accountService: OxideAccountServiceRoutes
-  beneficiaryId?: number
-  deriveRegistrationSipa?: RegistrationSipaDeriver
-  broadcast?: RegistrationBroadcaster
+  beneficiaryId: number
+  deriveRegistrationSipa: RegistrationSipaDeriver
+  broadcast: RegistrationBroadcaster
   persistStealthScalar?: (scalar: bigint) => Promise<void>
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
   seedSipaDeposit?: (seed: RegistrationSipaSeed) => Promise<void>
-  /** 4337 rail: registers/returns this device's account-service attestation keyId (gates the op routes). */
-  attest?: { ensureRegisteredKey(): Promise<string> }
 }
 
 export interface OxideRegistrationDeps {
@@ -326,14 +309,10 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
   deferBroadcast?: boolean
 }
 
-/** One deps shape serves both resume ticks: `deposits` selects the deposit rail, its absence the
- *  4337 rail (which reads `readClient` and the full `OxideL1Reader` off `l1`). */
 export interface OxideResumeDeps {
   env: OxideRegistrationEnv
   l1: RegistrationL1Reads
-  deposits?: RegistrationDepositReader
-  /** 4337 rail: the receipt route the legacy tick polls; a read-only AccountServiceClient satisfies it. */
-  readClient?: OxideAccountServiceReadRoutes
+  deposits: RegistrationDepositReader
   pendingStore: PendingRegistrationStoreLike
   /** Lazy + account-scoped: called only when a tick enters the re-broadcast branch. Return null
    *  (or throw) when secrets are unavailable — the tick stays pending and no retry budget is spent. */
@@ -393,15 +372,7 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
 
 export function startOxideRegistrationSession(
   deps: OxideRegistrationSessionDeps,
-): Promise<OxideSessionResult>
-export function startOxideRegistrationSession(
-  deps: OxideOptimisticSessionDeps,
-): Promise<OxideLegacySessionResult>
-/** Two rails, one entry point: `attest` (4337-only) selects the legacy optimistic-claim machine. */
-export function startOxideRegistrationSession(
-  deps: OxideRegistrationSessionDeps | OxideOptimisticSessionDeps,
-): Promise<OxideSessionResult | OxideLegacySessionResult> {
-  if ("attest" in deps) return serialize(() => legacySessionBody(deps))
+): Promise<OxideSessionResult> {
   return serialize(() => sessionBody(deps))
 }
 
@@ -470,7 +441,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     prior !== null &&
     !isTerminalRegistrationPhase(prior.phase) &&
     prior.nameHash.toLowerCase() === nameHash.toLowerCase() &&
-    eqAddr(prior.sipaAddress ?? "", derivation.sipaAddress)
+    eqAddr(prior.sipaAddress, derivation.sipaAddress)
   if (!reentry) {
     const base: Omit<PendingRegistrationRecord, "account"> = {
       tag: deps.tag,
@@ -557,12 +528,10 @@ export interface ResumeOptions {
   expectedRecord?: { account: string; nameHash: string }
 }
 
-/** Two rails, one tick: `deposits` selects the deposit-rail tick, its absence the 4337 rail's. */
 export function resumeOxideRegistration(
   deps: OxideResumeDeps,
   opts: ResumeOptions = {},
 ): Promise<OxideResumeOutcome> {
-  if (deps.deposits === undefined) return serialize(() => legacyResumeTick(deps, opts))
   return serialize(() => resumeTick(deps, opts))
 }
 
@@ -595,9 +564,7 @@ async function resumeTickBody(
   opts: ResumeOptions,
   record: PendingRegistrationRecord,
 ): Promise<OxideResumeOutcome> {
-  const { env, l1, pendingStore } = deps
-  // The dispatch routes here only with a deposit reader in hand.
-  const deposits = deps.deposits!
+  const { env, l1, deposits, pendingStore } = deps
   const now = deps.now ?? Date.now
   if (
     opts.expectedRecord &&
@@ -690,9 +657,6 @@ async function resumeTickBody(
   }
   // Blocked (locked wallet, no provider wired): stay pending, zero budget.
   if (!signDeps) return backoff(RESUME_TRANSIENT_RETRY_MS)
-  // 4337-shaped sign deps cannot drive a deposit-rail re-broadcast.
-  const { deriveRegistrationSipa, broadcast } = signDeps
-  if (!deriveRegistrationSipa || !broadcast) return backoff(RESUME_TRANSIENT_RETRY_MS)
 
   // Account-scoped: the unlocked secret must derive THIS record's account.
   const bootstrap = deriveBootstrapKey(signDeps.masterSecret)
@@ -706,12 +670,11 @@ async function resumeTickBody(
     return backoff(RESUME_TRANSIENT_RETRY_MS)
   }
 
-  const derivation = await deriveRegistrationSipa({
+  const derivation = await signDeps.deriveRegistrationSipa({
     owner: account,
     nameHash,
     l2Address: record.l2Address,
-    // Deposit-rail records always carry it (stamped at derivation).
-    beneficiaryId: record.beneficiaryId!,
+    beneficiaryId: record.beneficiaryId,
     masterSecret: signDeps.masterSecret,
   })
   // A derivation that no longer lands at the recorded SIPA means the system iterated under the
@@ -719,7 +682,7 @@ async function resumeTickBody(
   // record: it is removed and the caller falls back to a fresh claim. A record money already
   // touched is never dropped — funds follow the address, so it holds for manual recovery instead
   // of being silently forgotten.
-  if (!eqAddr(derivation.sipaAddress, record.sipaAddress ?? "")) {
+  if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     const custodial =
       record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
@@ -753,7 +716,7 @@ async function resumeTickBody(
 
   try {
     const consentSig = await consentFor(signDeps.masterSecret, derivation, env)
-    await broadcast(assemblePayload(derivation, claim, consentSig))
+    await signDeps.broadcast(assemblePayload(derivation, claim, consentSig))
     await signDeps.persistStealthScalar?.(derivation.stealthScalar)
     await pendingStore.upsert(account, { broadcast: true }).catch(() => {})
   } catch (err) {

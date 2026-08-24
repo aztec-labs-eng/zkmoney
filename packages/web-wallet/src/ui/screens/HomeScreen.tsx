@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { HomeQuickActionsRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useBalance } from "@obsidion/front-core"
 import { useNavigate } from "react-router-dom"
@@ -10,6 +10,9 @@ import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
 import { ShareTagModal } from "../../features/contacts/ShareTagModal"
+import { SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
+import { getConfig } from "../../config/env"
+import { healRegistrationDeposits } from "../../features/onboarding/registrationDepositSeed"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
@@ -18,6 +21,7 @@ import {
 } from "../../features/onboarding/webRegistration"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
+import { writeClipboard } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -72,6 +76,13 @@ function HomeTransactions({
 }
 
 export function HomeScreen() {
+  // Registration funds ride the SIPA rail only once their claim inputs are recorded; one pass here
+  // seeds any funds-bearing registration the rail does not know (self-initiated intent tracking).
+  useEffect(() => {
+    const timer = setTimeout(() => void healRegistrationDeposits(getConfig()).catch(() => {}), 4_000)
+    return () => clearTimeout(timer)
+  }, [])
+
   const navigate = useNavigate()
   const identity = loadWalletIdentity()
   // Until the boot detection settles a pending registration, the tag renders as
@@ -107,6 +118,7 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
+      <SecureNameNoticeCard />
       {claiming && identity && (
         // The only place web offers the manual completion path — unreachable from here
         // otherwise, and an escalated claim has no background driver left behind it.
@@ -120,7 +132,7 @@ export function HomeScreen() {
           }}
           onClick={() => navigate(`/claim/${identity.handle}`)}
         >
-          @{identity.handle} · {escalated ? "still claiming — check" : "claiming…"}
+          @{identity.handle} · {escalated ? "still claiming, check" : "claiming…"}
         </button>
       )}
 
@@ -228,7 +240,7 @@ export function HomeScreen() {
                 <button
                   type="button"
                   className="zkm-btn-reset"
-                  onClick={() => void navigator.clipboard.writeText(`https://${inviteLink}`)}
+                  onClick={() => void writeClipboard(`https://${inviteLink}`)}
                 >
                   Copy link
                 </button>

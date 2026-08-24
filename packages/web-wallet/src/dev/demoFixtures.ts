@@ -183,7 +183,9 @@ export function recoveryDeposits(now: number): SIPADepositRecord[] {
       ageMs: STUCK_SWEEP_MS + 20 * MINUTE,
       fee: DEMO_FEE,
     },
-    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 4 * MINUTE, fee: DEMO_FEE },
+    // Clearly inside the STUCK_SWEEP_MS window: seeded AT the threshold it reads stuck by the
+    // time anything evaluates it (the check is >= against a later Date.now()).
+    { seed: "d3", phase: "sweeping" as const, amount: "42", ageMs: 2 * MINUTE, fee: DEMO_FEE },
     {
       seed: "d4",
       phase: "recovered" as const,

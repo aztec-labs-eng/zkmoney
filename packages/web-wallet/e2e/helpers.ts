@@ -1,4 +1,19 @@
+import { execFileSync } from "node:child_process"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { expect, type BrowserContext, type Page } from "@playwright/test"
+
+const BACKEND_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../backend")
+
+/** Mines L2 blocks so L1→L2 messages ripen under a --no-ticker sandbox (the CI default). */
+export function driveBlocks(count = 2): void {
+  execFileSync("pnpm", ["sandbox:drive-blocks"], {
+    cwd: BACKEND_DIR,
+    stdio: "pipe",
+    timeout: 300_000,
+    env: { ...process.env, DRIVE_BLOCKS_COUNT: String(count) },
+  })
+}
 
 /**
  * PRF-capable virtual authenticator over CDP (roadmap U8: Chromium's
@@ -39,16 +54,144 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
   await cdp.send("Storage.clearDataForOrigin", { origin, storageTypes: "all" })
 }
 
+// ── Registration deposit funding (L1) ─────────────────────────────────────────
+//
+// Registration is by deposit (registration-fee.md): the claim reserves the name and reveals a
+// registration SIPA address; funding it on L1 is what registers the name (the relayer sweeps the
+// deposit and runs `AccountRegistry.register`). The e2e funds that address with `cast`, using the
+// sandbox fee token's mint owner (the oxide deployer: anvil #0 — `mint` is owner-gated).
+
+const MANIFEST_URL = process.env.OXIDE_MANIFEST_URL ?? "http://localhost:8082/oxide/sandbox.json"
+const L1_RPC = process.env.E2E_L1_RPC ?? "http://localhost:8545"
+const MINT_KEY =
+  process.env.E2E_MINT_KEY ?? "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+
+type ManifestShared = {
+  token: string
+  accountRegistry: string
+  registrationController?: string
+}
+
+async function manifestShared(): Promise<ManifestShared> {
+  return ((await (await fetch(MANIFEST_URL)).json()) as { shared: ManifestShared }).shared
+}
+
+function readUint(address: string, fn: string): bigint {
+  const out = execFileSync("cast", ["call", address, `${fn}()(uint256)`, "--rpc-url", L1_RPC], {
+    encoding: "utf8",
+  })
+  // cast annotates decimals ("10000000000000000000 [1e19]"); the first word is the value.
+  return BigInt(out.trim().split(/\s+/)[0]!)
+}
+
+/** What a registration deposit must cover: the deployment's minimum + fee (the signed terms the
+ *  test-mode account-service issues mirror these immutables). */
+async function registrationTotal(shared: ManifestShared): Promise<bigint> {
+  const source = shared.registrationController ?? shared.accountRegistry
+  return readUint(source, "REGISTRATION_MIN") + readUint(source, "REGISTRATION_FEE")
+}
+
+function mint(token: string, to: string, amount: bigint): void {
+  execFileSync(
+    "cast",
+    [
+      "send",
+      token,
+      "mint(address,uint256)",
+      to,
+      amount.toString(),
+      "--private-key",
+      MINT_KEY,
+      "--rpc-url",
+      L1_RPC,
+    ],
+    { encoding: "utf8" },
+  )
+}
+
+/** Fund `depositAddress` with exactly the registration total on the sandbox L1. Verifies the
+ *  balance actually landed on the chain the rail reads — a mint that silently reverts or hits a
+ *  shadow chain otherwise starves every downstream stage with no evidence. */
+export async function fundRegistrationDeposit(depositAddress: string): Promise<void> {
+  const shared = await manifestShared()
+  const total = await registrationTotal(shared)
+  mint(shared.token, depositAddress, total)
+  const balance = readUint2(shared.token, `balanceOf(address)`, [depositAddress])
+  const chainId = execFileSync("cast", ["chain-id", "--rpc-url", L1_RPC], {
+    encoding: "utf8",
+  }).trim()
+  console.log(
+    `[fundRegistrationDeposit] token=${shared.token} sipa=${depositAddress} ` +
+      `minted=${total} balance=${balance} chainId=${chainId} rpc=${L1_RPC}`,
+  )
+  if (balance < total) {
+    throw new Error(
+      `registration funding did not land: balanceOf(${depositAddress})=${balance}, ` +
+        `expected >= ${total} on ${L1_RPC} (chain ${chainId})`,
+    )
+  }
+}
+
+function readUint2(address: string, sig: string, args: string[]): bigint {
+  const out = execFileSync(
+    "cast",
+    ["call", address, `${sig}(uint256)`, ...args, "--rpc-url", L1_RPC],
+    { encoding: "utf8" },
+  )
+  return BigInt(out.trim().split(/\s+/)[0]!)
+}
+
+const bodyText = async (page: Page) => (await page.locator("body").innerText()).replace(/\s+/g, " ")
+
+// PendingRegistrationStore key; WebStorageAdapter scopes it as `obsidion.<storageId>.<key>`.
+const RECORDS_KEY = "@obsidion/pending-registration/records"
+
+/** The durable registration record's fields the e2e asserts on. */
+export interface StoredRegistrationRecord {
+  tag: string
+  phase: string
+  sipaAddress: string
+  broadcast: boolean
+  fundedAt?: number
+  sweptAt?: number
+  retries: number
+}
+
+/** The open (or latest) durable registration record, read straight from localStorage. */
+export function pendingRegistrationRecord(page: Page): Promise<StoredRegistrationRecord | null> {
+  return page
+    .evaluate((key) => {
+      const id = localStorage.getItem("webwallet.storageId")
+      const raw = id && localStorage.getItem(`obsidion.${id}.${key}`)
+      if (!raw) return null
+      const records = Object.values(JSON.parse(raw) as Record<string, unknown>)
+      return (records[0] as StoredRegistrationRecord | undefined) ?? null
+    }, RECORDS_KEY)
+    .catch(() => null) // a navigation mid-read (funded instant-entry) is not a failure
+}
+
+/**
+ * The pending step's revealed registration deposit address. The reveal waits on the passkey
+ * ceremony + the NameClaim (and on PXE boot when it is still coming up), so the poll is generous.
+ */
+export async function revealedDepositAddress(page: Page, timeoutMs = 600_000): Promise<string> {
+  await expect
+    .poll(async () => (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)?.[0] ?? "", {
+      timeout: timeoutMs,
+    })
+    .toMatch(/^0x/)
+  return (await bodyText(page)).match(/0x[0-9a-fA-F]{40}/)![0]
+}
+
 /**
  * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
- * assertion, but of different things: the passkey step is reached after a live Registry
- * claim-status read, while the email step is reached on CUSTODY — the account-service accepted the
- * signed signup op — which is not inclusion. Inclusion is proven separately below, by waiting for
- * the background detection tick to settle the identity.
+ * assertion: the register dialog is reached after a live Registry claim-status read; the deposit
+ * address is revealed once the durable record + signed NameClaim exist; funding the address on L1
+ * is what the deposit watch turns into instant access ("All set!" → carousel → home). Confirmation
+ * — the relayer's sweep writing the Registry — is proven separately below, by waiting for the
+ * background detection tick to settle the identity and cache the NameClaim artifacts.
  *
- * The sponsored ClaimFPC setup tx is NOT sent here: the first transaction-submitting flow batches
- * the subscribe into its own tx (`pendingSubscribeContext`). Returns the account's L2 address from
- * the persisted identity.
+ * Returns the account's L2 address from the persisted identity.
  */
 export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
   await page.goto(`/claim/${handle}`)
@@ -56,15 +199,25 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   // and Unlock access never becomes clickable.
   await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
-  // The claim-link handle prefills the input; the test-mode X session adopts it and the claim
-  // status is a real Registry read.
+  // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
+  // status is a real Registry read. It opens the register dialog with the deposit terms.
   await page.getByRole("button", { name: /Unlock access/ }).click()
-  await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
-  // Real passkey ceremony (waits on PXE boot when it is still coming up), then the
-  // claim chains automatically — custody saves the identity and shows "All set!".
-  await page.getByRole("button", { name: "Create account" }).click()
+  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
+    timeout: 30_000,
+  })
+  // Deposit: real passkey ceremony, then the claim chains automatically on the same spinner and
+  // the pending step reveals the registration deposit address.
+  await page.getByRole("button", { name: /^Deposit/ }).click()
+  const depositAddress = await revealedDepositAddress(page)
+  // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
+  // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
+  await expect
+    .poll(async () => (await pendingRegistrationRecord(page))?.broadcast, { timeout: 600_000 })
+    .toBe(true)
+  await fundRegistrationDeposit(depositAddress)
+  // The deposit covers the quote, so entry is instant — before the relayer's sweep.
   await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" lands home with the setup deferred.
+  // Onboarding carousel: two Next slides, then "Let's go!" lands home while the sweep confirms.
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /Let's go!/ }).click()
@@ -73,16 +226,23 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
   )
   expect(address).toMatch(/^0x/)
-  expect(await hasSettledIdentity(page)).toBe(true)
-  expect(await hasCachedNameClaim(page, address)).toBe(true)
+  // Settlement rides the relayer sweep plus the L1→L2 credit, whose message only ripens with
+  // mined L2 blocks — under --no-ticker (CI) nothing mines them, so drive between checks.
+  let settled = false
+  for (let i = 0; i < 6 && !settled; i++) {
+    settled = await hasSettledIdentity(page, 45_000)
+    if (!settled) driveBlocks(2)
+  }
+  expect(settled || (await hasSettledIdentity(page, 45_000))).toBe(true)
+  expect(await hasCachedNameClaim(page, address, 120_000)).toBe(true)
   return address
 }
 
 /**
  * Whether the stored identity has lost its `pending` flag within `timeoutMs`. Onboarding saves the
- * identity on custody; a detection tick drops the flag once the Registry resolves the name to the
- * account, so this — not the email step — is where the e2e proves L1 inclusion. A retracted
- * identity (the name race was lost) reads as unsettled.
+ * identity when the deposit is seen (instant access); a detection tick drops the flag once the
+ * Registry resolves the name to the account, so this is where the e2e proves the sweep landed. A
+ * retracted identity (the name race was lost) reads as unsettled.
  */
 export async function hasSettledIdentity(page: Page, timeoutMs = 60_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs

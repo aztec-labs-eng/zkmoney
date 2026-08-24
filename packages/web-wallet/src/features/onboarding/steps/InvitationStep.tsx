@@ -19,12 +19,12 @@ export function InvitationStep({
 }: {
   initialHandle?: string
   busy: boolean
-  /** Sign-in failure or an already-claimed handle; renders under the input. */
+  /** A claim-status failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
-  /** Abandons an in-flight X sign-in popup. */
+  /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
@@ -44,8 +44,8 @@ export function InvitationStep({
       >
         <input
           className="ww-invite__input"
-          aria-label="Your X handle"
-          placeholder="Your X handle"
+          aria-label="Your handle"
+          placeholder="Your handle"
           value={typed}
           autoFocus={!initialHandle}
           onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
