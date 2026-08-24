@@ -25,11 +25,60 @@ const STATUS_VIEW: Record<
   cancelled: { label: "Cancelled", icon: "x", color: "#fe708b" },
 }
 
+/** The one confirm sheet every request-cancel path goes through. */
+export function CancelRequestConfirmModal({
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  busy: boolean
+  onConfirm: () => void
+  onClose: () => void
+}) {
+  return (
+    <Modal variant="create" label="Cancel request?" onClose={onClose}>
+      <div className="ww-create-modal__body">
+        <div className="ww-cancel-confirm">
+          <img src={cancelArt} alt="" width={139} height={140} />
+          <span className="ww-cancel-confirm__title">Cancel request?</span>
+          <span className="ww-cancel-confirm__sub">
+            The user will no longer see this request if you cancel it
+          </span>
+        </div>
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable ww-danger-btn"
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {busy ? "Cancelling…" : "Cancel request"}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+/** Post-cancel beat; the host closes it after a moment. */
+export function RequestCancelledModal() {
+  return (
+    <Modal variant="create" label="Request cancelled">
+      <div className="ww-create-modal__body">
+        <div className="ww-cancel-confirm">
+          <Icon name="x" size={28} color="#fe708b" />
+          <span className="ww-cancel-confirm__title">Request cancelled</span>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 /**
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
  * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
  * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
- * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's inline Cancel).
+ * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
+ * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
+ * doesn't know the counterparty (a feed row).
  */
 export function RequestDetailModal({
   requestId,
@@ -38,7 +87,7 @@ export function RequestDetailModal({
   onClose,
 }: {
   requestId: string
-  tag: string
+  tag?: string
   initialStep?: "detail" | "confirm"
   onClose: () => void
 }) {
@@ -84,56 +133,30 @@ export function RequestDetailModal({
 
   if (!row) return null
 
-  if (step === "cancelled") {
-    return (
-      <Modal variant="create" label="Request cancelled">
-        <div className="ww-create-modal__body">
-          <div className="ww-cancel-confirm">
-            <Icon name="x" size={28} color="#fe708b" />
-            <span className="ww-cancel-confirm__title">Request cancelled</span>
-          </div>
-        </div>
-      </Modal>
-    )
-  }
+  if (step === "cancelled") return <RequestCancelledModal />
 
   if (step === "confirm") {
     return (
-      <Modal variant="create" label="Cancel request?" onClose={onClose}>
-        <div className="ww-create-modal__body">
-          <div className="ww-cancel-confirm">
-            <img src={cancelArt} alt="" width={139} height={140} />
-            <span className="ww-cancel-confirm__title">Cancel request?</span>
-            <span className="ww-cancel-confirm__sub">
-              The user will no longer see this request if you cancel it
-            </span>
-          </div>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-danger-btn"
-            disabled={busy}
-            onClick={() => void cancel()}
-          >
-            {busy ? "Cancelling…" : "Cancel request"}
-          </button>
-        </div>
-      </Modal>
+      <CancelRequestConfirmModal busy={busy} onConfirm={() => void cancel()} onClose={onClose} />
     )
   }
 
   const config = getConfig()
   const status = STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
+  const handle = tag ?? row.contactTag
   return (
     <Modal variant="create" label="Request" onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-create-modal__head">
-          <GradientInitialAvatar name={tag} size={64} />
+          <GradientInitialAvatar name={handle ?? "Request"} size={64} />
           <div className="ww-share-modal__title">
             <GradientText size={24} weight={700}>
               Request
             </GradientText>
-            <span className="ww-request-contact__handle">{tag}.zk.money</span>
+            <span className="ww-request-contact__handle">
+              {handle ? `${handle}.zk.money` : "Via paylink"}
+            </span>
           </div>
         </div>
 

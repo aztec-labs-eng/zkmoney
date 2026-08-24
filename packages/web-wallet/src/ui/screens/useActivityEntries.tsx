@@ -26,11 +26,8 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  cancelRequestById,
-  declineRequestById,
-  remindRequestById,
-} from "../../features/contacts/requestActions"
+import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
+import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
 import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
@@ -305,6 +302,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const [cancelRequestId, setCancelRequestId] = useState<string | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
@@ -343,7 +341,8 @@ export function useActivityEntries(): ActivityEntriesState {
   }, [])
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
-  const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  // Every cancel goes through the shared confirm sheet (RequestDetailModal at its confirm step).
+  const onCancel = useCallback((id: string) => setCancelRequestId(id), [])
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
@@ -641,6 +640,13 @@ export function useActivityEntries(): ActivityEntriesState {
             requesterTag={loadWalletIdentity()?.handle ?? ""}
             payer={payerForRequest(requestLinkDetail)}
             onClose={() => setRequestLinkDetail(null)}
+          />
+        )}
+        {cancelRequestId && (
+          <RequestDetailModal
+            requestId={cancelRequestId}
+            initialStep="confirm"
+            onClose={() => setCancelRequestId(null)}
           />
         )}
       </>

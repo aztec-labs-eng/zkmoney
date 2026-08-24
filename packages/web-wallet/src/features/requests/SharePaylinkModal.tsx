@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -9,13 +10,15 @@ import {
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
+import { CancelRequestConfirmModal, RequestCancelledModal } from "../contacts/RequestDetailModal"
 import { cancelRequestById } from "../contacts/requestActions"
 import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
 import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
- * link row: share/copy the link while it's unclaimed, see who paid once it's fulfilled, cancel it.
+ * link row: share/copy the link while it's unclaimed, see who paid once it's fulfilled, cancel it
+ * (through the shared confirm sheet).
  */
 export function SharePaylinkModal({
   request,
@@ -32,19 +35,31 @@ export function SharePaylinkModal({
   const { copied, copy, share } = useRequestLinkSharing(url)
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
+  const [phase, setPhase] = useState<"view" | "confirm" | "cancelled">("view")
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (phase !== "cancelled") return
+    const t = setTimeout(onClose, 1600)
+    return () => clearTimeout(t)
+  }, [phase, onClose])
 
   // `request` is a snapshot; a cancel refused by storage means the row settled meanwhile, and the
   // live feed behind this sheet already shows how.
-  const cancel = () =>
+  const cancel = () => {
+    if (busy) return
+    setBusy(true)
     void cancelRequestById(request.id)
       .then((applied) => {
-        if (!applied) {
-          showErrorModal({
-            title: "Paylink not cancelled",
-            message: "This paylink was already paid or closed, so there is nothing to cancel.",
-            context: "request-link:cancel",
-          })
+        if (applied) {
+          setPhase("cancelled")
+          return
         }
+        showErrorModal({
+          title: "Paylink not cancelled",
+          message: "This paylink was already paid or closed, so there is nothing to cancel.",
+          context: "request-link:cancel",
+        })
         onClose()
       })
       .catch((cause) =>
@@ -52,6 +67,13 @@ export function SharePaylinkModal({
           message: "The paylink wasn't cancelled — try again.",
         }),
       )
+      .finally(() => setBusy(false))
+  }
+
+  if (phase === "cancelled") return <RequestCancelledModal />
+  if (phase === "confirm") {
+    return <CancelRequestConfirmModal busy={busy} onConfirm={cancel} onClose={onClose} />
+  }
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
@@ -145,7 +167,7 @@ export function SharePaylinkModal({
             <button
               type="button"
               className="zkm-btn-reset zkm-pressable ww-cancel-paylink"
-              onClick={cancel}
+              onClick={() => setPhase("confirm")}
             >
               Cancel paylink
             </button>

@@ -193,17 +193,25 @@ describe("SharePaylinkModal", () => {
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
   })
 
-  it("cancels the paylink and closes", async () => {
-    const onClose = vi.fn()
-    await render({}, onClose)
-    const cancel = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel paylink",
+  const clickButton = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === label)
+        ?.click(),
     )
 
-    await act(async () => cancel?.click())
+  it("cancels the paylink through the confirm sheet", async () => {
+    const onClose = vi.fn()
+    await render({}, onClose)
 
+    await clickButton("Cancel paylink")
+    // Nothing cancelled yet — the confirm sheet gates it.
+    expect(cancelRequestById).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Cancel request?")
+
+    await clickButton("Cancel request")
     expect(cancelRequestById).toHaveBeenCalledWith(request.id)
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain("Request cancelled")
     expect(showErrorModal).not.toHaveBeenCalled()
   })
 
@@ -211,11 +219,9 @@ describe("SharePaylinkModal", () => {
     cancelRequestById.mockResolvedValueOnce(false)
     const onClose = vi.fn()
     await render({}, onClose)
-    const cancel = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel paylink",
-    )
 
-    await act(async () => cancel?.click())
+    await clickButton("Cancel paylink")
+    await clickButton("Cancel request")
 
     expect(showErrorModal).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Paylink not cancelled" }),
