@@ -1,0 +1,115 @@
+# Web-wallet usage metrics — dashboards and views
+
+The reporting layer for the wallet-first usage metrics (ULT-733, closing the ULT-719 gaps). Every measurable outcome in ULT-719 maps to a named PostHog dashboard panel or a gated Postgres view. The data flows are defined in DESIGN.md: the wallet emits allowlisted events to zkmoney-api (§3.8 Usage analytics), zkmoney-api dual-writes to PostHog server-side (§3.5), and the paylink stream reaches PostHog only as the 24h-delayed degraded copy (§2.3) — the k=5 Postgres views remain the precision path.
+
+## Two read paths
+
+| Path | Data | Access |
+| --- | --- | --- |
+| PostHog dashboards | `/events` passthrough (near-realtime) + degraded paylink copy (~24h delay, day-truncated, HMAC'd link ids) | PostHog project members |
+| Postgres k=5 views | `paylink_events` weekly aggregates, k=5 floor | `zkmoney_reporting` role only |
+
+PostHog event names: `/events` rows arrive under their wallet event name (`distinct_id` = the wallet's persistent anonymous device id). Degraded paylink rows arrive as `paylink_funnel` with a `stage` property (`created` / `link_opened` / `claimed` / `refunded`) and `distinct_id` = the peppered link id — deliberately a different id space, never joinable to a device.
+
+## Dashboards
+
+Five dashboards, one per funnel. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+
+### 1. Onboarding
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Onboarding funnel | Funnel, per-step drop-off | `onboarding_started` → `onboarding_signin_completed` → `onboarding_account_created` → `onboarding_tag_claimed` (or `onboarding_tag_custody`) → `onboarding_completed` |
+| Oxide stage laps | Trends, avg of `prev_stage_ms` broken down by `stage` | `onboarding_oxide_stage` |
+| Email step outcome | Trends, breakdown by `action` | `onboarding_email_step` |
+| Onboarding failures | Trends, breakdown by `code`, filtered `action` in (`signin`, `create_account`, `reuse_account`, `check_pending`, `pending_retry`, `confirm`, `start_over`, `finish`, `enter`, `identity:unlock`) — the onboarding/entry `useAsyncAction` names | `action_failed` |
+| Tag custody → confirmed lag | Trends, avg `custody_to_confirmed_ms` | `onboarding_tag_claimed` |
+
+### 2. Send (contact send + pay-a-request)
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Contact-send funnel | Funnel: contact → amount → send, with `send_submitted` filtered `fulfills_request = false` — fulfilling sends enter via `request_opened` and never emit steps 1–2 | `send_contact_selected` → `send_amount_confirmed` → `send_submitted` |
+| Send duration | Trends, percentiles of `duration_ms` (confirm→mine); all sends, fulfilling included | `send_submitted` |
+| Send volume by bucket | Trends, breakdown by `amount_bucket` | `send_submitted` |
+| Request creation | Trends by `source` — a separate panel because `request_created` fires on the requester's device while open/pay/decline fire on the payer's, so a distinct_id funnel cannot join them | `request_created` |
+| Pay-a-request funnel (payer side) | Funnel, breakdown by `source` (`contact` / `link`) | `request_opened` → `request_paid` |
+| Decline rate | HogQL: `request_declined` / (`request_paid` + `request_declined`) per week | `request_declined`, `request_paid` |
+| Created→paid rate | HogQL: weekly count(`request_paid`) / count(`request_created`) — a cross-device *rate*, not a per-request join | `request_created`, `request_paid` |
+| Send failures | Trends, breakdown by `code`, `action` in (`contact:send`, `contact:request`) | `action_failed` |
+
+### 3. Withdraw
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Withdraw funnel | Funnel | `withdraw_opened` → `withdraw_confirmed` → `withdraw_submitted` → `withdraw_finalization_ready` → `withdraw_finalized` |
+| L1 wait distribution | Trends, percentiles of `l1_wait_ms` | `withdraw_finalized` |
+| Self-finalize share | HogQL: `withdrawal_self_finalized` / `withdraw_finalized` per week | both |
+| Withdraw failures | Trends, breakdown by `code`, `action` = `withdraw:submit` | `action_failed` |
+
+### 4. Deposit (SIPA)
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Deposit funnel | Funnel | `deposit_sheet_opened` → `address_resolve_started` → `address_resolve_succeeded` → `address_published` → `deposit_funded` → `deposit_swept` |
+| Resolve stage laps | Trends, avg `prev_stage_ms` by `stage` | `deposit_resolve_stage` |
+| Publish latency | Trends, percentiles of `duration_ms` | `address_published` |
+| Resolve/publish failures | Trends | `address_resolve_failed`, `address_publish_failed` |
+| Recovery + self-sweep | Trends | `deposit_recovered`, `deposit_self_swept` |
+
+### 5. Paylink (degraded copy + landing beacon)
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Lifecycle funnel (degraded) | Funnel over `paylink_funnel` by `stage`: `link_opened` → `claimed`; `created` as a separate trend | `paylink_funnel` |
+| Time-to-claim buckets | Trends, breakdown by `time_to_claim` (`<1h` / `<1d` / `<1w` / `>=1w`) | `paylink_funnel` (stage=`claimed`) |
+| Create per-step funnel | Funnel (realtime, `/events` side) | `paylink_create_opened` → `paylink_create_amount_confirmed` → `paylink_create_submitted` |
+| Landing page views | Trends, breakdown by `path` (`/claim` vs `/request`) | `paylink_landing_view` |
+| Claim failures | Trends, breakdown by `code`, `action` in (`paylink:create`, `paylink:claim`, `paylink:reclaim`) | `action_failed` |
+
+Precision counterpart: weekly open→claim conversion lives in Postgres (`paylink_open_to_claim_weekly`, k=5 floors, `zkmoney_reporting` only). The PostHog panel trends the shape; the view carries the number.
+
+### Cross-cutting (pinned to every dashboard)
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Proving health | Funnel-adjacent trends: `proving_cancelled`, `proving_abandoned`, `retry_clicked` by `flow` and by `stage` — filter `stage = proving` for true mid-prove exits vs building/submitting/sign-in; success baseline from `tx_timing` (`status`) | proving outcomes + `tx_timing` |
+| Tx phase durations | Trends, percentiles of `sync_ms` / `simulation_ms` / `enclave_ms` / `user_witgen_ms` / `kernel_witgen_ms` / `proving_ms` by `flow` | `tx_timing` |
+| Error rate by FailureCode | Trends, breakdown by `code` | `action_failed` |
+| Screening blocks | Trends by `flow` | `screening_blocked` |
+| Retention / repeat use | PostHog Retention insight on any wallet event (the persistent device id makes D1/D7/D30 computable) | all `/events` events |
+| Viewport split | Trends, breakdown by `viewport` (`sm` / `md` / `lg`) | all `/events` events |
+| PXE boot health | Trends: `pxe_boot_completed` vs `pxe_boot_failed` | both |
+
+## ULT-719 requirement mapping
+
+| ULT-719 measurable outcome | Where it's answered |
+| --- | --- |
+| Session funnel: started → deposit → payment | Deposit funnel + Send funnel; sequence funnel over `pxe_boot_completed` → `deposit_swept` → `send_submitted` |
+| Share of devices reaching first Send/Receive | First send: HogQL over first `send_submitted` per `distinct_id`. First receive: approximated by the deposit funnel + paylink `claimed` — there is no dedicated first-receive event |
+| Time-to-action | Tx phase durations + per-funnel duration panels |
+| Conversion by traffic source (`campaign_id`) | **Open by choice** — needs the campaign side (ULT-451, deferred) |
+| Volume counts by path | Send volume, Withdraw funnel, Deposit funnel, Paylink lifecycle |
+| Withdrawal completion rate | Withdraw funnel (`withdraw_submitted` → `withdraw_finalized`) |
+| Paylink landing sessions / conversion | Landing page views + Lifecycle funnel; precision in `paylink_open_to_claim_weekly` |
+| Retention / repeat use | Retention panel (persistent anonymous device id) |
+| Onboarding step funnel + drop-off | Onboarding funnel |
+| Paylink creation funnel per step | Create per-step funnel |
+| Contact send funnel | Contact-send funnel |
+| Pay-a-request funnel + decline rate | Pay-a-request funnel + Decline rate |
+| Cancel rate on in-flight transactions | Proving health (`proving_cancelled` / `proving_abandoned`) |
+| Receive / claim / withdraw / deposit completion | Respective funnels |
+| Proving success/failure, duration, cancel, try-again | Proving health + Tx phase durations |
+| Error/empty-state impressions | **Not instrumented** — error *rates* come from `action_failed` by FailureCode; state-impression counting would need new events (open in ULT-719) |
+| Device / breakpoint split | Viewport split |
+
+## Postgres k=5 views (precision path)
+
+All in `packages/backend/zkmoney-api/src/db/migrations/` — weekly ISO aggregation, groups under five distinct pids suppressed, readable only by `zkmoney_reporting`:
+
+- `paylink_funnel_weekly` — pids per week × stage × amount bucket. `link_opened` is deliberately excluded: an exact opened cell beside an exact claimed cell would reveal a sub-k complement by subtraction; open→claim numbers come only from the jointly-suppressed view below.
+- `paylink_open_to_claim_weekly` — opened pids and opened→claimed pids per week × flavor. Both counts are **k=5 floors**: rounded down to a multiple of 5, so a published value `v` means "the true count is in [v, v+4]" — consumers must treat every value as "≥", never exact. A rate computed from two floors is NOT a bound in either direction (5/5 can publish 100% when the truth is 6 opened / 5 claimed = 83%); the safe conversion-rate interval from floors `Fo`, `Fc` is `[Fc / (Fo + 4), min(1, (Fc + 4) / Fo)]`. Flooring is unconditional (not per-regime suppression) because exact counts here would recombine with the exact claimed cells other views publish and reveal a sub-5 unclaimed complement by subtraction; a floor makes that certification impossible while the near-100% regime stays readable (20 opened / 19 claimed reads 20 / 15, never NULL). Ordering has hour resolution (`ts_hour` is all the table stores): a claim in an earlier hour than the open is excluded, and a same-hour claim counts as after — the same ±1h semantics as `paylink_time_to_claim_weekly`'s `same_hour` bucket.
+- `paylink_time_to_claim_weekly` — create→claim delta buckets.
+- `paylink_expired_weekly` — created, 30 days old, no claim/refund sibling.
+- `paylink_orphan_claims_weekly` — claims whose creator never consented.
+- `paylink_conflicts_weekly` — contradictory-row poisoning signal (deliberately un-floored).
