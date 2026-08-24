@@ -25,6 +25,7 @@ import {
 } from "@oxide/l1-contracts"
 import { TX_AMOUNT_CAP } from "@oxide/oxide-lib/oxide_constants.gen.js"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import { joinIntentHash } from "./sipaIntents.js"
 
 /** Matches aztec.nr `view_notes`' per-call cap (mirrors oxide-client). */
 const MAX_NOTES_PER_PAGE = 10
@@ -32,15 +33,28 @@ const MAX_NOTES_PER_PAGE = 10
 /** The canonical cross-chain Multicall3 deployment. */
 export const MULTICALL3_ADDRESS = "0xcA11bde05977b3631167028862bE2a173976CA11" as Address
 
-/** A recipient's decoded `SIPANote`: the shared-secret salt plus the SIPA's `resweepable` flag. */
+/** A recipient's decoded `SIPANote`: the discovery inputs the recipient re-derives the SIPA from. */
 export interface SipaNote {
   sharedSecretSalt: Fr
   resweepable: boolean
+  /** `keccak256(intentData)`, recombined from the note's two big-endian u128 limbs. */
+  intentHash: Hex
+}
+
+/** Coerce a decoded note field (`Fr`/`U128` wrapper | bigint | number | hex) to a bigint. */
+function toBigInt(value: unknown): bigint {
+  if (typeof value === "bigint") return value
+  if (value && typeof (value as { toBigInt?: unknown }).toBigInt === "function") {
+    return (value as { toBigInt(): bigint }).toBigInt()
+  }
+  return BigInt(value as number | string)
 }
 
 /**
  * Page `recipient`'s SIPA notes off the registered Publisher. Requires U2's
- * discovery setup (sender + contract registered) to have run in this PXE.
+ * discovery setup (sender + contract registered) to have run in this PXE. The generic
+ * `SIPANote` carries the intentHash as two big-endian u128 limbs (`intent_hash_hi/lo`),
+ * recombined here into the committed `bytes32`.
  */
 export async function fetchSipaNotes(
   broadcaster: SIPABroadcasterContract,
@@ -59,6 +73,7 @@ export async function fetchSipaNotes(
       notes.push({
         sharedSecretSalt: secret instanceof Fr ? secret : new Fr(BigInt(secret)),
         resweepable: resweepable instanceof Fr ? !resweepable.isZero() : Boolean(resweepable),
+        intentHash: joinIntentHash(toBigInt(note.intent_hash_hi), toBigInt(note.intent_hash_lo)),
       })
     }
     if (len < MAX_NOTES_PER_PAGE) {

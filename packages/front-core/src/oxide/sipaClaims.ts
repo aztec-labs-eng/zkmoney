@@ -37,6 +37,7 @@
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { EthAddress } from "@aztec/foundation/eth-address"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { Fr } from "@aztec/aztec.js/fields"
 import { canonicalGenerationStack } from "src/core"
 import { formatUnits, type Address, type PublicClient } from "viem"
@@ -62,6 +63,7 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   isSettledSipaPhase,
+  SIPA_DERIVATION_SCHEME_V2,
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
@@ -191,30 +193,31 @@ function isAlreadyClaimedError(err: unknown): boolean {
   )
 }
 
-const SIPA_IMPLEMENTATION_ABI = [
+const DEPOSIT_SIPA_IMPLEMENTATION_ABI = [
   {
     type: "function",
-    name: "sipaImplementation",
+    name: "depositSIPAImplementation",
     stateMutability: "view",
     inputs: [],
     outputs: [{ type: "address" }],
   },
 ] as const
 
-// The shared SIPA implementation every clone delegates to is an immutable of the Registry,
-// so it never changes for a given registry — memoize the read across syncs, keyed by address.
-const sipaImplementationCache = new Map<string, Promise<Address>>()
+// The deposit intent-type implementation every discovered-deposit clone delegates to is an
+// immutable of the Registry, so it never changes for a given registry — memoize the read
+// across syncs, keyed by address.
+const depositImplementationCache = new Map<string, Promise<Address>>()
 
-function readSipaImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
+function readDepositSIPAImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
   const key = registry.toLowerCase()
-  let cached = sipaImplementationCache.get(key)
+  let cached = depositImplementationCache.get(key)
   if (!cached) {
     cached = publicClient.readContract({
       address: registry,
-      abi: SIPA_IMPLEMENTATION_ABI,
-      functionName: "sipaImplementation",
+      abi: DEPOSIT_SIPA_IMPLEMENTATION_ABI,
+      functionName: "depositSIPAImplementation",
     })
-    sipaImplementationCache.set(key, cached)
+    depositImplementationCache.set(key, cached)
   }
   return cached
 }
@@ -245,10 +248,11 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // Each SIPA is an ERC-1167 clone of the Registry's implementation; the offline address
-  // derivation needs that implementation, read once per sync (memoized across syncs).
-  const sipaImplementation = EthAddress.fromString(
-    await readSipaImplementation(deps.publicClient, tuple.registry as Address),
+  // A received deposit is the deposit intent, so its clone delegates to the Registry's
+  // deposit implementation; the offline address derivation needs it, read once per sync
+  // (memoized across syncs).
+  const depositImplementation = EthAddress.fromString(
+    await readDepositSIPAImplementation(deps.publicClient, tuple.registry as Address),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
@@ -275,7 +279,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, note, sipaImplementation, result, { head, now, depositFee })
+      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee })
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -334,7 +338,7 @@ interface SyncRunContext {
 async function syncOneNote(
   deps: SipaDepositSyncDeps,
   note: SipaNote,
-  sipaImplementation: EthAddress,
+  depositImplementation: EthAddress,
   result: SipaDepositSyncResult,
   run: SyncRunContext,
 ): Promise<void> {
@@ -342,10 +346,13 @@ async function syncOneNote(
   const sharedSecretSalt = note.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
+  // A received deposit is the deposit intent: intentData is the 32-byte recipient commitment,
+  // so intentHash = keccak256 of it. Self-derived here rather than trusting the note's limbs.
+  const intentHash = keccak256(recipientCommitment.toBuffer())
   const sipa = computeSIPAAddress({
     registry: EthAddress.fromString(tuple.registry!),
-    sipaImplementation,
-    recipientCommitment,
+    implementation: depositImplementation,
+    intentHash,
     recoveryAddress,
     rollupVersion: BigInt(tuple.rollupVersion),
     depositPool: EthAddress.fromString(tuple.pool!),
@@ -365,6 +372,7 @@ async function syncOneNote(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
+    derivation: { scheme: SIPA_DERIVATION_SCHEME_V2 },
   }
   const existing = deps.store.get(sipaAddress)
   if (!existing) {

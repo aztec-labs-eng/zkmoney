@@ -97,8 +97,8 @@ export class SIPABroadcasterContract extends ContractBase {
     /** broadcast_l1_operation_64k(target: struct, payout_token: struct, l1_calldata_bytes_len: integer, l1_calldata: array) */
     broadcast_l1_operation_64k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** broadcast_sipa(recipient: struct, shared_secret_salt: field, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean) */
-    broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** broadcast_sipa(recipient: struct, shared_secret_salt: field, intent_hash_hi: integer, intent_hash_lo: integer, implementation: struct, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean, intent_payload_bytes_len: integer, intent_payload: array) */
+    broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, intent_hash_hi: U128Like, intent_hash_lo: U128Like, implementation: EthAddressLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean, intent_payload_bytes_len: (bigint | number), intent_payload: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_sipa_notes(recipient: struct, offset: integer) */
     get_sipa_notes: ((recipient: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

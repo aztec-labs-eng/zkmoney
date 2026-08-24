@@ -466,9 +466,9 @@ args, so every client predicts the address with the same value it broadcasts. Cl
 hash → recovery address from the user's stealth key and the resolver's registry pubkey (the ECDH is
 bilinear, so the resolver derives the same secret from its own key and can sweep) — the stealth
 ECDH helpers moved from front-core to sdk (`services/sipaStealth.ts`; front-core re-exports for its
-existing consumers) — and the batch member is a plain typed contract call
-(`SIPABroadcasterContract.methods.broadcast_sipa(...).request()`), the same pattern as every other
-sponsored call. **The web wallet's deposit
+existing consumers) — and the batch member is the single generic broadcast built by
+`buildSipaBroadcast` (sdk `services/sipaIntents.ts`): the collapsed
+`SIPABroadcaster.broadcast_sipa(recipient, shared_secret_salt, intent_hash_hi, intent_hash_lo, implementation, recovery_address, deposit_pool, deposit_fee_store, resweepable, intent_payload_bytes_len, intent_payload)`, where the opaque `intent_payload` is `packIntentPayload(encodeIntentPayload(intentData, proofs))` (`@oxide/oxide-lib/intent_payload.js` + `@oxide/l1-contracts`) — a deposit's is just its `recipientCommitment`, a registration adds the record and proofs. `broadcast_registration_sipa` is gone; registration is one more intent on the same call, the same pattern as every other sponsored call. **The web wallet's deposit
 rail runs on this path, and the CCIP one is gone from it**
 (`packages/web-wallet/src/features/deposit/sipaGateway.ts`): a Receive resolves nothing over HTTP —
 it derives the address from the user's own stealth key and sponsors the broadcast, so the resolver
@@ -3063,20 +3063,14 @@ bilinear ECDH `deriveSharedSecret` (needed only for no-note recovery — a disco
 key pair (`deriveRecoveryAddress` = `userPub + secret·G`, `deriveRecoveryPrivateKey` =
 `userPriv + secret mod n` — a single scalar add for a discovered note, no search), the EIP-191
 `recoverERC20`/`recoverETH` digest + signing helpers, and the offline CREATE2 mirror
-`computeSIPAAddress`. Each SIPA is an ERC-1167 clone of the Registry's `sipaImplementation` (an
-immutable) with the six per-deposit values (incl. the `resweepable` flag) embedded as immutable
-args, so the address is
-`CREATE2(Registry, salt 0, keccak256(cloneInitCode(sipaImplementation, args)))` — deployer = the
-Registry, since `SIPAFactory` is a delegatecalled library; the recipient reads
-`Registry.sipaImplementation()` once (memoized) to reconstruct the OZ clone init code offline.
-Deriving the SIPA address from a discovered note is primary-path load-bearing: it locates the L1
-`Sweep(index, netAmount)` log that supplies the lazy-claim inputs. It is pinned in tests to an
-independent viem reconstruction of the clone init code and — env-gated — to a locally-deployed
-Registry's `predictSIPA` on anvil and the deployed `Registry.predictSIPA` on Sepolia.
+`computeSIPAAddress`. The SIPA is now a **generic intent** primitive (vendor/oxide `feat/sipa-intents-l1` @ 09d12e57): every SIPA commits to one word, `intentHash = keccak256(intentData)`, and is an ERC-1167 clone of an intent-type `implementation` (`DepositSIPA` / `RegistrationSIPA`, blessed on the Registry) with the six per-SIPA immutables `[intentHash, recoveryAddress, rollupVersion, depositPool, depositFeeStore, resweepable]` embedded as clone args, so the address is `CREATE2(Registry, salt 0, keccak256(cloneInitCode(implementation, args)))` — deployer = the Registry, since `SIPAFactory` is a delegatecalled library. `computeSIPAAddress` (`packages/front-core/src/core/services/deposits/sipa/sipaAddress.ts`) takes the `implementation` and the 32-byte `intentHash` (the intent type replaces the old single `sipaImplementation` word and the `recipientCommitment`-first Args). A received deposit IS the deposit intent (`intentData = abi.encode(recipientCommitment)`, so `intentHash = keccak256(recipientCommitment)`) and its clone delegates to `Registry.depositSIPAImplementation()` (read once, memoized). The intent builders live in sdk (`services/sipaIntents.ts`): `buildDepositIntent(recipientCommitment)` and `buildRegistrationIntent(record, consentSig, domainAuth, feeWaiver)` each wrap the vendored intent codec (`@oxide/l1-contracts`: `encodeDepositIntentData` / `encodeRegistrationRecord` / `encodeRegistrationProofs`, the 8-field `RegistrationRecord`) and return `(implementation, intentHash, intentData, proofs)`; the on-chain `Registry.predictSIPA(implementation, intentHash, recovery, rollupVersion, depositPool, depositFeeStore, resweepable)`, `SipaDeployArgs`, and the 5-arg `sweep`/`encodeSweep(token, relayer, subsidyManager, intentData, proofs)` come from the same vendored package. Records the rebuild creates are stamped `derivation.scheme = "sipa-intents-v2"` (`SIPADepositStore`; the wallet cutover classifier keys on it, absent = pre-intent v1). Deriving the SIPA address from a discovered note is primary-path load-bearing: it locates the L1 `Sweep(index, netAmount)` log that supplies the lazy-claim inputs. It is pinned in tests to an independent viem reconstruction of the clone init code and — env-gated — to a locally-deployed Registry's `predictSIPA` on anvil and the deployed `Registry.predictSIPA` on Sepolia.
 
 The claim path composes those pieces in `syncSipaDeposits` (`@obsidion/front-core`, `src/oxide/`):
-page the discovered `SIPANote`s (`shared_secret_salt` + `resweepable`) off the Publisher
-(`fetchSipaNotes`, sdk), derive each note's SIPA address offline, read the SIPA's L1 `Sweep` events
+page the discovered generic `SIPANote`s (`shared_secret_salt`, `resweepable`, and the intentHash as
+two big-endian u128 limbs `intent_hash_hi`/`intent_hash_lo`, which `fetchSipaNotes` recombines into
+the committed `bytes32`) off the Publisher (`fetchSipaNotes`, sdk), derive each note's SIPA address
+offline (a received deposit resolves `implementation = depositSIPAImplementation`; the note carries
+no impl word), read the SIPA's L1 `Sweep` events
 (`readSweepEvents`, sdk — the only source of the claim's inbox index + net amount; a bounded
 backward scan in 10k-block `getLogs` chunks, since an `earliest → latest` range is refused outright
 by rate-limited RPCs, so a sweep older than the look-back needs an explicit `fromBlock`), extract

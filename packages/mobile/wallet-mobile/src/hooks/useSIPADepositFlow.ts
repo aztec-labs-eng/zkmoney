@@ -48,6 +48,7 @@ import {
   deriveStealthKey,
   getGenerationSipaBroadcasterArtifact,
   runSipaRecovery,
+  SIPA_DERIVATION_SCHEME_V2,
   SIPADepositStore,
   setupSipaDiscovery,
   syncSipaDeposits,
@@ -381,6 +382,7 @@ export function useSIPADepositFlow({
         startTime: Date.now(),
         resolvedName: name,
         tokenAddress: tuple.token as Address | undefined,
+        derivation: { scheme: SIPA_DERIVATION_SCHEME_V2 },
         ...senderWalletIdentity(),
       },
     )

@@ -287,8 +287,10 @@ describe("readDepositFee", () => {
 })
 
 describe("buildSipaSweepCall", () => {
+  const recipientCommitment = `0x${"11".repeat(32)}` as const
   const deployArgs: SipaDeployArgs = {
-    recipientCommitment: `0x${"11".repeat(32)}`,
+    implementation: "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4",
+    intentHash: `0x${"22".repeat(32)}`,
     recoveryAddress: "0xfd9df8ea9d7350063da52e60e7e1b6d78449786a",
     rollupVersion: 4127419662n,
     depositPool: "0x1DDbB070F55c51b970cba7Ae185A1adC8BcC43DF",
@@ -299,6 +301,8 @@ describe("buildSipaSweepCall", () => {
     token: "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
     relayer: "0x2e45a4e5d9100a4e8cb94f81257b5a1eba05a29b",
     subsidyManager: "0x6Ed42113fbC1645823662fe5F86f0608dEEc9294",
+    intentData: recipientCommitment,
+    proofs: "0x",
   }
 
   it("sweeps a deployed SIPA directly (a second deploy would revert on the CREATE2 collision)", () => {

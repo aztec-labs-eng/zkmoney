@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const mocks = vi.hoisted(() => ({
@@ -64,9 +65,29 @@ const TUPLE = {
   rollupVersion: "4127419662",
 } as unknown as OxideEnvTuple
 
-/** Fr-like fake: toString is all the composition uses. */
+/** Fr-like fake. `toBuffer` is a deterministic 32-byte image of the string (the derivation
+ *  hashes the commitment for its intentHash; the label need not be valid hex). */
 function fr(hex: string) {
-  return { toString: () => hex, toBigInt: () => BigInt(hex) }
+  return {
+    toString: () => hex,
+    toBigInt: () => {
+      try {
+        return BigInt(hex)
+      } catch {
+        return 0n
+      }
+    },
+    toBuffer: () => {
+      const b = Buffer.alloc(32)
+      Buffer.from(hex).copy(b, 0, 0, 32)
+      return b
+    },
+  }
+}
+
+/** The deposit intentHash the derivation computes from a commitment: keccak256 of its 32 bytes. */
+function intentHashOf(commitment: ReturnType<typeof fr>): Buffer {
+  return keccak256(commitment.toBuffer())
 }
 
 function makeStore() {
@@ -93,7 +114,7 @@ function makeStore() {
 function makeDeps(store = makeStore()) {
   const tokenService = { claimSweptDeposit: vi.fn(async () => undefined) }
   const deps = {
-    // Only Registry.sipaImplementation() is read directly off the client (computeSIPAAddress
+    // Only Registry.depositSIPAImplementation() is read directly off the client (computeSIPAAddress
     // is mocked), so a single readContract stub satisfies the derivation input.
     publicClient: {
       readContract: vi.fn(async () => "0x39dd57b9f2b16e5c9e9e35e18b73c8a2a5d1f7c4"),
@@ -319,11 +340,11 @@ describe("syncSipaDeposits", () => {
   it("processes duplicate secrets once and isolates per-note failures", async () => {
     const { deps, store, tokenService } = makeDeps()
     mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_A), note(SECRET_B)])
-    mocks.computeSIPAAddress.mockImplementation(
-      (inputs: { recipientCommitment: { toString(): string } }) =>
-        inputs.recipientCommitment.toString().includes("1111")
-          ? { toString: () => SIPA_A }
-          : { toString: () => SIPA_B },
+    // SECRET_A resolves to commitment `0xhash1111` (the stealth-hash mock), so its deposit
+    // intentHash is what maps to SIPA_A; every other note is SIPA_B.
+    const intentHashA = intentHashOf(fr("0xhash1111"))
+    mocks.computeSIPAAddress.mockImplementation((inputs: { intentHash: Buffer }) =>
+      inputs.intentHash.equals(intentHashA) ? { toString: () => SIPA_A } : { toString: () => SIPA_B },
     )
     mocks.readSweepEvents.mockImplementation(async (_client: never, sipa: string) => {
       if (sipa === SIPA_A) throw new Error("rpc hiccup")

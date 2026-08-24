@@ -20,6 +20,14 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { SIPADepositPhase }
 
+/**
+ * The generic-intent SIPA derivation scheme (implementation + `intentHash` create2). Stamped on
+ * records the rebuild creates; an absent stamp reads as the pre-intent v1 scheme. The wallet
+ * cutover classifier keys on this exact string.
+ */
+export const SIPA_DERIVATION_SCHEME_V2 = "sipa-intents-v2"
+export type SipaDerivationScheme = typeof SIPA_DERIVATION_SCHEME_V2
+
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -100,6 +108,11 @@ export interface SIPADepositRecord {
   walletAddress?: string
   walletProvider?: string
   walletImageUrl?: string
+  /**
+   * The SIPA derivation scheme this record was created under. `"sipa-intents-v2"` marks the
+   * generic-intent rebuild; absent reads as pre-intent v1. The cutover classifier keys on it.
+   */
+  derivation?: { scheme: SipaDerivationScheme }
 }
 
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"
