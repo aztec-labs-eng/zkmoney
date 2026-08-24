@@ -9,6 +9,11 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+      export type SIPABroadcast = {
+        
+      }
+    
+
       export type L1Operation = {
         
       }
@@ -98,7 +103,7 @@ export class SIPABroadcasterContract extends ContractBase {
     broadcast_l1_operation_64k: ((target: EthAddressLike, payout_token: EthAddressLike, l1_calldata_bytes_len: (bigint | number), l1_calldata: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** broadcast_sipa(recipient: struct, shared_secret_salt: field, intent_hash_hi: integer, intent_hash_lo: integer, implementation: struct, recovery_address: struct, deposit_pool: struct, deposit_fee_store: struct, resweepable: boolean, intent_payload_bytes_len: integer, intent_payload: array) */
-    broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, intent_hash_hi: U128Like, intent_hash_lo: U128Like, implementation: EthAddressLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean, intent_payload_bytes_len: (bigint | number), intent_payload: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    broadcast_sipa: ((recipient: AztecAddressLike, shared_secret_salt: FieldLike, intent_hash_hi: (bigint | number), intent_hash_lo: (bigint | number), implementation: EthAddressLike, recovery_address: EthAddressLike, deposit_pool: EthAddressLike, deposit_fee_store: EthAddressLike, resweepable: boolean, intent_payload_bytes_len: (bigint | number), intent_payload: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_sipa_notes(recipient: struct, offset: integer) */
     get_sipa_notes: ((recipient: AztecAddressLike, offset: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -112,14 +117,26 @@ export class SIPABroadcasterContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** sipa_broadcast_event() */
+    sipa_broadcast_event: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
-    public static get events(): { L1Operation: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { SIPABroadcast: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, L1Operation: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      L1Operation: {
+      SIPABroadcast: {
+        abiType: {
+    "kind": "struct",
+    "fields": [],
+    "path": "SIPABroadcaster::SIPABroadcast"
+},
+        eventSelector: EventSelector.fromString("0xf4da2d50"),
+        fieldNames: [],
+      },
+L1Operation: {
         abiType: {
     "kind": "struct",
     "fields": [],
