@@ -19,6 +19,7 @@ import {
   SIPAAbi,
   OxidePortalEventsAbi,
   encodeDeploySIPAContract,
+  encodeRegistrationProofs,
   encodeSweep,
   type DomainAuthArg,
   type SipaDeployArgs,
@@ -355,6 +356,53 @@ export function buildSipaSweepCall(params: {
     to: params.multicall3 ?? MULTICALL3_ADDRESS,
     data: encodeFunctionData({ abi: multicall3Abi, functionName: "aggregate3", args: [calls] }),
   }
+}
+
+/**
+ * The registration self-sweep call: the SAME deploy-and-sweep a relayer runs for a RegistrationSIPA
+ * (the register-deploy-and-sweep inside `RegistrationSIPA._execute`), submitted by the user as their
+ * own relayer. Mirrors {@link buildSipaSweepCall} for a plain deposit, but reveals the registration
+ * record as `intentData` and packs the consent/domain/waiver as `proofs`. Naming the user's own L1
+ * address as `relayer` returns the pool tip to them; the on-chain registration fee still comes out
+ * of the deposit — bypassing the relayer changes who submits, not what is charged.
+ */
+export function buildRegistrationSweepCall(params: {
+  /** Whether the SIPA already has code (`getCode` non-empty). */
+  deployed: boolean
+  registry: Address
+  sipa: Address
+  /** The registration SIPA's create2 deploy args; its `intentHash` is `keccak256(registrationData)`. */
+  deployArgs: SipaDeployArgs
+  /** ABI-encoded `RegistrationRecord` — the sweep's revealed `intentData`. */
+  registrationData: Hex
+  consentSig: Hex
+  domainAuth: DomainAuthArg
+  /** {@link EMPTY_FEE_WAIVER} for a paid registration. */
+  feeWaiver: DomainAuthArg
+  token: Address
+  /** Credited the pool tip — the user's own L1 address for a self-sweep. */
+  relayer: Address
+  subsidyManager: Address
+  multicall3?: Address
+}): SipaSweepCall {
+  return buildSipaSweepCall({
+    deployed: params.deployed,
+    registry: params.registry,
+    sipa: params.sipa,
+    deployArgs: params.deployArgs,
+    sweepArgs: {
+      token: params.token,
+      relayer: params.relayer,
+      subsidyManager: params.subsidyManager,
+      intentData: params.registrationData,
+      proofs: encodeRegistrationProofs({
+        consentSig: params.consentSig,
+        domainAuth: params.domainAuth,
+        feeWaiver: params.feeWaiver,
+      }),
+    },
+    multicall3: params.multicall3,
+  })
 }
 
 /**
