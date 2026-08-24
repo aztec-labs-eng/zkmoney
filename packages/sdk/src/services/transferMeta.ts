@@ -1,11 +1,18 @@
 /**
  * The asserted token's `transfer` carries a 7-Field `meta` passthrough that lands unparsed in the
- * recipient's private `Transfer` event. The wallet lays it out as:
- *   [0]    payment-request id (a BN254 field), so a fulfilling payment links back to its request;
- *   [1..2] sender's bare tag, ASCII, 31 bytes per Field;
- *   [3..6] memo, UTF-8, 31 bytes per Field (124 max).
- * Zero slots mean "absent". Everything is sender-asserted (unconstrained delivery): the tag is
- * display attribution the recipient verifies against `Transfer.from` via the name registry.
+ * recipient's private `Transfer` event. The wallet fills it with one flat 217-byte TLV stream
+ * (31 bytes per field, big-endian in each field's low 31 bytes; the top byte is always zero):
+ *
+ *   byte 0      format version (0x01)
+ *   then        [type: u8][len: u8][value: len bytes] entries —
+ *               0x01 memo (UTF-8, ≤ TRANSFER_MEMO_MAX_BYTES), 0x02 reference (the payment-request
+ *               id as its 32-byte Fr value), 0x03 sender tag (ASCII, ≤ 32 bytes)
+ *   then        0x00 terminator, zero fill
+ *
+ * Everything is sender-asserted (unconstrained delivery): the tag is display attribution the
+ * recipient verifies against `Transfer.from` via the name registry. Decoding is total — any input
+ * yields a (possibly empty) TransferMeta, never a throw — and unknown entry types are skipped by
+ * `len`, so new fields can ship without breaking old readers.
  */
 
 import { Fr } from "@aztec/aztec.js/fields"
@@ -13,10 +20,22 @@ import type { FieldLike } from "@aztec/aztec.js/abi"
 import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 const BYTES_PER_FIELD = 31
-const TAG_SLOTS = [1, 2] as const
-const MEMO_SLOTS = [3, 4, 5, 6] as const
+const META_CAPACITY = TRANSFER_META_LEN * BYTES_PER_FIELD
 
-export const TRANSFER_MEMO_MAX_BYTES = MEMO_SLOTS.length * BYTES_PER_FIELD
+const TLV_VERSION = 0x01
+const TYPE_END = 0x00
+const TYPE_MEMO = 0x01
+const TYPE_REFERENCE = 0x02
+const TYPE_SENDER_TAG = 0x03
+
+const REFERENCE_LEN = 32
+// Must track front-core's MAX_TAG_LENGTH (utils/normalizeTag.ts) — the sdk cannot import it.
+const MAX_TAG_BYTES = 32
+const TAG_RE = /^[a-z0-9_-]+$/
+
+/** Memo bytes guaranteed to fit even beside a maximum-length tag and a reference. */
+export const TRANSFER_MEMO_MAX_BYTES =
+  META_CAPACITY - 1 - (2 + REFERENCE_LEN) - (2 + MAX_TAG_BYTES) - 2 - 1
 
 export interface TransferMeta {
   requestId?: string
@@ -25,27 +44,55 @@ export interface TransferMeta {
 }
 
 export function buildTransferMeta(input: TransferMeta): Fr[] {
-  const meta: Fr[] = new Array<Fr>(TRANSFER_META_LEN).fill(Fr.ZERO)
-  if (input.requestId) meta[0] = Fr.fromHexString(input.requestId)
-  if (input.senderTag) packString(meta, TAG_SLOTS, input.senderTag, "ascii")
+  const buf = Buffer.alloc(META_CAPACITY)
+  buf[0] = TLV_VERSION
+  let pos = 1
+  const put = (type: number, value: Buffer) => {
+    buf[pos] = type
+    buf[pos + 1] = value.length
+    value.copy(buf, pos + 2)
+    pos += 2 + value.length
+  }
+  if (input.requestId) {
+    const id = Fr.fromHexString(input.requestId)
+    if (!id.isZero()) put(TYPE_REFERENCE, id.toBuffer())
+  }
+  if (input.senderTag) {
+    const tag = Buffer.from(input.senderTag, "ascii")
+    if (tag.length > MAX_TAG_BYTES) {
+      throw new Error(`transfer meta tag exceeds ${MAX_TAG_BYTES} bytes`)
+    }
+    if (tag.length > 0) put(TYPE_SENDER_TAG, tag)
+  }
   // The memo lane truncates instead of throwing: a display note must never fail the payment.
-  if (input.memo)
-    packString(meta, MEMO_SLOTS, truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
-  return meta
+  if (input.memo) {
+    const memo = Buffer.from(truncateUtf8(input.memo, TRANSFER_MEMO_MAX_BYTES), "utf8")
+    if (memo.length > 0) put(TYPE_MEMO, memo)
+  }
+  return packBuffer(buf)
 }
 
 /**
- * Send-path variant: legacy request links may carry a non-field id. Drop only that join key so the
- * payment still carries its sender attribution and memo; all other validation remains strict.
+ * Send-path variant: a display or join field never fails the payment. A non-field legacy request
+ * id and an invalid tag (over 32 bytes, or failing the tag charset after lowercase/trim) are
+ * dropped; everything else encodes strictly.
  */
 export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
-  if (!input.requestId) return buildTransferMeta(input)
-  try {
-    Fr.fromHexString(input.requestId)
-    return buildTransferMeta(input)
-  } catch {
-    return buildTransferMeta({ ...input, requestId: undefined })
+  const out: TransferMeta = {}
+  if (input.requestId) {
+    try {
+      Fr.fromHexString(input.requestId)
+      out.requestId = input.requestId
+    } catch {
+      // legacy non-field id: the payment wins over the join
+    }
   }
+  if (input.senderTag) {
+    const tag = input.senderTag.trim().toLowerCase()
+    if (TAG_RE.test(tag) && Buffer.byteLength(tag, "ascii") <= MAX_TAG_BYTES) out.senderTag = tag
+  }
+  if (input.memo) out.memo = input.memo
+  return buildTransferMeta(out)
 }
 
 /** Longest prefix of `value` that fits `maxBytes` UTF-8 bytes, cut at a codepoint boundary. */
@@ -58,63 +105,69 @@ export function truncateUtf8(value: string, maxBytes: number): string {
   return bytes.subarray(0, end).toString("utf8")
 }
 
-/** Soft decode: a malformed slot yields an absent field, never a throw. */
+/**
+ * Total decode: any input — wrong version, truncated arrays, overrunning lengths, duplicate
+ * entries, invalid values — yields a (possibly empty) TransferMeta, never a throw. Duplicates are
+ * first-wins so the result is a pure function of the stream prefix; a malformed entry (reference
+ * len ≠ 32, zero reference, oversize or charset-invalid tag, zero-length or invalid-UTF-8 value)
+ * is dropped, never repaired. Each iteration consumes ≥ 2 bytes, bounding the loop by the buffer.
+ */
 export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): TransferMeta {
   if (!meta || meta.length < TRANSFER_META_LEN) return {}
-  const fields = meta.map(toFr)
+  let buf: Buffer
+  try {
+    buf = Buffer.concat(
+      meta.slice(0, TRANSFER_META_LEN).map((f) => toFr(f).toBuffer().subarray(32 - BYTES_PER_FIELD)),
+    )
+  } catch {
+    return {}
+  }
+  if (buf[0] !== TLV_VERSION) return {}
+
   const out: TransferMeta = {}
-  if (!fields[0]!.isZero()) out.requestId = fields[0]!.toString().toLowerCase()
-  const tag = unpackString(fields, TAG_SLOTS)
-  if (tag && /^[a-z0-9_-]+$/.test(tag)) out.senderTag = tag
-  const memo = unpackString(fields, MEMO_SLOTS)
-  if (memo) out.memo = memo
+  let pos = 1
+  while (pos + 1 < META_CAPACITY) {
+    const type = buf[pos]!
+    if (type === TYPE_END) break
+    const len = buf[pos + 1]!
+    const end = pos + 2 + len
+    if (end > META_CAPACITY) break
+    const value = buf.subarray(pos + 2, end)
+    if (type === TYPE_REFERENCE && out.requestId === undefined && len === REFERENCE_LEN) {
+      try {
+        const id = Fr.fromBuffer(Buffer.from(value))
+        if (!id.isZero()) out.requestId = id.toString().toLowerCase()
+      } catch {
+        // ≥ field modulus: dropped
+      }
+    } else if (type === TYPE_SENDER_TAG && out.senderTag === undefined && len <= MAX_TAG_BYTES) {
+      const tag = decodeText(value)
+      if (tag && TAG_RE.test(tag)) out.senderTag = tag
+    } else if (type === TYPE_MEMO && out.memo === undefined && len > 0) {
+      const memo = decodeText(value)
+      if (memo) out.memo = memo
+    }
+    pos = end
+  }
   return out
 }
 
-function packString(
-  meta: Fr[],
-  slots: readonly number[],
-  value: string,
-  enc: "ascii" | "utf8",
-): void {
-  const bytes = Buffer.from(value, enc)
-  if (bytes.length > slots.length * BYTES_PER_FIELD) {
-    throw new Error(`transfer meta ${enc} value exceeds ${slots.length * BYTES_PER_FIELD} bytes`)
+function packBuffer(buf: Buffer): Fr[] {
+  const meta: Fr[] = []
+  for (let i = 0; i < TRANSFER_META_LEN; i++) {
+    const chunk = buf.subarray(i * BYTES_PER_FIELD, (i + 1) * BYTES_PER_FIELD)
+    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), chunk])))
   }
-  slots.forEach((slot, i) => {
-    const chunk = bytes.subarray(i * BYTES_PER_FIELD, (i + 1) * BYTES_PER_FIELD)
-    if (chunk.length === 0) return
-    // Left-pad to 32 bytes: the field value is the big-endian chunk.
-    meta[slot] = Fr.fromBuffer(Buffer.concat([Buffer.alloc(32 - chunk.length), chunk]))
-  })
+  return meta
 }
 
-function unpackString(fields: Fr[], slots: readonly number[]): string | undefined {
-  // The encoder fills slots sequentially, so every slot before the last non-zero one carries a
-  // full 31-byte chunk — take it fixed-width so a content 0x00 byte survives. Only the final
-  // chunk's structural left-pad is stripped (a leading NUL there is the one unsupported shape).
-  let last = -1
-  slots.forEach((slot, i) => {
-    if (!fields[slot]!.isZero()) last = i
-  })
-  if (last < 0) return undefined
-  const parts: Buffer[] = []
-  for (let i = 0; i < last; i++)
-    parts.push(fields[slots[i]!]!.toBuffer().subarray(32 - BYTES_PER_FIELD))
-  parts.push(stripLeadingZeros(fields[slots[last]!]!.toBuffer()))
-  const bytes = Buffer.concat(parts)
+function decodeText(bytes: Buffer): string | undefined {
   if (bytes.length === 0) return undefined
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
   } catch {
     return undefined
   }
-}
-
-function stripLeadingZeros(buf: Buffer): Buffer {
-  let i = 0
-  while (i < buf.length && buf[i] === 0) i++
-  return buf.subarray(i)
 }
 
 function toFr(v: FieldLike): Fr {

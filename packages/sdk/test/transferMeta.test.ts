@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { TRANSFER_META_LEN, emptyTransferMeta } from "@obsidion/core/constants"
 import {
   buildTransferMeta,
   buildTransferMetaForSend,
@@ -9,41 +9,74 @@ import {
   TRANSFER_MEMO_MAX_BYTES,
 } from "../src/services/transferMeta.js"
 
+const CAPACITY = TRANSFER_META_LEN * 31
+
+/** Test-local mirror of the codec's flatten: 31 bytes per field, big-endian in the low bytes. */
+const packRaw = (bytes: Uint8Array): Fr[] => {
+  const meta: Fr[] = []
+  for (let i = 0; i < TRANSFER_META_LEN; i++) {
+    const chunk = Buffer.from(bytes.subarray(i * 31, (i + 1) * 31))
+    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), chunk])))
+  }
+  return meta
+}
+
+/** [version, ...entries, terminator] laid into a zeroed 217-byte stream. */
+const stream = (...entries: number[][]): Fr[] => {
+  const buf = new Uint8Array(CAPACITY)
+  buf[0] = 0x01
+  let pos = 1
+  for (const entry of entries) {
+    buf.set(entry, pos)
+    pos += entry.length
+  }
+  return packRaw(buf)
+}
+
+const ascii = (s: string): number[] => [...Buffer.from(s, "ascii")]
+
 describe("transferMeta", () => {
-  it("round-trips request id, tag and memo", () => {
+  it("pins the guaranteed memo budget", () => {
+    expect(TRANSFER_MEMO_MAX_BYTES).toBe(145)
+  })
+
+  it("round-trips every subset of requestId, tag and memo, from Fr[] and bigint[]", () => {
     const requestId = Fr.random().toString()
-    const meta = buildTransferMeta({ requestId, senderTag: "honk-goose", memo: "lunch ✓" })
-    expect(meta).toHaveLength(TRANSFER_META_LEN)
-    expect(decodeTransferMeta(meta)).toEqual({
-      requestId: requestId.toLowerCase(),
-      senderTag: "honk-goose",
-      memo: "lunch ✓",
-    })
-    expect(decodeTransferMeta(meta.map((f) => f.toBigInt()))).toEqual(decodeTransferMeta(meta))
+    const full = { requestId, senderTag: "honk-goose", memo: "lunch ✓" }
+    for (const keys of [
+      ["requestId"],
+      ["senderTag"],
+      ["memo"],
+      ["requestId", "senderTag"],
+      ["requestId", "memo"],
+      ["senderTag", "memo"],
+      ["requestId", "senderTag", "memo"],
+    ] as (keyof typeof full)[][]) {
+      const input = Object.fromEntries(keys.map((k) => [k, full[k]]))
+      const meta = buildTransferMeta(input)
+      expect(meta).toHaveLength(TRANSFER_META_LEN)
+      const expected = { ...input, ...(input.requestId ? { requestId: requestId.toLowerCase() } : {}) }
+      expect(decodeTransferMeta(meta)).toEqual(expected)
+      expect(decodeTransferMeta(meta.map((f) => f.toBigInt()))).toEqual(expected)
+    }
   })
 
-  it("packs a 32-char tag across two slots and a 31-char tag in one", () => {
-    const long = "a".repeat(32)
-    const meta = buildTransferMeta({ senderTag: long })
-    expect(meta[2]!.isZero()).toBe(false)
-    expect(decodeTransferMeta(meta).senderTag).toBe(long)
-    const short = buildTransferMeta({ senderTag: "b".repeat(31) })
-    expect(short[2]!.isZero()).toBe(true)
-    expect(decodeTransferMeta(short).senderTag).toBe("b".repeat(31))
-  })
-
-  it("caps the memo at TRANSFER_MEMO_MAX_BYTES by truncating, never throwing", () => {
+  it("clamps the memo to 145 bytes at a codepoint boundary regardless of other entries", () => {
     const max = "m".repeat(TRANSFER_MEMO_MAX_BYTES)
-    expect(decodeTransferMeta(buildTransferMeta({ memo: max })).memo).toBe(max)
-    expect(decodeTransferMeta(buildTransferMeta({ memo: max + "x" })).memo).toBe(max)
-  })
-
-  it("truncates an over-cap memo at a codepoint boundary", () => {
-    // 123 ASCII bytes + one 3-byte codepoint straddling the cap: the whole codepoint is dropped.
-    const memo = "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1) + "✓"
-    expect(decodeTransferMeta(buildTransferMeta({ memo })).memo).toBe(
+    expect(decodeTransferMeta(buildTransferMeta({ memo: max + "overflow" })).memo).toBe(max)
+    // A 3-byte codepoint straddling the cut is dropped whole.
+    const straddle = "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1) + "✓"
+    expect(decodeTransferMeta(buildTransferMeta({ memo: straddle })).memo).toBe(
       "a".repeat(TRANSFER_MEMO_MAX_BYTES - 1),
     )
+    // Max tag + reference + max memo fills the buffer with the terminator intact.
+    const packed = buildTransferMeta({
+      requestId: Fr.random().toString(),
+      senderTag: "t".repeat(32),
+      memo: max,
+    })
+    expect(decodeTransferMeta(packed).memo).toBe(max)
+    expect(decodeTransferMeta(packed).senderTag).toBe("t".repeat(32))
   })
 
   it("truncateUtf8 keeps in-budget strings intact", () => {
@@ -51,40 +84,111 @@ describe("transferMeta", () => {
     expect(truncateUtf8("héllo", 5)).toBe("héll")
   })
 
-  it("keeps the throw for an oversized tag lane", () => {
-    expect(() => buildTransferMeta({ senderTag: "t".repeat(63) })).toThrow()
-    const maxTag = "t".repeat(62)
-    expect(decodeTransferMeta(buildTransferMeta({ senderTag: maxTag })).senderTag).toBe(maxTag)
-  })
-
-  it("round-trips content NUL bytes in full non-final chunks", () => {
-    // A NUL at the start of a non-final 31-byte chunk must not be eaten as structural pad.
-    const memo = "a".repeat(31) + "\0" + "b".repeat(30) + "c"
-    expect(decodeTransferMeta(buildTransferMeta({ memo })).memo).toBe(memo)
-  })
-
-  it("reads absent fields as undefined and never throws on junk", () => {
-    expect(decodeTransferMeta(new Array(TRANSFER_META_LEN).fill(0n))).toEqual({})
+  it("decodes an all-zero meta and an unknown version to {}", () => {
+    expect(decodeTransferMeta(emptyTransferMeta())).toEqual({})
+    const wrongVersion = new Uint8Array(CAPACITY)
+    wrongVersion[0] = 0x02
+    wrongVersion.set([0x01, 2, 0x68, 0x69], 1)
+    expect(decodeTransferMeta(packRaw(wrongVersion))).toEqual({})
     expect(decodeTransferMeta(undefined)).toEqual({})
-    const junk = buildTransferMeta({})
-    junk[1] = Fr.random()
-    junk[3] = Fr.random()
-    expect(decodeTransferMeta(junk).senderTag).toBeUndefined()
   })
 
-  it("rejects a non-field request id", () => {
-    expect(() => buildTransferMeta({ requestId: "req-123-abc" })).toThrow()
+  it("skips unknown entry types and still decodes later entries", () => {
+    const meta = stream([0x7f, 3, 1, 2, 3], [0x01, ...[2, 0x68, 0x69]])
+    expect(decodeTransferMeta(meta)).toEqual({ memo: "hi" })
   })
 
-  it("drops a legacy non-field request id without dropping sender attribution or memo", () => {
+  it("stops at a len overrun, keeping earlier entries", () => {
+    const meta = stream([0x01, 2, 0x68, 0x69], [0x02, 255, 1, 2, 3])
+    expect(decodeTransferMeta(meta)).toEqual({ memo: "hi" })
+  })
+
+  it("never reads past a terminator", () => {
+    const meta = stream([0x00], [0x01, 2, 0x68, 0x69])
+    expect(decodeTransferMeta(meta)).toEqual({})
+  })
+
+  it("takes the first of duplicate entries", () => {
+    const meta = stream([0x01, 3, ...ascii("one")], [0x01, 3, ...ascii("two")])
+    expect(decodeTransferMeta(meta)).toEqual({ memo: "one" })
+  })
+
+  it("drops zero-length and malformed values", () => {
+    expect(decodeTransferMeta(stream([0x01, 0]))).toEqual({})
+    // A reference with len !== 32 is skipped, never zero-padded into a joinable id.
+    expect(decodeTransferMeta(stream([0x02, 31, ...new Array(31).fill(7)]))).toEqual({})
+    // Invalid UTF-8 memo decodes to absent.
+    expect(decodeTransferMeta(stream([0x01, 2, 0xff, 0xfe]))).toEqual({})
+    // A tag failing the charset regex decodes to absent.
+    expect(decodeTransferMeta(stream([0x03, 3, ...ascii("Bad")]))).toEqual({})
+  })
+
+  it("decodes a short or malformed field array to {}", () => {
+    expect(decodeTransferMeta(new Array(TRANSFER_META_LEN - 1).fill(0n))).toEqual({})
+    expect(decodeTransferMeta([])).toEqual({})
+  })
+
+  it("treats an all-zero reference as absent on both sides", () => {
+    const zeroId = Fr.ZERO.toString()
+    expect(decodeTransferMeta(buildTransferMeta({ requestId: zeroId, memo: "hi" }))).toEqual({
+      memo: "hi",
+    })
+    expect(decodeTransferMeta(stream([0x02, 32, ...new Array(32).fill(0)]))).toEqual({})
+  })
+
+  it("send path drops an invalid tag but keeps memo and requestId", () => {
+    const requestId = Fr.random().toString()
     expect(
       decodeTransferMeta(
-        buildTransferMetaForSend({
-          requestId: "req-123-abc",
-          senderTag: "honk-goose",
-          memo: "still pay",
-        }),
+        buildTransferMetaForSend({ requestId, senderTag: "t".repeat(33), memo: "still pay" }),
       ),
-    ).toEqual({ senderTag: "honk-goose", memo: "still pay" })
+    ).toEqual({ requestId: requestId.toLowerCase(), memo: "still pay" })
+    expect(
+      decodeTransferMeta(buildTransferMetaForSend({ senderTag: "no spaces!", memo: "m" })),
+    ).toEqual({ memo: "m" })
+  })
+
+  it("send path lowercases and trims a tag before validating", () => {
+    expect(decodeTransferMeta(buildTransferMetaForSend({ senderTag: " Honk-Goose " })).senderTag).toBe(
+      "honk-goose",
+    )
+  })
+
+  it("strict builder throws on an oversize tag; a charset-invalid tag encodes and drops on decode", () => {
+    expect(() => buildTransferMeta({ senderTag: "t".repeat(33) })).toThrow()
+    expect(decodeTransferMeta(buildTransferMeta({ senderTag: "Bad Tag" })).senderTag).toBeUndefined()
+  })
+
+  it("drops a legacy non-field request id on the send path only", () => {
+    expect(() => buildTransferMeta({ requestId: "req-123-abc" })).toThrow()
+    expect(
+      decodeTransferMeta(
+        buildTransferMetaForSend({ requestId: "req-123-abc", senderTag: "honk-goose", memo: "m" }),
+      ),
+    ).toEqual({ senderTag: "honk-goose", memo: "m" })
+  })
+
+  it("fuzz: any version-0x01 stream decodes without throwing, to shape-valid fields", () => {
+    // mulberry32 — deterministic seed so a failure reproduces.
+    let s = 0x9e3779b9
+    const rand = () => {
+      s |= 0
+      s = (s + 0x6d2b79f5) | 0
+      let t = Math.imul(s ^ (s >>> 15), 1 | s)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    for (let round = 0; round < 200; round++) {
+      const buf = new Uint8Array(CAPACITY)
+      for (let i = 0; i < CAPACITY; i++) buf[i] = Math.floor(rand() * 256)
+      buf[0] = 0x01
+      const out = decodeTransferMeta(packRaw(buf))
+      if (out.senderTag !== undefined) {
+        expect(out.senderTag).toMatch(/^[a-z0-9_-]+$/)
+        expect(out.senderTag.length).toBeLessThanOrEqual(32)
+      }
+      if (out.requestId !== undefined) expect(out.requestId).toMatch(/^0x[0-9a-f]{64}$/)
+      if (out.memo !== undefined) expect(out.memo.length).toBeGreaterThan(0)
+    }
   })
 })
