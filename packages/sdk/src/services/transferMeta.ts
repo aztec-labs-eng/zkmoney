@@ -28,7 +28,7 @@ const TYPE_MEMO = 0x01
 const TYPE_REFERENCE = 0x02
 const TYPE_SENDER_TAG = 0x03
 
-const REFERENCE_LEN = 32
+const REFERENCE_LEN = Fr.SIZE_IN_BYTES
 // Must track front-core's MAX_TAG_LENGTH (utils/normalizeTag.ts) — the sdk cannot import it.
 const MAX_TAG_BYTES = 32
 const TAG_RE = /^[a-z0-9_-]+$/
@@ -89,7 +89,7 @@ export function buildTransferMetaForSend(input: TransferMeta): Fr[] {
   }
   if (input.senderTag) {
     const tag = input.senderTag.trim().toLowerCase()
-    if (TAG_RE.test(tag) && Buffer.byteLength(tag, "ascii") <= MAX_TAG_BYTES) out.senderTag = tag
+    if (TAG_RE.test(tag) && tag.length <= MAX_TAG_BYTES) out.senderTag = tag
   }
   if (input.memo) out.memo = input.memo
   return buildTransferMeta(out)
@@ -117,7 +117,9 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   let buf: Buffer
   try {
     buf = Buffer.concat(
-      meta.slice(0, TRANSFER_META_LEN).map((f) => toFr(f).toBuffer().subarray(32 - BYTES_PER_FIELD)),
+      meta
+        .slice(0, TRANSFER_META_LEN)
+        .map((f) => toFr(f).toBuffer().subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD)),
     )
   } catch {
     return {}
@@ -135,7 +137,7 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
     const value = buf.subarray(pos + 2, end)
     if (type === TYPE_REFERENCE && out.requestId === undefined && len === REFERENCE_LEN) {
       try {
-        const id = Fr.fromBuffer(Buffer.from(value))
+        const id = Fr.fromBuffer(value)
         if (!id.isZero()) out.requestId = id.toString().toLowerCase()
       } catch {
         // ≥ field modulus: dropped
@@ -156,15 +158,17 @@ function packBuffer(buf: Buffer): Fr[] {
   const meta: Fr[] = []
   for (let i = 0; i < TRANSFER_META_LEN; i++) {
     const chunk = buf.subarray(i * BYTES_PER_FIELD, (i + 1) * BYTES_PER_FIELD)
-    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(1), chunk])))
+    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD), chunk])))
   }
   return meta
 }
 
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true })
+
 function decodeText(bytes: Buffer): string | undefined {
   if (bytes.length === 0) return undefined
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    return utf8Decoder.decode(bytes)
   } catch {
     return undefined
   }
