@@ -46,6 +46,7 @@ const RECORD: RegistrationRecord = {
   resolver: RESOLVER,
   rollupVersion: 4127419662n,
   beneficiaryId: 1n,
+  recipientCommitment: `0x${"ef".repeat(32)}`,
 }
 
 const ENV: OxideRegistrationEnv = {
@@ -61,10 +62,10 @@ const ENV: OxideRegistrationEnv = {
 // ── D2: payload encoding + consent ────────────────────────────────────────────
 
 describe("registrationData encoding", () => {
-  it("encodes eight static words and commits to their keccak256", () => {
+  it("encodes nine static words and commits to their keccak256", () => {
     const data = encodeRegistrationData(RECORD)
-    // 8 static words (publicKey is two) => 256 bytes => 512 hex chars + 0x.
-    expect(data).toHaveLength(2 + 512)
+    // 9 static words (publicKey is two) => 288 bytes => 576 hex chars + 0x.
+    expect(data).toHaveLength(2 + 576)
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 

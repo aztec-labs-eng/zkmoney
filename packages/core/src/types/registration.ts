@@ -16,7 +16,7 @@ export interface K1PointArg {
 /**
  * The full record a registration SIPA commits to, in the EXACT field order the contract
  * `abi.decode(registrationData, (RegistrationRecord))` expects. All fields are static, so the ABI
- * encoding is the inline concatenation of the eight 32-byte words (publicKey is two words).
+ * encoding is the inline concatenation of the nine 32-byte words (publicKey is two words).
  *
  * - `nameHash`  — the wire nameHash the Registry keys on (`bytes32`).
  * - `owner`     — the predicted OxideAccount; `FACTORY.predictAccountAddress(bootstrapKey)` must equal it (`address`).
@@ -25,6 +25,7 @@ export interface K1PointArg {
  * - `resolver`  — the resolver owner recorded as `User.resolver` (`address`).
  * - `rollupVersion` — binds the name to a rollup (`uint256`).
  * - `beneficiaryId` — the allowlisted fee beneficiary the client selected (`uint256`).
+ * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to (`bytes32`).
  */
 export interface RegistrationRecord {
   nameHash: `0x${string}`
@@ -34,4 +35,5 @@ export interface RegistrationRecord {
   resolver: `0x${string}`
   rollupVersion: bigint
   beneficiaryId: bigint
+  recipientCommitment: `0x${string}`
 }

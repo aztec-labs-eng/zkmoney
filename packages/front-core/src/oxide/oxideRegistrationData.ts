@@ -38,6 +38,7 @@ const REGISTRATION_RECORD_ABI = [
       { name: "resolver", type: "address" },
       { name: "rollupVersion", type: "uint256" },
       { name: "beneficiaryId", type: "uint256" },
+      { name: "recipientCommitment", type: "bytes32" },
     ],
   },
 ] as const

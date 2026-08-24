@@ -179,6 +179,9 @@ export function createRegistrationSipaDeriver(deps: {
   return async (input) => {
     const resolver = await getResolver()
     const stealth = deriveStealthKey(input.masterSecret)
+    const { day, nonce } = registrationDayNonce(input.nameHash)
+    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
     const record: RegistrationRecord = {
       nameHash: input.nameHash,
       owner: input.owner,
@@ -187,15 +190,15 @@ export function createRegistrationSipaDeriver(deps: {
       resolver: resolver.owner as Hex,
       rollupVersion: deps.env.rollupVersion,
       beneficiaryId: BigInt(input.beneficiaryId),
+      // The remainder recipient the SIPA base bridges the post-fee deposit to: the owner's stealth
+      // recipient commitment, the same value the broadcast SIPANote commits to.
+      recipientCommitment: resolution.recipientHash.toString() as Hex,
     }
     const registrationData = encodeRegistrationData(record)
     // The registration SIPA is the registration intent: a RegistrationSIPA clone whose single
     // committed word is intentHash = keccak256(registrationData). Derivation is the deposit path's
     // (predictSIPA), delegating to the registration implementation and non-resweepable.
     const registration = registrationCommitment(record)
-    const { day, nonce } = registrationDayNonce(input.nameHash)
-    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
-    const resolution = await selfResolver.resolve(AztecAddress.fromStringUnsafe(input.l2Address), day, nonce)
     const implementation = await readRegistrationSIPAImplementation(deps.publicClient, deps.env.registry)
     const recoveryAddress = resolution.recoveryAddress.toString() as Address
     const sipaArgs: SipaDeployArgs = {

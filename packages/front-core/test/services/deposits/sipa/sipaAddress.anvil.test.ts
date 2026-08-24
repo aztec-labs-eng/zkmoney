@@ -68,6 +68,7 @@ const RECORD: RegistrationRecord = {
   resolver: "0x00000000000000000000000000000000000000e0",
   rollupVersion: BASE.rollupVersion,
   beneficiaryId: 1n,
+  recipientCommitment: `0x${"ef".repeat(32)}`,
 }
 
 /** Independent viem reconstruction of the OZ `Clones._cloneCodeWithImmutableArgs` init code. */
@@ -144,7 +145,7 @@ describe.runIf(!!process.env.SIPA_ANVIL_RPC_URL)("SIPA parity against the deploy
     const commitment = registrationCommitment(RECORD)
     // Sanity: the commitment is keccak256 of the encoded record.
     expect(commitment).toHaveLength(66)
-    expect(encodeRegistrationData(RECORD)).toHaveLength(2 + 512)
+    expect(encodeRegistrationData(RECORD)).toHaveLength(2 + 576)
     const intentHash = Buffer.from(commitment.slice(2), "hex")
     // A registration SIPA is one-shot (resweepable = false).
     expect(offline(impl, intentHash, false).toString()).toBe(viemAddress(impl, intentHash, false))
