@@ -192,6 +192,8 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
           amount_bucket: requestAmountBucket(parsed),
         })
       }
+      // Let the bar snap to 100% before the success beat replaces it.
+      await new Promise((r) => setTimeout(r, 600))
       setPhase("sent")
     } catch (e) {
       if (cancelled.current) {

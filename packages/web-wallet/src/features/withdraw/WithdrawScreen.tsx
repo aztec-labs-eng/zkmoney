@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { getAddress, isAddress } from "viem"
 import {
@@ -27,7 +27,8 @@ import { getConfig } from "../../config/env"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { shortAddr, usd } from "../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
-import { StageProgress } from "../../ui/StageProgress"
+import { PayWorking } from "../contacts/PayWorking"
+import type { PayStage } from "../contacts/contactPay"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 
@@ -40,11 +41,11 @@ const rowButtonStyle: React.CSSProperties = {
   display: "block",
 }
 
-const STAGES: { key: WithdrawStage; label: string }[] = [
-  { key: "building", label: "Preparing the withdrawal" },
-  { key: "proving", label: "Proving — this can take a minute" },
-  { key: "submitting", label: "Submitting the L2 burn" },
-]
+const STAGE_MAP: Record<WithdrawStage, PayStage> = {
+  building: "resolving",
+  proving: "proving",
+  submitting: "submitting",
+}
 
 /**
  * Withdraw to L1: recipient + amount → confirm (sponsored, fee-free) → prove
@@ -75,6 +76,7 @@ export function WithdrawScreen() {
   const [recipient, setRecipient] = useState(prefill.recipient ?? "")
   const [amount, setAmount] = useState("")
   const [stage, setStage] = useState<WithdrawStage>()
+  const cancelled = useRef(false)
 
   const parsed = Number.parseFloat(amount)
   const validAmount = Number.isFinite(parsed) && parsed > 0
@@ -103,6 +105,7 @@ export function WithdrawScreen() {
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
     setPhase("proving")
     setStage(undefined)
+    cancelled.current = false
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -117,7 +120,10 @@ export function WithdrawScreen() {
         },
         getAddress(recipient),
         amount,
-        setStage,
+        (s) => {
+          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          setStage(s)
+        },
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -132,8 +138,14 @@ export function WithdrawScreen() {
         name:
           recipient.toLowerCase() === prefill.recipient?.toLowerCase() ? prefill.alias : undefined,
       })
+      // Let the bar snap to 100% before the success screen replaces it.
+      await new Promise((r) => setTimeout(r, 600))
       setPhase("success")
     } catch (e) {
+      if (cancelled.current) {
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
@@ -265,8 +277,13 @@ export function WithdrawScreen() {
       )}
 
       {phase === "proving" && (
-        <div style={{ marginTop: 32 }}>
-          <StageProgress stages={STAGES} activeKey={stage} />
+        <div className="ww-modal ww-pay" style={{ margin: "32px auto 0" }}>
+          <PayWorking
+            stage={stage ? STAGE_MAP[stage] : "resolving"}
+            onCancel={() => {
+              cancelled.current = true
+            }}
+          />
         </div>
       )}
 

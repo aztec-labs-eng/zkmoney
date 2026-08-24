@@ -103,6 +103,8 @@ export function NewLinkScreen() {
         },
         { email: emailLocked ? trimmedEmail : undefined, expiryDays },
       )
+      // Let the bar snap to 100% before the detail sheet replaces it.
+      await new Promise((r) => setTimeout(r, 600))
       // The created link's detail sheet is the success screen.
       navigate("/activity", { replace: true, state: { openTxHash: link.txHash } })
     } catch (e) {
