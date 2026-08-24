@@ -39,9 +39,8 @@ export type WebWalletConfig = {
   /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
-   * without it cannot satisfy a live gate. Defaults ON only for sandbox —
-   * every other network runs the real X-session credential unless the flag
-   * is explicitly set, and mainnet refuses it outright.
+   * without it cannot satisfy a live gate. Defaults ON only for sandbox; any
+   * other network must set it explicitly, and mainnet refuses it outright.
    */
   accountServiceTestMode: boolean
   /**

@@ -34,7 +34,7 @@ import { WebStorageAdapter } from "../../platform/storage/WebStorageAdapter"
 import { getL1Clients } from "./l1Wallet"
 
 /** How long a `sweeping` record has to sit before it offers recovery. Anchored on `startTime`. */
-export const STUCK_SWEEP_MS = 30 * 60_000
+export const STUCK_SWEEP_MS = 5 * 60_000
 
 /** Why a record offers the exit: `unsweepable` can never be swept, `stuck` still can. */
 export type RecoveryReason = "unsweepable" | "stuck"

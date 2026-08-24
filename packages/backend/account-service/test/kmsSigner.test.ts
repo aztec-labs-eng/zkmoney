@@ -66,7 +66,12 @@ function derEncode(r: bigint, s: bigint): Uint8Array {
   }
   const rb = enc(r)
   const sb = enc(s)
-  const body = Buffer.concat([Buffer.from([0x02, rb.length]), rb, Buffer.from([0x02, sb.length]), sb])
+  const body = Buffer.concat([
+    Buffer.from([0x02, rb.length]),
+    rb,
+    Buffer.from([0x02, sb.length]),
+    sb,
+  ])
   return Buffer.concat([Buffer.from([0x30, body.length]), body])
 }
 
@@ -127,7 +132,9 @@ describe("createKmsAccount", () => {
       maxPriorityFeePerGas: 1000000000n,
     }
     const signed = await account.signTransaction(tx)
-    const sender = await recoverTransactionAddress({ serializedTransaction: signed as `0x02${string}` })
+    const sender = await recoverTransactionAddress({
+      serializedTransaction: signed as `0x02${string}`,
+    })
     expect(sender.toLowerCase()).toBe(expectedAddress)
   })
 
@@ -155,7 +162,10 @@ describe("createKmsAccount", () => {
 
 describe("OperatorSigner via KMS", () => {
   it("builds a KMS-backed signer that signs messages and typed data through KMS", async () => {
-    const signer = await OperatorSigner.fromKeyMaterial({ label: "domainOwner", kmsKeyArn: "arn:test" })
+    const signer = await OperatorSigner.fromKeyMaterial({
+      label: "domainOwner",
+      kmsKeyArn: "arn:test",
+    })
     expect(signer.address.toLowerCase()).toBe(expectedAddress)
 
     const raw = ("0x" + "ab".repeat(32)) as `0x${string}`
@@ -164,7 +174,12 @@ describe("OperatorSigner via KMS", () => {
     expect(msgRecovered.toLowerCase()).toBe(expectedAddress)
 
     const typedData = {
-      domain: { name: "Acct", version: "1", chainId: 31337, verifyingContract: ("0x" + "11".repeat(20)) as `0x${string}` },
+      domain: {
+        name: "Acct",
+        version: "1",
+        chainId: 31337,
+        verifyingContract: ("0x" + "11".repeat(20)) as `0x${string}`,
+      },
       types: { Claim: [{ name: "x", type: "uint256" }] },
       primaryType: "Claim" as const,
       message: { x: 42n },

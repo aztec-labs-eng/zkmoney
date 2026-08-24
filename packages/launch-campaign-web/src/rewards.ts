@@ -8,15 +8,24 @@ export function postRewardAction(action: ClientAssertedAction): void {
   void fetch(`/api/actions/${action}`, { method: "POST" }).catch(() => {})
 }
 
-/** The signed-in user's real queue position from /api/rewards; null when signed out, the
- * backend is unreachable, or the response has no position. */
-export async function fetchQueuePosition(): Promise<number | null> {
+export type QueuePositionResult =
+  | { kind: "position"; position: number }
+  /** Signed out: the backend answered, there is just no user to rank yet. */
+  | { kind: "anonymous" }
+  /** Backend unreachable or answering without a position. */
+  | { kind: "unavailable" }
+
+/** The signed-in user's real queue position from /api/rewards. */
+export async function fetchQueuePosition(): Promise<QueuePositionResult> {
   try {
     const res = await fetch("/api/rewards", { headers: { accept: "application/json" } })
-    if (!res.ok) return null
+    if (res.status === 401) return { kind: "anonymous" }
+    if (!res.ok) return { kind: "unavailable" }
     const { queuePosition } = (await res.json()) as { queuePosition?: number | null }
-    return typeof queuePosition === "number" ? queuePosition : null
+    return typeof queuePosition === "number"
+      ? { kind: "position", position: queuePosition }
+      : { kind: "unavailable" }
   } catch {
-    return null
+    return { kind: "unavailable" }
   }
 }

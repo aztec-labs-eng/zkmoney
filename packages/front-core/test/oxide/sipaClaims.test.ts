@@ -141,9 +141,9 @@ const SECRET_A = fr(`0x${"11".repeat(32)}`)
 const SECRET_B = fr(`0x${"22".repeat(32)}`)
 const SECRET_C = fr(`0x${"33".repeat(32)}`)
 
-/** SIPANote-shaped fake for the fetchSipaNotes mock. */
+/** SIPANote-shaped fake for the fetchSipaNotes mock. Plain deposits carry the zero `registration`. */
 function note(secret: ReturnType<typeof fr>) {
-  return { sharedSecretSalt: secret, resweepable: false }
+  return { sharedSecretSalt: secret, resweepable: false, registration: `0x${"00".repeat(32)}` as const }
 }
 
 beforeEach(() => {

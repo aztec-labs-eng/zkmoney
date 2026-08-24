@@ -46,6 +46,37 @@ export function useAsyncAction() {
   return { busy, run }
 }
 
+/**
+ * Put `text` on the clipboard. The async Clipboard API exists only in secure contexts (https or
+ * localhost); a dev server reached over plain http by another host has none, so the legacy
+ * selection-based copy, which still works inside a click, is the fallback.
+ */
+export async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fall through to the selection-based copy.
+  }
+  const area = document.createElement("textarea")
+  area.value = text
+  area.setAttribute("readonly", "")
+  area.style.position = "fixed"
+  area.style.opacity = "0"
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try {
+    ok = document.execCommand("copy")
+  } catch {
+    ok = false
+  }
+  area.remove()
+  return ok
+}
+
 /** Clipboard write with a 2s "Copied!" indicator; the timer dies with the component. */
 export function useCopy() {
   const [copied, setCopied] = useState(false)
@@ -54,7 +85,7 @@ export function useCopy() {
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text)
+    if (!(await writeClipboard(text))) return
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), 2000)

@@ -47,6 +47,7 @@ import {
   deploySandboxOxidePortalStack,
   initializePortal,
   mintTestTokens,
+  type RegistrationDeployOpts,
 } from "./tee/oxidePortalHarness.js"
 import { ensurePublicChecksPublished } from "./standardContracts.js"
 
@@ -66,6 +67,7 @@ export type SandboxTeePortalStack = {
 export async function tryDeploySandboxTeePortalStack(
   node: AztecNode,
   teeSigner: LocalTeeSigner,
+  registration?: RegistrationDeployOpts,
 ): Promise<SandboxTeePortalStack | null> {
   const httpUrl = SANDBOX_L1_RPC
   try {
@@ -108,6 +110,7 @@ export async function tryDeploySandboxTeePortalStack(
       // would arrive stale; an ahead-of-wall chain needs chain time instead.
       l1ChainTimestampMillis:
         Math.max(Number(l1Block.timestamp), Math.ceil(Date.now() / 1000)) * 1000,
+      registration,
     },
   )
 
@@ -299,6 +302,8 @@ export type AssertedTokenSandboxOptions = {
   tokenSymbolOnChain?: string
   /** Forwarded to `setupTest`. Default `false` (matches all current token tests). */
   simulatedSimulations?: boolean
+  /** Deploy a real register()-capable AccountRegistry (+ OxideAccountFactory); see {@link RegistrationDeployOpts}. */
+  registration?: RegistrationDeployOpts
 }
 
 /**
@@ -344,7 +349,7 @@ export async function setupAssertedTokenSandbox(
     rollupVersion,
   })
 
-  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner)
+  const oxideStack = await tryDeploySandboxTeePortalStack(node, teeSigner, opts.registration)
   if (!oxideStack) {
     throw new Error(
       "Asserted-token oxide tests require Anvil on L1 (same host as `aztec start --local-network`). " +

@@ -3,12 +3,15 @@
  * phase badge over the amounts, times, addresses and transaction hashes the record carries. The exit
  * it offers is the row's own, handed back so the exit sheet keeps one owner.
  */
+import { useEffect, useState } from "react"
+import { formatUnits, type Address } from "viem"
 import {
   depositAmounts,
-  truncateMiddle,
   type SIPADepositPhase,
   type SIPADepositRecord,
 } from "@obsidion/front-core"
+import { readFundingTransfers } from "@obsidion/sdk"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
   PrimaryGradientButton,
@@ -19,8 +22,31 @@ import {
 import { getConfig } from "../../config/env"
 import { l2TxUrl } from "../../lib/explorer"
 import { unsweepableCopy } from "../../features/deposit/unsweepableCopy"
-import { AddressRow, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
+import { l1PublicClient } from "../../config/oxideTuple"
+import { AddressRow, CopyableValue, DetectingRow, HashRow, l1TxUrl, whenLabel } from "../detailRows"
 import { depositAttribution, neverCreditsL2 } from "./activityView"
+
+/**
+ * What the sender actually put at the SIPA, from the token's Transfer logs. A registration sweep
+ * routes its fee to the registry outside the bridge, so the record's gross (net + bridge fee)
+ * under-counts it — the transfers are the truth the breakdown reconciles against.
+ */
+function useFundedTotal(enabled: boolean, token?: Address, sipa?: string): bigint | undefined {
+  const [total, setTotal] = useState<bigint>()
+  useEffect(() => {
+    if (!enabled || !token || !sipa) return
+    let live = true
+    readFundingTransfers(l1PublicClient(getConfig()), token, sipa as Address)
+      .then((transfers) => {
+        if (live) setTotal(transfers.reduce((sum, t) => sum + t.amount, 0n))
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [enabled, token, sipa])
+  return total
+}
 
 /** Phase wording follows mobile's bridge subline. */
 const PHASE_STATUS: Record<SIPADepositPhase, { label: string; badge: StatusBadgeStyle }> = {
@@ -52,11 +78,14 @@ export function depositStatus(record: SIPADepositRecord): {
 
 export function DepositDetailModal({
   record,
+  registrationTag,
   amount,
   exit,
   onClose,
 }: {
   record: SIPADepositRecord
+  /** Set when this SIPA registered a name: the detail keeps the registration identity. */
+  registrationTag?: string
   /** Headline figure, as the feed row shows it. */
   amount: string
   /** The exit the row offers, if any. */
@@ -67,6 +96,17 @@ export function DepositDetailModal({
   const amounts = depositAmounts(record)
   const status = depositStatus(record)
   const { funder, fundingTxHash } = depositAttribution(record)
+  const fundedTotal = useFundedTotal(
+    registrationTag !== undefined,
+    record.tokenAddress,
+    record.sipaAddress,
+  )
+  const decimals = tokenDecimalsForNetwork(config.network)
+  // The registration fee is whatever the sender put in beyond what the bridge accounted for.
+  const registrationFee =
+    fundedTotal !== undefined && fundedTotal > amounts.grossAtomic
+      ? fundedTotal - amounts.grossAtomic
+      : undefined
 
   return (
     <div className="ww-modal-overlay" onClick={onClose}>
@@ -80,7 +120,7 @@ export function DepositDetailModal({
           }}
         >
           <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
-            Deposit
+            {registrationTag ? "Registration deposit" : "Deposit"}
           </span>
           <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
         </div>
@@ -92,6 +132,9 @@ export function DepositDetailModal({
           </div>
         </div>
 
+        {registrationTag && (
+          <ConfirmationSheetDetailRow label="Name" value={`${registrationTag}.zk.money`} />
+        )}
         <ConfirmationSheetDetailRow label="Started" value={whenLabel(record.startTime)} />
         {record.endTime && (
           <ConfirmationSheetDetailRow label="Completed" value={whenLabel(record.endTime)} />
@@ -103,8 +146,18 @@ export function DepositDetailModal({
           <>
             <ConfirmationSheetDetailRow
               label="Deposited"
-              value={`${amounts.grossDisplay} ${record.tokenSymbol}`}
+              value={`${
+                fundedTotal !== undefined && fundedTotal > 0n
+                  ? formatUnits(fundedTotal, decimals)
+                  : amounts.grossDisplay
+              } ${record.tokenSymbol}`}
             />
+            {registrationFee !== undefined && (
+              <ConfirmationSheetDetailRow
+                label="Registration fee"
+                value={`${formatUnits(registrationFee, decimals)} ${record.tokenSymbol}`}
+              />
+            )}
             <ConfirmationSheetDetailRow
               label="Deposit fee"
               value={`${amounts.feeDisplay} ${record.tokenSymbol}`}
@@ -113,7 +166,7 @@ export function DepositDetailModal({
         )}
         <ConfirmationSheetDetailRow
           label="Deposit address"
-          value={truncateMiddle(record.sipaAddress, 12)}
+          value={<CopyableValue text={record.sipaAddress} />}
         />
         {/* Where the funds came from is the pair the deposit is identified by, so both rows stand
             whether or not the funding transfer has been read yet. */}

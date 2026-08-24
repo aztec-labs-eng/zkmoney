@@ -54,13 +54,9 @@ describe("domainOnlyConfig", () => {
       domainValidityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
-      sponsorshipQuotaMax: 5,
+      freeWaiverMax: 0,
       rateLimitPepper: TEST_PEPPER,
-      sponsorshipQuotaWindowSeconds: 86_400,
-      paymasterValidityWindowSeconds: 3600,
-      paymasterVerificationGasLimit: 100000n,
-      paymasterPostOpGasLimit: 50000n,
-      acceptedCredentials: ["app-attest"],
+      acceptedCredentials: ["bootstrap-key"],
     })
   })
 

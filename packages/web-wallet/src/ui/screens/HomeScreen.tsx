@@ -9,6 +9,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { SecureNameNoticeCard } from "../../features/onboarding/SecureNameNoticeCard"
 import {
   useRegistrationEscalated,
   useTagPresentationPending,
@@ -16,6 +17,7 @@ import {
 import { useSipaDeposits } from "../../features/deposit/useSipaDeposits"
 import { usdBalance } from "../format"
 import { useHideBalances } from "../prefs"
+import { writeClipboard } from "../hooks"
 import { ActivityListSkeleton, BalanceSkeleton } from "../Skeletons"
 import { useActivityEntries, type ActivityEntry } from "./useActivityEntries"
 
@@ -90,6 +92,7 @@ export function HomeScreen() {
   return (
     <>
       <LostRegistrationNoticeCard />
+      <SecureNameNoticeCard />
       {claiming && identity && (
         // The only place web offers the manual completion path — unreachable from here
         // otherwise, and an escalated claim has no background driver left behind it.
@@ -103,7 +106,7 @@ export function HomeScreen() {
           }}
           onClick={() => navigate(`/claim/${identity.handle}`)}
         >
-          @{identity.handle} · {escalated ? "still claiming — check" : "claiming…"}
+          @{identity.handle} · {escalated ? "still claiming, check" : "claiming…"}
         </button>
       )}
 
@@ -208,7 +211,7 @@ export function HomeScreen() {
                 <button
                   type="button"
                   className="zkm-btn-reset"
-                  onClick={() => void navigator.clipboard.writeText(`https://${inviteLink}`)}
+                  onClick={() => void writeClipboard(`https://${inviteLink}`)}
                 >
                   Copy link
                 </button>

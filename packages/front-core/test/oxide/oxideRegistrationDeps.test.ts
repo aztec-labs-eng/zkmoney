@@ -30,6 +30,7 @@ const DEV_TUPLE = {
   accountFactory: FACTORY,
   entryPoint: "0x0000000000000000000000000000000000000003",
   ensDomain: "oxidestaging.eth",
+  token: "0x0000000000000000000000000000000000000004",
 } as unknown as OxideEnvTuple
 
 const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
@@ -37,7 +38,7 @@ const RESOLVER = "0xf902DF6c3d057230ac8c2FbD7a86aD03AFf2F871"
 describe("oxideEnvFromTuple", () => {
   const OPTS = { resolver: RESOLVER, l1ChainId: 11155111, accountFactory: FACTORY }
 
-  it("maps the a1 block (supplied factory → factory, string rollupVersion → bigint)", () => {
+  it("maps the registration block (supplied factory → factory, string rollupVersion → bigint, token → feeToken)", () => {
     const env = oxideEnvFromTuple(DEV_TUPLE, OPTS)
     expect(env).toEqual({
       registry: "0x0000000000000000000000000000000000000001",
@@ -47,22 +48,23 @@ describe("oxideEnvFromTuple", () => {
       resolver: RESOLVER,
       rollupVersion: 3n,
       l1ChainId: 11155111,
+      feeToken: "0x0000000000000000000000000000000000000004",
     })
   })
 
-  it("throws when a required a1 field (registry / entryPoint / ensDomain / factory) is absent", () => {
+  it("throws when a required field (registry / ensDomain / factory / token) is absent", () => {
     for (const missing of [
       { registry: undefined },
-      { entryPoint: undefined },
       { ensDomain: undefined },
+      { token: undefined },
     ]) {
       const tuple = { ...DEV_TUPLE, ...missing } as unknown as OxideEnvTuple
-      expect(() => oxideEnvFromTuple(tuple, OPTS)).toThrow(/a1 shared block/)
+      expect(() => oxideEnvFromTuple(tuple, OPTS)).toThrow(/registration shared block/)
     }
     // An absent supplied factory (e.g. a staging tuple with no accountFactory) also throws.
     expect(() =>
       oxideEnvFromTuple(DEV_TUPLE, { ...OPTS, accountFactory: undefined as unknown as Address }),
-    ).toThrow(/a1 shared block/)
+    ).toThrow(/registration shared block/)
   })
 
   it("throws on a missing or non-numeric rollupVersion instead of coercing to 0", () => {

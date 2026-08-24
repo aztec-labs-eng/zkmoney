@@ -1,9 +1,7 @@
 /**
- * Transaction teardown for the two raw-pg stores. Scripted-client cases prove the contract —
- * the original error survives teardown, destroy is driven by teardown state (never the thrown
- * value), exactly one release — parameterized over both stores so a fix applied to one cannot
- * pass on the other's happy path. The real-pool cases put pg-pool's own double-release guard
- * and the advisory lock in the loop.
+ * Transaction teardown for PgClaimStore, the account-service's one raw-pg transaction store — the
+ * original error survives teardown, destroy is driven by teardown state (never the thrown value),
+ * exactly one release. Real-pool cases put pg-pool's own double-release guard in the loop.
  */
 import { EventEmitter } from "node:events"
 import { afterAll, describe, expect, it, vi } from "vitest"
@@ -13,14 +11,12 @@ import type { Address, Hex } from "viem"
 import { createPool } from "../src/db/pool.js"
 import { rollbackQuietly } from "../src/db/rollbackQuietly.js"
 import { PgClaimStore } from "../src/stores/PgClaimStore.js"
-import { PgSponsorshipQuotaStore } from "../src/stores/PgSponsorshipQuotaStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
 
 const hasher = new IdentityHasher("test-pepper")
 const ACCOUNT = ("0x" + "aa".repeat(20)) as Address
 const NAME_HASH = ("0x" + "11".repeat(32)) as Hex
 const KEY_ID = "test:rollback-suite"
-const SUBJECT = "app-attest:rollback-suite"
 
 describe("rollbackQuietly", () => {
   it("returns true when ROLLBACK succeeds", async () => {
@@ -83,7 +79,6 @@ class ScriptedClient extends EventEmitter {
       return Promise.reject(reset)
     }
     if ("bodyError" in this.script) return Promise.reject(this.script.bodyError)
-    if (sql.includes("COUNT(*)")) return Promise.resolve({ rows: [{ used: 0, retry_after: null }] })
     if (sql.includes("INSERT")) return Promise.resolve({ rows: [{ nonce: "1" }], rowCount: 1 })
     return Promise.resolve({ rows: [], rowCount: 0 })
   }
@@ -101,38 +96,23 @@ function scriptedPool(script: Script): { pool: Pool; clients: ScriptedClient[] }
   return { pool, clients }
 }
 
-const stores = [
-  {
-    name: "PgClaimStore.attemptReserve",
-    run: (pool: Pool) =>
-      new PgClaimStore(pool, hasher).reserve({
-        keyId: KEY_ID,
-        nameHash: NAME_HASH,
-        userAddress: ACCOUNT,
-        freshNonce: 1n,
-        nowSeconds: 1_700_000_000,
-        validityWindowSeconds: 600,
-        leaseSeconds: 60,
-        maxAttempts: 3,
-      }),
-  },
-  {
-    name: "PgSponsorshipQuotaStore.claimSlot",
-    run: (pool: Pool) =>
-      new PgSponsorshipQuotaStore(pool, hasher).claimSlot({
-        subject: SUBJECT,
-        account: ACCOUNT,
-        nonce: 0n,
-        windowSeconds: 86_400,
-        max: 5,
-      }),
-  },
-]
+function runReserve(pool: Pool) {
+  return new PgClaimStore(pool, hasher).reserve({
+    keyId: KEY_ID,
+    nameHash: NAME_HASH,
+    userAddress: ACCOUNT,
+    freshNonce: 1n,
+    nowSeconds: 1_700_000_000,
+    validityWindowSeconds: 600,
+    leaseSeconds: 60,
+    maxAttempts: 3,
+  })
+}
 
-describe.each(stores)("teardown via $name", ({ run }) => {
+describe("teardown via PgClaimStore.attemptReserve", () => {
   it("clean rollback: original error reaches the caller and the client is recycled", async () => {
     const { pool, clients } = scriptedPool({ bodyError: new Error("boom") })
-    await expect(run(pool)).rejects.toThrow("boom")
+    await expect(runReserve(pool)).rejects.toThrow("boom")
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
     expect(client.release).toHaveBeenCalledWith(undefined)
@@ -140,7 +120,7 @@ describe.each(stores)("teardown via $name", ({ run }) => {
 
   it("failed rollback: original error still reaches the caller and the client is destroyed", async () => {
     const { pool, clients } = scriptedPool({ bodyError: new Error("boom"), rollbackRejects: true })
-    await expect(run(pool)).rejects.toThrow("boom")
+    await expect(runReserve(pool)).rejects.toThrow("boom")
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
     expect(client.release).toHaveBeenCalledWith(true)
@@ -148,7 +128,7 @@ describe.each(stores)("teardown via $name", ({ run }) => {
 
   it("falsy thrown value with failed rollback: value preserved, client destroyed", async () => {
     const { pool, clients } = scriptedPool({ bodyError: "", rollbackRejects: true })
-    await expect(run(pool)).rejects.toBe("")
+    await expect(runReserve(pool)).rejects.toBe("")
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
     expect(client.release).toHaveBeenCalledWith(true)
@@ -157,7 +137,7 @@ describe.each(stores)("teardown via $name", ({ run }) => {
   it("connection error mid-transaction: the reset rejects the query, is not uncaught, and destroys", async () => {
     const { pool, clients } = scriptedPool({ connErrorOn: "firstDataQuery" })
     // pg rejects the active query with the connection error itself; that is what the caller sees.
-    await expect(run(pool)).rejects.toThrow("conn reset")
+    await expect(runReserve(pool)).rejects.toThrow("conn reset")
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
     expect(client.release).toHaveBeenCalledWith(true)
@@ -165,7 +145,7 @@ describe.each(stores)("teardown via $name", ({ run }) => {
 
   it("reset landing after a successful COMMIT: result still returned, client destroyed", async () => {
     const { pool, clients } = scriptedPool({ connErrorOn: "afterCommit" })
-    await expect(run(pool)).resolves.toMatchObject({ kind: expect.any(String) })
+    await expect(runReserve(pool)).resolves.toMatchObject({ kind: expect.any(String) })
     const [client] = clients
     expect(client.release).toHaveBeenCalledTimes(1)
     expect(client.release).toHaveBeenCalledWith(true)
@@ -173,7 +153,7 @@ describe.each(stores)("teardown via $name", ({ run }) => {
 
   it("removes its scoped error listener before release", async () => {
     const { pool, clients } = scriptedPool({ bodyError: new Error("boom") })
-    await expect(run(pool)).rejects.toThrow("boom")
+    await expect(runReserve(pool)).rejects.toThrow("boom")
     // At release ENTRY: pg-pool installs its own idle listener during release, so asserting zero
     // listeners after a real release would be wrong — the scoped one must be gone by then.
     expect(clients[0].listenersAtRelease).toBe(0)
@@ -183,11 +163,9 @@ describe.each(stores)("teardown via $name", ({ run }) => {
 describe("teardown against a real pool", () => {
   const pool = createPool()
   const claimStore = new PgClaimStore(pool, hasher)
-  const quotaStore = new PgSponsorshipQuotaStore(pool, hasher)
 
   afterAll(async () => {
     await pool.query("DELETE FROM domain_claims WHERE key_id = $1", [KEY_ID])
-    await pool.query("DELETE FROM sponsorship_quota WHERE subject = $1", [SUBJECT])
     await pool.end()
   })
 
@@ -216,27 +194,5 @@ describe("teardown against a real pool", () => {
       maxAttempts: 3,
     })
     expect(after.kind).toBe("reserved")
-  })
-
-  it("a failed claimSlot releases the advisory lock for the next claim on the same subject", async () => {
-    // NaN windowSeconds fails inside make_interval, after the advisory lock is taken.
-    await expect(
-      quotaStore.claimSlot({
-        subject: SUBJECT,
-        account: ACCOUNT,
-        nonce: 0n,
-        windowSeconds: NaN,
-        max: 5,
-      }),
-    ).rejects.toThrow()
-    // Bounded by the suite timeout: hangs here mean the lock leaked.
-    const after = await quotaStore.claimSlot({
-      subject: SUBJECT,
-      account: ACCOUNT,
-      nonce: 0n,
-      windowSeconds: 86_400,
-      max: 5,
-    })
-    expect(after.kind).toBe("new")
   })
 })

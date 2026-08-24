@@ -1,6 +1,6 @@
 export * from "./accountServiceClient"
-export * from "./xSessionClient"
 export * from "./oxideAccountKeys"
+export * from "./oxideRegistrationData"
 export * from "./oxideRegistration"
 export * from "./oxideRegistrationDeps"
 export * from "./oxideWebAuthn"

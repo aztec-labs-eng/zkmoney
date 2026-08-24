@@ -197,7 +197,7 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
-export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-3"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -288,6 +288,28 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+
+// ── Registration by deposit ──────────────────────────────────────────
+// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
+// (feat/registration-core-types) — reconcile with it on merge.
+
+/**
+ * Client-quote defaults for the registration floor + fee, in the fee token's base units. These are
+ * on-chain IMMUTABLES (`AccountRegistry.REGISTRATION_MIN` / `REGISTRATION_FEE`) set per deployment,
+ * so the AUTHORITATIVE value is the on-chain read (sdk `readRegistrationParams`); these constants
+ * only answer before that read resolves or when it fails. Held to the sandbox deploy profile
+ * (`OXIDE_SANDBOX_REGISTRATION_MIN`/`_FEE`: 10 / 1 DAI) so every fallback agrees with the chain.
+ */
+export const REGISTRATION_MIN = 10n * 10n ** 18n
+export const REGISTRATION_FEE = 1n * 10n ** 18n
+
+/**
+ * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
+ * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
+ * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
+ * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
+ */
+export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -444,11 +466,14 @@ export const OXIDE_DEV_ENV_PROFILE: OxideEnvProfile = {
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
 // override stays authoritative. `as const` gives consumers literal
-// types (e.g. `5060` not `number`).
+// types (e.g. `8060` not `number`).
+//
+// accountService avoids 5060/5061 (SIP): those are on the WHATWG "bad ports"
+// blocklist, so browsers AND undici `fetch` refuse them outright.
 
 export const SERVICE_PORTS = {
   senderDiscovery: 5050,
-  accountService: 5060,
+  accountService: 8060,
   zkmoneyApi: 5070,
   addressRegistry: 8082,
   configService: 8083,

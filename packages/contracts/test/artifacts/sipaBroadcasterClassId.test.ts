@@ -25,7 +25,11 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { getSipaBroadcasterArtifact } from "../../src/services/utils.js"
 import { liveInstanceClassId } from "./liveClassId.js"
 
-const EXPECTED_CLASS_ID = "0x2f4e65597d1b2a834d686367cf2cb551f6b3439d68b28ddac336133f9ab5318c"
+// Pinned at the #505 vendor bump: `broadcast_registration_sipa` now takes `recipient` +
+// `shared_secret_salt` and delivers a recipient SIPANote carrying the `registration` commitment as
+// two u128 limbs — the source change moves the class id. VERIFY_ONCHAIN_CLASS_ID can't confirm here
+// yet — the #505 instance isn't deployed.
+const EXPECTED_CLASS_ID = "0x0fc5d5d1b42968883dbdee8fc611439fcec5dfdac036474e50fc61c0d7c025d6"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

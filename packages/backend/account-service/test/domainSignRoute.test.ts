@@ -1,35 +1,38 @@
 /**
- * /domain/sign as the wire sees it: a REAL X-session credential gate over the real claim ledger,
- * proving the stored key_id carries the gate-verified kind prefix — the test-mode smoke only ever
- * exercises the `test:` fallback.
+ * /domain/sign as the wire sees it: a REAL bootstrap-key credential gate over the real claim
+ * ledger and name-policy store, proving the stored key_id carries the gate-verified kind prefix —
+ * the test-mode smoke only ever exercises the `test:` fallback.
  */
 import { createHash } from "node:crypto"
 import express, { type Express } from "express"
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { privateKeyToAccount } from "viem/accounts"
 import type { Address, Hex } from "viem"
 
 import { createPool } from "../src/db/pool.js"
 import { PgClaimStore } from "../src/stores/PgClaimStore.js"
+import { PgNamePolicyStore } from "../src/stores/PgNamePolicyStore.js"
 import { IdentityHasher } from "../src/stores/identityHash.js"
 import { DomainService } from "../src/services/domain/domain_service.js"
 import { DOMAIN_SIGN_PREIMAGE, createDomainRouter } from "../src/services/domain/router.js"
-import { XSessionCredential, subjectForXUser } from "../src/gating/xSessionCredential.js"
+import {
+  BOOTSTRAP_SIGNATURE_HEADER,
+  BootstrapKeyCredential,
+} from "../src/gating/bootstrapKeyCredential.js"
 import type { OperatorSigner } from "../src/signers/OperatorSigner.js"
-import { fakeSessionStore, generateSessionKeys, xSessionHeaders } from "./harness/xSession.js"
 import { disabledLimiters } from "./harness/limiters.js"
 import { withServer } from "./harness/withServer.js"
 
 const NAME_HASH = `0x${"ab".repeat(32)}` as Hex
 const USER = `0x${"22".repeat(20)}` as Address
 const SIG = `0x${"cc".repeat(65)}` as Hex
-const X_SUBJECT = subjectForXUser("42")
+const bootstrapAccount = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
+const SUBJECT = bootstrapAccount.address.toLowerCase()
 
 const pool = createPool()
 const hasher = new IdentityHasher("test-pepper")
-const keys = generateSessionKeys()
 
 function buildApp(): Express {
-  const sessions = fakeSessionStore(X_SUBJECT, keys.jwk)
   const signer = {
     signTypedData: vi.fn(async () => SIG),
     address: USER,
@@ -41,9 +44,11 @@ function buildApp(): Express {
       validityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
+      freeWaiverMax: 0,
     },
     signer,
     new PgClaimStore(pool, hasher),
+    new PgNamePolicyStore(pool),
   )
   const app = express()
   app.use(express.json())
@@ -51,26 +56,28 @@ function buildApp(): Express {
     "/domain",
     createDomainRouter(
       service,
-      { testMode: false, verifiers: [new XSessionCredential(sessions.store as never)] },
+      { testMode: false, verifiers: [new BootstrapKeyCredential()] },
       disabledLimiters(),
     ),
   )
   return app
 }
 
-function postSign(
+async function postSign(
   base: string,
   body: { keyId: string; nameHash: Hex; userAddress: Address },
-  counter: number,
 ): Promise<Response> {
   const clientDataHash = createHash("sha256")
     .update(DOMAIN_SIGN_PREIMAGE(body.nameHash, body.userAddress))
     .digest()
+  const signature = await bootstrapAccount.sign({
+    hash: `0x${clientDataHash.toString("hex")}` as Hex,
+  })
   return fetch(`${base}/domain/sign`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...xSessionHeaders(keys.privateKey, counter, clientDataHash),
+      [BOOTSTRAP_SIGNATURE_HEADER]: signature,
     },
     body: JSON.stringify(body),
   })
@@ -78,6 +85,8 @@ function postSign(
 
 beforeEach(async () => {
   await pool.query("TRUNCATE domain_claims")
+  await pool.query("TRUNCATE name_reservations")
+  await pool.query("TRUNCATE name_blocklist")
 })
 
 afterAll(async () => {
@@ -87,29 +96,88 @@ afterAll(async () => {
 describe("/domain/sign key_id namespacing", () => {
   it("stores the verified kind prefix and a 32-byte address digest", async () => {
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(
-        base,
-        { keyId: X_SUBJECT, nameHash: NAME_HASH, userAddress: USER },
-        1,
-      )
+      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
       expect(res.status).toBe(200)
       const rows = await pool.query(
         "SELECT key_id, octet_length(user_address) AS len FROM domain_claims",
       )
-      expect(rows.rows).toEqual([{ key_id: `x-session:${X_SUBJECT}`, len: 32 }])
+      expect(rows.rows).toEqual([{ key_id: `bootstrap-key:${SUBJECT}`, len: 32 }])
     })
   })
 
   it("refuses a declared keyId that is not the verified subject: 401, no row", async () => {
     await withServer(buildApp(), async (base) => {
-      const res = await postSign(
-        base,
-        { keyId: "someone-else", nameHash: NAME_HASH, userAddress: USER },
-        1,
-      )
+      const res = await postSign(base, {
+        keyId: "0x" + "99".repeat(20),
+        nameHash: NAME_HASH,
+        userAddress: USER,
+      })
       expect(res.status).toBe(401)
       const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
       expect(rows.rows[0].n).toBe(0)
+    })
+  })
+})
+
+describe("/domain/sign name policy", () => {
+  it("refuses a blocked name with 403 before writing a claim row", async () => {
+    await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+      Buffer.from(NAME_HASH.slice(2), "hex"),
+    ])
+    await withServer(buildApp(), async (base) => {
+      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
+      expect(res.status).toBe(403)
+      expect((await res.json()).reason).toBe("name_blocked")
+      const rows = await pool.query("SELECT COUNT(*)::int AS n FROM domain_claims")
+      expect(rows.rows[0].n).toBe(0)
+    })
+  })
+
+  it("refuses a name already reserved by a different subject with 409", async () => {
+    const other = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex).address.toLowerCase()
+    await pool.query(
+      `INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, $2, $3)`,
+      [Buffer.from(NAME_HASH.slice(2), "hex"), `bootstrap-key:${other}`, String(2_000_000_000)],
+    )
+    await withServer(buildApp(), async (base) => {
+      const res = await postSign(base, { keyId: SUBJECT, nameHash: NAME_HASH, userAddress: USER })
+      expect(res.status).toBe(409)
+      expect((await res.json()).reason).toBe("name_reserved")
+    })
+  })
+})
+
+describe("GET /domain/available — unauthenticated availability probe", () => {
+  it("returns available for an unreserved, unblocked name with no credential", async () => {
+    await withServer(buildApp(), async (base) => {
+      const res = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ status: "available" })
+    })
+  })
+
+  it("returns reserved for a live reservation and blocked for a blocklisted name", async () => {
+    await withServer(buildApp(), async (base) => {
+      await pool.query(
+        `INSERT INTO name_reservations (name_hash, key_id, deadline) VALUES ($1, $2, $3)`,
+        [Buffer.from(NAME_HASH.slice(2), "hex"), "bootstrap-key:someone", String(2_000_000_000)],
+      )
+      const reserved = await fetch(`${base}/domain/available?nameHash=${NAME_HASH}`)
+      expect((await reserved.json()).status).toBe("reserved")
+
+      const blockedHash = `0x${"cd".repeat(32)}` as Hex
+      await pool.query("INSERT INTO name_blocklist (name_hash) VALUES ($1)", [
+        Buffer.from(blockedHash.slice(2), "hex"),
+      ])
+      const blocked = await fetch(`${base}/domain/available?nameHash=${blockedHash}`)
+      expect((await blocked.json()).status).toBe("blocked")
+    })
+  })
+
+  it("rejects a malformed nameHash with 400", async () => {
+    await withServer(buildApp(), async (base) => {
+      const res = await fetch(`${base}/domain/available?nameHash=not-hex`)
+      expect(res.status).toBe(400)
     })
   })
 })

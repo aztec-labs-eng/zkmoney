@@ -4,7 +4,8 @@
  * L1 reads backed by a viem PublicClient + @oxide/l1-contracts.
  */
 
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type R1PublicKeyArg,
   getAccountNonce,
@@ -14,18 +15,32 @@ import {
   predictAccountAddress,
   readUserAddress,
 } from "@oxide/l1-contracts"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { OxideEnvTuple, RegistrationRecord } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
+import { REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
 import {
+  MAX_NONCE,
   Network,
+  SipaSelfResolver,
   fetchSipaResolverRecords,
+  readDepositFee,
+  readFundingTransfers,
+  readSweepEvents,
   resolverSelectionPolicy,
   selectManifestSipaResolver,
+  type SipaResolverRecord,
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
 import { AccountStorage } from "../core/storages/AccountStorage"
-import type { OxideL1Reader, OxideRegistrationEnv } from "./oxideRegistration"
+import type {
+  OxideL1Reader,
+  OxideRegistrationEnv,
+  RegistrationDepositReader,
+  RegistrationSipaDeriver,
+} from "./oxideRegistration"
+import { deriveStealthKey } from "./oxideAccountKeys"
+import { encodeRegistrationData, registrationCommitment } from "./oxideRegistrationData"
 import { pubkeyToR1KeyArg } from "./oxideWebAuthn"
 
 /**
@@ -92,11 +107,11 @@ export function oxideEnvFromTuple(
   tuple: OxideEnvTuple,
   opts: { resolver: Address; l1ChainId: number; accountFactory: Address },
 ): OxideRegistrationEnv {
-  const { registry, entryPoint, ensDomain } = tuple
-  if (!registry || !opts.accountFactory || !entryPoint || !ensDomain) {
+  const { registry, entryPoint, ensDomain, token } = tuple
+  if (!registry || !opts.accountFactory || !ensDomain || !token) {
     throw new Error(
-      "oxide manifest lacks the a1 shared block (registry / accountFactory / entryPoint / ensDomain) — " +
-        "a1 onboarding requires a dev.json-shaped deployment",
+      "oxide manifest lacks the registration shared block (registry / accountFactory / ensDomain / token) — " +
+        "deposit registration requires a dev.json-shaped deployment",
     )
   }
   // rollupVersion binds the name to a specific rollup (it feeds SP-B's SIPA derivation), so a
@@ -104,17 +119,173 @@ export function oxideEnvFromTuple(
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
     throw new Error(
       `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
-        "a1 onboarding needs it to bind the name to the rollup",
+        "registration needs it to bind the name to the rollup",
     )
   }
   return {
     registry: registry as Address,
     factory: opts.accountFactory,
-    entryPoint: entryPoint as Address,
+    // Retained for the minimal migration relay (updateUserL2Address); registration itself is bundler-free.
+    entryPoint: entryPoint as Address | undefined,
     ensDomain,
     resolver: opts.resolver,
     rollupVersion: BigInt(tuple.rollupVersion),
     l1ChainId: opts.l1ChainId,
+    feeToken: token as Address,
+  }
+}
+
+/**
+ * A stable (day, nonce) for a registration SIPA, derived from its nameHash. Unlike a plain
+ * self-broadcast (fresh nonce per view), a registration SIPA must re-derive to the SAME address on
+ * resume — the sender may already hold it — so the derivation is deterministic in the name.
+ */
+function registrationDayNonce(nameHash: Hex): { day: number; nonce: number } {
+  const n = BigInt(nameHash)
+  return { day: Number((n / BigInt(MAX_NONCE)) % 100_000n), nonce: Number(n % BigInt(MAX_NONCE)) }
+}
+
+/**
+ * The registration SIPA deriver: it self-resolves against the manifest resolver's registry key (so
+ * the deposit note is discoverable) and commits the SIPA to `keccak256(registrationData)`, deriving
+ * non-resweepable (a registration is one-shot). The resolver record is fetched once and cached.
+ */
+export function createRegistrationSipaDeriver(deps: {
+  publicClient: PublicClient
+  env: OxideRegistrationEnv
+  tuple: OxideEnvTuple
+  network: Network
+}): RegistrationSipaDeriver {
+  const { pool, depositFeeStore } = deps.tuple
+  if (!pool || !depositFeeStore) {
+    throw new Error("oxide manifest lacks pool / depositFeeStore — registration SIPA derivation needs them")
+  }
+  let resolverRecord: SipaResolverRecord | undefined
+  const getResolver = async (): Promise<SipaResolverRecord> => {
+    if (resolverRecord) return resolverRecord
+    const records = await fetchSipaResolverRecords(deps.publicClient, deps.env.registry)
+    resolverRecord = selectManifestSipaResolver(records, {
+      pool,
+      depositFeeStore,
+      resolverGatewayUrl: deps.tuple.resolverGatewayUrl,
+      ...resolverSelectionPolicy(deps.network),
+    })
+    return resolverRecord
+  }
+
+  return async (input) => {
+    const resolver = await getResolver()
+    const stealth = deriveStealthKey(input.masterSecret)
+    const record: RegistrationRecord = {
+      nameHash: input.nameHash,
+      owner: input.owner,
+      publicKey: { x: stealth.publicKey.x, y: stealth.publicKey.y },
+      l2Address: input.l2Address,
+      resolver: resolver.owner as Hex,
+      rollupVersion: deps.env.rollupVersion,
+      beneficiaryId: BigInt(input.beneficiaryId),
+    }
+    const registrationData = encodeRegistrationData(record)
+    const registration = registrationCommitment(record)
+    const { day, nonce } = registrationDayNonce(input.nameHash)
+    const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
+    const { sipaAddress, sipaArgs, resolution } = await selfResolver.resolveAddress({
+      user: AztecAddress.fromStringUnsafe(input.l2Address),
+      day,
+      nonce,
+      publicClient: deps.publicClient,
+      accountRegistry: deps.env.registry,
+      depositPool: resolver.depositPool,
+      depositFeeStore: resolver.depositFeeStore,
+      rollupVersion: deps.env.rollupVersion,
+      registration,
+      resweepable: false,
+    })
+    return {
+      sipaAddress,
+      sipaArgs,
+      registrationData,
+      registration,
+      stealthScalar: stealth.scalar,
+      // The note-delivery pair the new broadcast passes so the contract recomputes this same
+      // recipient commitment and delivers the recipient their SIPANote.
+      recipient: input.l2Address,
+      sharedSecretSalt: resolution.messageSecret.toString() as Hex,
+    }
+  }
+}
+
+const REGISTRATION_IMMUTABLES_ABI = [
+  {
+    name: "REGISTRATION_MIN",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    name: "REGISTRATION_FEE",
+    type: "function",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "uint256" }],
+  },
+] as const
+
+/**
+ * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
+ * (`REGISTRATION_MIN` + `REGISTRATION_FEE` unless the account's claim carries a waiver), never below
+ * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
+ * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
+ * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
+ */
+export function createRegistrationDepositReader(deps: {
+  publicClient: PublicClient
+  depositFeeStore: Address
+  /** AccountRegistry whose immutables price the floor. */
+  registry: Address
+  /** Whether this account's claim waives the fee (the record holds no bearer material). */
+  isFeeWaived?: (account: string) => boolean
+}): RegistrationDepositReader {
+  let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
+  const registrationImmutables = () =>
+    (immutables ??= Promise.all([
+      deps.publicClient.readContract({
+        address: deps.registry,
+        abi: REGISTRATION_IMMUTABLES_ABI,
+        functionName: "REGISTRATION_MIN",
+      }),
+      deps.publicClient.readContract({
+        address: deps.registry,
+        abi: REGISTRATION_IMMUTABLES_ABI,
+        functionName: "REGISTRATION_FEE",
+      }),
+    ]).then(
+      ([min, fee]) => ({ min, fee }),
+      (err) => {
+        immutables = undefined
+        logger.warn("registration immutables read failed; floor falls back to mirrored constants", {
+          error: String(err),
+        })
+        return { min: REGISTRATION_MIN, fee: REGISTRATION_FEE }
+      },
+    ))
+  return {
+    readFunding: async (sipa, token) =>
+      (await readFundingTransfers(deps.publicClient, token, sipa)).map((t) => ({
+        amount: t.amount,
+        txHash: t.txHash,
+      })),
+    readSweeps: async (sipa) =>
+      (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
+    floor: async (token, account) => {
+      const [{ min, fee }, skim] = await Promise.all([
+        registrationImmutables(),
+        readDepositFee(deps.publicClient, deps.depositFeeStore, token),
+      ])
+      const owed = min + (deps.isFeeWaived?.(account) ? 0n : fee)
+      return owed > skim ? owed : skim
+    },
   }
 }
 

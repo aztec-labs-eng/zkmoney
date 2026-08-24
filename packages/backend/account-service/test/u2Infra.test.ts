@@ -4,17 +4,11 @@ import { keccak256, recoverMessageAddress, toBytes } from "viem"
 
 import { loadConfig, type AccountServiceConfig } from "../src/config.js"
 import { OperatorSigner } from "../src/signers/OperatorSigner.js"
-import {
-  ENTRYPOINT,
-  chainFor,
-  createBundlerWalletClient,
-  createL1PublicClient,
-} from "../src/clients.js"
+import { chainFor, createL1PublicClient } from "../src/clients.js"
 import { createApp } from "../app.js"
 import { domainOnlyConfig } from "./harness/config.js"
 
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
-const KMS_ARN = "arn:aws:kms:us-east-1:000000000000:key/dummy"
 const REGISTRY = `0x${"11".repeat(20)}`
 const ADDR = `0x${"22".repeat(20)}`
 
@@ -28,75 +22,7 @@ function resetEnv(): void {
 beforeEach(resetEnv)
 afterEach(resetEnv)
 
-describe("loadConfig — a1 fields + custody gate", () => {
-  it("populates every self-mode a1 field when paymaster + bundler are enabled", () => {
-    process.env.IS_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.ENABLED_SERVICES = "domain,paymaster,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
-    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = KEY
-
-    const config = loadConfig()
-    expect(config.l1RpcUrl).toBe("http://127.0.0.1:8545")
-    expect(config.factory).toBe(ADDR)
-    expect(config.paymaster).toBe(ADDR)
-    expect(config.bundlerPrivateKey).toBe(KEY)
-    expect(config.paymasterSignerPrivateKey).toBe(KEY)
-    expect(config.pimlico).toBeUndefined()
-    expect(config.freeze).toBe(false)
-    expect(config.paymasterVerificationGasLimit).toBe(100000n)
-    expect(config.paymasterPostOpGasLimit).toBe(50000n)
-  })
-
-  it("rejects a raw bundler key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
-    process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY/)
-  })
-
-  it("rejects a raw paymaster-signer key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
-    process.env.ENABLED_SERVICES = "domain,paymaster"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
-    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
-    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY/)
-  })
-
-  it("allows a raw key under ALLOW_RAW_KEYS outside test mode", () => {
-    process.env.ALLOW_RAW_KEYS = "true"
-    process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_FACTORY = ADDR
-    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN = KMS_ARN
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).not.toThrow()
-  })
-
-  it("requires OXIDE_ACCOUNT_FACTORY when the a1 stack is enabled (the allowlist initCode check)", () => {
-    process.env.IS_TEST_MODE = "true"
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.ENABLED_SERVICES = "domain,bundler"
-    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
-    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "http://127.0.0.1:8545"
-    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_FACTORY/)
-  })
-
+describe("loadConfig — domain signer boot gates", () => {
   it("refuses IS_TEST_MODE on a public chain without ALLOW_TEST_MODE", () => {
     process.env.IS_TEST_MODE = "true"
     process.env.OXIDE_ACCOUNT_CHAIN_ID = "1"
@@ -141,34 +67,44 @@ describe("loadConfig — a1 fields + custody gate", () => {
     process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
     expect(() => loadConfig()).toThrow(/IS_TEST_MODE/)
   })
+
+  it("rejects a raw domainOwner key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
+    process.env.ENABLED_SERVICES = "domain"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY/)
+  })
+
+  it("allows a raw key under ALLOW_RAW_KEYS outside test mode", () => {
+    process.env.ALLOW_RAW_KEYS = "true"
+    process.env.ENABLED_SERVICES = "domain"
+    process.env.OXIDE_ACCOUNT_REGISTRY = REGISTRY
+    process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY = KEY
+    expect(() => loadConfig()).not.toThrow()
+  })
 })
 
 describe("OperatorSigner — signMessage", () => {
   it("signMessage over a raw hash recovers to the signer address", async () => {
     const signer = await OperatorSigner.fromKeyMaterial({ label: "test", privateKey: KEY })
-    const raw = keccak256(toBytes("a-paymaster-hash"))
+    const raw = keccak256(toBytes("a-domain-owner-hash"))
     const sig = await signer.signMessage(raw)
     const recovered = await recoverMessageAddress({ message: { raw }, signature: sig })
     expect(recovered.toLowerCase()).toBe(signer.address.toLowerCase())
   })
 })
 
-describe("clients — chain selection + ENTRYPOINT", () => {
-  it("exports the canonical EntryPoint and selects the right chain by id", () => {
-    expect(ENTRYPOINT).toBe("0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108")
+describe("clients — chain selection", () => {
+  it("selects the right chain by id", () => {
     expect(chainFor(1n).id).toBe(1)
     expect(chainFor(11155111n).id).toBe(11155111)
     expect(chainFor(31337n).id).toBe(31337)
     expect(chainFor(12345n).id).toBe(12345)
   })
 
-  it("builds a public client and a bundler wallet client on the chosen chain", async () => {
-    const signer = await OperatorSigner.fromKeyMaterial({ label: "bundler", privateKey: KEY })
+  it("builds a public client on the chosen chain", () => {
     const pc = createL1PublicClient("http://127.0.0.1:8545", 31337n)
     expect(pc.chain?.id).toBe(31337)
-    const wc = createBundlerWalletClient(signer.localAccount, "http://127.0.0.1:8545", 11155111n)
-    expect(wc.chain?.id).toBe(11155111)
-    expect(wc.account?.address.toLowerCase()).toBe(signer.address.toLowerCase())
   })
 })
 

@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { privateKeyToAccount } from "viem/accounts"
 import { toHex, type Hex } from "viem"
-import { createTestBackend, mockXOAuth, signInWithMockedX, type TestBackend } from "./helpers"
+import { createTestBackend, signInWithSiwe, type TestBackend } from "./helpers"
 import { ELIGIBLE_ADDRESS_CATEGORY_ID, SIGN_MESSAGE } from "../lib/eligibility/constants"
 import { EligibilityChecker } from "../lib/eligibility/local-check"
 import { MerkleTree } from "../lib/eligibility/imt"
@@ -12,10 +11,6 @@ import { proveEligibility } from "../lib/eligibility/prover/prove"
 import type { EligibleAddressTreeJson } from "../lib/eligibility/tree"
 import tree from "../lib/eligibility/data/eligible-addresses-tree.json"
 import { insertClaim } from "../src/api/eligibility"
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
 
 // In both sample category lists, so one signature can claim category 1 and category 2.
 const account = privateKeyToAccount(`0x${"11".repeat(32)}`)
@@ -29,9 +24,7 @@ async function proveClaim(signature: Hex, category: 1 | 2) {
 
 async function signedInBackend(): Promise<{ backend: TestBackend; cookie: string }> {
   const backend = await createTestBackend()
-  mockXOAuth()
-  const jar = await signInWithMockedX(backend)
-  vi.unstubAllGlobals()
+  const jar = await signInWithSiwe(backend)
   return { backend, cookie: jar.header() }
 }
 
