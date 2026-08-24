@@ -40,10 +40,14 @@ jobs:
       pr_number: ${{ steps.decide.outputs.pr_number }}
       trusted_ref: ${{ steps.decide.outputs.trusted_ref }}
       run_id: ${{ steps.decide.outputs.run_id }}
+      host_zone: ${{ steps.decide.outputs.host_zone }}
+    environment: Preview
     steps:
       - name: Decide + authorize
         id: decide
         uses: actions/github-script@v7
+        env:
+          HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
         with:
           script: |
             const out = (k, v) => core.setOutput(k, v);
@@ -53,6 +57,9 @@ jobs:
             const run = context.payload.workflow_run;
             if (run.conclusion !== 'success') return skip(`the build run concluded ${run.conclusion}`);
             if (run.event !== 'pull_request') return skip(`build run event ${run.event} does not deploy`);
+            if (!process.env.HOST_ZONE || process.env.HOST_ZONE.startsWith('REPLACE_ME_')) {
+              return skip('Preview environment WEB_WALLET_PREVIEW_HOST_ZONE is not configured');
+            }
             out('run_id', String(run.id));
 
             // workflow_run carries associated PRs for same-repo heads; fall back to a lookup by
@@ -95,6 +102,7 @@ jobs:
             out('pr_number', String(pr.number));
             // Reviewed code on the branch this PR targets — the head commit is never checked out.
             out('trusted_ref', full.base.sha);
+            out('host_zone', process.env.HOST_ZONE);
             out('deploy', 'true');
 
   publish:
@@ -109,7 +117,7 @@ jobs:
     env:
       AWS_REGION: eu-west-2
       HANDLE: wallet-pr-${{ needs.gate.outputs.pr_number }}
-      HOST_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+      HOST_ZONE: ${{ needs.gate.outputs.host_zone }}
     steps:
       - uses: actions/checkout@v4
         with:

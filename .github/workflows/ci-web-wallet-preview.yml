@@ -5,7 +5,7 @@
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
-# every baked config value comes from repo-level WEB_WALLET_PREVIEW_* Actions VARIABLES, which
+# every baked config value comes from the Preview environment's WEB_WALLET_PREVIEW_* VARIABLES, which
 # mirror staging's WEB_WALLET_* environment config. That is deliberate, not a leak: each of those
 # values is already baked verbatim into the publicly served staging bundle.
 #
@@ -53,6 +53,7 @@ jobs:
       contains(github.event.pull_request.labels.*.name, 'ui')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: Preview
     outputs:
       provisioned: ${{ steps.check.outputs.provisioned }}
     steps:
@@ -61,6 +62,7 @@ jobs:
         env:
           V_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
           V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          V_NODE_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
           V_REGISTRY: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
           V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
           V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
@@ -70,16 +72,17 @@ jobs:
         run: |
           missing=""
           for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
+                      V_NODE_KEY:WEB_WALLET_PREVIEW_NODE_API_KEY \
                       V_REGISTRY:WEB_WALLET_PREVIEW_REGISTRY_URL \
                       V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
                       V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
                       V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
                       V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN; do
-            var="${pair%%:*}"; name="${pair##*:}"
-            [ -n "${!var}" ] || missing="$missing $name"
+            var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
+            case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
           done
           if [ -n "$missing" ]; then
-            echo "::notice::Preview repo variables unset:$missing — copy staging's WEB_WALLET_* values to repo-level WEB_WALLET_PREVIEW_* variables (one-time setup). Skipping the preview build."
+            echo "::notice::Preview environment variables unset or placeholders:$missing — copy staging's WEB_WALLET_* values to WEB_WALLET_PREVIEW_* in the Preview environment. Skipping the preview build."
             echo "provisioned=false" >> "$GITHUB_OUTPUT"
           else
             echo "provisioned=true" >> "$GITHUB_OUTPUT"
@@ -145,6 +148,7 @@ jobs:
     if: needs.guard.outputs.provisioned == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    environment: Preview
     steps:
       - uses: actions/checkout@v4
 
