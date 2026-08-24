@@ -83,6 +83,8 @@ export function HomeScreen() {
   const [inviteOpen, setInviteOpen] = useState(true)
   useSipaDeposits()
   const { entries, hydrated, detailModals } = useActivityEntries()
+  const requestEntries = entries.filter((e) => e.incomingRequest)
+  const txnEntries = entries.filter((e) => !e.incomingRequest)
 
   // ponytail: placeholder until the referral programme ships its real link format
   const inviteLink = `invite.zk.money/?${identity?.handle ?? ""}`
@@ -142,14 +144,20 @@ export function HomeScreen() {
               { title: "Withdraw", icon: "tray-withdraw", onClick: () => navigate("/withdraw") },
             ]}
           />
-          {hydrated && entries.length === 0 ? (
+          {hydrated &&
+            requestEntries.map((e) => (
+              <div key={e.id} className="ww-home__request">
+                {e.node}
+              </div>
+            ))}
+          {hydrated && txnEntries.length === 0 ? (
             <div className="ww-home__cta">
               <img src={daiCoins} alt="" />
               <PrimaryGradientButton title="Deposit funds" onClick={() => navigate("/receive")} />
             </div>
           ) : (
             <HomeTransactions
-              entries={entries}
+              entries={txnEntries}
               hydrated={hydrated}
               onViewAll={() => navigate("/activity")}
             />

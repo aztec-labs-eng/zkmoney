@@ -1969,7 +1969,7 @@ when the requestee pays, the payer signals `request-fulfilled` and the requester
 Received; a decline signals `request-declined` and renders the Declined bubble. The payment also
 arrives as the transfer itself (same tx hash — §2.3): once that incoming transaction renders in the
 chat, `buildChatMessages` drops the fulfilled request row (matched on `fulfillmentTxHash`) so the
-payment shows once; until the transfer lands, the request bubble is the interim "Received" record.
+payment shows once; until the transfer lands, the request bubble is the interim "Received" record. On the payer's side, a fulfilled incoming request maps to `request-paid` — web renders it as a green "You paid" bubble (unsigned amount, check icon) next to the send transfer; mobile drops the role, since the send transfer already shows the payment. Web Home also lifts pending incoming requests out of the transactions list into a purple-outlined "You owe" card whose sheet offers Decline / Send.
 The declined bubble is now tappable and opens a declined-detail sheet (the new `.declined` variant:
 a red-tinted "Requested" pill + strikethrough amount + the "Request from" card + Date / Fees /
 Transaction ID / Status (red "✕ Declined", an X glyph rather than a status dot) + a "See all N

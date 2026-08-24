@@ -38,6 +38,7 @@ import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import type { CreatorLinkAction } from "../../features/paylink/creatorLinkActions"
 import { LinkRecoverModal } from "../../features/paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "../../features/paylink/usePaylinkDeps"
+import { IncomingRequestDetailModal } from "../../features/requests/IncomingRequestDetailModal"
 import { RequestLinkDetailModal } from "../../features/requests/RequestLinkDetailModal"
 import { useWithdrawals } from "../../features/withdraw/useWithdrawals"
 import { WithdrawalExitModal } from "../../features/withdraw/WithdrawalExitModal"
@@ -242,16 +243,19 @@ export function RequestRow({
       }
       actions={actions}
       onClick={onOpen}
-      ariaLabel={onOpen ? "Open request link details" : undefined}
+      ariaLabel={onOpen ? "Open request details" : undefined}
     />
   )
   return content
 }
 
 export interface ActivityEntry {
+  id: string
   ts: number
   direction: "in" | "out"
   pending: boolean
+  /** A pending incoming contact request — Home lifts these out of the list into their own slot. */
+  incomingRequest?: boolean
   node: ReactNode
 }
 
@@ -298,6 +302,7 @@ export function useActivityEntries(): ActivityEntriesState {
   const [withdrawalDetailId, setWithdrawalDetailId] = useState<string | null>(null)
   const [depositDetail, setDepositDetail] = useState<SIPADepositRecord | null>(null)
   const [requestLinkDetail, setRequestLinkDetail] = useState<PaymentRequest | null>(null)
+  const [incomingDetail, setIncomingDetail] = useState<PaymentRequest | null>(null)
   // Held by value, unlike the details above: a submitted exit advances its record straight out of
   // the filtered list, and a sheet mid-submit must not go with it.
   const [exit, setExit] = useState<BridgeExit | null>(null)
@@ -337,14 +342,25 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const onDecline = useCallback((id: string) => void declineRequestById(id).catch(console.warn), [])
   const onCancel = useCallback((id: string) => void cancelRequestById(id).catch(console.warn), [])
+  const requestsById = useMemo(
+    () => new Map(requests.map((request) => [request.id, request])),
+    [requests],
+  )
   const onSend = useCallback(
     (row: RequestRowView) =>
       // Request context rides router state: ContactPayScreen prefills the amount, works for an
       // unsaved requester tag, and fulfills the request after the send lands.
       navigate(`/contacts/${encodeURIComponent(row.contactTag ?? "")}/send`, {
-        state: { request: { id: row.id, tag: row.contactTag, amount: row.amountValue } },
+        state: {
+          request: {
+            id: row.id,
+            tag: row.contactTag,
+            amount: row.amountValue,
+            note: requestsById.get(row.id)?.note,
+          },
+        },
       }),
-    [navigate],
+    [navigate, requestsById],
   )
   const onRemind = useCallback(
     (id: string) => {
@@ -368,10 +384,6 @@ export function useActivityEntries(): ActivityEntriesState {
     navigate(".", { replace: true, state: null })
   }, [openTxHash, rows, navigate])
   const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
-  const requestsById = useMemo(
-    () => new Map(requests.map((request) => [request.id, request])),
-    [requests],
-  )
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
@@ -434,9 +446,11 @@ export function useActivityEntries(): ActivityEntriesState {
 
   const entries: ActivityEntry[] = [
     ...requestRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: row.direction,
       pending: true,
+      incomingRequest: row.kind === "incoming",
       node: (
         <RequestRow
           key={row.id}
@@ -446,11 +460,18 @@ export function useActivityEntries(): ActivityEntriesState {
           onSend={onSend}
           onCancel={onCancel}
           onRemind={onRemind}
-          onOpen={row.kind === "outgoingLink" ? () => openLinkDetail(row.id) : undefined}
+          onOpen={
+            row.kind === "outgoingLink"
+              ? () => openLinkDetail(row.id)
+              : row.kind === "incoming"
+              ? () => setIncomingDetail(requestsById.get(row.id) ?? null)
+              : undefined
+          }
         />
       ),
     })),
     ...paidLinkRows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: "in" as const,
       pending: false,
@@ -469,6 +490,7 @@ export function useActivityEntries(): ActivityEntriesState {
       ),
     })),
     ...rows.map((row) => ({
+      id: row.id,
       ts: row.timestampMs,
       direction: (row.amount.trim().startsWith("+") ? "in" : "out") as "in" | "out",
       pending: row.statusLabel === "Pending",
@@ -517,6 +539,7 @@ export function useActivityEntries(): ActivityEntriesState {
       if (item.kind === "bridge.withdrawal") {
         return [
           {
+            id: item.record.localId,
             ts: bridgeItemTime(item),
             direction: "out",
             pending: item.record.phase !== "done" && item.record.phase !== "failed",
@@ -541,6 +564,7 @@ export function useActivityEntries(): ActivityEntriesState {
         }
         return [
           {
+            id: item.record.sipaAddress,
             ts: bridgeItemTime(item),
             direction: "in",
             pending: !isSettledSipaPhase(item.record.phase),
@@ -621,6 +645,21 @@ export function useActivityEntries(): ActivityEntriesState {
         )}
         {exit?.kind === "withdrawal" && (
           <WithdrawalExitModal record={exit.record} onClose={() => setExit(null)} />
+        )}
+        {incomingDetail && (
+          <IncomingRequestDetailModal
+            request={incomingDetail}
+            onClose={() => setIncomingDetail(null)}
+            onDecline={() => {
+              setIncomingDetail(null)
+              onDecline(incomingDetail.id)
+            }}
+            onSend={() => {
+              const row = requestRows.find((r) => r.id === incomingDetail.id)
+              setIncomingDetail(null)
+              if (row) onSend(row)
+            }}
+          />
         )}
         {requestLinkDetail && (
           <RequestLinkDetailModal

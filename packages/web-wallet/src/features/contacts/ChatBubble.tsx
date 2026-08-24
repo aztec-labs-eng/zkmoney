@@ -26,7 +26,11 @@ export function ChatBubble({
   const avatarName = right ? rightName : leftName
   const bubble = (
     <div className="ww-bubble" data-side={view.side} data-error={view.error || undefined}>
-      <span className="ww-bubble__pill" data-gold={view.request || undefined}>
+      <span
+        className="ww-bubble__pill"
+        data-gold={view.request || undefined}
+        data-settled={view.settled || undefined}
+      >
         {view.label}
         <Icon name={view.icon} size={12} color="currentColor" />
       </span>
@@ -34,7 +38,7 @@ export function ChatBubble({
         className="ww-bubble__amount"
         style={{ textDecoration: view.struck ? "line-through" : undefined }}
       >
-        {view.request ? message.amount.replace(/^[+-]/, "") : message.amount}
+        {view.request || view.settled ? message.amount.replace(/^[+-]/, "") : message.amount}
       </span>
       {!view.request && (
         <span className="ww-bubble__time">

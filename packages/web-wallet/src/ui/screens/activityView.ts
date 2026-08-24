@@ -269,8 +269,14 @@ export function buildActivityRows(
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
         contact,
-        avatarIcon: isPaylink ? "link" : undefined,
-        timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+        // A tx still waiting for the network says so where its time will go.
+        timestamp:
+          tx.status === "pending"
+            ? outgoing
+              ? "Sending…"
+              : "Receiving…"
+            : `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
         // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
         amount: outgoing
