@@ -160,7 +160,10 @@ export async function submitSponsoredWithdrawal(
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
-    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
+    // rather than leaving a failed row behind.
+    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
 }

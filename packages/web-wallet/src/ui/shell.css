@@ -2554,17 +2554,6 @@
 .ww-withdraw__saved-row span {
   color: var(--text-secondary);
 }
-.ww-shell .ww-withdraw__toast {
-  position: fixed;
-  top: 104px;
-  right: 40px;
-  z-index: 30;
-  display: flex;
-  padding: 14px 16px;
-}
-.ww-withdraw__toast .zkm-toast__message {
-  text-align: left;
-}
 .ww-logout {
   display: flex;
   flex-direction: column;

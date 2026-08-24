@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { formatUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
@@ -10,13 +10,9 @@ import {
   useContractServiceContext,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import {
-  GradientSpinner,
-  GradientText,
-  Icon,
-  PrimaryGradientButton,
-  TopNavIconButton,
-} from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { PayWorking } from "../contacts/PayWorking"
+import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { shortAddr, usd, usdFigure } from "../../ui/format"
@@ -24,20 +20,13 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
-// ponytail: the rail only reports stages, not proof %; stage → fixed bar fill until it does.
-const STAGE_VIEW: Record<WithdrawStage, { label: string; percent: number }> = {
-  building: { label: "Preparing the withdrawal…", percent: 10 },
-  proving: { label: "Keeping transaction private…", percent: 50 },
-  submitting: { label: "Submitting to the network…", percent: 90 },
-}
-
 export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
 
 /**
- * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. There is no cancel
- * once the burn starts — the record is seeded pre-sign and the gateway resolves only after the L2
- * receipt — so the proving view has no dismiss. `onDone` hands the mined record back to the screen,
- * which owns the success toast and the tracking sheet.
+ * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. Cancel is only
+ * honoured before the burn starts (the gateway resolves only after the L2 receipt), so the proving
+ * view has no dismiss past that point. `onDone` hands the mined record back to the screen, which
+ * owns the tracking sheet.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -61,21 +50,24 @@ export function WithdrawToWalletModal({
   const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [amount, setAmount] = useState("")
+  const cancelled = useRef(false)
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
   const minimum = 1
   const valid = Number.isFinite(parsed) && parsed >= minimum
-  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
-  const overspent = assetsLoaded && parsed > (walletAsset?.balance ?? 0)
   const tip = Number.parseFloat(WITHDRAW_TIP_DISPLAY)
-  const net = valid ? Math.max(parsed - tip, 0) : 0
+  // The typed amount is what lands; the burn is that plus the tip the portal pays the finalizer.
+  const charged = valid ? chargedAmount(amount, WITHDRAW_TIP_DISPLAY, DEFAULT_DECIMALS) : undefined
+  // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
+  const overspent = assetsLoaded && parsed + tip > (walletAsset?.balance ?? 0)
   const ready = !!(obsidionWallet && obsidionAccount && tokenService && contractService)
   const destination = walletName ? `${walletName} · ${shortAddr(recipient)}` : shortAddr(recipient)
 
   const run = async () => {
     setPhase("working")
     setStage("building")
+    cancelled.current = false
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -89,8 +81,11 @@ export function WithdrawToWalletModal({
           screener,
         },
         recipient,
-        amount,
-        setStage,
+        charged!,
+        (s) => {
+          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
+          setStage(s)
+        },
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").
@@ -101,6 +96,10 @@ export function WithdrawToWalletModal({
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
       onDone(record)
     } catch (e) {
+      if (cancelled.current) {
+        setPhase("confirm")
+        return
+      }
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setPhase("confirm")
@@ -134,17 +133,17 @@ export function WithdrawToWalletModal({
         </>
       )}
       <div className="ww-deposit__fact">
-        <span>Sent</span>
+        <span>You receive</span>
         <b>{valid ? usd(parsed) : "$--"}</b>
       </div>
       <div className="ww-deposit__fact">
         <span>Fee</span>
-        <b>-{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
+        <b>+{usdFigure(WITHDRAW_TIP_DISPLAY)}</b>
       </div>
       <hr className="ww-divider" />
       <div className="ww-deposit__fact">
-        <span>You receive</span>
-        <b>{valid ? usd(net) : "$--"}</b>
+        <span>Total</span>
+        <b>{charged ? usdFigure(charged) : "$--"}</b>
       </div>
     </div>
   )
@@ -157,15 +156,19 @@ export function WithdrawToWalletModal({
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
           </div>
         )}
-        <span className="ww-deposit__connect-icon">
-          <Icon name="tray-withdraw" size={24} color="#fff" />
-        </span>
-        <div>
-          <GradientText size={24} weight={700}>
-            Withdraw
-          </GradientText>
-          <div className="ww-fund__addr">{destination}</div>
-        </div>
+        {phase !== "working" && (
+          <>
+            <span className="ww-deposit__connect-icon">
+              <Icon name="tray-withdraw" size={24} color="#fff" />
+            </span>
+            <div>
+              <GradientText size={24} weight={700}>
+                Withdraw
+              </GradientText>
+              <div className="ww-fund__addr">{destination}</div>
+            </div>
+          </>
+        )}
 
         {phase === "amount" && (
           <>
@@ -191,7 +194,9 @@ export function WithdrawToWalletModal({
                   <button
                     type="button"
                     className="zkm-btn-reset ww-withdraw__paste"
-                    onClick={() => walletAsset && setAmount(String(walletAsset.balance))}
+                    onClick={() =>
+                      walletAsset && setAmount(String(Math.max(walletAsset.balance - tip, 0)))
+                    }
                   >
                     MAX
                   </button>
@@ -236,26 +241,13 @@ export function WithdrawToWalletModal({
         )}
 
         {phase === "working" && (
-          <div className="ww-pay__working">
-            {stage === "building" ? (
-              <GradientSpinner size={32} />
-            ) : (
-              <span className="ww-pay__percent">{STAGE_VIEW[stage].percent}%</span>
-            )}
-            <span className="ww-pay__stage">{STAGE_VIEW[stage].label}</span>
-            {stage !== "building" && (
-              <div className="ww-pay__bar">
-                <span style={{ width: `${STAGE_VIEW[stage].percent}%` }} />
-              </div>
-            )}
-            <span className="ww-pay__warn">
-              Don't close this page,
-              <br />
-              your transaction may be lost
-            </span>
-          </div>
+          <PayWorking
+            stage={stage === "building" ? "resolving" : stage}
+            onCancel={() => {
+              cancelled.current = true
+            }}
+          />
         )}
-
       </div>
     </div>
   )

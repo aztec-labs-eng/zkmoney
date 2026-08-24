@@ -61,9 +61,10 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { TxDetailModal } = await import("../src/ui/screens/TxDetailModal")
-const { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } = await import(
+const { WithdrawalDetailModal, withdrawalStatus } = await import(
   "../src/ui/screens/WithdrawalDetailModal"
 )
+const { WITHDRAWAL_PHASE_LABEL } = await import("../src/ui/screens/useActivityEntries")
 
 declare global {
   // eslint-disable-next-line no-var
@@ -212,14 +213,21 @@ describe("detail sheet hero badge", () => {
     "finalizing_l1",
     "failed",
     "done",
-  ] as const)("heroes a %s withdrawal from the map its feed row reads", async (phase) => {
+  ] as const)("names the leg a %s withdrawal is on in its Status row", async (phase) => {
     await act(async () => {
       root.render(
         <WithdrawalDetailModal record={withdrawal(phase)} amount="-120 DAI" onClose={vi.fn()} />,
       )
     })
 
-    // `done` is the one phase the row leaves blank, and the only word the sheet supplies itself.
-    expect(hero()).toBe(WITHDRAWAL_PHASE_LABEL[phase] ?? "Complete")
+    const status = Array.from(container.querySelectorAll(".ww-sheet__fact"))
+      .find((row) => row.querySelector("span")?.textContent === "Status")
+      ?.querySelector("b")
+      ?.textContent?.trim()
+    // The sheet is finer-grained than the feed row: a released withdrawal reads Paid, a failed one
+    // Failed, and every in-flight leg names what it waits on.
+    expect(status).toBe(withdrawalStatus(withdrawal(phase)).label)
+    if (phase === "done") expect(status).toBe("Paid")
+    if (phase === "failed") expect(status).toBe(WITHDRAWAL_PHASE_LABEL.failed)
   })
 })

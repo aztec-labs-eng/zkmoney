@@ -7,7 +7,7 @@ import {
   useBalance,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { GradientText, Icon, PrimaryGradientButton, Toast } from "@obsidion/web-ds"
+import { GradientText, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { fireEvent } from "../../lib/analytics"
 import { shortAddr, usd } from "../../ui/format"
@@ -64,7 +64,6 @@ export function WithdrawScreen() {
   const [amountOpen, setAmountOpen] = useState(false)
   // The record just submitted; the detail sheet tracks its live store row from here.
   const [done, setDone] = useState<WithdrawalRecord>()
-  const [toast, setToast] = useState(false)
 
   const { walletAsset } = useBalance()
   // Arms the chain watcher and live-updates the open detail sheet as phases advance.
@@ -147,6 +146,23 @@ export function WithdrawScreen() {
               )}
             </span>
           </label>
+          {saved.length > 0 && (
+            <div className="ww-withdraw__saved">
+              <span className="ww-withdraw__saved-title">Saved wallets</span>
+              {saved.map((w) => (
+                <button
+                  key={w.address}
+                  type="button"
+                  className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
+                  onClick={() => pick(w)}
+                >
+                  <Icon name="wallet" size={18} color="var(--text-secondary)" />
+                  <b>{w.name}</b>
+                  <span>{shortAddr(w.address)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {validRecipient && !recipientCleared && (
             <ScreeningNotice
               verdict={screening}
@@ -215,25 +231,16 @@ export function WithdrawScreen() {
             </span>
             <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
           </button>
-        </>
-      )}
-
-      {saved.length > 0 && (
-        <div className="ww-withdraw__saved">
-          <span className="ww-withdraw__saved-title">Saved wallets</span>
-          {saved.map((w) => (
+          {l1.account && (
             <button
-              key={w.address}
               type="button"
-              className="zkm-btn-reset zkm-pressable ww-withdraw__saved-row"
-              onClick={() => pick(w)}
+              className="zkm-btn-reset ww-deposit__disconnect"
+              onClick={l1.disconnect}
             >
-              <Icon name="wallet" size={18} color="var(--text-secondary)" />
-              <b>{w.name}</b>
-              <span>{shortAddr(w.address)}</span>
+              Disconnect
             </button>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {amountOpen && validRecipient && (
@@ -244,7 +251,6 @@ export function WithdrawScreen() {
           onDone={(record) => {
             setAmountOpen(false)
             setDone(record)
-            setToast(true)
             setRecipient("")
             setWalletName("")
           }}
@@ -259,15 +265,6 @@ export function WithdrawScreen() {
             liveRecord.l2TxHash ? () => void checkAgain(liveRecord.l2TxHash!) : undefined
           }
           onClose={() => setDone(undefined)}
-        />
-      )}
-
-      {toast && (
-        <Toast
-          className="ww-withdraw__toast"
-          kind="success"
-          message="All set, withdrawing now."
-          onDismiss={() => setToast(false)}
         />
       )}
     </div>
