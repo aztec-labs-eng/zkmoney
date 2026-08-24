@@ -812,7 +812,12 @@ describe("withdrawal self-finalize", () => {
     const record = store.list().find((r) => r.localId === "wdraw_demo_7")!
 
     const stages: string[] = []
-    const base = await injectedWalletChannel(getConfig(), { onStage: (s) => stages.push(s) })
+    // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
+    // injected demo wallet rather than the app's RPC.
+    const base = await injectedWalletChannel(getConfig(), {
+      onStage: (s) => stages.push(s),
+      readClient: createPublicClient({ transport: custom(window.ethereum!) }),
+    })
     const channel = {
       ...base,
       // The demo holds a receipt back so the confirming stage is seen; the test skips that wait.

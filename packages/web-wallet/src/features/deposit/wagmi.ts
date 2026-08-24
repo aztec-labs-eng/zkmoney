@@ -1,4 +1,17 @@
 import { darkTheme, getDefaultConfig, type Theme } from "@rainbow-me/rainbowkit"
+import {
+  base as baseWallet,
+  coinbaseWallet,
+  ledgerWallet,
+  metaMaskWallet,
+  rainbowWallet,
+  readyWallet,
+  safeWallet,
+  trustWallet,
+  uniswapWallet,
+  walletConnectWallet,
+  zerionWallet,
+} from "@rainbow-me/rainbowkit/wallets"
 import { createStorage, noopStorage } from "wagmi"
 import { getConfig, l1ChainFor, l1Transport } from "../../config/env"
 
@@ -56,6 +69,27 @@ export function wagmiConfig() {
   cached = getDefaultConfig({
     appName: "zk.money",
     projectId,
+    // Replaces RainbowKit's stock group, so Popular repeats its contents verbatim. safeWallet
+    // reports itself installed only inside a Safe App iframe, and is filtered out everywhere else.
+    // "More" holds wallets that pair over a scanned QR; injected-only ones (Phantom, Rabby, Brave)
+    // would render as install prompts, and EIP-6963 already surfaces them once installed.
+    wallets: [
+      {
+        groupName: "Popular",
+        wallets: [safeWallet, rainbowWallet, baseWallet, metaMaskWallet, walletConnectWallet],
+      },
+      {
+        groupName: "More",
+        wallets: [
+          readyWallet,
+          trustWallet,
+          coinbaseWallet,
+          ledgerWallet,
+          uniswapWallet,
+          zerionWallet,
+        ],
+      },
+    ],
     chains: [chain],
     transports: { [chain.id]: l1Transport(config) },
     // localStorage, not cookies: a cookie would ride every same-origin API call.

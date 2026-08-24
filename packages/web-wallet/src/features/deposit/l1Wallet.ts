@@ -2,15 +2,7 @@
  * L1 wallet connection over wagmi/RainbowKit: exposes the connected account and a viem
  * walletClient for the ERC-20 transfer that funds a SIPA deposit address.
  */
-import {
-  createPublicClient,
-  createWalletClient,
-  custom,
-  type Chain,
-  type Hex,
-  type PublicClient,
-  type WalletClient,
-} from "viem"
+import { createWalletClient, custom, type Chain, type Hex, type WalletClient } from "viem"
 import { useCallback, useState } from "react"
 import { useAccount, useDisconnect, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
@@ -52,28 +44,23 @@ async function requestAccountPermissions(): Promise<Hex[]> {
 }
 
 interface L1Clients {
-  publicClient: PublicClient
   walletClient: WalletClient
   account: Hex
   chain: Chain
 }
 
 /**
- * Wallet + public clients over the connected wallet, switching to `chainId` first.
+ * A signing client over the connected wallet, switching to `chainId` first. Reads belong on the
+ * app's own RPC (`l1PublicClient`): connected over a scanned QR the wallet is a phone behind a
+ * WalletConnect relay, and plenty of mobile wallets answer no reads at all.
  * `from` pins the sending account to the app's selection — a `from` the wallet no longer permits
  * is refused rather than substituted: on the recovery and sweep exits that address is who gets paid.
  */
-export async function getL1Clients(
-  chainId: number,
-  _rpcUrl?: string,
-  from?: Hex,
-): Promise<L1Clients> {
+export async function getL1Clients(chainId: number, from?: Hex): Promise<L1Clients> {
   const provider = await connectorProvider()
   await ensureChain(provider, chainId)
   const chain = l1ChainFor(chainId)
-  const transport = custom(provider)
-  const publicClient = createPublicClient({ chain, transport })
-  const walletClient = createWalletClient({ chain, transport })
+  const walletClient = createWalletClient({ chain, transport: custom(provider) })
   // A wagmi connector already holds permission; the bare injected fallback must still prompt.
   const addresses = getAccount(wagmiConfig()).connector
     ? await walletClient.getAddresses()
@@ -88,7 +75,7 @@ export async function getL1Clients(
         : "No account connected",
     )
   }
-  return { publicClient, walletClient, account, chain }
+  return { walletClient, account, chain }
 }
 
 interface L1WalletState {

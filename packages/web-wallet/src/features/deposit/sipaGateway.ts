@@ -667,11 +667,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     onStage("connecting")
-    const { walletClient, publicClient, account, chain } = await getL1Clients(
-      this.config.l1ChainId,
-      this.config.l1RpcUrl,
-      params.from,
-    )
+    const { walletClient, account, chain } = await getL1Clients(this.config.l1ChainId, params.from)
 
     if (params.mint) {
       onStage("minting")
@@ -683,7 +679,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         account,
         chain,
       })
-      await publicClient.waitForTransactionReceipt({ hash: mintHash })
+      await this.publicClient.waitForTransactionReceipt({ hash: mintHash })
     }
 
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
@@ -701,7 +697,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     onStage("confirming")
     params.onSubmitted?.(txHash)
-    await confirmed(publicClient, txHash)
+    await confirmed(this.publicClient, txHash)
     await this.stampFunding(address, {
       fundingTxHash: txHash,
       walletName: params.walletName,
