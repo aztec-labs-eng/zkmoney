@@ -223,6 +223,7 @@ export function createRegistrationSipaDeriver(deps: {
     )
     return {
       sipaAddress,
+      recipientCommitment: resolution.recipientHash.toString() as Hex,
       sipaArgs,
       registrationData,
       registration,

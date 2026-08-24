@@ -33,6 +33,7 @@ import {
   type RegistrationBroadcaster,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
@@ -304,6 +305,7 @@ async function registrationSessionDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
+    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
     // The address is revealed at the checkpoint; the broadcast (client proving + a block) continues
     // behind the pending step and reports through the outcome's broadcastDone.
     deferBroadcast: true,
@@ -370,6 +372,7 @@ export async function buildRetrySignDeps(
       network: config.network,
     }),
     broadcast: broadcasterFor(handle, keys, config, wallet),
+    seedSipaDeposit: makeRegistrationDepositSeeder({ feeToken: env.feeToken, l1ChainId: env.l1ChainId }),
   }
 }
 
