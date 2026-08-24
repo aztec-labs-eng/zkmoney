@@ -126,6 +126,8 @@ describe("transferMeta", () => {
   it("decodes a short or malformed field array to {}", () => {
     expect(decodeTransferMeta(new Array(TRANSFER_META_LEN - 1).fill(0n))).toEqual({})
     expect(decodeTransferMeta([])).toEqual({})
+    // An out-of-range element fails toFr coercion; the whole decode returns {} rather than throwing.
+    expect(decodeTransferMeta([2n ** 255n, ...new Array(TRANSFER_META_LEN - 1).fill(0n)])).toEqual({})
   })
 
   it("treats an all-zero reference as absent on both sides", () => {

@@ -254,7 +254,8 @@ jobs:
 
       - name: Run Token Service Tests
         if: contains(matrix.shard.groups, 'token')
-        run: cd packages/sdk && pnpm test -- token/
+        # transferMetaLen needs the downloaded contract artifacts, which ci-unit's codec lane lacks.
+        run: cd packages/sdk && pnpm test -- token/ transferMetaLen.test.ts
 
       - name: Run Paylink Email Tests
         if: contains(matrix.shard.groups, 'paylink-email')
