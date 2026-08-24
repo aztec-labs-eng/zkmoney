@@ -318,12 +318,15 @@ describe("syncSipaDeposits", () => {
 
   it("processes duplicate secrets once and isolates per-note failures", async () => {
     const { deps, store, tokenService } = makeDeps()
-    mocks.fetchSipaNotes.mockResolvedValue([note(SECRET_A), note(SECRET_A), note(SECRET_B)])
-    mocks.computeSIPAAddress.mockImplementation(
-      (inputs: { recipientCommitment: { toString(): string } }) =>
-        inputs.recipientCommitment.toString().includes("1111")
-          ? { toString: () => SIPA_A }
-          : { toString: () => SIPA_B },
+    // Distinct committed words (the note's intentHash) so the mocked derivation routes each note to
+    // its own SIPA; duplicate secrets still dedup by shared secret, not by this word.
+    const noteA = { ...note(SECRET_A), registration: `0x${"11".repeat(32)}` as const }
+    const noteB = { ...note(SECRET_B), registration: `0x${"22".repeat(32)}` as const }
+    mocks.fetchSipaNotes.mockResolvedValue([noteA, noteA, noteB])
+    mocks.computeSIPAAddress.mockImplementation((inputs: { intentHash: Buffer }) =>
+      inputs.intentHash.toString("hex").includes("1111")
+        ? { toString: () => SIPA_A }
+        : { toString: () => SIPA_B },
     )
     mocks.readSweepEvents.mockImplementation(async (_client: never, sipa: string) => {
       if (sipa === SIPA_A) throw new Error("rpc hiccup")

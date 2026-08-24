@@ -3,10 +3,11 @@
  * composition over the sdk primitives and the front-core crypto/store:
  *
  *   1. page the discovered SIPANotes (`shared_secret_salt`, `resweepable`, and
- *      the `registration` commitment) off the registered Publisher (requires
+ *      the SIPA's `intentHash`) off the registered Publisher (requires
  *      `setupSipaDiscovery` to have run in this PXE),
- *   2. per note, derive the recipient commitment + recoveryAddress and compute
- *      the SIPA address offline — that address locates the L1 `Sweep` log that
+ *   2. per note (a note-discovered deposit is the DepositSIPA intent), derive the
+ *      recipient commitment + recoveryAddress and compute the SIPA address offline
+ *      from the note's intentHash; that address locates the L1 `Sweep` log that
  *      supplies the claim inputs,
  *   3. for each unclaimed `Sweep`, extract the L1→L2 message key from the
  *      sweep tx and wait for settlement (`store_deposit` asserts
@@ -54,6 +55,10 @@ import {
 } from "@obsidion/sdk"
 import { logger } from "src/utils/logger"
 
+// PHASE-4: the offline create2 derivation moves into the shared SIPA-intents lib; this import swaps
+// to it. On this base it is the front-core deposits/sipa module, reworked to the intent shape
+// (`(implementation, intentHash)` create2). The note codec stays the lib's — `fetchSipaNotes`
+// (sdk) — so this file consumes it directly, never remirrors it.
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import {
   computeStealthRecipientHash,
@@ -62,6 +67,7 @@ import {
 } from "../core/services/deposits/sipa/stealth"
 import {
   isSettledSipaPhase,
+  SIPA_INTENTS_DERIVATION,
   type SIPADepositRecord,
   type SIPADepositStore,
 } from "../core/services/deposits/SIPADepositStore"
@@ -201,20 +207,29 @@ const SIPA_IMPLEMENTATION_ABI = [
   },
 ] as const
 
-// The shared SIPA implementation every clone delegates to is an immutable of the Registry,
-// so it never changes for a given registry — memoize the read across syncs, keyed by address.
-const sipaImplementationCache = new Map<string, Promise<Address>>()
+// The deposit-intent implementation a note-discovered clone delegates to is an immutable of the
+// registry, so memoize the read across syncs, keyed by address.
+const depositImplementationCache = new Map<string, Promise<Address>>()
 
-function readSipaImplementation(publicClient: PublicClient, registry: Address): Promise<Address> {
+/**
+ * The DepositSIPA implementation a note-discovered deposit clones (impl-by-context: the note carries
+ * no implementation word). PHASE-4: reads the manifest's DepositSIPA constant
+ * (`Registry.depositSIPAImplementation()`); on the pre-rework base the registry exposes the single
+ * shared implementation as `sipaImplementation()`.
+ */
+function readDepositIntentImplementation(
+  publicClient: PublicClient,
+  registry: Address,
+): Promise<Address> {
   const key = registry.toLowerCase()
-  let cached = sipaImplementationCache.get(key)
+  let cached = depositImplementationCache.get(key)
   if (!cached) {
     cached = publicClient.readContract({
       address: registry,
       abi: SIPA_IMPLEMENTATION_ABI,
       functionName: "sipaImplementation",
     })
-    sipaImplementationCache.set(key, cached)
+    depositImplementationCache.set(key, cached)
   }
   return cached
 }
@@ -245,10 +260,10 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     failed: 0,
   }
 
-  // Each SIPA is an ERC-1167 clone of the Registry's implementation; the offline address
-  // derivation needs that implementation, read once per sync (memoized across syncs).
-  const sipaImplementation = EthAddress.fromString(
-    await readSipaImplementation(deps.publicClient, tuple.registry as Address),
+  // A note-discovered deposit clones the DepositSIPA implementation; the offline address derivation
+  // needs it, read once per sync (memoized across syncs).
+  const depositImplementation = EthAddress.fromString(
+    await readDepositIntentImplementation(deps.publicClient, tuple.registry as Address),
   )
 
   const notes = await fetchSipaNotes(deps.broadcaster, deps.recipient)
@@ -275,7 +290,7 @@ export async function syncSipaDeposits(deps: SipaDepositSyncDeps): Promise<SipaD
     if (seen.has(secretHex)) continue
     seen.add(secretHex)
     try {
-      await syncOneNote(deps, note, sipaImplementation, result, { head, now, depositFee })
+      await syncOneNote(deps, note, depositImplementation, result, { head, now, depositFee })
     } catch (err) {
       result.failed += 1
       logger.warn("[sipaClaims] note sync failed (will retry next sync):", err)
@@ -334,27 +349,29 @@ interface SyncRunContext {
 async function syncOneNote(
   deps: SipaDepositSyncDeps,
   note: SipaNote,
-  sipaImplementation: EthAddress,
+  depositImplementation: EthAddress,
   result: SipaDepositSyncResult,
   run: SyncRunContext,
 ): Promise<void> {
   const { tuple } = deps
   const sharedSecretSalt = note.sharedSecretSalt
+  // Still derived per note: the recipient commitment is the claim input and the record's
+  // recipientHash; the recovery address is a create2 word and the recoverERC20 signer.
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
+  // The address commits to the note's intentHash, with no separate recipient word; a note-discovered
+  // deposit clones the DepositSIPA implementation. PHASE-4: the reworked `fetchSipaNotes` returns the
+  // committed word as `note.intentHash` (decoded from `intent_hash_hi/lo`); on this base the sdk note
+  // names that same word `registration` (recombined from its two u128 limbs).
   const sipa = computeSIPAAddress({
     registry: EthAddress.fromString(tuple.registry!),
-    sipaImplementation,
-    recipientCommitment,
+    implementation: depositImplementation,
+    intentHash: Buffer.from(note.registration.slice(2), "hex"),
     recoveryAddress,
     rollupVersion: BigInt(tuple.rollupVersion),
     depositPool: EthAddress.fromString(tuple.pool!),
     depositFeeStore: EthAddress.fromString(tuple.depositFeeStore!),
     resweepable: note.resweepable,
-    // The note's `registration` commitment (recombined from its two u128 limbs) is the SIPA's
-    // seventh create2 word: a registration SIPA derives to a different address than a plain deposit.
-    // The zero hash of a plain deposit yields the same address as omitting it.
-    registration: Buffer.from(note.registration.slice(2), "hex"),
   })
   const sipaAddress = sipa.toString() as Address
   result.discovered += 1
@@ -369,6 +386,7 @@ async function syncOneNote(
     tokenSymbol: deps.token.symbol,
     startTime: Date.now(),
     tokenAddress: deps.token.address,
+    derivation: SIPA_INTENTS_DERIVATION,
   }
   const existing = deps.store.get(sipaAddress)
   if (!existing) {

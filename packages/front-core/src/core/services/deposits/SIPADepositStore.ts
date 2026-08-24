@@ -20,6 +20,19 @@ import { getActiveNetworkId } from "../../activeNetworkId"
 // Defined in the DTO leaf so sdk services share the vocabulary.
 export type { SIPADepositPhase }
 
+/**
+ * Which create2 scheme derived a record's SIPA address. `sipa-intents-v2` is the generic-intent
+ * shape: `(implementation, intentHash)` immutable args. Stamped at discovery so a later reader
+ * (activity projection, migration) tells an intent-shape SIPA from a legacy one without re-deriving.
+ * PHASE-4: the shared SIPA-intents lib owns the scheme tag; discovery stamps the current one.
+ */
+export interface SipaDerivation {
+  scheme: "sipa-intents-v2"
+}
+
+/** The derivation stamp every note-discovered deposit carries on this base. */
+export const SIPA_INTENTS_DERIVATION: SipaDerivation = { scheme: "sipa-intents-v2" }
+
 export interface SIPADepositRecord {
   /** Counterfactual SIPA address (canonical key, lowercased on store). */
   sipaAddress: Address
@@ -100,6 +113,8 @@ export interface SIPADepositRecord {
   walletAddress?: string
   walletProvider?: string
   walletImageUrl?: string
+  /** The create2 scheme that derived `sipaAddress`. Absent on records persisted before the stamp. */
+  derivation?: SipaDerivation
 }
 
 const KEY_SIPA_DEPOSITS = "@obsidion/sipa-deposits/records"

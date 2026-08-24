@@ -54,7 +54,9 @@ import {
   depositRowStatusLabel,
   isUnfundedSipaDeposit,
   linkFragmentOf,
+  sipaDepositIntentRow,
   type ActivityRowView,
+  type SipaDepositIntentRow,
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
@@ -130,22 +132,23 @@ function WithdrawalRow({
 }
 
 function DepositRow({
-  record,
-  registrationTag,
+  row,
   onOpen,
   onExit,
 }: {
-  record: SIPADepositRecord
-  /** Set when this SIPA registered a name: the row keeps the registration identity. */
-  registrationTag?: string
+  /** The deposit projected onto its intent: a plain DepositIntent, or a RegistrationIntent that
+   *  keeps the `@name` identity. */
+  row: SipaDepositIntentRow
   onOpen: () => void
   onExit: () => void
 }) {
+  const { record } = row
   const offer = depositExitOffer(record)
+  const registration = row.intent === "registration" ? row : undefined
   return (
     <ActivityListRow
-      counterparty={registrationTag ? `@${registrationTag}` : "Deposit"}
-      counterpartyBadge={registrationTag && "Registration"}
+      counterparty={registration ? `@${registration.name}` : "Deposit"}
+      counterpartyBadge={registration ? "Registration" : undefined}
       timestamp={offer?.waiting ? STUCK_SUBLINE : rowTimestamp(record.endTime ?? record.startTime)}
       amount={depositRowAmount(record, !!offer)}
       statusLabel={depositRowStatusLabel(record)}
@@ -531,8 +534,10 @@ export function useActivityEntries(): ActivityEntriesState {
             node: (
               <DepositRow
                 key={item.record.sipaAddress}
-                record={item.record}
-                registrationTag={registrationTagForSipa(item.record.sipaAddress)}
+                row={sipaDepositIntentRow(
+                  item.record,
+                  registrationTagForSipa(item.record.sipaAddress),
+                )}
                 onOpen={() => setDepositDetail(item.record)}
                 onExit={() => openDepositExit(item.record)}
               />

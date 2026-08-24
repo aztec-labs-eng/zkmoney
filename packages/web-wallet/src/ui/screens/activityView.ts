@@ -162,6 +162,27 @@ export function depositRowStatusLabel(
 }
 
 /**
+ * A discovered SIPA deposit projected onto its intent — the display shadow of the SIPA's on-chain
+ * implementation (DepositSIPA vs RegistrationSIPA). A note-discovered deposit is a plain
+ * DepositIntent; one that registered a name is a RegistrationIntent that keeps the `@name` identity.
+ * The feed renders both from the same deposit record, so the intent only sets the row's identity and
+ * badge. The name is injected (the registering wallet tracks it locally, off-note) via
+ * `registrationTagForSipa`.
+ */
+export type SipaDepositIntentRow =
+  | { intent: "deposit"; record: SIPADepositRecord }
+  | { intent: "registration"; name: string; record: SIPADepositRecord }
+
+export function sipaDepositIntentRow(
+  record: SIPADepositRecord,
+  registrationName: string | undefined,
+): SipaDepositIntentRow {
+  return registrationName
+    ? { intent: "registration", name: registrationName, record }
+    : { intent: "deposit", record }
+}
+
+/**
  * The badge under a row's amount. An in-flight or failed transaction says so first — nothing about a
  * link's lifecycle is settled while the transaction that created it isn't. Past that, a creator
  * paylink row reads out where its link stands, in the same words the detail modal uses.
