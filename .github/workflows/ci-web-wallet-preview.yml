@@ -161,6 +161,7 @@ jobs:
           VITE_PREDICATE_VERIFICATION_HASH:
             ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: pnpm --filter @obsidion/web-wallet build
 
       - name: Assert baked config reached the bundle
