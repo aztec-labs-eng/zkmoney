@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
 import type { Pool } from "../db/pool.js"
+import type { PosthogForwarder } from "../posthog/forwarder.js"
 
 /** Lenient by design: unknown event names land anyway; SQL filters later. */
 export const EventSchema = z.object({
@@ -13,6 +14,284 @@ export const EventSchema = z.object({
   app_version: z.string().max(64).optional(),
   props: z.record(z.string(), z.unknown()).optional(),
 })
+
+/**
+ * Outbound allowlist. Ingest stays lenient (unknown events land in Postgres, which we control and
+ * can purge), but the PostHog copy is a third-party export: only known wallet events leave, and
+ * only with properties fitting the per-key schema below — an address, tag, fragment, or free-text
+ * blob POSTed by a buggy or hostile client never reaches PostHog. Mirrors the `AnalyticsEvent`
+ * union in packages/web-wallet/src/lib/analytics.ts; a new wallet event must be added here to
+ * forward.
+ */
+export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
+  "pxe_boot_completed",
+  "pxe_boot_failed",
+  "tx_timing",
+  "onboarding_started",
+  "onboarding_signin_completed",
+  "onboarding_account_created",
+  "onboarding_tag_claimed",
+  "onboarding_tag_custody",
+  "onboarding_oxide_stage",
+  "onboarding_email_step",
+  "onboarding_completed",
+  "action_failed",
+  "screening_blocked",
+  "send_contact_selected",
+  "send_amount_confirmed",
+  "send_submitted",
+  "paylink_create_opened",
+  "paylink_create_amount_confirmed",
+  "paylink_create_submitted",
+  "request_created",
+  "request_opened",
+  "request_paid",
+  "request_declined",
+  "proving_cancelled",
+  "proving_abandoned",
+  "retry_clicked",
+  "withdraw_opened",
+  "withdraw_confirmed",
+  "withdraw_submitted",
+  "withdraw_finalization_ready",
+  "withdraw_finalized",
+  "withdrawal_self_finalized",
+  "deposit_sheet_opened",
+  "address_resolve_started",
+  "deposit_resolve_stage",
+  "address_resolve_succeeded",
+  "address_resolve_failed",
+  "address_published",
+  "address_publish_failed",
+  "deposit_funded",
+  "deposit_swept",
+  "deposit_self_swept",
+  "deposit_recovered",
+  // paylink-web's identifier-free landing beacon.
+  "paylink_landing_view",
+])
+
+type ForwardedPropSpec =
+  | { kind: "bool" }
+  /** Rounded non-negative integer (durations, counts). */
+  | { kind: "int" }
+  | { kind: "enum"; values: ReadonlySet<string> }
+
+const enumOf = (...values: string[]): ForwardedPropSpec => ({ kind: "enum", values: new Set(values) })
+const BOOL: ForwardedPropSpec = { kind: "bool" }
+const INT: ForwardedPropSpec = { kind: "int" }
+
+/**
+ * Positive per-key export schema: every prop the wallet's `fireEvent` call sites emit, bound to
+ * its actual value domain — closed enums throughout; no open string channel exists. A key not
+ * listed — or a value outside its domain — reaches Postgres (full fidelity, under our control)
+ * but never PostHog. A new wallet prop or value must be added here to forward. Sources:
+ * packages/web-wallet/src/lib/analytics.ts (buckets, codes, viewport), txTimingAnalytics.ts
+ * (phases, status, BenchmarkFlow), the per-flow stage unions, the useAsyncAction names, and the
+ * landing beacon.
+ */
+export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
+  // Every useAsyncAction name and explicit action_failed/email-step action in the wallet source.
+  action: enumOf(
+    "check_pending",
+    "confirm",
+    "contact:rename",
+    "contact:request",
+    "contact:request-compose",
+    "contact:send",
+    "contacts:add",
+    "contacts:connect-confirm",
+    "contacts:connect-preview",
+    "contacts:my-code",
+    "create_account",
+    "deposit:publish",
+    "deposit:recover",
+    "deposit:resolve",
+    "deposit:self-sweep",
+    "deposit:send",
+    "enter",
+    "finish",
+    "identity:unlock",
+    "paylink:cancel",
+    "paylink:claim",
+    "paylink:create",
+    "paylink:reclaim",
+    "paylink:signin",
+    "paylink:status",
+    "pending_retry",
+    "pxe:boot",
+    "request-link:create",
+    "reuse_account",
+    "signin",
+    "skipped",
+    "start_over",
+    "submitted",
+    "unhandled",
+    "withdraw:submit",
+    "withdrawal:finalize",
+    "withdrawal:self-finalize",
+  ),
+  amount_bucket: enumOf("<5", "<10", "<50", "<100", "<500", "<1k", ">=1k", "any"),
+  cached: BOOL,
+  claim_status: enumOf("reserved", "claimed"),
+  code: enumOf(
+    "tag_taken",
+    "tag_mismatch",
+    "signin_cancelled",
+    "signin_timeout",
+    "popup_blocked",
+    "handle_missing",
+    "wallet_locked",
+    "wallet_not_ready",
+    "passkey_no_key_material",
+    "state_lost",
+    "userop_timeout",
+    "userop_reverted",
+    "registry_mismatch",
+    "key_not_installed",
+    "contract_missing",
+    "user_not_registered",
+    "unknown",
+  ),
+  custody_to_confirmed_ms: INT,
+  duration_ms: INT,
+  email_locked: BOOL,
+  enclave_ms: INT,
+  flavor: enumOf("direct", "email", "zk"),
+  flow: enumOf(
+    "send",
+    "request",
+    "withdraw",
+    "deposit",
+    "paylink-create",
+    "paylink-claim",
+    "paylink-reclaim",
+    // BenchmarkFlow's refund leg (tx_timing).
+    "paylink-refund",
+    "ellipsis",
+    "hidden",
+  ),
+  fresh: BOOL,
+  fulfills_request: BOOL,
+  has_claim_link: BOOL,
+  kernel_witgen_ms: INT,
+  l1_wait_ms: INT,
+  mode: enumOf("create", "reuse", "send"),
+  notes_used: INT,
+  path: enumOf("/claim", "/request"),
+  prev_stage_ms: INT,
+  proving_ms: INT,
+  reason: enumOf(
+    "ambiguous",
+    "confirm",
+    "needs_signin",
+    "recipient-not-reachable",
+    "rejected",
+    "stuck",
+    "threw",
+    "unclaimed",
+    "unsweepable",
+  ),
+  retry: BOOL,
+  simulation_ms: INT,
+  source: enumOf("contact", "link"),
+  stage: enumOf(
+    "building",
+    "proving",
+    "submitting",
+    "resolving",
+    "signing-in",
+    "proving-jwt",
+    "broadcasting",
+    "connecting",
+    "minting",
+    "sending",
+    "awaiting-browser",
+    "confirming",
+    "done",
+    "claim",
+    "sponsor",
+    "bundle",
+    "created",
+    "link_opened",
+    "claimed",
+    "refunded",
+  ),
+  status: enumOf("ok", "incomplete", "failed"),
+  sync_ms: INT,
+  time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
+  total_duration_ms: INT,
+  total_ms: INT,
+  user_witgen_ms: INT,
+  viewport: enumOf("sm", "md", "lg"),
+}
+
+const FORWARDED_INT_MAX = 1e13
+
+/**
+ * Positive boundary for the PostHog export: each value must fit its key's declared domain.
+ * Everything else — unknown keys, nested objects, out-of-enum strings, unbounded numbers — stays
+ * in Postgres and never leaves.
+ */
+export function sanitizeForwardedProps(
+  props: Record<string, unknown> | undefined,
+): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {}
+  for (const [key, value] of Object.entries(props ?? {})) {
+    const spec = FORWARDED_PROPS[key]
+    if (!spec) continue
+    switch (spec.kind) {
+      case "bool":
+        if (typeof value === "boolean") out[key] = value
+        break
+      case "int":
+        if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value < FORWARDED_INT_MAX) {
+          out[key] = Math.round(value)
+        }
+        break
+      case "enum":
+        if (typeof value === "string" && spec.values.has(value)) out[key] = value
+        break
+    }
+  }
+  return out
+}
+
+// Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
+// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
+const FORWARDED_DISTINCT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set(["web", "paylink-web", "ios", "android"])
+
+export function forwardedDistinctId(sessionId: string | undefined): string {
+  return sessionId && FORWARDED_DISTINCT_ID.test(sessionId) ? sessionId : "anonymous"
+}
+
+/**
+ * Exact allowlist of exported build identities (shared with the paylink forwarder): the values
+ * our clients actually declare. Any other value — including the baked 40-hex commit SHA — drops:
+ * shape rules can't tell a SHA from an unprefixed address, and even a truncated pass-through is a
+ * chunked-exfiltration channel (five 8-hex events reassemble an address under one analytics id).
+ * Build identity for deployed SHAs lives in Postgres only. Extend this set when a client ships a
+ * new declared version.
+ */
+export const FORWARDED_APP_VERSIONS: ReadonlySet<string> = new Set(["dev", "1"])
+
+export function forwardedAppVersion(appVersion: string | undefined): string | undefined {
+  return appVersion && FORWARDED_APP_VERSIONS.has(appVersion) ? appVersion : undefined
+}
+
+export function forwardedEnvelope(
+  platform: string | undefined,
+  appVersion: string | undefined,
+): Record<string, string> {
+  const version = forwardedAppVersion(appVersion)
+  return {
+    ...(platform && FORWARDED_PLATFORMS.has(platform) ? { platform } : {}),
+    ...(version ? { app_version: version } : {}),
+  }
+}
 
 // IPv6 callers rotate freely inside their delegated prefix, so key them by prefix, not address.
 // ponytail: /64 grouping; a /56-rotating attacker still gets 256 buckets — the global cap bounds that.
@@ -44,7 +323,7 @@ const globalLimiter = rateLimit({
   message: { error: "Ingest at capacity" },
 })
 
-export function createEventsRouter(pool: Pool): Router {
+export function createEventsRouter(pool: Pool, posthog?: PosthogForwarder): Router {
   const router = Router()
 
   // ponytail: single-event POST; add an array body if volume ever matters.
@@ -72,6 +351,18 @@ export function createEventsRouter(pool: Pool): Router {
           JSON.stringify(props ?? {}),
         ],
       )
+      // Dual-write AFTER the authoritative insert; capture() never throws, so the response and
+      // the row can't be affected by a PostHog outage. Allowlisted events only, sanitized props.
+      if (posthog && FORWARDED_EVENTS.has(event)) {
+        posthog.capture({
+          event,
+          distinctId: forwardedDistinctId(session_id),
+          properties: {
+            ...sanitizeForwardedProps(props),
+            ...forwardedEnvelope(platform, app_version),
+          },
+        })
+      }
       res.status(204).end()
     } catch (err) {
       console.error("[events] insert failed:", err)

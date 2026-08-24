@@ -20,6 +20,7 @@ import {
   type FaucetTransaction,
   type PaylinkStatusKind,
   type PaylinkTransaction,
+  type PaymentRequest,
   type SIPADepositPhase,
   type SIPADepositRecord,
   type TokenTransaction,
@@ -31,6 +32,7 @@ import {
   creatorLinkAction,
   type CreatorLinkAction,
 } from "../../features/paylink/creatorLinkActions"
+import { usdFigure } from "../format"
 
 export interface ActivityRowView {
   id: string
@@ -121,6 +123,14 @@ export function depositAttribution(record: SIPADepositRecord): {
   }
 }
 
+/** Source-wallet name and funder address the deposit detail sheet puts over the facts. */
+export function depositHeadline(record: SIPADepositRecord): { title: string; address?: string } {
+  return {
+    title: record.walletName?.trim() || "Wallet",
+    address: depositAttribution(record).funder,
+  }
+}
+
 /**
  * Phases whose funds will never reach the L2 balance: no sweep can move a `recoverable` deposit,
  * and a `recovered` one already went back out on L1. Their net is not a figure anyone is owed.
@@ -137,9 +147,9 @@ export function neverCreditsL2(phase: SIPADepositPhase): boolean {
  */
 export function depositRowAmount(record: SIPADepositRecord, exitable: boolean): string {
   const amounts = depositAmounts(record)
-  const gross = `${amounts.grossDisplay} ${record.tokenSymbol}`
+  const gross = usdFigure(amounts.grossDisplay)
   if (neverCreditsL2(record.phase)) return gross
-  if (amounts.netAtomic > 0n) return `+${amounts.netDisplay} ${record.tokenSymbol}`
+  if (amounts.netAtomic > 0n) return `+${usdFigure(amounts.netDisplay)}`
   // Net zero on a phase still headed for L2 means the L1 amount is not read yet, never a real zero.
   return exitable ? gross : "Detecting amount…"
 }
@@ -159,7 +169,7 @@ export function depositRowStatusLabel(
   if (record.phase === "recoverable") return "Needs recovery"
   if (!isSettledSipaPhase(record.phase)) return "Pending"
   if (record.phase === "recovered") return "Recovered"
-  if (record.phase === "failed") return "Failed"
+  if (record.phase === "failed") return "Canceled"
   return undefined
 }
 
@@ -218,6 +228,14 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
   return from
 }
 
+/** The note a transaction's detail shows: the transfer's own memo, else the note of the request it paid. */
+export function txNoteFor(row: ActivityRowView, requests: PaymentRequest[]): string | undefined {
+  if (row.note) return row.note
+  const hash = row.txHash?.toLowerCase()
+  if (!hash) return undefined
+  return requests.find((r) => r.fulfillmentTxHash?.toLowerCase() === hash)?.note || undefined
+}
+
 /** Projects TransactionStorage rows to enriched activity rows, newest first. */
 export function buildActivityRows(
   transactions: Transaction[],
@@ -269,8 +287,14 @@ export function buildActivityRows(
         id: tx.txHash || tx.queueId || String(tx.timestamp),
         counterparty,
         contact,
-        avatarIcon: isPaylink ? "link" : undefined,
-        timestamp: `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
+        avatarIcon: isPaylink ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
+        // A tx still waiting for the network says so where its time will go.
+        timestamp:
+          tx.status === "pending"
+            ? outgoing
+              ? "Sending…"
+              : "Receiving…"
+            : `${formatDateLabel(tx.timestamp)}, ${formatTimeLabel(tx.timestamp)}`,
         timestampMs: tx.timestamp,
         // Receive rows don't always carry a price; the wallet's assets are USD-pegged, so 1:1.
         amount: outgoing
@@ -279,7 +303,7 @@ export function buildActivityRows(
         statusLabel: activityStatusLabel(tx.status, paylinkStatus),
         status: tx.status,
         txHash: tx.txHash || undefined,
-        note: "memo" in tx && typeof tx.memo === "string" ? tx.memo : undefined,
+        note: "memo" in tx && typeof tx.memo === "string" && tx.memo ? tx.memo : undefined,
         paylink,
         paylinkStatus,
         refundTxHash:

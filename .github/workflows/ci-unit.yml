@@ -39,6 +39,10 @@ jobs:
           - name: zkmoney-api
             run: cd packages/backend/zkmoney-api && pnpm test
 
+          # Landing-page beacon privacy contract (jsdom over index.html).
+          - name: paylink-web
+            run: cd packages/paylink-web && pnpm test
+
           # ── Core isolation ───────────────────────────────────────────────
           # Verifies @obsidion/core dist/ does not transitively import
           # @obsidion/contracts or @aztec/* runtime paths.

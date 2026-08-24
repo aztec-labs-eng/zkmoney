@@ -1,0 +1,183 @@
+# Builds a per-PR web-wallet UI bundle against the deployed STAGING stack and uploads it
+# as an artifact. Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over
+# `workflow_run` so the default branch's copy of the deploy file runs and AWS credentials never
+# sit beside PR code (the ci-vercel-pages / deploy-desktop-download-web split).
+#
+# This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
+# submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:
+# every baked config value comes from the Preview environment's WEB_WALLET_PREVIEW_* VARIABLES, which
+# mirror staging's WEB_WALLET_* environment config. That is deliberate, not a leak: each of those
+# values is already baked verbatim into the publicly served staging bundle.
+#
+# Previews are OPT-IN via the `ui` label. They never compile contracts: non-UI changes are
+# deliberately previewed against the already-deployed staging stack.
+#
+# One-time setup: set the repo Actions variables named in the `guard` job below.
+
+name: CI — Web Wallet Preview
+
+on:
+  push:
+    branches: [next]
+    paths:
+      - packages/front-core/**
+      - packages/sdk/**
+      - packages/core/**
+      - packages/proving-progress/**
+      - packages/contracts/**
+      - pnpm-lock.yaml
+      - .github/workflows/ci-web-wallet-preview.yml
+      - .github/actions/setup-web-wallet-preview-deps/**
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - packages/web-wallet/**
+      - packages/front-core/**
+      - packages/design-system/**
+      - packages/sdk/**
+      - packages/core/**
+      - packages/proving-progress/**
+      - packages/contracts/**
+      - pnpm-lock.yaml
+      - .github/workflows/ci-web-wallet-preview.yml
+      - .github/workflows/deploy-web-wallet-preview.yml
+      - .github/scripts/web-wallet-publish.sh
+      - .github/actions/setup-web-wallet-preview-deps/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-web-wallet-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  warm-dependencies:
+    name: Warm preview dependencies
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-web-wallet-preview-deps
+
+  guard:
+    # Label opt-in + one-time-setup preflight.
+    if: >-
+      github.event_name == 'pull_request' && (github.event.action != 'labeled' ||
+      github.event.label.name == 'ui') && contains(github.event.pull_request.labels.*.name, 'ui')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: Preview
+    outputs:
+      provisioned: ${{ steps.check.outputs.provisioned }}
+    steps:
+      - name: Check preview configuration presence
+        id: check
+        env:
+          V_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
+          V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          V_NODE_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
+          V_REGISTRY: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
+          V_ACCOUNT: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
+          V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          V_ZONE: ${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE }}
+          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          V_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+        run: |
+          missing=""
+          for pair in V_NETWORK:WEB_WALLET_PREVIEW_NETWORK V_NODE:WEB_WALLET_PREVIEW_NODE_URL \
+                      V_NODE_KEY:WEB_WALLET_PREVIEW_NODE_API_KEY \
+                      V_REGISTRY:WEB_WALLET_PREVIEW_REGISTRY_URL \
+                      V_ACCOUNT:WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL \
+                      V_L1:WEB_WALLET_PREVIEW_L1_RPC_URL V_ZONE:WEB_WALLET_PREVIEW_HOST_ZONE \
+                      V_PREDICATE_HASH:WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH \
+                      V_PREDICATE_CHAIN:WEB_WALLET_PREVIEW_PREDICATE_CHAIN; do
+            var="${pair%%:*}"; name="${pair##*:}"; value="${!var}"
+            case "$value" in ""|REPLACE_ME_*) missing="$missing $name" ;; esac
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Preview environment variables unset or placeholders:$missing — copy staging's WEB_WALLET_* values to WEB_WALLET_PREVIEW_* in the Preview environment. Skipping the preview build."
+            echo "provisioned=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "provisioned=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build preview bundle
+    needs: guard
+    if: needs.guard.outputs.provisioned == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: Preview
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: .github/scripts/init-oxide-submodule.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: ./.github/actions/setup-pnpm
+
+      - uses: ./.github/actions/setup-web-wallet-preview-deps
+
+      # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
+      # step env IS the baked config. The RP ID is the preview host — passkeys are per-preview.
+      - name: Build web wallet
+        env:
+          VITE_NETWORK: ${{ vars.WEB_WALLET_PREVIEW_NETWORK }}
+          VITE_NODE_URL: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          VITE_NODE_API_KEY: ${{ vars.WEB_WALLET_PREVIEW_NODE_API_KEY }}
+          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_PREVIEW_REGISTRY_URL }}
+          VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_PREVIEW_ACCOUNT_SERVICE_URL }}
+          # Pairs with staging's account_service_test_mode tfvar. The GitHub Environment scopes
+          # this value independently from the canonical staging wallet build.
+          VITE_ACCOUNT_SERVICE_TEST_MODE: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_TEST_MODE }}
+          VITE_L1_RPC_URL: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_PASSKEY_RP_ID:
+            wallet-pr-${{ github.event.pull_request.number }}.${{ vars.WEB_WALLET_PREVIEW_HOST_ZONE
+            }}
+          VITE_ZKMONEY_API_URL: /svc/usage
+          VITE_APP_VERSION: ${{ github.event.pull_request.head.sha }}
+          VITE_OXIDE_MANIFEST_URL: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_MANIFEST_URL }}
+          VITE_OXIDE_VERSION: ${{ vars.WEB_WALLET_PREVIEW_OXIDE_VERSION }}
+          VITE_PREDICATE_VERIFICATION_HASH:
+            ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+          VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_CHAIN }}
+        run: pnpm --filter @obsidion/web-wallet build
+
+      - name: Assert baked config reached the bundle
+        env:
+          V_NODE: ${{ vars.WEB_WALLET_PREVIEW_NODE_URL }}
+          V_L1: ${{ vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          V_PREDICATE_HASH: ${{ vars.WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH }}
+        run: |
+          cd packages/web-wallet
+          check() { grep -rqF "$1" dist/assets || { echo "::error::$2 missing from bundle"; exit 1; }; }
+          check "$V_NODE" "node URL"
+          check "$V_L1" "L1 RPC URL"
+          check "$V_PREDICATE_HASH" "Predicate verification hash"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-wallet-preview-dist
+          path: packages/web-wallet/dist
+          retention-days: 3
+          if-no-files-found: error

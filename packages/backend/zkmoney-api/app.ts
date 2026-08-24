@@ -3,7 +3,9 @@
  * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
  * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
- * its k-anonymous views.
+ * its k-anonymous views. With POSTHOG_API_KEY set, the service dual-writes to PostHog server-side:
+ * /events rows pass through near-realtime; paylink rows ship only as a delayed, further-coarsened
+ * copy (src/posthog/). Postgres stays authoritative either way.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.
@@ -19,6 +21,8 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { resolveAnalyticsPepper, resolvePepperVersion } from "./src/analyticsPepper.js"
 import { requireMetricsKey, resolveMetricsKey } from "./src/metricsKey.js"
 import { createPool } from "./src/db/pool.js"
+import { createPosthogForwarder } from "./src/posthog/forwarder.js"
+import { resolvePosthogPaylinkPepper, startPaylinkForwardJob } from "./src/posthog/paylinkForward.js"
 import { createErrorReportsRouter } from "./src/routes/errorReports.js"
 import { createEventsRouter } from "./src/routes/events.js"
 import { createPaylinkEventsRouter } from "./src/routes/paylinkEvents.js"
@@ -36,11 +40,25 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the real client IP.
   app.set("trust proxy", 1)
   app.use(cors())
-  app.use(express.json({ limit: "16kb" }))
+  // text/plain is parsed as JSON too: the paylink-web landing beacon POSTs with a text/plain
+  // content type — a CORS-simple request that never preflights, so nothing races the page redirect.
+  app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 
   const pool = createPool()
+
+  // PostHog dual-write (both silently off without POSTHOG_API_KEY): /events forwards inline
+  // post-insert; the paylink funnel ships only as the delayed degraded copy, and only when the
+  // second pepper is configured.
+  const posthog = createPosthogForwarder()
+  let stopPaylinkForward: (() => Promise<void>) | undefined
+  if (posthog) {
+    const paylinkPepper = resolvePosthogPaylinkPepper()
+    if (paylinkPepper) stopPaylinkForward = startPaylinkForwardJob(pool, posthog, paylinkPepper)
+    else console.warn("[posthog] POSTHOG_PAYLINK_PEPPER unset; paylink copy disabled")
+  }
+
   // Ingest lives under /v1/usage — the service's namespace on the shared api.<domain> host.
-  app.use("/v1/usage/events", ingestGate, createEventsRouter(pool))
+  app.use("/v1/usage/events", ingestGate, createEventsRouter(pool, posthog ?? undefined))
   app.use("/v1/usage/error-reports", ingestGate, createErrorReportsRouter(pool))
   app.use("/v1/usage/paylink-events", ingestGate, createPaylinkEventsRouter(pool, pepper, pepperVersion))
 
@@ -54,7 +72,16 @@ export async function createApp(): Promise<{ app: Express; shutdown: () => Promi
     }
   })
 
-  return { app, shutdown: () => pool.end() }
+  return {
+    app,
+    shutdown: async () => {
+      // Order matters: the paylink job's in-flight run must land its captures in the forwarder
+      // BEFORE the final flush — the cursor may already sit past those rows.
+      await stopPaylinkForward?.()
+      await posthog?.stop()
+      await pool.end()
+    },
+  }
 }
 
 async function main() {

@@ -199,6 +199,36 @@ Only the CDN alias can onboard. `rpId` has to equal the origin's host, so the ra
 completes. Pointing it at the deployed wallet takes local `:5173` out of service, and vice versa;
 `GET /xauth/info` reports which one currently holds it.
 
+### PR previews
+
+Adding the `ui` label to a PR builds its bundle against the STAGING stack and serves
+it at `https://wallet-pr-<n>.staging.zk.money` — one shared preview distribution routes each host
+to the staging wallet bucket's `previews/wallet-pr-<n>/` prefix, sharing staging's backend,
+deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml` builds,
+`deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
+deletes the prefix on close or `ui` removal). The RP ID is the preview host, so each preview onboards fresh
+passkeys; X/Google sign-in stay bound to the canonical origin and won't complete on a preview; a
+PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
+label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
+compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
+therefore produce a broken preview by design.
+
+Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
+content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
+doing so would flush every PR preview. A `next`-branch cache warmer rebuilds compiled dependencies
+only when their source hash changes; UI PRs restore them and proceed directly to the Vite build.
+
+One-time setup, two halves:
+
+1. Apply `iac/deployment` as staging with `enable_web_wallet_previews` on (the shared preview
+   distribution, wildcard alias + DNS record, and preview-aware viewer-request function). The
+   apply publishes the function itself — no wallet redeploy is involved.
+2. Copy the staging environment's `WEB_WALLET_*` values to Actions **variables** in the `Preview` environment named
+   `WEB_WALLET_PREVIEW_{NETWORK,NODE_URL,NODE_API_KEY,REGISTRY_URL,ACCOUNT_SERVICE_URL,L1_RPC_URL}`,
+   `WEB_WALLET_PREVIEW_PREDICATE_{VERIFICATION_HASH,CHAIN}`, plus
+   `WEB_WALLET_PREVIEW_HOST_ZONE` = `staging.zk.money` (`WEB_WALLET_PREVIEW_OXIDE_*` only if staging
+   sets them). The `Preview` environment contains no secrets; its variables are readable by the PR build — acceptable here because every one of these values is already baked verbatim into the publicly served staging bundle. The RP ID is computed per PR, never configured. Values beginning with `REPLACE_ME_` fail the configuration guard.
+
 The L1 RPC is dialed straight from the browser — the accounts, the Registry and the bridged ERC-20
 all live on Sepolia, and nothing proxies them. The load is small enough for a free tier: the wallet
 issues no block subscriptions and no archive queries, only one-shot `eth_call`s during onboarding

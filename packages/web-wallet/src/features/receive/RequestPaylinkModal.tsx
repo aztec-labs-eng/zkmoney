@@ -1,0 +1,202 @@
+import { Fr } from "@aztec/aztec.js/fields"
+import {
+  RequestLinkMintError,
+  RequestStorage,
+  useAssetContext,
+  useAztecContext,
+  useContractServiceContext,
+  type MintedRequestLink,
+} from "@obsidion/front-core"
+import {
+  ConfirmationSheetDetailRow,
+  GradientText,
+  Icon,
+  PrimaryGradientButton,
+  TextField,
+} from "@obsidion/web-ds"
+import { useState } from "react"
+import { showReportableError } from "../../errors/errorModal"
+import { usdBalance } from "../../ui/format"
+import { Modal } from "../../ui/Modal"
+import {
+  DEPOSIT_STAGE_LABEL,
+  getSipaDepositGateway,
+  type DepositStage,
+} from "../deposit/sipaGateway"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { useTagPresentationPending } from "../onboarding/webRegistration"
+import { createAndStoreRequestLink } from "../requests/requestLinkCreation"
+import { parseRequestAmount } from "./receiveView"
+
+const MS_PER_DAY = 86_400_000
+
+/** The modal has no expiry control; every link gets the flow's standard window. */
+const DEFAULT_EXPIRY_DAYS = 7
+
+// Only the derivation stages are reachable here; "payment" reads better than "deposit" on a link.
+const STAGE_LABEL: Record<DepositStage, string> = {
+  ...DEPOSIT_STAGE_LABEL,
+  resolving: "Deriving your payment address",
+}
+
+/**
+ * Request-via-paylink modal (ULT-671 flow 1): amount + note form, then a review card whose
+ * "Create paylink" mints the link with no proving. The minted link is handed to `onCreated`
+ * for the Share step.
+ */
+export function RequestPaylinkModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void
+  onCreated: (minted: MintedRequestLink) => void
+}) {
+  const identity = loadWalletIdentity()
+  const claiming = useTagPresentationPending()
+  const { rollupAddress, obsidionWallet } = useAztecContext()
+  const { contractService } = useContractServiceContext()
+  const { tokenService } = useAssetContext()
+
+  const [step, setStep] = useState<"form" | "review">("form")
+  const [amount, setAmount] = useState("")
+  const [note, setNote] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [stage, setStage] = useState<DepositStage>()
+  const [error, setError] = useState<string>()
+
+  const parsedAmount = parseRequestAmount(amount)
+  const amountError =
+    amount.trim() && parsedAmount === null ? "Enter an amount above $0." : undefined
+
+  // One list for both the CTA state and the runtime guard, so a new dependency can't be added to
+  // only half of them; the bundle is also what narrows the optionals for `create`.
+  const deps =
+    identity?.handle &&
+    !claiming &&
+    rollupAddress &&
+    tokenService &&
+    obsidionWallet &&
+    contractService
+      ? { handle: identity.handle, rollupAddress, tokenService, obsidionWallet, contractService }
+      : null
+
+  const create = async () => {
+    if (!deps || parsedAmount === null || busy) return
+    setBusy(true)
+    setStage(undefined)
+    setError(undefined)
+    try {
+      const token = await deps.tokenService.fetchTokenInformation()
+      const { address, published } = await getSipaDepositGateway().depositAddress(
+        deps.obsidionWallet,
+        deps.contractService,
+        deps.handle,
+        { fresh: true, onStage: setStage },
+      )
+      if (published) await published
+      const minted = await createAndStoreRequestLink(
+        {
+          requestId: Fr.random().toString(),
+          requesterTag: deps.handle,
+          requesterAddress: identity?.address,
+          tokenAddress: token.address,
+          tokenDecimals: token.decimals,
+          tokenSymbol: token.symbol,
+          networkId: deps.rollupAddress,
+          baseUrl: location.origin,
+          amountInput: String(parsedAmount),
+          noteInput: note,
+          durationMs: DEFAULT_EXPIRY_DAYS * MS_PER_DAY,
+          now: Date.now(),
+          sipaAddress: address,
+        },
+        RequestStorage.get(),
+      )
+      onCreated(minted)
+    } catch (cause) {
+      const message =
+        cause instanceof RequestLinkMintError
+          ? "Enter an amount above $0."
+          : "The paylink wasn't created — try again."
+      setError(message)
+      if (!(cause instanceof RequestLinkMintError)) {
+        showReportableError(cause, "request-link:create", { message })
+      }
+    } finally {
+      setBusy(false)
+      setStage(undefined)
+    }
+  }
+
+  const createTitle = claiming
+    ? "Tag still registering…"
+    : busy
+    ? STAGE_LABEL[stage ?? "resolving"] ?? "Creating paylink"
+    : deps
+    ? "Create paylink"
+    : "Connecting…"
+
+  return (
+    <Modal variant="create" label="Request via paylink" onClose={busy ? undefined : onClose}>
+      <div className="ww-create-modal__body">
+        <div className="ww-create-modal__head">
+          <span className="ww-create-modal__badge">
+            <Icon name="link" size={32} color="#fff" />
+          </span>
+          <GradientText size={24} weight={700}>
+            Request via paylink
+          </GradientText>
+        </div>
+
+        {step === "form" ? (
+          <>
+            <TextField
+              label="Amount"
+              placeholder="$0"
+              inputMode="decimal"
+              autoFocus
+              value={amount}
+              onChange={setAmount}
+              error={amountError}
+              onSubmit={() => parsedAmount !== null && setStep("review")}
+            />
+            <TextField
+              label="Add note (optional)"
+              placeholder="e.g. pizza dinner"
+              value={note}
+              onChange={setNote}
+            />
+            <PrimaryGradientButton
+              title="Request money"
+              isDisabled={parsedAmount === null}
+              onClick={() => setStep("review")}
+            />
+          </>
+        ) : (
+          <>
+            <div className="ww-review-card">
+              <ConfirmationSheetDetailRow label="Type" value="Receive" />
+              <ConfirmationSheetDetailRow
+                label="Amount"
+                value={usdBalance(String(parsedAmount ?? 0))}
+              />
+              {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
+            </div>
+            {error && <div style={{ color: "var(--accent-pink)", fontSize: 13 }}>{error}</div>}
+            {claiming && (
+              <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
+                Paylinks become available once your @tag finishes registering.
+              </div>
+            )}
+            <PrimaryGradientButton
+              title={createTitle}
+              isLoading={busy}
+              isDisabled={!deps || busy}
+              onClick={() => void create()}
+            />
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}

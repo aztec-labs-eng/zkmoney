@@ -1,3 +1,4 @@
+import { clearActiveStorage } from "../../platform/storage/activeStorage"
 import { clearWalletIdentity } from "./walletIdentity"
 
 /**
@@ -7,5 +8,6 @@ import { clearWalletIdentity } from "./walletIdentity"
  */
 export function logout(): void {
   clearWalletIdentity()
+  clearActiveStorage()
   location.assign("/claim")
 }

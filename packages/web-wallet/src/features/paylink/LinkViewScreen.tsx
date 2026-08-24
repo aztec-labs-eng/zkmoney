@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   isPaylinkAlreadySpentRevert,
@@ -19,9 +19,10 @@ import {
 } from "@obsidion/web-ds"
 import { decodePaylinkInline, EmailMismatchError } from "@obsidion/sdk"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
+import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { failureCode, fireEvent } from "../../lib/analytics"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
-import { useAsyncAction, useCopy } from "../../ui/hooks"
+import { useAsyncAction, useCopy, useProvingOutcome } from "../../ui/hooks"
 import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
@@ -29,10 +30,12 @@ import {
   claimSponsoredLink,
   creatorRowFor,
   decodeLink,
+  emitLinkOpened,
   refundSponsoredLink,
   viewLink,
   type ViewLinkDeps,
 } from "./sponsoredPaylink"
+import { stashClaimLink } from "./claimStash"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type ClaimStage = CreateStage | EmailClaimStage
@@ -54,7 +57,7 @@ const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
 export function LinkViewScreen() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { obsidionWallet } = useAztecContext()
+  const { obsidionWallet, rollupAddress } = useAztecContext()
   const { obsidionAccount, accountExists, retryUnlock } = useAccountContext()
   const { contractService } = useContractServiceContext()
 
@@ -64,9 +67,7 @@ export function LinkViewScreen() {
    */
   const statusDeps: ViewLinkDeps | undefined = useMemo(
     () =>
-      obsidionWallet && contractService
-        ? { wallet: obsidionWallet, contractService }
-        : undefined,
+      obsidionWallet && contractService ? { wallet: obsidionWallet, contractService } : undefined,
     [obsidionWallet, contractService],
   )
 
@@ -82,7 +83,51 @@ export function LinkViewScreen() {
   const { busy: signingIn, run: runSignIn } = useAsyncAction()
   const [creatorRow, setCreatorRow] = useState<Awaited<ReturnType<typeof creatorRowFor>>>(null)
   const [chainNow, setChainNow] = useState<number>()
+  const [failedOnce, setFailedOnce] = useState(false)
+  const [reclaimFailedOnce, setReclaimFailedOnce] = useState(false)
   const { copied, copy } = useCopy()
+
+  useProvingOutcome(phase === "claiming", "paylink-claim", stage)
+  useProvingOutcome(phase === "reclaiming", "paylink-reclaim", stage)
+
+  // ULT-671: a signed-in visitor claims someone else's link in a modal over Home. /link keeps
+  // serving accountless visitors and this device's own created links (cancel / reclaim live here).
+  const [handoff, setHandoff] = useState(() => {
+    if (!loadOnboardedIdentity() || !fragment) return false
+    try {
+      decodeLink(fragment)
+      return true
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    if (!handoff) return
+    let cancelled = false
+    void creatorRowFor(fragment).then((row) => {
+      if (cancelled) return
+      if (row) {
+        setHandoff(false)
+        return
+      }
+      stashClaimLink(fragment)
+      navigate("/", { replace: true })
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoff, fragment])
+
+  // Claim-funnel top: once per mounted link, as soon as the network identity (part of the join
+  // key) is known. Waits on nothing else — no PXE, no account. A handoff mount stays silent —
+  // useClaimLinkFlow emits for the Home claim surface instead.
+  const openedFragment = useRef<string>(undefined)
+  useEffect(() => {
+    if (handoff || !fragment || !rollupAddress || openedFragment.current === fragment) return
+    openedFragment.current = fragment
+    emitLinkOpened(rollupAddress, fragment)
+  }, [handoff, fragment, rollupAddress])
 
   // Creator-side reclaim, gated by front-core's shared refund eligibility (unclaimed,
   // unrefunded, not migrated or from a failed create, refund material intact, outside the
@@ -117,10 +162,7 @@ export function LinkViewScreen() {
     void creatorRowFor(fragment).then((r) => !cancelled && setCreatorRow(r))
     if (statusDeps) {
       void Promise.resolve(statusDeps.wallet.node?.getBlock("latest" as never))
-        .then(
-          (b) =>
-            !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)),
-        )
+        .then((b) => !cancelled && b && setChainNow(Number(b.header.globalVariables.timestamp)))
         .catch(() => {})
       setChecking(true)
       viewLink(statusDeps, fragment)
@@ -167,6 +209,7 @@ export function LinkViewScreen() {
       return
     }
     const isEmail = link?.flavor === "email"
+    if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-claim" })
     setPhase("claiming")
     try {
       // Email flavor: Google sign-in (nonce-bound to this account) + the in-browser zkJWT
@@ -189,6 +232,7 @@ export function LinkViewScreen() {
       } else {
         showReportableError(e, "paylink:claim")
         fireEvent("action_failed", { action: "paylink:claim", code: failureCode(e) })
+        setFailedOnce(true)
       }
       setPhase("view")
     }
@@ -202,6 +246,7 @@ export function LinkViewScreen() {
       )
       return
     }
+    if (reclaimFailedOnce) fireEvent("retry_clicked", { flow: "paylink-reclaim" })
     setPhase("reclaiming")
     try {
       await refundSponsoredLink(claimDeps, fragment, setStage)
@@ -216,10 +261,21 @@ export function LinkViewScreen() {
         })
       } else {
         showReportableError(e, "paylink:reclaim")
+        // The already-spent revert is terminal (a claim won the race) — only genuine failures
+        // arm the retry signal.
+        setReclaimFailedOnce(true)
       }
       fireEvent("action_failed", { action: "paylink:reclaim", code: failureCode(e) })
       setPhase("view")
     }
+  }
+
+  if (handoff) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
+        <Spinner size={20} />
+      </div>
+    )
   }
 
   return (
@@ -259,12 +315,12 @@ export function LinkViewScreen() {
               {phase === "claimed"
                 ? "Claimed to your account"
                 : phase === "reclaimed"
-                  ? "Refunded to your account"
-                  : link.status === "claimed"
-                    ? "This link has already been claimed"
-                    : link.flavor === "email"
-                      ? `This link holds — locked to ${link.email ?? "an email"}`
-                      : "This link holds"}
+                ? "Refunded to your account"
+                : link.status === "claimed"
+                ? "This link has already been claimed"
+                : link.flavor === "email"
+                ? `This link holds — locked to ${link.email ?? "an email"}`
+                : "This link holds"}
             </div>
             <div style={{ fontSize: 40, fontWeight: 700 }}>${link.amount}</div>
             <div style={{ marginTop: 10, display: "flex", justifyContent: "center" }}>
@@ -273,10 +329,10 @@ export function LinkViewScreen() {
                   phase === "reclaimed"
                     ? "Refunded"
                     : checking
-                      ? "Checking…"
-                      : link.status === "claimed"
-                        ? "Claimed"
-                        : "Unclaimed"
+                    ? "Checking…"
+                    : link.status === "claimed"
+                    ? "Claimed"
+                    : "Unclaimed"
                 }
                 badgeStyle={
                   phase === "reclaimed" || link.status === "claimed" ? "pending" : "awaitingClaim"
