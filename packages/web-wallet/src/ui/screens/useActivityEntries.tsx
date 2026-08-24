@@ -235,7 +235,7 @@ export function RequestRow({
       counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={isLink ? "Unpaid" : row.statusLabel}
+      statusLabel={isLink && row.statusLabel === "Pending" ? "Unpaid" : row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -390,10 +390,13 @@ export function useActivityEntries(): ActivityEntriesState {
     setDetail(row)
     navigate(".", { replace: true, state: null })
   }, [openTxHash, rows, navigate])
-  const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
+  )
+  const requestRows = useMemo(
+    () => buildRequestRows(requests, Date.now(), sipaRecords),
+    [requests, sipaRecords],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),
