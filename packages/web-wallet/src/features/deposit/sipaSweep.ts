@@ -4,24 +4,36 @@
  * into their private balance. Any EOA may submit it; the pool tip returns to whoever is named as
  * `relayer`, which here is the user's own L1 address.
  *
- * The sdk owns the calldata (`buildSipaSweepCall`); this file supplies the browser collaborators —
- * the manifest addresses the CREATE2 derivation binds to, the pre-submit funding read, and the
- * submission channel it shares with the recovery exit.
+ * A received deposit is the deposit intent: the deploy-and-sweep binds the SIPA clone to
+ * `(depositImplementation, intentHash = keccak256(abi.encode(recipientCommitment)))` and reveals
+ * `abi.encode(recipientCommitment)` at sweep with no proofs. The intent builders + calldata come
+ * from the SIPA-intents lib (via the local mirror until it vendors); this file supplies the browser
+ * collaborators — the manifest addresses the create2 derivation binds to, the deposit
+ * implementation read, the pre-submit funding read, and the submission channel it shares with the
+ * recovery exit.
  *
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
 import { createPublicClient, isAddress, type Address, type Hex, type PublicClient } from "viem"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import {
-  buildSipaSweepCall,
-  predictSIPA,
   readSipaFundingStatus,
   SELF_BROADCAST_RESWEEPABLE,
   TX_AMOUNT_CAP,
-  type SipaDeployArgs,
   type SipaFundingStatus,
 } from "@obsidion/sdk"
 import { depositAmounts, SIPADepositStore, type SIPADepositRecord } from "@obsidion/front-core"
+// PHASE-4: swap this local mirror for the vendored lib — `computeSIPAAddress` +
+// `readDepositSIPAImplementation` move to `@obsidion/front-core`, and `buildDepositIntent` +
+// `buildSipaSweepCall` + `SipaDeployArgs` to `@obsidion/sdk`. Signatures are identical.
+import {
+  buildDepositIntent,
+  buildSipaSweepCall,
+  computeSIPAAddress,
+  readDepositSIPAImplementation,
+  type SipaDeployArgs,
+} from "./sipaIntentsMirror"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getConfig, l1Transport, type WebWalletConfig } from "../../config/env"
 import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
@@ -70,10 +82,12 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
+  /** The deposit intent-type implementation (`Registry.depositSIPAImplementation()`). */
+  implementation: Address
   /** Non-empty `getCode` — a deployed SIPA is swept directly, an undeployed one deploy-and-swept. */
   readDeployed: (sipa: Address) => Promise<boolean>
   readFunding: (sipa: Address, token: Address) => Promise<SipaFundingStatus>
-  /** Registry CREATE2 prediction, checked before any deploy. */
+  /** Offline create2 prediction (`computeSIPAAddress`), checked before any deploy. */
   predict: (args: SipaDeployArgs) => Promise<Address>
   store: Pick<SIPADepositStore, "upsert" | "get">
   /** Injectable for tests. */
@@ -81,17 +95,26 @@ export interface SweepDeps {
 }
 
 /**
- * The deploy args for `record`. `resweepable` is the web wallet's own broadcast flag — every
- * address this wallet hands out is derived under it — and `deployArgs` are checked against
- * `predictSIPA` before they are used, so a record derived under anything else fails closed rather
- * than deploying to a stranger's address.
+ * The deploy args for `record` as the deposit intent. The recipient's stealth `recipientHash` is
+ * the intent's `recipientCommitment`; the clone commits to `(implementation, intentHash)` where
+ * `intentHash = keccak256(abi.encode(recipientCommitment))` and `implementation` is the deposit
+ * intent type. `resweepable` is the web wallet's own broadcast flag — every address this wallet
+ * hands out is derived under it — and the args are checked against `computeSIPAAddress` before they
+ * are used, so a record derived under anything else fails closed rather than deploying to a
+ * stranger's address.
  */
 export function sweepDeployArgs(
   record: Pick<SIPADepositRecord, "recipientHash" | "recoveryAddress">,
   manifest: SweepManifest,
+  implementation: Address,
 ): SipaDeployArgs {
-  return {
+  const { intentHash } = buildDepositIntent({
+    implementation,
     recipientCommitment: record.recipientHash as Hex,
+  })
+  return {
+    implementation,
+    intentHash,
     recoveryAddress: record.recoveryAddress as Address,
     rollupVersion: manifest.rollupVersion,
     depositPool: manifest.pool,
@@ -128,8 +151,14 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     )
   }
 
+  // The deposit intent: forward the whole balance to the recipient, no fee, no proofs. The record
+  // revealed at sweep is `abi.encode(recipientCommitment)`; the clone delegates to the deposit impl.
+  const intent = buildDepositIntent({
+    implementation: deps.implementation,
+    recipientCommitment: record.recipientHash as Hex,
+  })
   const deployed = await deps.readDeployed(record.sipaAddress)
-  const deployArgs = sweepDeployArgs(record, manifest)
+  const deployArgs = sweepDeployArgs(record, manifest, deps.implementation)
   if (!deployed) {
     const predicted = await deps.predict(deployArgs)
     if (predicted.toLowerCase() !== record.sipaAddress.toLowerCase()) {
@@ -144,7 +173,13 @@ export async function selfSweepDeposit(record: SIPADepositRecord, deps: SweepDep
     registry: manifest.registry,
     sipa: record.sipaAddress,
     deployArgs,
-    sweepArgs: { token, relayer: deps.channel.target, subsidyManager: manifest.subsidyManager },
+    sweepArgs: {
+      token,
+      relayer: deps.channel.target,
+      subsidyManager: manifest.subsidyManager,
+      intentData: intent.intentData,
+      proofs: intent.proofs,
+    },
   })
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)
@@ -235,11 +270,13 @@ export async function selfSweep(
   const config = getConfig()
   const publicClient = createPublicClient({ transport: l1Transport(config) })
   const manifest = sweepManifestFrom(await getOxideTuple(config))
+  const implementation = await readDepositSIPAImplementation(publicClient, manifest.registry)
   const channel = await sweepChannel({ config, record, publicClient, opts })
 
   return await selfSweepDeposit(record, {
     channel,
     manifest,
+    implementation,
     readDeployed: (sipa) => readSipaDeployed(publicClient, sipa),
     readFunding: (sipa, token) =>
       readSipaFundingStatus(publicClient, {
@@ -247,19 +284,27 @@ export async function selfSweep(
         token,
         depositFeeStore: manifest.depositFeeStore,
       }),
-    predict: (args) =>
-      predictSIPA(
-        publicClient as never,
-        manifest.registry,
-        args.recipientCommitment,
-        args.recoveryAddress,
-        args.rollupVersion,
-        args.depositPool,
-        args.depositFeeStore,
-        args.resweepable,
-      ),
+    predict: (args) => Promise.resolve(sipaAddressFromArgs(manifest.registry, args)),
     store: SIPADepositStore.get(new WebStorageAdapter()),
   })
+}
+
+/**
+ * Offline create2 prediction from the viem-shaped deploy args — the deposit intent's SIPA address.
+ * Mirrors `SIPAFactory.computeSIPA`; the on-chain `Registry.predictSIPA` stays the source of truth,
+ * this is the pre-deploy parity check.
+ */
+function sipaAddressFromArgs(registry: Address, args: SipaDeployArgs): Address {
+  return computeSIPAAddress({
+    registry: EthAddress.fromString(registry),
+    implementation: EthAddress.fromString(args.implementation),
+    intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
+    recoveryAddress: EthAddress.fromString(args.recoveryAddress),
+    rollupVersion: args.rollupVersion,
+    depositPool: EthAddress.fromString(args.depositPool),
+    depositFeeStore: EthAddress.fromString(args.depositFeeStore),
+    resweepable: args.resweepable,
+  }).toString() as Address
 }
 
 /** Whether the SIPA clone already exists on L1. */
