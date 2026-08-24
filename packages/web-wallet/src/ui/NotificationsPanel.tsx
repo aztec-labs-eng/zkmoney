@@ -1,6 +1,7 @@
 import { Icon } from "@obsidion/web-ds"
 import { useNavigate } from "react-router-dom"
 import { useAppNotifications, type AppNotificationEntry } from "@obsidion/front-core"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
 
 /** SF Symbol names the producers emit → web-ds glyphs. */
@@ -33,7 +34,7 @@ export function activityStateFor(entry: AppNotificationEntry): Record<string, st
 
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
-  const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications()
+  const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications(webStorage)
 
   const open = (entry: AppNotificationEntry) => {
     void dismiss(entry.id)

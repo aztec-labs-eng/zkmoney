@@ -20,6 +20,7 @@ import {
   useAppNotifications,
   type AppNotificationEntry,
 } from "@obsidion/front-core"
+import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { isDemoMode } from "../dev/demoFlag"
 import "./shell.css"
 
@@ -233,7 +234,7 @@ function NotificationsBell() {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications()
+  const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
   const close = useCallback(() => {
     setOpen(false)
     void markAllRead()

@@ -1,10 +1,14 @@
 import { useCallback } from "react"
+import type { IStorageAdapter } from "../core/storages/adapter"
 import { AppNotificationStore } from "../core/services/notifications"
 import { useCachedRecords } from "./useCachedRecords"
 
-/** Live view of the in-app notification store singleton (must already be initialized). */
-export function useAppNotifications() {
-  const store = AppNotificationStore.get()
+/**
+ * Live view of the in-app notification store singleton. Pass the platform adapter: hooks run
+ * during render, before any sibling mount effect can seed the singleton.
+ */
+export function useAppNotifications(storage?: IStorageAdapter) {
+  const store = AppNotificationStore.get(storage)
   const { records, hydrated } = useCachedRecords(store)
   const entries = records.filter((e) => !e.dismissedAt)
   const markRead = useCallback((id: string) => store.markRead(id).catch(console.warn), [store])
