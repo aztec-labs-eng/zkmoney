@@ -8,7 +8,11 @@ export { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
 export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
 export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
-export { SplitPaylinkProcessor, padSplitMembers, computeSplitProposalHash } from "./processors/SplitPaylinkProcessor.js"
+export {
+  SplitPaylinkProcessor,
+  padSplitMembers,
+  computeSplitProposalHash,
+} from "./processors/SplitPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"

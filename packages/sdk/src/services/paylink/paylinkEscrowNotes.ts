@@ -38,9 +38,9 @@ export interface SyncContractNotesPxe {
  *
  * `provenNoteHash` (the unique note hash) is the DAO's inner `noteHash` siloed by the token
  * contract and made unique with the note nonce; `metadataStage` is `SETTLED`; the K1 signature is
- * read straight out of the packed note items. `creationTxHash` is the note's origin tx — the
- * paylink spend-metadata resolver overrides it anyway, and the exit proof path never squashes
- * settled notes, so it is not load-bearing here.
+ * read straight out of the packed note items. `creationTxHash` is the note's origin tx
+ * (`dao.txHash`) — the anchor the paylink spend-metadata resolver prefers, falling back to the
+ * injected deposit tx only when it reads zero.
  */
 export async function noteDaoToNullificationEffect(
   dao: NoteDao,

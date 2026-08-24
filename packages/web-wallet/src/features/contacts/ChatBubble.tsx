@@ -31,8 +31,8 @@ export function ChatBubble({
       ? "Pot invite sent"
       : "Pot invite"
     : message.link
-      ? "Shared pot"
-      : view.label
+    ? "Shared pot"
+    : view.label
   return (
     <div className="ww-chat__row" data-side={view.side}>
       <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
@@ -65,8 +65,8 @@ export function ChatBubble({
             {isPot
               ? "🍯"
               : view.request || view.settled
-                ? message.amount.replace(/^[+-]/, "")
-                : message.amount}
+              ? message.amount.replace(/^[+-]/, "")
+              : message.amount}
           </span>
           {!view.request && (
             <span className="ww-bubble__time">

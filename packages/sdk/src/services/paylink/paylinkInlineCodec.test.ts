@@ -247,7 +247,7 @@ describe("paylinkInlineCodec", () => {
 
     it("rejects a members field on a non-split link", () => {
       const m = base()
-      m.set(10, Buffer.alloc(64))
+      m.set(11, Buffer.alloc(64))
       expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
     })
 
@@ -255,7 +255,7 @@ describe("paylinkInlineCodec", () => {
       for (const bytes of [32, 32 * 11, 48]) {
         const m = base()
         m.set(2, 2)
-        m.set(10, Buffer.alloc(bytes, 1))
+        m.set(11, Buffer.alloc(bytes, 1))
         expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
       }
     })

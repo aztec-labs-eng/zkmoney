@@ -20,7 +20,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
 } from "../feePaymentMethod/claimSponsoredCall.js"
-import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcCaps.js"
+import { claimFpcSponsoredFee } from "../feePaymentMethod/claimFpcBatchGas.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
@@ -2009,7 +2009,7 @@ export class PaylinkService extends ServiceBase {
         from: NO_FROM,
         sendMessagesAs: user,
         additionalScopes: [user, args.instance.address],
-        fee: claimFpcSponsoredFee(),
+        fee: claimFpcSponsoredFee(args.sponsor.policy, common.innerCalls),
         operationId: args.operationId,
         kind: args.kind,
       })
@@ -2116,9 +2116,7 @@ export class PaylinkService extends ServiceBase {
     const readPaged = async (method: string, paged: boolean) => {
       const rows: { memberIndex: number; value: bigint }[] = []
       for (let page = 0; ; page++) {
-        const sim = await contract.methods[method]!(
-          ...(paged ? [page] : []),
-        ).simulate(scopes)
+        const sim = await contract.methods[method]!(...(paged ? [page] : [])).simulate(scopes)
         const [indices, values, limitReached] = sim.result as [bigint[], bigint[], boolean]
         // Zero-value rows are padding: contributions/payouts always carry amount > 0, and an
         // approval's proposal hash is never 0.
