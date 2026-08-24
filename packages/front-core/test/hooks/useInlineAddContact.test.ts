@@ -91,6 +91,27 @@ describe("useInlineAddContact", () => {
     expect(args.refreshContacts).toHaveBeenCalled()
   })
 
+  it("saveResolvedTag ignores a second call while the first is in flight", async () => {
+    let release!: () => void
+    const pending = new Promise<{ success: boolean }>((r) => (release = () => r({ success: true })))
+    const { args, result } = setup({ addContact: vi.fn().mockReturnValue(pending) })
+
+    await act(() => result.current.resolveTag("bob"))
+    let first!: Promise<unknown>
+    let second: unknown
+    await act(async () => {
+      first = result.current.saveResolvedTag("bob")
+      second = await result.current.saveResolvedTag("bob")
+    })
+
+    expect(second).toBeNull()
+    await act(async () => {
+      release()
+      await first
+    })
+    expect(args.addContact).toHaveBeenCalledTimes(1)
+  })
+
   it("saveResolvedTag errors when the tag was never resolved", async () => {
     const { args, result } = setup()
 
