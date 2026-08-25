@@ -50,8 +50,11 @@ export function depositStatus(record: Pick<SIPADepositRecord, "phase" | "sweepTx
 export function DepositDetailModal({
   record,
   exit,
+  notice,
   onClose,
 }: {
+  /** Full text of the notification that opened this detail. */
+  notice?: string
   record: SIPADepositRecord
   /** The exit the row offers, if any. */
   exit?: { title: string; onStart: () => void }
@@ -87,6 +90,8 @@ export function DepositDetailModal({
         </GradientText>
         <small>{record.endTime ? whenLabel(record.endTime) : "--"}</small>
       </div>
+
+      {notice && <p className="ww-txd__notice">{notice}</p>}
 
       <div className="ww-sheet__facts">
         <DepositFact label="Status">
