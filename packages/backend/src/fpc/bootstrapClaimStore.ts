@@ -20,6 +20,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { randomUUID } from "node:crypto"
 import { dirname, join } from "node:path"
 
 /** Staged before the L1 deposit is broadcast; the message fields are added once it mines. */
@@ -30,6 +31,8 @@ export interface StagedClaim {
   amount: string
   portal: string
   l1ChainId: number
+  /** L1 tip when the record was staged; anchors log recovery so a fixed lookback cannot age out. */
+  l1BlockAtStage?: string
   /** Recorded the moment the L1 deposit is broadcast, before it mines. Without it, a deposit still
    * pending at crash time looks absent and gets re-sent, producing a second unclaimable message. */
   depositTxHash?: string
@@ -68,8 +71,11 @@ export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
     let raw: string
     try {
       raw = readFileSync(path, "utf8")
-    } catch {
-      return { claims: {} } // genuinely absent: nothing has ever been staged here
+    } catch (err) {
+      // ONLY a genuinely absent file means "nothing staged". A permissions or I/O error must not
+      // be read as an empty store: the next write would rename a fresh file over a live secret.
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { claims: {} }
+      throw new Error(`cannot read ${path} — refusing to treat it as empty`, { cause: err })
     }
     try {
       return JSON.parse(raw) as StoreFile
@@ -97,6 +103,13 @@ export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
       closeSync(fd)
     }
     renameSync(tmp, path)
+    // The rename itself has to reach disk too, or a power loss can lose it despite the fsync above.
+    const dir = openSync(dirname(path), "r")
+    try {
+      fsyncSync(dir)
+    } finally {
+      closeSync(dir)
+    }
   }
 
   return {
@@ -129,31 +142,44 @@ export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
 
     withLock: async (fn) => {
       mkdirSync(dirname(lockPath), { recursive: true })
-      let fd: number
+      // The token goes in with the create, in one call: a lock created empty and filled afterwards
+      // has a window where another process reads it as unparseable.
+      const token = `${process.pid}:${randomUUID()}`
+      const claim = () => writeFileSync(lockPath, JSON.stringify({ at: Date.now(), token }), { flag: "wx" })
+      const ownerToken = (): string | undefined => {
+        try {
+          return JSON.parse(readFileSync(lockPath, "utf8")).token as string
+        } catch {
+          return undefined
+        }
+      }
+
       try {
-        fd = openSync(lockPath, "wx")
+        claim()
       } catch {
-        // A lock older than the widest plausible bridge is a crashed run, not a live one.
-        let age = Infinity
+        let age: number | undefined
         try {
           age = Date.now() - Number(JSON.parse(readFileSync(lockPath, "utf8")).at)
         } catch {
-          /* unreadable lock counts as stale */
+          age = undefined
         }
-        if (age < LOCK_STALE_MS) {
+        // Unreadable means mid-write by a live process, NOT stale. Only a lock whose timestamp we
+        // can read AND which is older than any plausible bridge may be broken.
+        if (age === undefined || Number.isNaN(age) || age < LOCK_STALE_MS) {
           throw new Error(
             `another PasswordFPC bootstrap holds ${lockPath} — wait for it, or remove the file if that run is gone`,
           )
         }
         rmSync(lockPath, { force: true })
-        fd = openSync(lockPath, "wx")
+        claim()
       }
+
       try {
-        writeFileSync(fd, JSON.stringify({ at: Date.now(), pid: process.pid }))
         return await fn()
       } finally {
-        closeSync(fd)
-        rmSync(lockPath, { force: true })
+        // Only remove the lock if it is still OURS. A run that overran the staleness window may
+        // have had its lock broken and replaced; deleting that would admit a third process.
+        if (ownerToken() === token) rmSync(lockPath, { force: true })
       }
     },
   }

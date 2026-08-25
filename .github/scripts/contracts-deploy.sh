@@ -114,9 +114,16 @@ if [ "${dry_run}" != true ]; then
   for f in "${STATE_FILES[@]}"; do
     key="${STATE_PREFIX}/${f}"
     [ "${f}" = state.json ] && key="deploy-state/${NETWORK}.json"   # pre-existing key, kept as-is
-    if aws s3 cp "s3://${STATE_BUCKET}/${key}" "${STATE_DIR}/${f}" 2>/dev/null; then
+    # Only a confirmed absence may continue. Treating a 403, an expired credential or a transient
+    # 5xx as "no object" would let the run bridge again while the real claim secret sits in S3.
+    err="$(aws s3 cp "s3://${STATE_BUCKET}/${key}" "${STATE_DIR}/${f}" 2>&1)" && {
       echo "Restored ${f} for ${NETWORK}"
-    fi
+      continue
+    }
+    case "${err}" in
+      *NoSuchKey*|*"Not Found"*|*404*) echo "No stored ${f} for ${NETWORK} yet" ;;
+      *) echo "Cannot read s3://${STATE_BUCKET}/${key}: ${err}" >&2; exit 1 ;;
+    esac
   done
 fi
 

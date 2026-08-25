@@ -115,7 +115,7 @@ carries it yet, so the deploy starts fresh — no rotation semantics apply.
 
 ### 1.3 Deploy
 
-The run always walks the whole contract graph — `sponsorFPC`, `passwordFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
+The run always walks the whole contract graph — `sponsorFPC`, the `oidcKeyRegistry` (seeded with the allowed `aud`s and the
 current Google/Apple JWK sets), `claimFpc` plus its one-shot configure, the canonical
 `PublicChecks` class + instance, and the fee-juice funding steps. There is no per-contract scoping
 and no force flag — the on-chain inventory decides what actually deploys:

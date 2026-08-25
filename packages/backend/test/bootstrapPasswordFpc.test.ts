@@ -3,7 +3,7 @@
  * the durability of the claim record that keeps a crashed bridge recoverable. The chain-bound half
  * lives in the sandbox lane.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -206,6 +206,35 @@ describe("fileBootstrapClaimStore", () => {
       }),
     ).rejects.toThrow("boom")
     await expect(store.withLock(async () => "after")).resolves.toBe("after")
+  })
+
+  it("treats an unreadable lock as held, not stale — it may be mid-write by a live run", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    writeFileSync(join(dir, "passwordFpcBootstrap.json.lock"), "")
+
+    await expect(store.withLock(async () => "entered")).rejects.toThrow(/another PasswordFPC/)
+  })
+
+  it("does not delete a lock that was broken and re-taken by someone else", async () => {
+    // A run that overran the staleness window must not unlink its successor's lock on the way out.
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    const lockPath = join(dir, "passwordFpcBootstrap.json.lock")
+
+    await store.withLock(async () => {
+      writeFileSync(lockPath, JSON.stringify({ at: Date.now(), token: "someone-else" }))
+    })
+    expect(JSON.parse(readFileSync(lockPath, "utf8")).token).toBe("someone-else")
+  })
+
+  it("refuses to read a state file it cannot open, rather than reporting no claim", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    // A directory where the file should be: readable path, unreadable content (EISDIR).
+    mkdirSync(join(dir, "passwordFpcBootstrap.json"))
+
+    await expect(store.load("fp")).rejects.toThrow(/cannot read|unreadable/)
   })
 
   it("breaks a lock left behind by a run that is long gone", async () => {

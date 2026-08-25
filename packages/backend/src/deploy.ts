@@ -597,7 +597,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         }
       : {}),
     // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
-    // framework resolves fees. It is bootstrapped (and topped up) above instead.
+    // framework resolves fees. It is bootstrapped above; refilling a live one is an operator
+    // action, not something this run does.
   }
 
   // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───

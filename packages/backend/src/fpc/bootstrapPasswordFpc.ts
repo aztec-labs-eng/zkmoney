@@ -31,7 +31,14 @@ import { computeSecretHash, siloNullifier } from "@aztec/stdlib/hash"
 import { computeFeeJuiceMessageNullifier } from "@aztec/stdlib/messaging"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { FeeJuicePortalAbi } from "@aztec/l1-artifacts/FeeJuicePortalAbi"
-import { encodeFunctionData, getContract, parseAbiItem, parseEventLogs, type Hex } from "viem"
+import {
+  encodeFunctionData,
+  getContract,
+  keccak256,
+  parseAbiItem,
+  parseEventLogs,
+  type Hex,
+} from "viem"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
   computeFpcPasswordHash,
@@ -175,30 +182,15 @@ export async function bootstrapPasswordFpc(
   // deploys that both inventoried an incomplete instance would otherwise each bridge, and the
   // loser's deposit would be stranded behind a batch that no longer applies.
   return await deps.store.withLock(async () => {
-    const inventory = await inventoryPasswordFpc(deps, instance, params)
-    const action = planBootstrap(inventory, params.threshold)
-
-    if (action.kind === "empty") {
-      throw new Error(
-        `PasswordFPC ${instance.address.toString()} is live but its reserve is empty, and every ` +
-          `step of this deploy pays through it. Top it up (refuel) before re-running.`,
-      )
-    }
-
-    if (action.kind === "ready") {
-      if (inventory.balance < params.threshold) {
-        log.warn(
-          `PasswordFPC reserve ${inventory.balance} is below the ${params.threshold} threshold — ` +
-            `this deploy will proceed, but top it up before it runs dry.`,
-        )
-      }
-      log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
-      return { instance, artifact: params.artifact, created: false }
-    }
+    // Reconcile persistence FIRST, before any balance or inventory decides anything. A record left
+    // by a bootstrap that mined but died before clearing must be dropped here — otherwise it
+    // survives forever and a later derivation change reports it as an orphan, deadlocking deploys
+    // on a deposit that was actually spent.
+    await reconcileClaim(deps, instance, fingerprint)
 
     // A record under a different fingerprint belongs to a PasswordFPC this run will never deploy
     // again — its deposit is real money that nothing else will ever claim. Refuse rather than
-    // bridge past it.
+    // bridge past it. Checked after reconciliation so a spent record is never mistaken for one.
     const orphans = await deps.store.foreign(fingerprint)
     if (orphans.length > 0) {
       const lines = orphans.map(
@@ -212,10 +204,41 @@ export async function bootstrapPasswordFpc(
       )
     }
 
+    const inventory = await inventoryPasswordFpc(deps, instance, params)
+    const action = planBootstrap(inventory, params.threshold)
+    // Survives reconciliation only if it is a real, unconsumed deposit.
+    const pending = await deps.store.load(fingerprint)
+
+    if (action.kind !== "build") {
+      // The instance needs nothing, but a live deposit is addressed to it. Say so — silently
+      // returning would leave bridged juice that only an operator now knows to claim.
+      if (pending) {
+        throw new Error(
+          `PasswordFPC ${instance.address.toString()} needs no deployment, but an unclaimed ` +
+            `deposit of ${pending.amount} is still outstanding for it. Claim it (refuel) or clear ` +
+            `the record before re-running.`,
+        )
+      }
+      if (action.kind === "empty") {
+        throw new Error(
+          `PasswordFPC ${instance.address.toString()} is live but its reserve is empty, and every ` +
+            `step of this deploy pays through it. Top it up (refuel) before re-running.`,
+        )
+      }
+      if (inventory.balance < params.threshold) {
+        log.warn(
+          `PasswordFPC reserve ${inventory.balance} is below the ${params.threshold} threshold — ` +
+            `this deploy will proceed, but top it up before it runs dry.`,
+        )
+      }
+      log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
+      return { instance, artifact: params.artifact, created: false }
+    }
+
     // An incomplete instance that already holds fee juice means a previous batch consumed its
     // claim (the credit is non-revertible) and then reverted. Bridging again would double-fund it
     // and the replayed initializer would revert anyway, so stop and let an operator look.
-    if (inventory.balance > 0n) {
+    if (inventory.balance > 0n && !pending) {
       throw new Error(
         `PasswordFPC ${instance.address.toString()} is incomplete but already holds ` +
           `${inventory.balance} fee juice — a previous bootstrap consumed its claim and then ` +
@@ -228,6 +251,25 @@ export async function bootstrapPasswordFpc(
     await deps.store.clear(fingerprint)
     return { instance, artifact: params.artifact, created: true }
   })
+}
+
+/** Drop a persisted claim whose message the chain shows as already consumed. */
+async function reconcileClaim(
+  deps: BootstrapDeps,
+  instance: ContractInstanceWithAddress,
+  fingerprint: string,
+): Promise<void> {
+  const existing = await deps.store.load(fingerprint)
+  if (!existing?.messageHash) return
+  const consumed = await isClaimConsumed(
+    deps.node,
+    Fr.fromHexString(existing.messageHash),
+    Fr.fromHexString(existing.claimSecret),
+  )
+  if (consumed) {
+    log.info("persisted claim was already consumed on chain — dropping it")
+    await deps.store.clear(fingerprint)
+  }
 }
 
 async function inventoryPasswordFpc(
@@ -306,7 +348,13 @@ async function obtainClaim(
           }
         : // Broadcast succeeded but the receipt never reached disk: the deposit is identified by
           // its secret hash, so L1 logs can still resolve it.
-          await recoverDeposit(deps, instance.address, existing.claimSecretHash, BigInt(existing.amount))
+          await recoverDeposit(
+            deps,
+            instance.address,
+            existing.claimSecretHash,
+            BigInt(existing.amount),
+            existing.l1BlockAtStage ? BigInt(existing.l1BlockAtStage) : undefined,
+          )
 
       if (resolved) {
         if (await isClaimConsumed(deps.node, resolved.messageHash, secret)) {
@@ -380,6 +428,8 @@ async function depositAndPersist(
     amount: params.bridgeAmount.toString(),
     portal: portalAddress,
     l1ChainId: await deps.l1.getChainId(),
+    // Anchors the recovery scan: a fixed lookback silently stops finding an old deposit.
+    l1BlockAtStage: (await deps.l1.getBlockNumber({ cacheTime: 0 })).toString(),
   })
 
   await deps.ensureL1Balance?.(params.bridgeAmount)
@@ -449,11 +499,23 @@ async function approveAndDeposit(
   })
 
   log.info(`depositing ${params.bridgeAmount} to ${recipient.toString()}`)
-  const depositHash = await deps.l1.sendTransaction({
+  // Signed locally so the hash can be persisted BEFORE the transaction reaches any node. Sending
+  // first and recording the returned hash leaves a window where the RPC has accepted a deposit
+  // that nothing on disk knows about — and a retry would then bridge a second, unclaimable one.
+  const request = await deps.l1.prepareTransactionRequest({
     to: portalAddress,
     data: encodeFunctionData({ abi: FeeJuicePortalAbi, functionName: "depositToAztecPublic", args }),
-  })
+  } as never)
+  const signed = await deps.l1.signTransaction(request as never)
+  const depositHash = keccak256(signed)
   await onBroadcast(depositHash)
+  await deps.l1
+    .sendRawTransaction({ serializedTransaction: signed })
+    .catch(async (err: unknown) => {
+      // "already known" means a previous attempt broadcast this exact signed transaction.
+      if (!/already known|known transaction/i.test(String(err))) throw err
+      log.warn(`deposit ${depositHash} was already in the mempool — waiting on it`)
+    })
   const depositReceipt = await deps.l1.waitForTransactionReceipt({ hash: depositHash })
   if (depositReceipt.status !== "success") {
     throw new Error(`fee-juice deposit reverted (${depositHash}) — nothing was bridged`)
@@ -479,14 +541,16 @@ async function recoverDeposit(
   recipient: AztecAddress,
   secretHash: string,
   amount: bigint,
+  fromBlock?: bigint,
 ): Promise<{ messageHash: Fr; messageLeafIndex: bigint } | undefined> {
   const { l1ContractAddresses } = await deps.node.getNodeInfo()
   const latest = await deps.l1.getBlockNumber({ cacheTime: 0 })
+  const fallback = latest > L1_RECOVERY_SCAN_BLOCKS ? latest - L1_RECOVERY_SCAN_BLOCKS : 0n
   const logs = await deps.l1.getLogs({
     address: l1ContractAddresses.feeJuicePortalAddress.toString() as Hex,
     event: DEPOSIT_TO_AZTEC_PUBLIC,
     args: { to: recipient.toString() as Hex },
-    fromBlock: latest > L1_RECOVERY_SCAN_BLOCKS ? latest - L1_RECOVERY_SCAN_BLOCKS : 0n,
+    fromBlock: fromBlock ?? fallback,
     // Not the fetched number: the client's view of the tip can lag a block that already mined.
     toBlock: "latest",
   })
