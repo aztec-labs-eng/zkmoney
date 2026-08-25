@@ -1264,6 +1264,7 @@
   color: var(--text-secondary);
   font-size: 15px;
   line-height: 1.4;
+  text-align: center;
 }
 
 /* ── Onboarding carousel ───────────────────────────────────────────────────── */

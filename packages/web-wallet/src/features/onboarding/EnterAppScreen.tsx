@@ -6,6 +6,8 @@ import { getConfig } from "../../config/env"
 import { getActiveStorageId } from "../../platform/storage/activeStorage"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
 import { saveWalletIdentity } from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
+import { decodeLink } from "../paylink/sponsoredPaylink"
 import { confirmTag, enterWithPasskey, type EnteredClaim } from "./oxideOnboarding"
 import { InvitationChrome } from "./InvitationChrome"
 import { OnboardingSpinnerBody } from "./OnboardingModal"
@@ -30,6 +32,17 @@ export function EnterAppScreen() {
   // Dev-only `/enter?mock=confirm`: opens the confirm-tag modal with no passkey prompt.
   const mock = import.meta.env.DEV && params.get("mock") === "confirm"
   const [confirming, setConfirming] = useState(mock)
+  // A stashed paylink is why most visitors reach this screen. Name the amount, so the passkey
+  // prompt reads as the step between them and the money rather than an unexplained interruption.
+  const [claimAmount] = useState(() => {
+    const fragment = peekClaimStash()
+    if (!fragment) return undefined
+    try {
+      return decodeLink(fragment).amount
+    } catch {
+      return undefined
+    }
+  })
   const [error, setError] = useState<string>()
   const { busy, run } = useAsyncAction()
   // A recovered-but-unnamed claim + its rebuilt account, threaded to the confirm step.
@@ -104,6 +117,9 @@ export function EnterAppScreen() {
     return (
       <InvitationChrome>
         <div className="ww-invite-spinner" data-testid="enter-passkey">
+          {claimAmount && (
+            <p className="ww-paylink-summary__caption">${claimAmount} is waiting to be claimed.</p>
+          )}
           <OnboardingSpinnerBody
             label="Signing in with passkey..."
             cancelLabel="Cancel sign-in"
