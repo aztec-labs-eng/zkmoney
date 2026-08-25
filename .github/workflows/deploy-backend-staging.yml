@@ -126,18 +126,20 @@ jobs:
       - name: Add Aztec binaries to PATH
         run: .github/scripts/add-aztec-to-path.sh
 
-      # Keyed on .nr inputs + Aztec version. Cache hit skips ~9 min of nargo.
-      # build_contracts.sh also compiles packages/contracts/circuits/**, which
-      # this key does NOT cover — a circuits-only edit reuses stale artifacts.
-      - name: Cache compiled Noir contracts
-        id: cache-contracts
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          path: ~/.cache/obsidion-noir
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v1-
+
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
 
       # --ignore-scripts: @obsidion/contracts' tsc -b would fail here, before
       # the artifacts it compiles against exist. Nothing in this job needs the
@@ -146,14 +148,17 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Seed nargo dependencies
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        if: steps.noir.outputs.all-hit != 'true'
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       - name: Build Noir contracts
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: pnpm build-contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       - name: Codegen TS artifacts
         run: pnpm codegen

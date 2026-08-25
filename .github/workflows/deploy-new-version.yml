@@ -171,27 +171,38 @@ jobs:
         with:
           version: ${{ env.AZTEC_VERSION }}
 
-      - name: Cache compiled Noir contracts
-        id: cache-contracts
+      - name: Compute Noir package store key
+        id: store-key
+        run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Noir package store
         uses: actions/cache@v4
         with:
-          path: packages/contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+          path: ~/.cache/obsidion-noir
+          key: ${{ steps.store-key.outputs.key }}
+          restore-keys: noir-store-v1-
 
-      # Only on a miss, matching the dir test the build step below guards on.
+      - name: Restore compiled packages
+        id: noir
+        run: node .github/scripts/noir-cache.mjs restore
+
       - name: Seed nargo dependencies
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        if: steps.noir.outputs.all-hit != 'true'
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
-      - name: Build contracts + codegen
-        run: |
-          [ -d packages/contracts/src/artifacts/target ] || pnpm build-contracts
-          pnpm codegen
+      - name: Build contracts
+        if: steps.noir.outputs.all-hit != 'true'
+        run: pnpm build-contracts ${{ steps.noir.outputs.exclude-args }}
+
+      # Always: the committed .ts wrappers are regenerated from target/ so the
+      # drift assertion below compares them against this commit.
+      - name: Codegen TS artifacts
+        run: pnpm codegen
+
+      - name: Save compiled packages
+        run: node .github/scripts/noir-cache.mjs save
 
       # A poisoned artifact cache would otherwise surface downstream as a clean-worktree refusal
       # or a wrong-class-id deploy, after the environment approval.
