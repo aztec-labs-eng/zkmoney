@@ -8,6 +8,8 @@ export const NAME_CLAIM_STORAGE_KEY = "obsidion_name_claims"
 export const REQUEST_STORAGE_KEY = "obsidion.payment-requests.v1"
 /** Per-pot key prefix; the pot escrow address follows the colon. */
 export const POT_SIGNATURE_STORAGE_PREFIX = "obsidion.pot-signatures.v1:"
+/** Per-group key prefix; the group's local id follows the colon. */
+export const GROUP_LEDGER_STORAGE_PREFIX = "obsidion.group-ledger.v1:"
 
 /**
  * Default local prune horizon (7 days). Bounds how long after minting a code a

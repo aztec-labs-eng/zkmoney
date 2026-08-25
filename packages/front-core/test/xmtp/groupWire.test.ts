@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { AztecPaymentRequestContent, AztecPotSignatureContent } from "@obsidion/sdk"
+import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
-  PotSignatureIngest,
   RequestReceiver,
   buildChatMessages,
   incomingRequestToRow,
@@ -9,18 +8,14 @@ import {
   potKindOf,
   type IncomingRequestInput,
   type LinkJoinInput,
-  type PotRoster,
-  type PotSignatureRow,
   type RequestStoreWrites,
   type StoredRequestView,
 } from "../../src/index.js"
 
 const TOKEN = "0x" + "aa".repeat(32)
-const POT = "0x" + "11".repeat(32)
 const PEER = "0xpeerbob"
-const SALT = "0x0a" + "5a".repeat(31)
 
-/** `potKind` / `salt` are optional wire fields; tests set them structurally. */
+/** `potKind` and `potName` are optional wire fields; tests set them structurally. */
 const wire = <T>(content: T, extras: Record<string, unknown>): T => ({ ...content, ...extras } as T)
 
 const invite: AztecPaymentRequestContent = {
@@ -147,80 +142,5 @@ describe("group invites on the request wire", () => {
     })
     expect(status).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
     expect(h.added).toHaveLength(0)
-  })
-})
-
-const roster: PotRoster = {
-  memberAddresses: ["0xalice", "0xbob"],
-  signerPubkeys: ["0x" + "a1".repeat(64), "0x" + "b1".repeat(64)],
-}
-
-const signature: AztecPotSignatureContent = {
-  kind: "pot-signature",
-  requestId: "pot-sig-1",
-  potAddress: POT,
-  networkId: "aztec-sandbox",
-  proposalHash: "0x" + "22".repeat(32),
-  amountsAtomic: ["100", "400"],
-  memberIndex: 1,
-  senderTag: "bob",
-  signature: "0x" + "ab".repeat(64),
-}
-
-function ingestHarness(overrides: { valid?: boolean; identity?: { xmtpAddress: string } } = {}) {
-  const rows: PotSignatureRow[] = []
-  const verified: { salt?: string; potKind: string }[] = []
-  const ingest = new PotSignatureIngest(
-    {
-      addIfAbsent: async (_pot, row) => {
-        rows.push(row)
-        return { inserted: true }
-      },
-    },
-    { resolvePotRoster: async () => roster },
-    {
-      verify: async (input) => {
-        verified.push({ salt: input.salt, potKind: input.potKind })
-        return { valid: overrides.valid ?? true, proposalHash: signature.proposalHash }
-      },
-    },
-    {
-      resolveTagIdentity: async () => ({
-        xmtpAddress: overrides.identity?.xmtpAddress ?? PEER,
-        l2Address: "0xBOB",
-      }),
-    },
-  )
-  return { ingest, rows, verified }
-}
-
-describe("group payout signatures on the request wire", () => {
-  it("verifies against the salt and stores it on the row", async () => {
-    const h = ingestHarness()
-    const status = await h.ingest.ingest(wire(signature, { salt: SALT, potKind: "group" }), PEER)
-    expect(status).toEqual({ status: "accepted", kind: "pot-signature" })
-    expect(h.verified[0]).toEqual({ salt: SALT, potKind: "group" })
-    expect(h.rows[0].salt).toBe(SALT)
-  })
-
-  it("leaves the salt unset for a pot signature", async () => {
-    const h = ingestHarness()
-    await h.ingest.ingest(signature, PEER)
-    expect(h.verified[0]).toEqual({ salt: undefined, potKind: "pot" })
-    expect(h.rows[0].salt).toBeUndefined()
-  })
-
-  it("drops a salted signature that fails the Schnorr check", async () => {
-    const h = ingestHarness({ valid: false })
-    const status = await h.ingest.ingest(wire(signature, { salt: SALT, potKind: "group" }), PEER)
-    expect(status).toEqual({ status: "ignored", reason: "invalid-pot-signature" })
-    expect(h.rows).toHaveLength(0)
-  })
-
-  it("drops a salted signature whose sender is not the DM peer", async () => {
-    const h = ingestHarness({ identity: { xmtpAddress: "0xsomeoneelse" } })
-    const status = await h.ingest.ingest(wire(signature, { salt: SALT, potKind: "group" }), PEER)
-    expect(status).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
-    expect(h.rows).toHaveLength(0)
   })
 })

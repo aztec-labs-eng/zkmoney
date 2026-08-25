@@ -40,6 +40,10 @@ export interface PaymentRequest {
   potName?: string
   /** Pot invites, creator side: the joiner's pot-signing pubkey, set by their accept signal. */
   signingPubkey?: string
+  /** Pot invites, creator side: the L2 account address the joiner stated when accepting. Seat this
+   * rather than the contact entry's address — the joiner is the only authority on it. Absent on
+   * joins that predate the field, where the creator falls back to tag resolution. */
+  joinerL2Address?: string
   /** Contact request vs shareable link. Defaults to `"contact"` on read. */
   kind?: RequestKind
   /** Token contract address (hex) — carried on requests delivered over XMTP. */
@@ -68,7 +72,7 @@ interface StoredShape {
 }
 
 /** Row fields a status flip may set alongside the status. */
-export type RequestStatusPatch = Pick<PaymentRequest, "signingPubkey">
+export type RequestStatusPatch = Pick<PaymentRequest, "signingPubkey" | "joinerL2Address">
 
 // Status transition ranks used by the monotonic guard. `fulfilled` is terminal
 // and always wins (a real on-chain payment is authoritative); `declined` /
@@ -206,6 +210,7 @@ export class RequestStorage {
         status,
         ...(txHash ? { fulfillmentTxHash: txHash } : {}),
         ...(patch?.signingPubkey ? { signingPubkey: patch.signingPubkey } : {}),
+        ...(patch?.joinerL2Address ? { joinerL2Address: patch.joinerL2Address } : {}),
       }
       await this.write(all)
       return { applied: true }

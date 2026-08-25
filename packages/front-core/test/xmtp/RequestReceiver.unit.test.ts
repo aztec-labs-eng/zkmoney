@@ -16,7 +16,7 @@ interface ApplyCall {
   requestId: string
   status: RequestTerminalStatus
   txHash?: string
-  patch?: { signingPubkey?: string }
+  patch?: { signingPubkey?: string; joinerL2Address?: string }
 }
 
 class FakeStore implements RequestStoreWrites {
@@ -47,7 +47,7 @@ class FakeStore implements RequestStoreWrites {
     requestId: string,
     status: RequestTerminalStatus,
     txHash?: string,
-    patch?: { signingPubkey?: string },
+    patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }> {
     this.applies.push({ requestId, status, txHash, ...(patch ? { patch } : {}) })
     return { applied: this.applyResult }
@@ -586,5 +586,98 @@ describe("RequestReceiver", () => {
         ),
       ).toBe(true)
     })
+  })
+})
+
+describe("RequestReceiver — the joiner's stated account address", () => {
+  const JOINER_ADDRESS = "0x" + "1c".repeat(32)
+  const SIGNING_PUBKEY = "0x" + "ab".repeat(64)
+
+  /** `joinerL2Address` is an optional wire field; tests set it structurally. */
+  const accepted = (extras: Record<string, unknown>): AztecPaymentRequestContent =>
+    ({
+      kind: "request-accepted",
+      requestId: "req-1",
+      networkId: "aztec-sandbox",
+      signingPubkey: SIGNING_PUBKEY,
+      ...extras,
+    } as AztecPaymentRequestContent)
+
+  it("patches the address onto an existing invite row", async () => {
+    const store = new FakeStore()
+    store.rows["req-1"] = { contactTag: "carol", direction: "outgoing" }
+    await new RequestReceiver(store).process({
+      content: accepted({ joinerL2Address: JOINER_ADDRESS }),
+    })
+    expect(store.applies[0].patch).toEqual({
+      signingPubkey: SIGNING_PUBKEY,
+      joinerL2Address: JOINER_ADDRESS,
+    })
+  })
+
+  it("carries the address onto an invite-link join row", async () => {
+    const store = new FakeStore()
+    const joins: { joinerL2Address?: string }[] = []
+    store.addLinkJoin = async (input) => {
+      joins.push(input)
+      return { inserted: true }
+    }
+    await new RequestReceiver(store).process({
+      content: accepted({ joinerTag: "carol", joinerL2Address: JOINER_ADDRESS }),
+    })
+    expect(joins[0].joinerL2Address).toBe(JOINER_ADDRESS)
+  })
+
+  it("drops only the address when it is malformed, never the join", async () => {
+    // The last entry is well-formed hex that sits above the BN254 field modulus.
+    const malformed = [
+      "not-an-address",
+      "0x1234",
+      JOINER_ADDRESS.slice(0, -2),
+      42,
+      null,
+      "0x" + "ff".repeat(32),
+    ]
+    for (const bad of malformed) {
+      const store = new FakeStore()
+      const joins: { joinerTag: string; joinerL2Address?: string }[] = []
+      store.addLinkJoin = async (input) => {
+        joins.push(input)
+        return { inserted: true }
+      }
+      const status = await new RequestReceiver(store).process({
+        content: accepted({ joinerTag: "carol", joinerL2Address: bad }),
+      })
+      expect(status).toEqual({ status: "accepted", kind: "request-accepted" })
+      expect(joins[0]).toMatchObject({ joinerTag: "carol" })
+      expect(joins[0].joinerL2Address).toBeUndefined()
+    }
+  })
+
+  it("stays behind the sender-binding gate", async () => {
+    const store = new FakeStore()
+    const joins: unknown[] = []
+    store.addLinkJoin = async (input) => {
+      joins.push(input)
+      return { inserted: true }
+    }
+    const binding: RequestTagBindingResolver = {
+      resolveXmtpBinding: async () => "0xCarol",
+    }
+    const status = await new RequestReceiver(store, undefined, binding).process({
+      content: accepted({ joinerTag: "carol", joinerL2Address: JOINER_ADDRESS }),
+      senderXmtpAddress: "0xMallory",
+    })
+    expect(status).toEqual({ status: "ignored", reason: "sender-binding-mismatch" })
+    expect(joins).toHaveLength(0)
+  })
+
+  it("still patches the address when no signing pubkey rides along", async () => {
+    const store = new FakeStore()
+    store.rows["req-1"] = { contactTag: "carol", direction: "outgoing" }
+    await new RequestReceiver(store).process({
+      content: accepted({ signingPubkey: undefined, joinerL2Address: JOINER_ADDRESS }),
+    })
+    expect(store.applies[0].patch).toEqual({ joinerL2Address: JOINER_ADDRESS })
   })
 })

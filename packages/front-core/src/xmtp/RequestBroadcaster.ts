@@ -100,12 +100,6 @@ export interface BroadcastPotSignatureInput {
   memberIndex: number
   senderTag: string
   signature: string
-  /** Group proposals only: the client salt folded into the proposal hash. */
-  salt?: string
-  /** Group proposals only: whether executing the proposal also closes the group. Part of the
-   * proposal hash, so a receiver that never sees it recomputes a different hash and rejects the
-   * signature. */
-  closesGroup?: boolean
   /** Whether the signature is for a pot or a group payout. Omit for a pot. */
   potKind?: PotKind
   /** The pot's or group's user-given name, for the receiver's display. */
@@ -176,8 +170,6 @@ export class RequestBroadcaster {
         memberIndex: input.memberIndex,
         senderTag: input.senderTag,
         signature: input.signature,
-        salt: input.salt,
-        closesGroup: input.closesGroup,
         potKind: input.potKind,
         potName: input.potName,
       }

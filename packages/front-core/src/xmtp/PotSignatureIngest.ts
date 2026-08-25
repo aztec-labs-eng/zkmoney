@@ -1,12 +1,11 @@
 /**
- * Verified ingestion of `pot-signature` messages, for pot and group payouts alike. A signature is
+ * Verified ingestion of `pot-signature` messages. A signature is
  * stored only when (1) this device holds the escrow (roster resolvable from a local link), (2) the
  * sender's tag binds to the DM peer AND to the roster address at the claimed slot, (3) the wire
  * proposal hash matches the amounts, and (4) the Schnorr check against the roster-committed pubkey
  * passes. Crypto and chain binding are injected so this stays platform-neutral.
  *
- * Amounts are always in roster order; a group proposal that pays only some members carries zeros
- * for the rest.
+ * Amounts are always in roster order.
  */
 import type { AztecPotSignatureContent } from "@obsidion/sdk"
 import type { PotSignatureRow, PotSignatureStore } from "../core/storages/PotSignatureStore.js"
@@ -30,9 +29,6 @@ export interface PotSignatureVerifier {
    * Recomputes the proposal hash and checks the Schnorr signature against `pubkey` over the
    * escrow-bound message. Only the chain binding (chain id, rollup version) is not derivable here,
    * which is why this is injected. Throw when that binding is not readable yet.
-   *
-   * A group hash covers the canonical legs, the salt AND `closesGroup` — fold in all three or a
-   * close proposal recomputes to a different hash and every signature reads as invalid.
    */
   verify(input: {
     potAddress: string
@@ -40,10 +36,6 @@ export interface PotSignatureVerifier {
     amountsAtomic: string[]
     pubkey: string
     signature: string
-    /** Group proposals only. */
-    salt?: string
-    /** True when executing the proposal also ends the group. Always false for a pot. */
-    closesGroup: boolean
     potKind: PotKind
   }): Promise<{ valid: boolean; proposalHash: string }>
 }
@@ -110,8 +102,6 @@ export class PotSignatureIngest {
         amountsAtomic: content.amountsAtomic,
         pubkey,
         signature: content.signature,
-        salt: content.salt,
-        closesGroup: content.closesGroup === true,
         potKind: potKindOf(content),
       })
     } catch (cause) {
@@ -131,8 +121,6 @@ export class PotSignatureIngest {
       memberIndex: content.memberIndex,
       pubkey,
       signature: content.signature,
-      salt: content.salt,
-      closesGroup: content.closesGroup,
       senderTag: content.senderTag,
       senderXmtpAddress,
       receivedAt: Date.now(),

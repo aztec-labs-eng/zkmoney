@@ -34,6 +34,16 @@ describe("RequestStorage", () => {
     expect((await store.findById("inv"))?.signingPubkey).toBe(pk)
   })
 
+  it("applyStatus lands the joiner's account address with the accept flip", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(request({ id: "inv", invite: "split-pot" }))
+    const joinerL2Address = "0x" + "1c".repeat(32)
+    expect(await store.applyStatus("inv", "accepted", undefined, { joinerL2Address })).toEqual({
+      applied: true,
+    })
+    expect((await store.findById("inv"))?.joinerL2Address).toBe(joinerL2Address)
+  })
+
   it("round-trips add and list", async () => {
     const store = new RequestStorage(new InMemoryStorageAdapter())
     await store.add(request())

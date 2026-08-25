@@ -50,13 +50,6 @@ describe("PotSignatureStore", () => {
     expect(await store.list(POT)).toHaveLength(1)
   })
 
-  it("round-trips a group proposal's salt", async () => {
-    const store = new PotSignatureStore(new InMemoryStorageAdapter())
-    const salt = "0x" + "5a".repeat(32)
-    await store.addIfAbsent(POT, row({ salt }))
-    expect((await store.list(POT))[0].salt).toBe(salt)
-  })
-
   it("reads malformed storage as empty", async () => {
     const adapter = new InMemoryStorageAdapter()
     await adapter.setItem("obsidion.pot-signatures.v1:" + POT.toLowerCase(), "{nope")

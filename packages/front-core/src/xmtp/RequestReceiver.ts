@@ -5,11 +5,14 @@
  * become `deferred` for retry. Idempotency lives in the store.
  */
 
+import { sanitizeJoinerAddress } from "../core/joinerAddress.js"
 import { potKindOf } from "../core/potKind.js"
 import { sanitizePotName } from "../core/potName.js"
 import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
+import { isGroupLedgerKind } from "../core/services/groups/ledgerWire.js"
 import type {
+  GroupLedgerIngestLike,
   PotSignatureIngestLike,
   RequestReceiveInput,
   RequestReceiveStatus,
@@ -54,6 +57,8 @@ export class RequestReceiver {
     private readonly verifiedTransfers?: Pick<TransactionStorage, "findByTxHash">,
     /** Optional: verified `pot-signature` ingestion; without it those messages are ignored. */
     private readonly potSignatures?: PotSignatureIngestLike,
+    /** Optional: verified group-ledger ingestion; without it those messages are ignored. */
+    private readonly groupLedger?: GroupLedgerIngestLike,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -69,6 +74,12 @@ export class RequestReceiver {
     content,
     senderXmtpAddress,
   }: RequestReceiveInput): Promise<RequestReceiveStatus> {
+    // The group-ledger kinds ride the same content type but carry no `requestId`, so they route
+    // ahead of the request state machine.
+    if (isGroupLedgerKind(content.kind)) {
+      if (!this.groupLedger) return { status: "ignored", reason: "group-ledger-unavailable" }
+      return this.groupLedger.ingest(content, senderXmtpAddress)
+    }
     switch (content.kind) {
       case "request": {
         if (this.binding) {
@@ -104,6 +115,11 @@ export class RequestReceiver {
           : { status: "ignored", reason: "no-matching-request" }
       }
       case "request-accepted": {
+        // The address the joiner states for themselves. Only they know which account they actually
+        // joined with, so it beats whatever the creator's contact entry holds.
+        const joinerL2Address = sanitizeJoinerAddress(
+          (content as { joinerL2Address?: unknown }).joinerL2Address,
+        )
         // Invite-link join: no row exists for this member yet, so the joiner's own tag is the
         // binding anchor and the row is created accepted.
         if (content.joinerTag && this.store.addLinkJoin && this.store.findById) {
@@ -118,6 +134,7 @@ export class RequestReceiver {
               joinerTag: content.joinerTag,
               networkId: content.networkId,
               signingPubkey: content.signingPubkey,
+              joinerL2Address,
               potKind: potKindOf(content),
             })
             return inserted
@@ -127,11 +144,15 @@ export class RequestReceiver {
         }
         const gate = await this.flipGate(content.requestId, senderXmtpAddress)
         if (gate) return gate
+        const patch =
+          content.signingPubkey || joinerL2Address
+            ? { signingPubkey: content.signingPubkey, joinerL2Address }
+            : undefined
         const { applied } = await this.store.applyStatus(
           content.requestId,
           "accepted",
           undefined,
-          content.signingPubkey ? { signingPubkey: content.signingPubkey } : undefined,
+          patch,
         )
         return applied
           ? { status: "accepted", kind: "request-accepted" }

@@ -3,6 +3,7 @@
  */
 
 import type { AztecPaymentRequestContent, AztecPotSignatureContent } from "@obsidion/sdk"
+import type { GroupLedgerWireKind } from "../core/services/groups/ledgerWire.js"
 import type { PotKind } from "../core/potKind.js"
 
 /** Store writes the receiver needs. */
@@ -10,12 +11,12 @@ export interface RequestStoreWrites {
   /** Insert incoming row; `inserted: false` = duplicate `requestId`. */
   addIncomingRequest(input: IncomingRequestInput): Promise<{ inserted: boolean }>
   /** Terminal status flip; `applied: false` = missing row or monotonic reject. `patch` rides
-   * the flip (the joiner's pot-signing pubkey on an accept). */
+   * the flip (on an accept: the joiner's pot-signing pubkey and account address). */
   applyStatus(
     requestId: string,
     status: RequestTerminalStatus,
     txHash?: string,
-    patch?: { signingPubkey?: string },
+    patch?: { signingPubkey?: string; joinerL2Address?: string },
   ): Promise<{ applied: boolean }>
   /** Row lookup for binding / verification. Required when those ports are wired. */
   findById?(requestId: string): Promise<StoredRequestView | null>
@@ -26,12 +27,15 @@ export interface RequestStoreWrites {
   addLinkJoin?(input: LinkJoinInput): Promise<{ inserted: boolean }>
 }
 
-/** An invite-link joiner: their tag (binding-verified) and pot-signing pubkey. */
+/** An invite-link joiner: their tag (binding-verified), pot-signing pubkey, and account address. */
 export interface LinkJoinInput {
   requestId: string
   joinerTag: string
   networkId: string
   signingPubkey?: string
+  /** The joiner's own L2 account address, validated at ingestion. Absent when they did not state
+   * one, or stated a malformed one; the creator then falls back to tag resolution. */
+  joinerL2Address?: string
   /** Pot or group; the row keeps it so the UI can tell the two invites apart. */
   potKind?: PotKind
 }
@@ -94,6 +98,18 @@ export interface PotSignatureIngestLike {
   ): Promise<RequestReceiveStatus>
 }
 
+/**
+ * Verified ingestion of the group-ledger messages. The receiver routes to it; the implementation
+ * (`GroupLedgerIngest`) checks the roster, the sender binding and the entry's own signature before
+ * persisting.
+ */
+export interface GroupLedgerIngestLike {
+  ingest(
+    content: unknown,
+    senderXmtpAddress: string | null | undefined,
+  ): Promise<RequestReceiveStatus>
+}
+
 /** One decoded `AztecPaymentRequestContent` message. */
 export interface RequestReceiveInput {
   content: AztecPaymentRequestContent
@@ -106,7 +122,7 @@ export interface RequestReceiveInput {
  * Driver advances on accepted | duplicate | ignored; holds only on deferred.
  */
 export type RequestReceiveStatus =
-  | { status: "accepted"; kind: AztecPaymentRequestContent["kind"] }
+  | { status: "accepted"; kind: AztecPaymentRequestContent["kind"] | GroupLedgerWireKind }
   | { status: "duplicate" }
   | { status: "ignored"; reason: RequestIgnoreReason }
   | { status: "deferred"; reason: RequestDeferReason }
@@ -125,6 +141,17 @@ export type RequestIgnoreReason =
   | "unknown-pot"
   /** Slot outside the roster, hash/amounts mismatch, or the Schnorr check failed. */
   | "invalid-pot-signature"
+  /** No group-ledger ingestion is wired on this mount. */
+  | "group-ledger-unavailable"
+  /** The group id is not one this device holds a roster for. */
+  | "unknown-group"
+  /** The sender, the payer, or a split member is outside the group's roster. */
+  | "not-a-group-member"
+  /** Undecodable, self-inconsistent, or the Schnorr check over the canonical message failed. */
+  | "invalid-group-entry"
+  /** The proposed round is not what this device's own ledger implies, or the paid edge is not one
+   * the round calls for. */
+  | "settlement-plan-mismatch"
 
 export type RequestDeferReason =
   | "store-write-failure"
@@ -132,3 +159,5 @@ export type RequestDeferReason =
   | "binding-resolver-unavailable"
   /** The pot roster or chain binding could not be read yet (asset layer not ready); retryable. */
   | "pot-verifier-unavailable"
+  /** The group roster could not be read yet; retryable. */
+  | "group-roster-unavailable"
