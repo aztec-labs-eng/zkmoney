@@ -49,9 +49,10 @@ Design: DESIGN.md §3.5 (backend services).
   account by `ENABLED_SERVICES=xauth` (OAuth 2.0 + PKCE, verifier held server-side).
   `OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS` defaults to `app-attest` alone, so this is opt-in per tier;
   both can run at once. An x-session may only claim its own verified X handle: at mint the session
-  stores a peppered digest of `namehash(<handle>.<OXIDE_ACCOUNT_ENS_DOMAIN>)` — never the handle —
-  and `/domain/sign` hashes the incoming nameHash the same way and 403s a mismatch. That env is
-  required with xauth (DESIGN.md §3.5). Session mint also enforces an account-age floor on the X
+  stores a peppered digest of `namehash(<handle>.<ensDomain>)` — never the handle — and
+  `/domain/sign` hashes the incoming nameHash the same way and 403s a mismatch. The ensDomain comes
+  from the profile/manifest and is required with xauth (DESIGN.md §3.5). Session mint also enforces
+  an account-age floor on the X
   account (`created_at` from `/2/users/me`): younger than `OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS`
   (default 365; 0 disables) is refused `403` + `reason: x_account_too_young`, and a response with
   no usable `created_at` fails closed as `x_account_age_unknown`. The age is checked in memory and
@@ -137,11 +138,12 @@ Load-bearing details:
   distinct from the route limiter's 429, because only the exhausted class may terminal-fail a
   client-side registration; a shared-IP rate limit must only back off.
 - **The deadline clock refuses rather than degrades.** The NameClaim deadline is signed against
-  chain time whenever `OXIDE_ACCOUNT_L1_RPC_URL` is configured — including a domain-only tier,
+  chain time whenever an L1 RPC is configured — the profile always supplies one, and
+  `OXIDE_ACCOUNT_L1_RPC_URL` overrides it with a keyed endpoint — including a domain-only tier,
   whose clock client skips the P-256 preflight (that check belongs to the paymaster/bundler
   services). A configured-but-unreadable clock is a 503 with `Retry-After`, thrown before the
   ledger is touched so no attempt is consumed, bridged through RPC blips by a ~60s last-good
-  staleness cache. Wall clock only when no L1 RPC is configured at all.
+  staleness cache.
 
 ### Sponsored L2-address refresh (updateUserL2Address)
 
@@ -299,10 +301,11 @@ docker compose up -d                 # postgres:16-alpine
 pnpm db:migrate
 ENABLED_SERVICES=domain \
 IS_TEST_MODE=true \
-OXIDE_ACCOUNT_CHAIN_ID=31337 \
-OXIDE_ACCOUNT_REGISTRY=0x... \
+CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json \
+CONFIG_EXPECTED_PROFILE_ID=sandbox \
+NETWORK=sandbox \
 OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY=0x... \
-  pnpm start
+  pnpm start                         # config-service host serving on 8083
 ```
 
 ```sh
@@ -319,11 +322,12 @@ requires an `x-app-attest-assertion` header.
 ## Run (a1 gasless, live-dev)
 
 The full onboarding path (domain + paymaster + bundler) on Sepolia, sponsored through Pimlico. Copy
-`.env.example` and fill in the deployed addresses + the Pimlico API key (create a sponsorship policy
-in the Pimlico dashboard to cap spend):
+`.env.example` and fill in the profile triple + the Pimlico API key (create a sponsorship policy
+in the Pimlico dashboard to cap spend) — the registry, factory and chain id come from the profile
+and the oxide manifest it points at:
 
 ```sh
-cp .env.example .env             # edit: registry/factory + Pimlico key + domain-owner key
+cp .env.example .env             # edit: CONFIG_PROFILE_URL/CONFIG_EXPECTED_PROFILE_ID/NETWORK + Pimlico key + domain-owner key
 docker compose up -d                 # postgres:16-alpine
 pnpm db:migrate
 pnpm start                           # ENABLED_SERVICES=domain,paymaster,bundler
@@ -342,7 +346,7 @@ same way and only belong on anvil/sandbox.
 
 ```
 app.ts                       createApp(config) factory + guarded main()
-src/config.ts                loadConfig(): AccountServiceConfig (incl. the Pimlico/self mode switch)
+src/config.ts                loadConfig(profile): AccountServiceConfig (incl. the Pimlico/self mode switch)
 src/pimlico_client.ts        packed-op JSON-RPC client for Pimlico's bundler + paymaster
 src/signers/OperatorSigner   KMS-or-privkey domainOwner signer
 src/services/domain/         a2-capable standalone NameClaim signer

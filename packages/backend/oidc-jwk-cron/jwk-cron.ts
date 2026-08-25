@@ -6,7 +6,8 @@ import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
-import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
+import { NETWORK } from "./src/utils/constants.js"
+import { profileBootEnv, resolveProfileBoot } from "./src/profileBoot.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -30,7 +31,6 @@ async function main() {
   logger.log("OidcKeyRegistry — JWK sync cron")
   logger.log("=".repeat(60))
   logger.log(`Network: ${NETWORK}`)
-  logger.log(`AZTEC_NODE_URL: ${AZTEC_NODE_URL}`)
 
   if (NETWORK === Network.SANDBOX) {
     logger.log("NETWORK=sandbox — JWK sync has no work. Exiting.")
@@ -52,6 +52,12 @@ async function main() {
     process.exit(1)
   }
 
+  // Node URL and every contract address come from one profile document, so the cron cannot end up
+  // syncing a tier's JWKs into another tier's registry. A typed failure here crashes the boot: the
+  // retry loop below wraps sync runs, not config.
+  const { nodeUrl, snapshot } = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
+  logger.log(`Node: ${nodeUrl}`)
+
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
   // (CI, local dev) that may shim @aztec/* differently.
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
@@ -70,9 +76,9 @@ async function main() {
   const { Gas, GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
-  // Read here, not from the @obsidion/core constant: that one snapshots process.env at module
+  // Key read here, not from the @obsidion/core constant: that one snapshots process.env at module
   // load, which is before loadSecretsIntoEnv above puts the AWS bundle there.
-  const node = createNode(AZTEC_NODE_URL, process.env.AZTEC_NODE_API_KEY)
+  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const proverEnabled = NETWORK !== Network.SANDBOX
   // ObsidionWalletBackend.create + getDeployAdminAccount + node.getBlock all hit
   // the Aztec node — retry the whole boot sequence so a transient node
@@ -104,16 +110,8 @@ async function main() {
     wallet.node,
     wallet.pxe,
     NETWORK as Network,
-    {
-      useHardcodedArtifact: true,
-    },
-    // Tier registry URL. Without it ContractService falls back to the
-    // @obsidion/core constants default and silently syncs JWKs into the
-    // WRONG tier's OidcKeyRegistry contract.
-    process.env.ADDRESS_REGISTRY_URL,
+    { source: "profile", config: snapshot },
   )
-
-  await contractService.fetchAddressesForRegistry()
 
   // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
   // resolvePasswordFpc statically imports @obsidion/sdk, so lazy-import it here (after the other

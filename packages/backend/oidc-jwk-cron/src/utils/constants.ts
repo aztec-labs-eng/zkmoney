@@ -11,7 +11,10 @@ export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 // per-network. Mainnet has no bundled node URL, so it MUST be given one via
 // AZTEC_NODE_URL_MAINNET (or AZTEC_NODE_URL) — a mainnet process must never fall
 // back to the localhost node the way sandbox does.
-function resolveAztecNodeUrl(): string {
+//
+// Resolved on call, not at import: a mainnet caller that gets its node URL from a config
+// profile must be able to import NETWORK without this throwing first.
+export function resolveAztecNodeUrl(): string {
   if (process.env.AZTEC_NODE_URL) return process.env.AZTEC_NODE_URL
   if (NETWORK === Network.TESTNET) return TESTNET_NODE_URL
   if (NETWORK === Network.MAINNET) {
@@ -26,4 +29,3 @@ function resolveAztecNodeUrl(): string {
   }
   return CORE_AZTEC_NODE_URL
 }
-export const AZTEC_NODE_URL = resolveAztecNodeUrl()
