@@ -4,7 +4,12 @@ title: Pots & Groups
 
 # Pots & Groups
 
-Status: proposal (draft, untracked). Builds on the split-paylinks stack in
+Status: SUPERSEDED (2026-08-25). The pooled-group design below was built and then removed: a group
+is a shared ledger of real-world costs, not a pooled escrow. See [Groups](../paylink/groups.md) for
+what shipped. Kept for the reasoning, and because the pooled model is a viable separate feature (a
+kitty).
+
+Original status: proposal (draft, untracked). Builds on the split-paylinks stack in
 [split links](../paylink/split-links.md#1-what-a-split-link-is): roster, invite/join over XMTP,
 per-account pot-signing keys, payout modes, and the two-host pot view.
 

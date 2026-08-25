@@ -30,7 +30,6 @@ expiry, so the balance is long-running and payouts repeat ([groups.md](groups.md
 | `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
 | `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
 | `paylinkSplit`  | `PaylinkSplit`  | member roster  | threshold of member signatures     | no                      |
-| `paylinkGroup`  | `PaylinkGroup`  | member roster  | threshold of member signatures     | no                      |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,

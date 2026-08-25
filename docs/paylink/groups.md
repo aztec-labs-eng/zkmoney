@@ -2,290 +2,111 @@
 title: Groups
 ---
 
-# Groups (`paylinkGroup`)
+# Groups (shared cost ledger)
 
-A group is a **long-running shared balance** (a household, a trip fund, a team float): a fixed
-roster of 2–10 members contributes whenever they like, and payouts are **repeated and partial**
-rather than terminal. There is no expiry. The group is wound down with an explicit,
-policy-authorized **close**, which bars further contributions and nothing else (§5). Who authorizes
-a payout is fixed at creation, exactly as for a [split link](./split-links.md): in **multisig** mode
-a threshold of members sign the proposal, in **creator-only** mode the creator (roster slot 0)
-decides alone. Signatures are off-chain Schnorr signatures gossiped over XMTP; any member holding
-enough of them submits the payout tx.
+A **group** is a shared ledger of real-world costs between a fixed set of people. Someone pays for
+something in the world, records it, and the group tracks who owes whom. One settlement at the end
+moves real money.
 
-> Source of truth: `packages/contracts/contracts/paylink/paylink_group/src/main.nr` and the shared
-> note library `packages/contracts/contracts/libs/split_link_note/src/lib.nr`. SDK surface: the
-> group methods on `packages/sdk/src/services/PaylinkService.ts`, the proposal encoding in
-> `packages/sdk/src/services/paylink/processors/GroupPaylinkProcessor.ts`, and the signing helpers
-> in `packages/sdk/src/services/paylink/potSigning.ts`.
+A group is **not** a pot. A [pot](./split-links.md#1-what-a-split-link-is) pools money on chain up
+front and pays it out once. A group pools nothing: no escrow, no contract, no deploy. The only
+on-chain events in a group's life are the ordinary private transfers that settle it.
 
-## 1. What a group is not: two departures from the pot
+> Source of truth: `packages/front-core/src/core/services/groups/` (the arithmetic and the
+> settlement plan), `packages/front-core/src/core/storages/GroupLedgerStore.ts` (persistence),
+> `packages/sdk/src/xmtp/` (the four wire kinds and their canonical hashes), and the group surfaces
+> under `packages/web-wallet/src/features/paylink/`.
 
-A pot is terminal — one payout empties it, and its `PotNote` is both the running total and the
-serialization point. A group is not, so it drops both:
+## 1. Why nothing is on chain
 
-1. **The escrow's token balance is the truth; there is no pot note.** A payout transfers straight
-   out of the escrow's token notes to each recipient (the shape `claim_payout` already uses).
-   Contributions therefore never contend with each other or with payouts — nothing shared is
-   replaced. `ContributionNote` and the new `PayoutLedgerNote{member_index, amount, proposal_hash}`
-   exist for display; running totals are computed client-side from them.
-2. **Replay protection is a per-proposal nullifier, not an exact-sum check.** Each proposal carries
-   a client salt, so a payout that repeats an earlier one is still a distinct proposal. Executing
-   one emits `nullifier(H(4817, group, proposal_hash))`, which is what stops a second submission.
-   Concurrent payouts collide only on token-note selection; the loser retries.
+An expense is a claim about the world: "I paid £60 for dinner". Committing that claim on chain would
+not make it true. It would only make it tamper-evident, at real cost, while the question that
+actually matters — did they pay it? — stays social.
 
-## 2. Escrow shape
+So each entry is **signed by whoever recorded it** with their per-account Schnorr key, which gives
+non-repudiation, and disputes are settled between people rather than by consensus. Money, and
+therefore the chain, is involved only at settle-up.
 
-Same counterfactual, initializerless, key-derived escrow as every other flavour (`initHash = 0`,
-salt 0, address a pure function of the link's key material; flavour id 4 in the `(day, n, flavor)`
-key nonce, codec type int 3). Three pieces of state:
+The consequence is that a group has no creation transaction and nothing to wait for: it exists as
+soon as its members are known.
 
-| State           | Kind                           | Holds                                                           |
-| --------------- | ------------------------------ | --------------------------------------------------------------- |
-| `config`        | `SinglePrivateImmutable`       | `members_hash`, packed `(mode, threshold, member_count)`, token |
-| `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution                       |
-| `payouts`       | `PrivateSet<PayoutLedgerNote>` | `{member_index, amount, proposal_hash}` per executed leg        |
+## 2. Membership
 
-A group also carries a **display name** ("Ski trip", "Flat bills"). It is not on chain: see §12.
+Members are identified by **tag**. A group carries an id, a name, and a roster of tags. Invites ride
+the existing payment-request rail with `potKind: "group"`, and a join carries the joiner's own
+`joinerL2Address` — the account they actually hold, rather than one the creator guessed from a local
+contact entry, which is how members previously ended up seated under an address they could not
+prove.
 
-The config note reuses the pot's `SplitConfigNote` and commits to the roster AND each member's
-signing pubkey in one hash,
-`members_hash = Poseidon2([4810, ...members[10], ...pk_x[10], ...pk_y[10]])`; the addresses and
-pubkeys ride the **link fragment** (`members` / `signerPubkeys` codec fields, plus a display-only
-`memberTags` list) and every call's private calldata. The packed config uses the pot's byte layout
-with a zero expiry, so one unpack shape serves both flavours.
+Because nothing is committed on chain, a roster is not frozen: members can be added later.
 
-All escrow-contract notes deliver `onchain_constrained().with_sender(self.address)`, so anyone
-holding the link syncs the full ledger. The escrow's **token** notes are different: a contribution
-mints them tagged `(funder → escrow)` and a payout mints them tagged `(escrow → recipient)`, so
-opening a group registers one escrow tag secret per roster member (`computeEscrowTagSecret` from the
-link's viewing key and the member address). Without those, an executor cannot spend contributions it
-did not make and a recipient never discovers what it was paid.
+## 3. Expenses
 
-The payout half of that needs the tx to say so: a group payout submits with **`sendMessagesAs` set
-to the escrow**, on both the self-paid and the sponsored rail. A pot never had to — its
-`claim_payout` pays the caller, so the executor's own tag reaches the only recipient — but a group
-payout routinely pays someone else, and a note tagged by the executor is invisible to every member
-who does not know the executor as a sender.
+An expense records the payer, a description (64 UTF-8 bytes), an amount, who the cost is split
+between, and how:
 
-Registration is what makes the tag readable, so a member's device sees a payout only once it has
-**opened the group at least once** on that device. Opening is any call that reconstructs the escrow
-(`getGroupStatus` included), and it re-syncs every contract against the new tag source, so a member
-who opens after the fact still finds money paid to them earlier.
+| Split    | Meaning                                                          |
+| -------- | ---------------------------------------------------------------- |
+| `equal`  | Divided evenly between everyone it is split between.             |
+| `shares` | Divided by integer weights, one per member (2 shares to 1, say). |
+| `exact`  | Stated amounts per member, which must sum to the total.          |
 
-## 3. Payout authorization
+**Rounding is exact and deterministic.** Each share is `floor(amount × weight / totalWeight)`. The
+leftover — at most one atom per member — is handed out one atom at a time, largest floored share
+first, ties broken by tag order. Shares therefore sum to exactly the amount, and every device
+computes the same split to the penny. That matters: devices compare settlement plans against their
+own arithmetic, so a one-atom disagreement would read as a tampered plan.
 
-Each account already has one **signing key**: the Grumpkin scalar
-`sha512ToGrumpkinScalar([masterSecret, "POTS"])` (`derivePotSigningKey`), shared with pots so a
-restored wallet signs again with no per-group state. What differs is the message. A member approves
-a group proposal by signing, with `noir-lang/schnorr` v0.4.0 (Poseidon2 challenge), the Field
+Entries are never edited in place. A correction is a **void** by the original recorder (nobody
+else's void counts) followed by a new entry, so the ledger keeps its history.
 
-```
-msg           = Poseidon2([4816, group_address, chain_id, version, proposal_hash])
-proposal_hash = Poseidon2([4815, ...recipients[10], ...amounts[10], salt, close])
-```
+## 4. Balances
 
-Three things are load-bearing here:
+For each member the ledger derives `paid − owed + settled`. Positive means the group owes them,
+negative means they owe it. **Nets always sum to zero** across the roster; the code asserts it,
+because a non-zero sum means the arithmetic is wrong rather than that someone is short.
 
-- **The domain is disjoint from the pot's** (4816 / 4815 versus 4814 / 4811), so no pot signature
-  carries over to a group and no group signature carries over to a pot.
-- **`salt` is inside the hash.** Groups legitimately repeat a payout; without a salt the second
-  identical proposal would reuse the first's nullifier and be unexecutable. Salts are minted client
-  side below `2^253` (front-core's `randomSalt`) so every value parses as a Field on both sides;
-  `parseGroupSalt` rejects anything else rather than throwing deep inside a hash.
-- **`close` is inside the hash.** A closing proposal and the same legs as a plain payout hash
-  differently, so an executor cannot take a payout approval and terminate the group with it.
+## 5. Settling up
 
-Legs are **canonical**: packed at the front, recipient slots strictly increasing, amounts positive.
-The contract enforces that, which is what makes the sparse `GroupPayout {recipients, amounts, salt}`
-and the roster-ordered amount vector the XMTP rail gossips two views of one proposal that hash alike
-(`groupPayoutToRosterAmounts` / `groupPayoutFromRosterAmounts`). A zero-amount recipient is not
-representable in the roster-ordered form, which is exactly why a zero-amount leg is rejected.
+Settling nets the balances down to the fewest transfers that clear everyone — typically _n-1_ or
+fewer rather than _n²_ — and each one is an ordinary private transfer the wallet already makes.
 
-## 4. Lifecycle
+One member proposes a round: a **single signed `group-settlement`** carrying every edge, not one
+message per edge. Every device then:
 
-1. **`setup(members[10], signer_pk_x[10], signer_pk_y[10], member_count, mode, threshold, token)`**
-   — validates the roster (2–10, distinct addresses, distinct on-curve pubkeys, zero-padded), the
-   mode (`0` multisig / `1` creator-only, which forces `threshold == 1`), initializes the config
-   note, and manually emits the one-time private initialization nullifier (the slot allocator and
-   master-secret recovery both probe it). No expiry, no seed contribution — the creator's first
-   contribution is a separate tx. Slot 0 is the creator (the SDK asserts the sender is
-   `members[0]`).
-2. **`contribute(members, pk_x, pk_y, funder, amount, authwit_nonce, transfer_nonce)`** —
-   member-gated (`#[authorize_once("funder", ...)]`), any amount, repeatable. Inserts a
-   `ContributionNote` and pulls the tokens behind the standard token authwit, the same staging as a
-   paylink deposit. The pull's authwit hashes over `transfer_nonce` — fresh per contribution, since
-   `authwit_nonce` must be zero on a self-call and a fixed nonce would make two identical
-   `(funder, amount)` pulls collide on the consumed-authwit nullifier. It also proves the group is
-   still open (§5). Nothing shared is replaced, so contributions never race.
-3. **Sign (off-chain)** — a member computes `msg` for the proposed legs and Schnorr-signs it
-   (`signGroupProposal`). No tx, no passkey prompt. The signature is stored locally and sent to the
-   other members as a `pot-signature` message; the first signature doubles as the proposal.
-4. **`payout(members, pk_x, pk_y, executor, recipients[10], amounts[10], salt, is_close, signatures[10][4], authwit_nonce)`**
-   — `signatures[i]` is member i's `(s, e)` in the four-limb layout, all zero when absent. Every
-   present signature must verify against the pubkey committed at its slot (a present signature at a
-   padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0's.
-   Distinct signers are structural (one slot per member) and the executor need not be a signer. Then
-   the terminal nullifier is pushed, and each leg transfers `amounts[i]` from the escrow to
-   `members[recipients[i]]` and records a `PayoutLedgerNote`.
-5. **Close** — the same entrypoint with `is_close = true`, which the proposal hash covers. There is
-   no separate `close` ABI entry; `PaylinkService.closeGroup` is `payout` with the flag set. It tags
-   the nullifier with zero instead of the proposal hash, making it the group's **terminal marker**:
-   further contributions revert. Further payouts do not, and a close may carry no legs at all — see
-   §5.
+1. **Verifies** it by recomputing the plan from its own ledger, and refuses one that does not match.
+   This is what stops a member proposing a settlement in their own favour.
+2. **Derives its own side.** If you owe on an edge you see it as something to pay; if you are owed
+   you see it and wait. Nobody mints a demand on anybody else's behalf.
 
-## 5. What closing does: stops money going in, not money going out
+Paying an edge announces `group-settled` with its tx hash, and every device marks that edge paid. A
+`group-settled` is accepted **only** if a stored signed round calls for that exact transfer, so no
+one can zero their own debt by announcing a payment nobody agreed to.
 
-Closing bars **contributions** and nothing else. **Payouts keep working after a close, until the
-balance is drained.**
+Settling does not delete anything. Balances are computed as expenses minus settlements, so a settled
+group reads zero, keeps its history, and starts accumulating again from the next expense. Rounds are
+identified so a later settlement is never deduped against an earlier one.
 
-That asymmetry is deliberate, and it is what makes a close safe. Nothing on chain can force a close
-to drain the escrow: the contract asserts only that a payout has between one and six positive legs,
-and it has no view of the escrow's token balance from inside a private call. An overpaying close
-reverts inside the token contract, but an **under**-paying close does not — it simply leaves a
-residual. If closing also barred payouts, that residual would be stranded permanently, with no
-recovery path, and the only thing standing between a user and irreversible fund loss would be the UI
-computing the drain correctly. Letting payouts continue removes the failure mode by construction:
-whatever a close leaves behind, the members sign one more ordinary payout and take it out.
+## 6. Wire
 
-So `closed` in the status means **"accepts no further contributions"**, not "finished". A closed
-group with a non-zero balance is a normal, recoverable state, not an error.
+Four kinds on the existing `obsidion.xyz/payment-request:1.0` content type: `group-expense`,
+`group-expense-void`, `group-settlement`, `group-settled`. Each is signed over a length-prefixed
+canonical hash whose parts include the group id, so an entry lifted into another group verifies
+against nothing. A receiver checks the signature against the claimed recorder's roster key **and**
+the existing sender-binding gate before storing; a failure drops that message alone and never the
+ledger.
 
-**A close needs no legs.** `payout` requires at least one positive leg — a payout that moves nothing
-is a no-op — but that rule is lifted when `is_close` is set. Without the exemption a group drained
-to zero by earlier payouts could never be wound down, because every close is a payout: it would stay
-open to contributions forever. Closing is therefore always available to the members, whether or not
-there is anything left to distribute. A zero-leg close records no ledger row, and since it moves no
-tokens the SDK submits it as a plain send rather than an escrow spend — there are no escrow effects
-for the TEE to attest or for spend metadata to resolve over, on either rail.
+## 7. Limits
 
-A second close is still impossible: it re-emits the same zero-tagged terminal marker and is rejected
-as a duplicate nullifier. Replay protection for payouts is unchanged — each carries its own
-proposal-scoped nullifier — and a payout after a close still verifies signatures against the mode
-and threshold like any other.
+- The ledger is browser-local per device and rebuilt from XMTP history; a device that has never
+  synced sees nothing until it does.
+- An expense is a claim. Signing proves who entered it, not that it happened.
+- Settlement transfers are ordinary payments: they can fail or be abandoned midway, leaving a round
+  partly settled. The ledger shows which edges are paid.
 
-**The anchor-lag caveat now applies to contributions alone.** Aztec cannot privately prove that a
-nullifier is absent at execution time, so `contribute` uses
-`assert_nullifier_did_not_exist_by(anchor_block_header, close_nullifier)`, a ~4k-gate non-inclusion
-proof against the tx's anchor block: a contribution built before a close lands can still mine after
-it. Since payouts no longer consult the marker at all, that window is a strictly smaller surface
-than before — and its worst case is money arriving in a closed group, which the members can still
-pay back out. Untidy, not lossy. The alternatives were both worse: a nullify-and-reinsert guard note
-would reintroduce exactly the contribution serialization a group exists to avoid, and a public check
-would publish the escrow address on every contribution.
+## 8. What was here before
 
-## 6. Why payouts fan out to at most six legs
-
-`MAX_PRIVATE_CALL_STACK_LENGTH_PER_CALL = 8`, and an authwit-gated entry spends one of those, so a
-payout can make at most seven nested token transfers. `MAX_PAYOUT_LEGS = 6` leaves headroom. A group
-with more than six net-positive members winds down over several txs — payouts for the first legs and
-a close for the rest, or a close followed by payouts of the residual, since closing does not bar
-them. The pot's note-mint-then-pull shape is not reused here because a group's balance is not
-reserved by a pending payout note — the money either moves or it does not.
-
-## 7. Safety invariants
-
-- **One execution per signed proposal.** The terminal nullifier is derived from the proposal hash,
-  so re-submitting the same signatures reverts.
-- **One close ever.** The close tags that nullifier with zero, a value no payout can produce.
-- **A payout approval cannot close.** `is_close` is inside the proposal hash.
-- **A close can never strand funds.** It gates `contribute` only, so any residual it leaves is
-  payable out afterwards under the same signature policy (§5).
-- **A group can always be closed.** A close may carry zero legs, so an emptied group can still stop
-  accepting contributions (§5).
-- **Members only.** Every leg's recipient is a roster slot, and `recipients[i] < member_count`.
-- **No vote double-counting.** One signature slot per roster member; a signature verifies only
-  against the pubkey committed for that slot.
-- **No replay across groups or networks.** The signed message binds group address, chain id, and
-  protocol version.
-- **Membership everywhere.** Every entrypoint recomputes `members_hash` from calldata (addresses and
-  pubkeys) against the config commitment and resolves the caller's roster index.
-- **The balance is never over-drawn.** The escrow's token notes are the balance; a payout beyond
-  them reverts inside the token contract.
-
-## 8. Status derivation (off-chain)
-
-`PaylinkService.getGroupStatus` assembles the on-chain view: **closed** (i.e. "takes no further
-contributions" — see §5) via the terminal nullifier (siloed, probed in the nullifier tree — the same
-trick as the pot's settle flag), **balance** read straight off the token's `balance_of(escrow)`,
-**mode / threshold / member count** unpacked from the config note, and the two ledgers via the
-escrow's paged `view_contributions` / `view_payouts`. The escrow also exposes `is_closed()`, which
-probes the same nullifier from inside the contract; the SDK prefers the node probe because it needs
-no contract sync. The balance is deliberately **read, not summed**: a stale or partially-synced
-ledger must never be mistaken for the money.
-
-Running totals per member (in / out / net) and the default pro-rata close split are derived
-client-side in front-core (`groupTotals`, `proRataClose`) — nothing on chain computes them.
-Signatures are not part of the status either: the group screen reads `PotSignatureStore` for the
-signatures this device knows, groups them by `computeGroupProposalHash`, and shows the count with
-per-member attribution. That count is true but possibly incomplete, exactly as for pots.
-
-## 9. Fees
-
-Group legs are **ClaimFPC-sponsored** (gasless) like every other flavour, and needed no FPC change:
-the shipped policy's single `ByAny` entry matches any private, non-FPC call an eligible user batches
-under the flat per-batch gas caps. The web UI uses `createSponsoredGroup`,
-`contributeSponsoredGroup`, `executeSponsoredGroupPayout`, and `closeSponsoredGroup`; the self-paid
-twins remain for integration tests and non-sponsored callers. The token-moving legs (`contribute`,
-`payout`, close) are TEE-attested like every asserted-token spend, while `setup` rides a plain
-ClaimFPC batch — there is no token accounting for the TEE to sign. Every sponsored batch carries the
-member's FPC-caller authwit intent over the escrow call, **`setup` included** even though `setup`
-has no authwit check: the account's `authorize_intents` initializes an immutable note per intent-set
-hash, an empty intent set hashes identically every time, and one account gets that slot exactly once
-— the escrow address in the setup intent is what keeps a creator's second group from colliding.
-
-## 10. Wire and storage
-
-Groups reuse the pot's XMTP rail (`obsidion.xyz/payment-request:1.0`) with three additive fields:
-
-| Message                   | Extra fields                                                      |
-| ------------------------- | ----------------------------------------------------------------- |
-| `request` (invite)        | `potKind: "pot" \| "group"`, `potName`, plus `invite` / `potMode` |
-| `request-accepted` (join) | `potKind`                                                         |
-| `pot-signature`           | `potKind`, `potName`, `salt`, `closesGroup`                       |
-
-`potKind` is **optional and absent means `"pot"`**, so every invite, join, and signature minted
-before groups shipped keeps decoding unchanged. `PaymentRequest` rows persist `potKind` and
-pre-group rows read as pots. On `pot-signature`, `amountsAtomic` stays **roster-ordered** for both
-flavours — one entry per roster slot, zero where a member is paid nothing — so a broadcaster expands
-the sparse `GroupPayout` on the way out and a receiver rebuilds it on the way in; `salt` and
-`closesGroup` are the rest of what a receiver needs to recompute the proposal hash before verifying
-a signature. `PotSignatureStore` is reused as-is (escrow-scoped); `PotSignatureRow` persists the
-optional salt and the dedupe key stays `(proposalHash, memberIndex)`.
-
-## 11. Known limits
-
-- A payout fans out to at most six legs (§6); a wider close runs as payout-then-close.
-- The open check is anchor-block, not execution-time (§5).
-- Payouts go to members only. A group paying an outside bill is out of scope for v1, as are roster
-  changes after setup, per-member "leave and take my net", and cross-group transfers.
-- A signature cannot be retracted before execution; a member who changes their mind relies on the
-  proposal not reaching threshold.
-- Group links are excluded from `recoverPaylinks`' default flavour scan. The signing key itself
-  restores with the master secret, and the escrow's init nullifier is probeable, but the roster
-  rides the fragment — losing the link means losing the roster.
-
-## 12. The name is display-only
-
-A group's name rides two carriers, both unauthenticated:
-
-- the **link fragment**, as codec key `14` (`name`), next to `memberTags` — omitted when absent,
-  decoded fail-closed;
-- the **invite** (`request` with `invite: "split-pot"`) and `pot-signature` messages, as `potName`.
-
-The invite is load-bearing rather than redundant: invites go out while the group is still a local
-draft, before `setup` runs, so no escrow and therefore no link fragment exists yet. Without a name
-on the invite an invitee would be asked to join something unnamed.
-
-Both carriers cap the name at **48 UTF-8 BYTES, not 48 characters** — a 48-character name of astral
-emoji is 192 bytes. The codec rejects an over-long or empty name on encode and on decode, and
-`potNameSchema` applies the same byte cap on the wire (`z.string().max()` counts code points, so it
-would have let four times the payload through). A full 10-member roster with 64-character tags and a
-48-byte name encodes to 1946 bytes against the codec's 2560-byte cap — 614 bytes of headroom.
-
-**The name is never written on chain, and there is deliberately no contract support for it.** The
-config note is immutable and already committed to at `setup`, so carrying a name would mean a note
-change and a class-id churn for a string nobody verifies. The consequence has to be stated plainly:
-**a name is not authenticated.** Anyone who can rewrite a link fragment can rewrite its name, and a
-sender chooses the `potName` on their own invite. Treat it as a label, never as identity — the
-**roster** is what binds, and it is what `members_hash` commits to. Show a name; bind nothing to it.
+Groups were first built as a pooled escrow — members contributed on chain, payouts were
+threshold-signed and repeated, and the group could be closed. That model is a **kitty**, not a
+shared cost ledger, and it was removed. It is recoverable from git history (contract
+`paylink_group`, deleted 2026-08-25) if a kitty is ever wanted as its own feature.
