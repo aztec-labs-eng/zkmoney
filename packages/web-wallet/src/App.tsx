@@ -44,11 +44,12 @@ import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
@@ -59,6 +60,7 @@ import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import "@rainbow-me/rainbowkit/styles.css"
+import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
@@ -79,7 +81,7 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // Per-device ledger of minted handshake codes (Share @tag); screens reuse via get(). Shares the
   // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
@@ -214,6 +216,8 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      <NotificationsMount />
+      {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />
@@ -308,7 +312,6 @@ export function App() {
                               <Route path="receive" element={<ReceiveScreen />} />
                               <Route path="send" element={<SendScreen />} />
                               <Route path="contacts" element={<ContactsScreen />} />
-                              <Route path="contacts/my-code" element={<MyCodeScreen />} />
                               <Route path="connect" element={<ConnectReceiveScreen />} />
                               <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
                               <Route

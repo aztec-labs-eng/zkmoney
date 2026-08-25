@@ -96,6 +96,44 @@ describe("AppNotificationStore", () => {
     expect(changed).toHaveBeenCalledTimes(1)
   })
 
+  it("dismiss hides the entry, marks it read, and keeps the first dismissedAt", async () => {
+    await store.createIfAbsent(notification({ id: "a" }))
+    await store.dismiss("a", 500)
+    expect(store.get("a")).toMatchObject({ read: true, readAt: 500, dismissedAt: 500 })
+
+    await store.dismiss("a", 900)
+    expect(store.get("a")?.dismissedAt).toBe(500)
+  })
+
+  it("dismiss preserves an existing readAt", async () => {
+    await store.createIfAbsent(notification({ id: "a" }))
+    await store.markRead("a", 100)
+    await store.dismiss("a", 500)
+    expect(store.get("a")).toMatchObject({ readAt: 100, dismissedAt: 500 })
+  })
+
+  it("dismissAll stamps every live entry and skips the write when nothing is live", async () => {
+    await store.createIfAbsent(notification({ id: "a" }))
+    await store.createIfAbsent(notification({ id: "b" }))
+    await store.dismiss("a", 100)
+    await store.dismissAll(500)
+    expect(store.get("a")?.dismissedAt).toBe(100)
+    expect(store.get("b")?.dismissedAt).toBe(500)
+
+    const writes = vi.spyOn(storage, "setItem")
+    await store.dismissAll(900)
+    expect(writes).not.toHaveBeenCalled()
+  })
+
+  it("a dismiss followed by markAllRead in the same tick keeps the dismissal", async () => {
+    await store.createIfAbsent(notification({ id: "a" }))
+    await store.createIfAbsent(notification({ id: "b" }))
+    await Promise.all([store.dismiss("a", 500), store.markAllRead(600)])
+    expect(store.get("a")?.dismissedAt).toBe(500)
+    expect(store.get("b")?.read).toBe(true)
+    expect(store.get("b")?.dismissedAt).toBeUndefined()
+  })
+
   it("dedupes by notification id and preserves existing read state", async () => {
     await store.createIfAbsent(notification({ id: "same-id", title: "Original" }))
     await store.markRead("same-id", 123)
@@ -172,6 +210,27 @@ describe("AppNotificationStore", () => {
       isUnread: true,
     })
     expect(toNativeNotificationDTO(entry)).not.toHaveProperty("target")
+  })
+
+  it("upserts a live entry in place, keeping read state", async () => {
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    await store.markRead(BASE_NOTIFICATION.id)
+    await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+
+    expect(store.list()).toMatchObject([
+      { description: "Crediting your balance", pending: true, read: true },
+    ])
+  })
+
+  it("leaves a dismissed entry hidden until its text changes", async () => {
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    await store.dismiss(BASE_NOTIFICATION.id)
+
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeDefined()
+
+    await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
   })
 
   it("loads corrupted storage as an empty list", async () => {

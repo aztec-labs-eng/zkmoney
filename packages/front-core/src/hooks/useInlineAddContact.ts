@@ -126,10 +126,10 @@ export function useInlineAddContact({
         }
 
         const entries = await getContacts()
-        if (entries.some((e) => e.tag === tag)) {
-          setSaveError(`@${tag}.zk.money is already in your contacts`)
-          return null
-        }
+        // Already saved (including entries the payment directory hides, so the search surface never
+        // matched it locally) — the caller opens the contact either way.
+        const existing = entries.find((e) => e.tag === tag)
+        if (existing) return { tag, address: existing.address }
 
         const response = await addContact(tag, address, undefined, undefined, tag)
         if (!response.success) {

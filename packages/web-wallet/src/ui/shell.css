@@ -135,6 +135,7 @@
 }
 
 .ww-shell .ww-iconbtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1541,18 +1542,63 @@
   border-top: 1px solid var(--border-hairline);
 }
 
-/* Share-paylink modal: URL subline under the title, paired CTAs, info card, red cancel pill. */
+/* Share-paylink modal: link badge over the requested amount, with the copyable URL and the
+   created date beneath it, then paired CTAs, info card, red cancel pill. */
 .ww-share-modal__title {
   display: flex;
   flex-direction: column;
   align-items: center;
 }
+.ww-share-modal__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.ww-share-modal__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+}
+.ww-share-modal__hero,
+.ww-share-modal__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ww-share-modal__meta {
+  gap: 8px;
+}
 .zkm-btn-reset.ww-share-modal__link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-share-modal__date {
+  font-size: 14px;
   color: var(--text-secondary);
+}
+/* Fee explainer under the request sheet's detail card: who bears the deposit fee. */
+.ww-fee-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-fee-note svg {
+  flex: none;
+  margin-top: 1px;
 }
 .ww-request-contact__handle {
   font-size: 12px;
@@ -1605,6 +1651,21 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
+/* Share @tag sheet: centered title block over the QR card, no hero badge. */
+.ww-share-tag {
+  text-align: center;
+}
+.ww-share-tag__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ww-share-tag__subtitle,
+.ww-share-tag__pending {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
 .ww-share-modal__buttons {
   display: flex;
   gap: 8px;
@@ -1756,17 +1817,6 @@
 .ww-info-card__body {
   font-size: 12px;
   color: var(--text-secondary);
-}
-.zkm-btn-reset.ww-cancel-paylink {
-  width: 100%;
-  padding: 16px;
-  border-radius: 999px;
-  border: 1px solid var(--border-hairline);
-  background: color-mix(in srgb, var(--accent-pink) 5%, transparent);
-  color: var(--accent-pink);
-  font-size: 18px;
-  font-weight: 600;
-  text-align: center;
 }
 
 .ww-empty {
@@ -2210,27 +2260,28 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
-.ww-deposit-qr {
-  width: 300px;
+.ww-qr-card {
+  width: min(300px, 100%);
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border-radius: 10px;
   background: linear-gradient(90deg, #9c04ff 0%, #0693ff 100%);
 }
-.ww-deposit-qr__code {
+.ww-qr-card__code {
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;
   padding: 24px;
   background: rgba(253, 253, 253, 0.2);
 }
-.ww-deposit-qr__code svg {
+.ww-qr-card__code svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-.zkm-btn-reset.ww-deposit-qr__addr {
+.zkm-btn-reset.ww-qr-card__label {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2240,6 +2291,15 @@
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.15px;
+}
+/* The connect link is long; the head fits on one line and the copy icon keeps its width. */
+.ww-qr-card__label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-qr-card__label > svg {
+  flex: none;
 }
 
 /* Centered sheet: hero icon + title over a facts card (deposit warning, tx detail). */
@@ -2451,6 +2511,108 @@
 }
 .ww-fund__amount small {
   font-size: 11px;
+}
+
+/* Withdraw — deposit chrome plus label-above inputs and saved-wallet rows. */
+.ww-withdraw__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ww-withdraw__box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-withdraw__box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.ww-withdraw__box input::placeholder {
+  color: var(--text-primary);
+  opacity: 0.5;
+}
+.zkm-btn-reset.ww-withdraw__paste {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.zkm-btn-reset.ww-withdraw__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.8);
+}
+.ww-withdraw__amount-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ww-withdraw__amount-label b {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.ww-withdraw__amount-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ww-withdraw__saved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ww-withdraw__saved-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-withdraw__saved-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  text-align: left;
+}
+.ww-withdraw__saved-row b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ww-withdraw__saved-row span {
+  color: var(--text-secondary);
 }
 .ww-logout {
   display: flex;
@@ -2738,6 +2900,16 @@
   gap: 24px;
   padding: 32px;
 }
+.ww-txd__notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-faint);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
 .ww-txd__card {
   display: flex;
   flex-direction: column;
@@ -2853,6 +3025,159 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 400;
+}
+
+/* Notifications: bell unread dot + dropdown panel anchored under the bell. */
+.ww-shell .ww-notifications__anchor {
+  position: relative;
+}
+.ww-shell .ww-notifications__bell-dot {
+  position: absolute;
+  top: 12px;
+  right: 13px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #ff5c8a;
+  box-shadow: 0 0 0 2px var(--surface-canvas);
+}
+.ww-shell .ww-notifications {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  width: 344px;
+  max-height: 420px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--surface-sheet);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 16px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.ww-shell .ww-notifications__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.ww-shell .ww-notifications__new {
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+.ww-shell .ww-notifications__list {
+  overflow-y: auto;
+  padding: 8px;
+}
+.ww-shell .ww-notifications__empty {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.ww-shell .ww-notifications__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.ww-shell .ww-notifications__row:hover {
+  background: var(--surface-card);
+}
+.ww-shell .ww-notifications__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-shell .ww-notifications__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-shell .ww-notifications__desc,
+.ww-shell .ww-notifications__time {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ww-shell .ww-notifications__time {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.ww-shell .ww-notifications__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--accent-green, #4ade80);
+}
+.ww-shell .ww-notifications__toast {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 20;
+  max-width: min(420px, calc(100vw - 32px));
+  animation: ww-fade-in 160ms ease-out;
+}
+.ww-shell .ww-notifications__item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ww-shell .ww-notifications__item .ww-notifications__row {
+  flex: 1;
+  min-width: 0;
+}
+.ww-shell .ww-notifications__dismiss {
+  flex: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  color: var(--text-secondary);
+  opacity: 0;
+}
+.ww-shell .ww-notifications__item:hover .ww-notifications__dismiss,
+.ww-shell .ww-notifications__item:focus-within .ww-notifications__dismiss {
+  opacity: 1;
+}
+.ww-shell .ww-notifications__dismiss:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+}
+.ww-shell .ww-notifications__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ww-shell .ww-notifications__clear {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ww-shell .ww-notifications__clear:hover {
+  color: var(--text-primary);
 }
 
 /* Feedback / bug report sheets. */

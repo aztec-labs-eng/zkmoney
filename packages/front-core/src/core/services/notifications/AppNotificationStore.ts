@@ -61,6 +61,10 @@ export interface AppNotificationEntry {
   severity: AppNotificationSeverity
   read: boolean
   readAt?: number
+  /** Hidden from the list. Kept (not deleted) so producer replays cannot re-mint it. */
+  dismissedAt?: number
+  /** Work still in flight — the row shows a spinner where a settled row shows its timestamp. */
+  pending?: boolean
   target: AppNotificationTarget
 }
 
@@ -101,6 +105,18 @@ export function toNativeNotificationDTO(entry: AppNotificationEntry): NativeNoti
   }
 }
 
+/** Everything the panel renders. Equal on both sides means an upsert has nothing to write. */
+function sameDisplay(a: AppNotificationEntry, b: AppNotificationEntry): boolean {
+  return (
+    a.title === b.title &&
+    a.description === b.description &&
+    a.timestampMs === b.timestampMs &&
+    a.systemIcon === b.systemIcon &&
+    a.severity === b.severity &&
+    !!a.pending === !!b.pending
+  )
+}
+
 export class AppNotificationStore {
   private static instance: AppNotificationStore | null = null
   private store: RecordStorage<AppNotificationEntry>
@@ -130,6 +146,15 @@ export class AppNotificationStore {
     await this.enforceLimit()
   }
 
+  // Mutations snapshot the list then write it back; two in flight at once (a row tap's dismiss +
+  // the panel close's markAllRead) would clobber each other, so they run one at a time.
+  private opChain: Promise<unknown> = Promise.resolve()
+  private serialized<T>(op: () => Promise<T>): Promise<T> {
+    const next = this.opChain.catch(() => {}).then(op)
+    this.opChain = next
+    return next
+  }
+
   get(id: string): AppNotificationEntry | null {
     return this.store.getByKey(id)
   }
@@ -146,50 +171,107 @@ export class AppNotificationStore {
     return this.unreadCount() > 0
   }
 
-  async createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
-    await this.load()
-    const existing = this.store.getByKey(input.id)
-    if (existing) {
-      return { entry: existing, created: false }
-    }
+  createIfAbsent(input: CreateAppNotificationInput): Promise<CreateAppNotificationResult> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(input.id)
+      if (existing) {
+        return { entry: existing, created: false }
+      }
 
-    const entry = normalizeEntry(input)
-    await this.store.setRecord(entry.id, entry)
-    await this.enforceLimit()
-    return { entry, created: true }
+      const entry = normalizeEntry(input)
+      await this.store.setRecord(entry.id, entry)
+      await this.enforceLimit()
+      return { entry, created: true }
+    })
   }
 
-  async markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
-    await this.load()
-    const existing = this.store.getByKey(id)
-    if (!existing) return null
-    if (existing.read) return existing
-
-    const next: AppNotificationEntry = {
-      ...existing,
-      read: true,
-      readAt,
-    }
-    await this.store.setRecord(id, next)
-    return next
+  /**
+   * Create, or rewrite in place when the id is already known — the write path for a live entry
+   * whose text tracks an in-flight record. Read state carries over. A dismissed entry stays hidden
+   * while its text is unchanged and comes back the moment it changes, so a recurring source (a
+   * re-used SIPA, a second withdrawal) notifies again without minting a second row.
+   */
+  upsert(input: CreateAppNotificationInput): Promise<AppNotificationEntry> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(input.id)
+      const entry: AppNotificationEntry = {
+        ...normalizeEntry(input),
+        read: existing?.read ?? false,
+        readAt: existing?.readAt,
+      }
+      if (existing && sameDisplay(existing, entry)) return existing
+      await this.store.setRecord(entry.id, entry)
+      await this.enforceLimit()
+      return entry
+    })
   }
 
-  async markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
-    await this.load()
-    const entries = this.store.list()
-    if (entries.every((entry) => entry.read)) return entries
+  markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing) return null
+      if (existing.read) return existing
 
-    const next = entries.map((entry) =>
-      entry.read
-        ? entry
-        : {
-            ...entry,
-            read: true,
-            readAt,
-          },
-    )
-    await this.store.replaceAll(next)
-    return this.store.list()
+      const next: AppNotificationEntry = {
+        ...existing,
+        read: true,
+        readAt,
+      }
+      await this.store.setRecord(id, next)
+      return next
+    })
+  }
+
+  dismiss(id: string, dismissedAt: number = Date.now()): Promise<void> {
+    return this.serialized(async () => {
+      await this.load()
+      const existing = this.store.getByKey(id)
+      if (!existing || existing.dismissedAt) return
+      await this.store.setRecord(id, {
+        ...existing,
+        read: true,
+        readAt: existing.readAt ?? dismissedAt,
+        dismissedAt,
+      })
+    })
+  }
+
+  dismissAll(dismissedAt: number = Date.now()): Promise<void> {
+    return this.serialized(async () => {
+      await this.load()
+      const entries = this.store.list()
+      if (entries.every((entry) => entry.dismissedAt)) return
+      await this.store.replaceAll(
+        entries.map((entry) =>
+          entry.dismissedAt
+            ? entry
+            : { ...entry, read: true, readAt: entry.readAt ?? dismissedAt, dismissedAt },
+        ),
+      )
+    })
+  }
+
+  markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
+    return this.serialized(async () => {
+      await this.load()
+      const entries = this.store.list()
+      if (entries.every((entry) => entry.read)) return entries
+
+      const next = entries.map((entry) =>
+        entry.read
+          ? entry
+          : {
+              ...entry,
+              read: true,
+              readAt,
+            },
+      )
+      await this.store.replaceAll(next)
+      return this.store.list()
+    })
   }
 
   onListChanged(listener: (entries: AppNotificationEntry[]) => void): () => void {

@@ -38,7 +38,7 @@ import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { runUserFlow } from "../provingGate"
 
-/** Progress stages for the withdraw screen's StageProgress list. */
+/** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 export function getWithdrawalStore(): WithdrawalStorage {
@@ -118,6 +118,8 @@ async function submitSponsoredWithdrawalFlow(
   recipient: Address,
   amountDisplay: string,
   onStage: (stage: WithdrawStage) => void,
+  /** User label for the recipient; shown by the sheet and the activity row. */
+  recipientAlias?: string,
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -141,6 +143,7 @@ async function submitSponsoredWithdrawalFlow(
     operationId,
     recipient,
     recipientProvenance: "saved-recipient",
+    recipientAlias: recipientAlias?.trim() || undefined,
     amount: amountDisplay,
     tokenSymbol: token.symbol,
     phase: "submitting",
@@ -170,7 +173,10 @@ async function submitSponsoredWithdrawalFlow(
     return mined
   } catch (err) {
     const message = err instanceof Error ? err.message : "Withdrawal failed"
-    await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
+    // A cancel thrown from the "proving" stage callback lands before the burn: drop the seed
+    // rather than leaving a failed row behind.
+    if (message === "Cancelled") await store.remove(localId).catch(() => {})
+    else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
 }

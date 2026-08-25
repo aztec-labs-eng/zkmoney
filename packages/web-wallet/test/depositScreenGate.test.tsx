@@ -19,9 +19,15 @@ const MANIFEST_TOKEN = "0x00000000000000000000000000000000000000bb"
 const aztec = { obsidionWallet: {} }
 const contracts = { contractService: {} }
 
+const navigate = vi.hoisted(() => vi.fn())
+const readL1TokenBalance = vi.hoisted(() => vi.fn(async () => 0n))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
+}))
+vi.mock("../src/features/deposit/l1DepositTokenBalance", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/features/deposit/l1DepositTokenBalance")>()),
+  readL1TokenBalance,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
@@ -216,6 +222,31 @@ describe("DepositScreen — claiming gate", () => {
     expect(qr?.innerHTML).toContain(
       `ethereum:${MANIFEST_TOKEN}@${getConfig().l1ChainId}/transfer?address=0xdeadbeef`,
     )
+  })
+
+  it("leaves the deposit screen once the address it handed out is funded", async () => {
+    ;(PendingRegistrationStore as unknown as { instance: unknown }).instance = null
+    localStorage.clear()
+    saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
+    vi.useFakeTimers()
+    try {
+      await render()
+      const generate = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Generate",
+      )
+      await act(async () => generate!.click())
+
+      // An unfunded address is the steady state — the screen stays put.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(readL1TokenBalance).toHaveBeenCalledWith(MANIFEST_TOKEN, "0xdeadbeef")
+      expect(navigate).not.toHaveBeenCalled()
+
+      readL1TokenBalance.mockResolvedValue(5n)
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)))
+      expect(navigate).toHaveBeenCalledWith("/")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("offers disconnect only while a wallet is connected", async () => {

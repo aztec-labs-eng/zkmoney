@@ -1,4 +1,5 @@
 import { erc20Abi, formatUnits, type Address } from "viem"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import { Network, readDepositFee } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -44,7 +45,7 @@ export function depositTokensFor(network: Network): DepositTokenOption[] {
   }
 }
 
-/** Protocol deposit fee (display units) and the manifest token address. */
+/** The quoted deposit fee (display units) and the manifest token address. */
 export async function loadDepositDisplayFacts(): Promise<{ fee: string; token: Address }> {
   const config = getConfig()
   const publicClient = l1PublicClient(config)
@@ -54,5 +55,5 @@ export async function loadDepositDisplayFacts(): Promise<{ fee: string; token: A
     publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
     readDepositFee(publicClient, requireTupleField(tuple, "depositFeeStore") as Address, token),
   ])
-  return { fee: formatUnits(fee, decimals), token }
+  return { fee: formatUnits(quotedDepositFee(fee, config.network), decimals), token }
 }
