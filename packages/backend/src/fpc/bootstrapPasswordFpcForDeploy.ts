@@ -12,7 +12,8 @@ import { createLogger } from "@aztec/foundation/log"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { createNode } from "@obsidion/sdk"
+import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
+import { createNode, registerSponsoredFPC, waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import { fileBootstrapClaimStore } from "./bootstrapClaimStore.js"
 import { bootstrapPasswordFpc, passwordFpcFeePolicy } from "./bootstrapPasswordFpc.js"
 import { getDeployAdminAccount } from "../adminAccount.js"
@@ -65,20 +66,31 @@ export function assertWithinFpcMaxFee(gasSettings: GasSettings, maxFee: bigint):
 
 /** Bootstrap the payer and return the fee policy the deploy graph pays through. */
 export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOptions) {
-  if (!options.l1RpcUrl || options.l1ChainId === undefined || !options.l1FunderKey) {
-    throw new Error(
-      "PasswordFPC bootstrap needs an L1 funder key, RPC URL and chain id — it bridges fee juice to the FPC",
-    )
+  // Off sandbox the funder key is required and never defaulted. On sandbox it is anvil's dev key,
+  // mirroring the framework's own resolution — the local faucet's `mint` is owner-gated, so an
+  // ephemeral key cannot fund itself there.
+  if (!options.l1RpcUrl || options.l1ChainId === undefined) {
+    throw new Error("PasswordFPC bootstrap needs an L1 RPC URL and chain id — it bridges fee juice")
+  }
+  if (!options.local && !options.l1FunderKey) {
+    throw new Error("PasswordFPC bootstrap needs an L1 funder key — it bridges fee juice to the FPC")
   }
 
   const node = createNode(options.nodeUrl, options.nodeApiKey)
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled: !options.local })
   const admin = await getDeployAdminAccount(wallet, options.adminSecretKey)
-  const l1 = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
-    options.l1FunderKey as `0x${string}`,
-    options.l1RpcUrl,
-    options.l1ChainId,
-  )
+  const l1 = options.l1FunderKey
+    ? FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
+        options.l1FunderKey as `0x${string}`,
+        options.l1RpcUrl,
+        options.l1ChainId,
+      )
+    : FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+        ANVIL_TEST_MNEMONIC,
+        0,
+        options.l1RpcUrl,
+        options.l1ChainId,
+      )
 
   const result = await bootstrapPasswordFpc(
     {
@@ -87,10 +99,34 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
       admin,
       l1,
       store: fileBootstrapClaimStore(options.stateDir),
+      // Sandbox's funder starts with no fee-juice asset and has a faucet; a real network's funder
+      // must already hold it, and there is no faucet to fall back on.
+      ...(options.local
+        ? {
+            ensureL1Balance: async (amount: bigint) => {
+              const bridge = new FeeJuiceBridgeHandler(
+                wallet,
+                l1,
+                options.l1RpcUrl!,
+                options.l1ChainId!,
+              )
+              while ((await bridge.getL1Balance()) < amount) await bridge.mintOnL1()
+            },
+          }
+        : {}),
+      // A wall-clock chain ripens messages on its own; sandbox mines only when a tx arrives, so
+      // its blocks have to be driven (SponsoredFPC pays for those, not the admin).
       awaitMessageReady: async (messageHash: Fr) => {
-        await waitForL1ToL2MessageReady(node, messageHash, {
-          timeoutSeconds: MESSAGE_READY_TIMEOUT_SECONDS,
-        })
+        if (options.local) {
+          await registerSponsoredFPC(wallet.pxe as never)
+          await waitForSandboxL1ToL2Message(wallet as never, admin, messageHash, {
+            timeoutSeconds: MESSAGE_READY_TIMEOUT_SECONDS,
+          })
+        } else {
+          await waitForL1ToL2MessageReady(node, messageHash, {
+            timeoutSeconds: MESSAGE_READY_TIMEOUT_SECONDS,
+          })
+        }
       },
     },
     {
