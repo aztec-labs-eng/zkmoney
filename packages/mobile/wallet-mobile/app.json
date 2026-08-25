@@ -30,7 +30,6 @@
     },
     "extra": {
       "ENV": "production",
-      "USE_HARDCODED_ARTIFACT": "false",
       "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false",
       "BENCHMARK_BUILD": "false"
     },

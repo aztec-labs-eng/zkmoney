@@ -58,11 +58,11 @@ async function loadWith(network: Network, manifest: unknown, ok = true) {
   vi.resetModules()
   vi.doMock("../../../src/config", () => ({
     NETWORK: network,
-    OXIDE_ENV_OVERRIDE: {
+    getOxideEnvProfile: () => ({
       manifestUrl: "https://oxide.example/manifest.json",
       version: "v4",
       expectedGitSha: PROD_SHA,
-    },
+    }),
   }))
   vi.stubGlobal(
     "fetch",
