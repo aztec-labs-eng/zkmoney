@@ -14,8 +14,19 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/front-core", () => ({ parseEscrowAmount: vi.fn() }))
+vi.mock("@obsidion/front-core", () => ({
+  parseEscrowAmount: vi.fn(),
+  PotSignatureStore: { get: () => ({ subscribe: () => () => {} }) },
+  useContactsDirectory: () => ({ contacts: [] }),
+}))
 vi.mock("@obsidion/sdk", () => ({ computeSplitProposalHash: vi.fn() }))
+vi.mock("../src/features/paylink/liveRefresh", () => ({
+  createLiveRefresher: (deps: { refresh: () => Promise<void> }) => ({
+    start: () => {},
+    stop: () => {},
+    trigger: () => void deps.refresh(),
+  }),
+}))
 vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => 6 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
@@ -35,17 +46,19 @@ vi.mock("../src/features/paylink/splitLink", () => ({
       settled: false,
       potTotal: 0n,
       expiresAt: 999999999999n,
+      mode: "multisig",
       threshold: 2,
       memberCount: 2,
       contributions: [],
-      approvals: [],
       pendingPayouts: [],
     },
   })),
+  knownSplitSignatures: vi.fn(async () => ({ potAddress: "0xpot", rows: [] })),
   claimSplitPayoutWeb: vi.fn(),
   fundSplitLinkWeb: vi.fn(),
   reclaimSplitWeb: vi.fn(),
   signSplitPayout: vi.fn(),
+  executeSplitPayout: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -100,7 +113,7 @@ describe("SplitLinkScreen access gates", () => {
 
   it("routes a locked wallet through /enter and back to the pot", async () => {
     await render()
-    expect(container.textContent).toContain("Open your wallet to see this pot")
+    expect(container.textContent).toContain("Open your wallet to see this split link")
     const cta = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Open wallet",
     )!
@@ -112,7 +125,7 @@ describe("SplitLinkScreen access gates", () => {
     depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
     memberIndex.mockReturnValue(-1)
     await render()
-    expect(container.textContent).toContain("This pot isn't shared with your wallet")
+    expect(container.textContent).toContain("This split link isn't shared with your wallet")
     expect(container.textContent).not.toContain("Add funds")
     expect(container.textContent).not.toContain("Payout")
     expect(container.textContent).not.toContain("watch")
@@ -120,7 +133,7 @@ describe("SplitLinkScreen access gates", () => {
 
   it("in-app host waits for deps instead of offering /enter (already behind the unlock gate)", async () => {
     await renderInApp()
-    expect(container.textContent).toContain("Loading the pot")
+    expect(container.textContent).toContain("Loading…")
     expect(container.textContent).not.toContain("Open wallet")
     expect(navigate).not.toHaveBeenCalled()
   })
@@ -129,7 +142,7 @@ describe("SplitLinkScreen access gates", () => {
     depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
     memberIndex.mockReturnValue(-1)
     await renderInApp()
-    expect(container.textContent).toContain("This pot isn't shared with your wallet")
+    expect(container.textContent).toContain("This split link isn't shared with your wallet")
     expect(container.textContent).not.toContain("Add funds")
     expect(container.textContent).not.toContain("Payout")
   })

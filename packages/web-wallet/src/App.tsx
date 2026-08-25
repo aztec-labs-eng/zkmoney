@@ -37,6 +37,7 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
+import { PotJoinScreen } from "./features/paylink/PotJoinScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { DepositScreen } from "./features/deposit/DepositScreen"
@@ -311,6 +312,7 @@ export function App() {
                               {/* In-app pot view; the shared /link#… URL serves the same
                                   component in the onboarding card. */}
                               <Route path="links/pot" element={<SplitPotScreen />} />
+                              <Route path="join" element={<PotJoinScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />
                               <Route path="deposit" element={<DepositScreen />} />
                               <Route path="receive" element={<ReceiveScreen />} />

@@ -29,6 +29,10 @@ export type ChatMessageRole =
   | "request-in"
   | "request-paid"
   | "request-declined"
+  /** A pot invite the contact joined (creator side). */
+  | "request-accepted-out"
+  /** A pot invite the user joined (member side). */
+  | "request-accepted-in"
 
 /** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
 export interface ChatMessage {
@@ -47,6 +51,8 @@ export interface ChatMessage {
   link?: string
   /** Marks a request bubble as a shared-pot invitation (join/decline instead of pay/decline). */
   invite?: string
+  /** Pot invites: the payout policy (`SplitPayoutMode`). */
+  potMode?: string
 }
 
 /** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
@@ -243,6 +249,11 @@ export function buildChatMessages(
       // The contact rejected the request (strikethrough "Rejected" bubble).
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
+    } else if (r.status === "accepted") {
+      // A joined pot invite stays in the chat as a settled bubble on both sides; the pot itself
+      // arrives later as a separate `link` row.
+      role = r.direction === "outgoing" ? "request-accepted-out" : "request-accepted-in"
+      amount = `$${r.amount.toFixed(2)}`
     }
     // cancelled requests and declined incoming requests don't surface in the chat.
     if (!role) continue
@@ -255,6 +266,7 @@ export function buildChatMessages(
       role,
       link: r.link,
       invite: r.invite,
+      potMode: r.potMode,
       _ts: r.createdAt,
     })
   }

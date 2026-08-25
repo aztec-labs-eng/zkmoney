@@ -1,10 +1,12 @@
 use aztec::macros::aztec;
 
 /// Shared-pot paylink escrow. A fixed member set contributes arbitrary amounts, any number
-/// of times; the pot pays out ONCE, when `threshold` members have signed identical payout
-/// amounts that sum to the exact pot total. Payout shares are minted as notes and pulled by
-/// each member in their own tx (a 10-way fan-out of token transfers does not fit one call).
-/// After `expires_at`, members reclaim their own contributions instead.
+/// of times; the pot pays out ONCE, when the payout is authorized off-chain — `threshold`
+/// members' Schnorr signatures over identical payout amounts (multisig mode), or the creator's
+/// alone (creator-only mode) — and the amounts sum to the exact pot total. Payout shares are
+/// minted as notes and pulled by each member in their own tx (a 10-way fan-out of token
+/// transfers does not fit one call). After `expires_at`, members reclaim their own
+/// contributions instead.
 #[aztec]
 pub contract PaylinkSplit {
     use aztec::{
@@ -33,10 +35,12 @@ pub contract PaylinkSplit {
     use paylink_note::transfer;
     use poseidon::poseidon2::Poseidon2;
     use split_link_note::{
-        APPROVAL_NULLIFIER_SEP, ApprovalNote, checked_member_index, compute_members_hash,
-        compute_proposal_hash, ContributionNote, MAX_MEMBERS, pack_config_data, PayoutNote,
-        PotNote, SETTLE_NULLIFIER_SEP, SplitConfigNote, unpack_config_data,
+        checked_member_index, compute_members_hash, compute_pot_approval_message,
+        compute_proposal_hash, ContributionNote, is_valid_signer_pubkey, MAX_MEMBERS,
+        MODE_CREATOR_ONLY, MODE_MULTISIG, pack_config_data, PayoutNote, pot_signature_valid,
+        PotNote, SETTLE_NULLIFIER_SEP, sig_limbs_present, SplitConfigNote, unpack_config_data,
     };
+    use std::embedded_curve_ops::EmbeddedCurvePoint;
 
     /// Contribution notes popped per refund tx; a member with more calls refund again.
     global REFUND_BATCH: u32 = 8;
@@ -46,7 +50,6 @@ pub contract PaylinkSplit {
         config: SinglePrivateImmutable<SplitConfigNote, Context>,
         pot: SinglePrivateMutable<PotNote, Context>,
         contributions: Owned<PrivateSet<ContributionNote, Context>, Context>,
-        approvals: Owned<PrivateSet<ApprovalNote, Context>, Context>,
         payouts: Owned<PrivateSet<PayoutNote, Context>, Context>,
     }
 
@@ -55,36 +58,48 @@ pub contract PaylinkSplit {
     // =============================================
 
     /// Initializerless init (initHash = 0): the escrow address is a pure function of the link's
-    /// key material, so the member set binds via the config note, not the address. The creator's
-    /// own seed contribution is a separate follow-up `fund` tx.
+    /// key material, so the member set binds via the config note, not the address. Roster slot 0
+    /// is the creator. Each member's Grumpkin pot-signing pubkey is committed alongside their
+    /// address. The creator's own seed contribution is a separate follow-up `fund` tx.
     #[external("private")]
     fn setup(
         members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
         member_count: u32,
+        mode: u32,
         threshold: u32,
         expires_at: u64,
         token_address: AztecAddress,
     ) {
         assert((member_count >= 2) & (member_count <= MAX_MEMBERS), "bad member count");
+        assert((mode == MODE_MULTISIG) | (mode == MODE_CREATOR_ONLY), "bad mode");
         assert((threshold >= 1) & (threshold <= member_count), "bad threshold");
+        assert((mode == MODE_MULTISIG) | (threshold == 1), "creator-only threshold must be 1");
         assert(!token_address.is_zero(), "token required");
         assert(expires_at > 0, "expiry required");
         for i in 0..MAX_MEMBERS {
             if i < member_count {
                 assert(!members[i].is_zero(), "zero member");
+                assert(is_valid_signer_pubkey(signer_pk_x[i], signer_pk_y[i]), "bad signer pubkey");
             } else {
                 assert(members[i].is_zero(), "padding must be zero");
+                assert((signer_pk_x[i] == 0) & (signer_pk_y[i] == 0), "padding pubkey must be zero");
             }
             for j in 0..MAX_MEMBERS {
                 if (j > i) & (j < member_count) {
                     assert(members[i] != members[j], "duplicate member");
+                    assert(
+                        (signer_pk_x[i] != signer_pk_x[j]) | (signer_pk_y[i] != signer_pk_y[j]),
+                        "duplicate signer pubkey",
+                    );
                 }
             }
         }
 
         let config = SplitConfigNote {
-            members_hash: compute_members_hash(members),
-            data: pack_config_data(threshold, member_count, expires_at),
+            members_hash: compute_members_hash(members, signer_pk_x, signer_pk_y),
+            data: pack_config_data(mode, threshold, member_count, expires_at),
             token_address,
         };
         // Escrow-tagged constrained delivery, so anyone holding the link discovers the notes
@@ -110,6 +125,8 @@ pub contract PaylinkSplit {
     #[external("private")]
     fn fund(
         members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
         funder: AztecAddress,
         amount: u128,
         authwit_nonce: Field,
@@ -118,8 +135,9 @@ pub contract PaylinkSplit {
         assert_is_initialized_private(self.context);
         assert(amount > 0, "amount required");
         let config = self.storage.config.get_note();
-        let (_, member_count, _) = unpack_config_data(config.data);
-        let idx = checked_member_index(config, members, funder, member_count);
+        let (_, _, member_count, _) = unpack_config_data(config.data);
+        let idx =
+            checked_member_index(config, members, signer_pk_x, signer_pk_y, funder, member_count);
 
         self.storage.pot.replace(|p| PotNote { total: p.total + amount }, self.address).deliver(
             MessageDelivery::onchain_constrained().with_sender(self.address),
@@ -146,60 +164,38 @@ pub contract PaylinkSplit {
     }
 
     // =============================================
-    // APPROVE / DISTRIBUTE
+    // DISTRIBUTE
     // =============================================
 
-    /// Signs one payout proposal. The nullifier is per (member, proposal), so a member can sign
-    /// a different proposal after the pot moves, but can never double-count the same one.
-    #[authorize_once("approver", "authwit_nonce")]
-    #[external("private")]
-    fn approve(
-        members: [AztecAddress; MAX_MEMBERS],
-        approver: AztecAddress,
-        amounts: [u128; MAX_MEMBERS],
-        authwit_nonce: Field,
-    ) {
-        assert_is_initialized_private(self.context);
-        let config = self.storage.config.get_note();
-        let (_, member_count, _) = unpack_config_data(config.data);
-        let idx = checked_member_index(config, members, approver, member_count);
-        for i in 0..MAX_MEMBERS {
-            if i >= member_count {
-                assert(amounts[i] == 0, "padding amount");
-            }
-        }
-
-        let proposal_hash = compute_proposal_hash(amounts);
-        let nullifier = Poseidon2::hash(
-            [APPROVAL_NULLIFIER_SEP, self.address.to_field(), idx as Field, proposal_hash],
-            4,
-        );
-        self.context.push_nullifier_unsafe(nullifier);
-
-        self.storage
-            .approvals
-            .at(self.address)
-            .insert(ApprovalNote { member_index: idx as Field, proposal_hash })
-            .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
-    }
-
-    /// Executes the payout: pops `threshold` matching approvals from distinct members, consumes
-    /// the pot note terminally (the guard against a second payout and against post-payout
-    /// refunds), and mints one PayoutNote per member for them to pull via `claim_payout`.
-    /// The executor's own signature must already be in the set — the last signer sends `approve`
-    /// first and `distribute` once it has mined.
+    /// Executes the payout. `signatures[i]` is member i's Schnorr signature (limb-encoded, all
+    /// zero when absent) over `compute_pot_approval_message(self, chain_id, version,
+    /// proposal_hash)`. Every present signature must verify against the committed pubkey at its
+    /// roster slot; multisig mode needs `threshold` of them, creator-only mode needs slot 0.
+    /// Distinct signers are structural (one slot per member). Then the pot note is consumed
+    /// terminally (the guard against a second payout and against post-payout refunds) and one
+    /// PayoutNote per member is minted for them to pull via `claim_payout`.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn distribute(
         members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
         executor: AztecAddress,
         amounts: [u128; MAX_MEMBERS],
+        signatures: [[Field; 4]; MAX_MEMBERS],
         authwit_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
         let config = self.storage.config.get_note();
-        let (threshold, member_count, expires_at) = unpack_config_data(config.data);
-        let _ = checked_member_index(config, members, executor, member_count);
+        let (mode, threshold, member_count, expires_at) = unpack_config_data(config.data);
+        let _ = checked_member_index(
+            config,
+            members,
+            signer_pk_x,
+            signer_pk_y,
+            executor,
+            member_count,
+        );
         for i in 0..MAX_MEMBERS {
             if i >= member_count {
                 assert(amounts[i] == 0, "padding amount");
@@ -207,24 +203,38 @@ pub contract PaylinkSplit {
         }
 
         let proposal_hash = compute_proposal_hash(amounts);
-        let options = NoteGetterOptions::new()
-            .select(ApprovalNote::properties().proposal_hash, Comparator.EQ, proposal_hash)
-            .set_limit(MAX_MEMBERS);
-        let signatures = self.storage.approvals.at(self.address).pop_notes(options);
-        assert(signatures.len() >= threshold, "not enough signatures");
+        let msg = compute_pot_approval_message(
+            self.address,
+            self.context.chain_id(),
+            self.context.version(),
+            proposal_hash,
+        );
+        let mut count: u32 = 0;
+        let mut creator_signed = false;
         for i in 0..MAX_MEMBERS {
-            if i < signatures.len() {
-                let a = signatures.get_unchecked(i);
-                assert((a.member_index as u32) < member_count, "bad signer index");
-                for j in 0..MAX_MEMBERS {
-                    if (j > i) & (j < signatures.len()) {
-                        assert(
-                            a.member_index != signatures.get_unchecked(j).member_index,
-                            "duplicate signer",
-                        );
-                    }
+            let present = sig_limbs_present(signatures[i]);
+            let in_roster = i < member_count;
+            // Padding slots hold zero coordinates, which are not a curve point; the generator
+            // stands in so the (unused) verification below stays well-formed.
+            let pubkey = if present & in_roster {
+                EmbeddedCurvePoint::new(signer_pk_x[i], signer_pk_y[i])
+            } else {
+                EmbeddedCurvePoint::generator()
+            };
+            let valid = pot_signature_valid(pubkey, signatures[i], msg);
+            if present {
+                assert(in_roster, "signature outside roster");
+                assert(valid, "invalid signature");
+                count += 1;
+                if i == 0 {
+                    creator_signed = true;
                 }
             }
+        }
+        if mode == MODE_CREATOR_ONLY {
+            assert(creator_signed, "creator signature required");
+        } else {
+            assert(count >= threshold, "not enough signatures");
         }
 
         // Terminal pot pop: read + nullify with no replacement.
@@ -266,13 +276,16 @@ pub contract PaylinkSplit {
     #[external("private")]
     fn claim_payout(
         members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
         member: AztecAddress,
         authwit_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
         let config = self.storage.config.get_note();
-        let (_, member_count, _) = unpack_config_data(config.data);
-        let idx = checked_member_index(config, members, member, member_count);
+        let (_, _, member_count, _) = unpack_config_data(config.data);
+        let idx =
+            checked_member_index(config, members, signer_pk_x, signer_pk_y, member, member_count);
 
         let options = NoteGetterOptions::new()
             .select(PayoutNote::properties().member_index, Comparator.EQ, idx as Field)
@@ -288,20 +301,24 @@ pub contract PaylinkSplit {
     // REFUND
     // =============================================
 
-    /// Post-expiry only: reclaims the caller's own contributions. Decrementing the pot note
-    /// keeps it honest as the running total and excludes refunds after a payout (the pot note
-    /// is gone). Pops at most REFUND_BATCH contribution notes — call again for the rest.
+    /// Post-expiry only, in either payout mode: reclaims the caller's own contributions.
+    /// Decrementing the pot note keeps it honest as the running total and excludes refunds after
+    /// a payout (the pot note is gone). Pops at most REFUND_BATCH contribution notes — call again
+    /// for the rest.
     #[authorize_once("member", "authwit_nonce")]
     #[external("private")]
     fn refund(
         members: [AztecAddress; MAX_MEMBERS],
+        signer_pk_x: [Field; MAX_MEMBERS],
+        signer_pk_y: [Field; MAX_MEMBERS],
         member: AztecAddress,
         authwit_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
         let config = self.storage.config.get_note();
-        let (_, member_count, expires_at) = unpack_config_data(config.data);
-        let idx = checked_member_index(config, members, member, member_count);
+        let (_, _, member_count, expires_at) = unpack_config_data(config.data);
+        let idx =
+            checked_member_index(config, members, signer_pk_x, signer_pk_y, member, member_count);
 
         privately_check_timestamp(Comparator.GT, expires_at, self.context);
 
@@ -358,25 +375,6 @@ pub contract PaylinkSplit {
             }
         }
         (indices, amounts, notes.len() == options.limit)
-    }
-
-    #[external("utility")]
-    unconstrained fn view_approvals(
-        page_index: u32,
-    ) -> pub ([Field; MAX_MEMBERS], [Field; MAX_MEMBERS], bool) {
-        assert_is_initialized_utility(self.context);
-        let options =
-            NoteViewerOptions::new().set_limit(MAX_MEMBERS).set_offset(page_index * MAX_MEMBERS);
-        let notes = self.storage.approvals.at(self.context.this_address()).view_notes(options);
-        let mut indices: [Field; MAX_MEMBERS] = [0; MAX_MEMBERS];
-        let mut hashes: [Field; MAX_MEMBERS] = [0; MAX_MEMBERS];
-        for i in 0..MAX_MEMBERS {
-            if i < notes.len() {
-                indices[i] = notes.get_unchecked(i).member_index;
-                hashes[i] = notes.get_unchecked(i).proposal_hash;
-            }
-        }
-        (indices, hashes, notes.len() == options.limit)
     }
 
     #[external("utility")]

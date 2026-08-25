@@ -46,8 +46,18 @@ import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@azt
 import { epochDay } from "../utils/helper.js"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import { MAX_SPLIT_MEMBERS, padSplitMembers } from "./paylink/processors/SplitPaylinkProcessor.js"
-import type { SplitLinkStatus } from "@obsidion/core/types"
+import {
+  MAX_SPLIT_MEMBERS,
+  padSplitMembers,
+  SPLIT_MODE_CODES,
+  splitModeFromCode,
+} from "./paylink/processors/SplitPaylinkProcessor.js"
+import {
+  buildDistributeSignatures,
+  padSplitSignerPubkeys,
+  type PotMemberSignature,
+} from "./paylink/potSigning.js"
+import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
 import {
   CommitmentInput,
   ClaimInput,
@@ -124,9 +134,14 @@ export type PaylinkParams = {
   // Plaintext claim email (email flavor). Display hint so the claimer knows which
   // account to sign in with; the commitment is what the contract enforces.
   email?: string
-  // Split flavor: the member roster. The config note commits only its hash, so the link is
-  // the sole carrier of the addresses — every split call takes them as calldata.
+  // Split flavor: the member roster (slot 0 = creator) and each member's pot-signing pubkey. The
+  // config note commits only a hash over both, so the link is their sole carrier — every split
+  // call takes them as calldata.
   members?: AztecAddress[]
+  signerPubkeys?: PublicKey[]
+  // Split flavor: members' tags in roster order. Display and XMTP routing only — receivers verify
+  // every tag against the registry before trusting it.
+  memberTags?: string[]
   // The only public key a paylink can't derive from `secret`
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
@@ -1421,16 +1436,72 @@ export class PaylinkService extends ServiceBase {
   // Every call submits from the member's own account (the sponsored twins are below). Token
   // movement happens in exactly two shapes — a funding pull (sender → escrow, same as deposit)
   // and an escrow spend (escrow → member, same as claim/refund) — so `fund` reuses the deposit
-  // staging and `claim_payout`/`refund` reuse the claim submit pipeline. `setup`/`approve`/
-  // `distribute` move no tokens and go out as plain sends.
+  // staging and `claim_payout`/`refund` reuse the claim submit pipeline. `setup`/`distribute`
+  // move no tokens and go out as plain sends. Payout authorization is off-chain: members sign
+  // the proposal with their pot-signing key (`potSigning.ts`) and `distribute` carries the
+  // signatures.
 
-  /** The contract's fixed member-array width and the noir-side nullifier domains, mirrored. */
+  /** The noir-side settle nullifier domain, mirrored. */
   private static readonly SPLIT_SETTLE_NULLIFIER_SEP = 4813n
 
-  private splitMembersOf(params: PaylinkParams): AztecAddress[] {
+  private splitRosterOf(params: PaylinkParams): {
+    members: AztecAddress[]
+    signerPubkeys: PublicKey[]
+  } {
     assert(params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit, "not a split link")
     assert(params.members?.length, "split link params carry no members")
-    return params.members
+    assert(
+      params.signerPubkeys?.length === params.members.length,
+      "split link params carry no signer pubkeys",
+    )
+    return { members: params.members, signerPubkeys: params.signerPubkeys }
+  }
+
+  /** The roster calldata every split entrypoint takes: padded members + pubkey coordinates. */
+  private splitRosterArgs(params: PaylinkParams): [AztecAddress[], Fr[], Fr[]] {
+    const { members, signerPubkeys } = this.splitRosterOf(params)
+    const { x, y } = padSplitSignerPubkeys(signerPubkeys)
+    return [padSplitMembers(members), x, y]
+  }
+
+  /** Shared validation for both create legs; returns the padded setup calldata. */
+  private splitSetupArgs(args: {
+    members: AztecAddress[]
+    signerPubkeys: PublicKey[]
+    threshold: number
+    mode?: SplitPayoutMode
+    token: AztecAddress
+  }): {
+    padded: AztecAddress[]
+    pkX: Fr[]
+    pkY: Fr[]
+    memberCount: number
+    modeCode: number
+    threshold: number
+  } {
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `split link token ${args.token.toString()} does not match the wallet's token`,
+    )
+    const padded = padSplitMembers(args.members)
+    const memberCount = args.members.length
+    assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
+    assert(args.signerPubkeys.length === memberCount, "one signer pubkey per member required")
+    const mode = args.mode ?? "multisig"
+    assert(
+      args.threshold >= 1 && args.threshold <= memberCount,
+      "threshold must be between 1 and the member count",
+    )
+    assert(mode === "multisig" || args.threshold === 1, "creator-only pots use threshold 1")
+    const { x, y } = padSplitSignerPubkeys(args.signerPubkeys)
+    return {
+      padded,
+      pkX: x,
+      pkY: y,
+      memberCount,
+      modeCode: SPLIT_MODE_CODES[mode],
+      threshold: args.threshold,
+    }
   }
 
   /** (wallet → escrow|member keys already registered) — dedupes the per-open tag registrations. */
@@ -1457,7 +1528,7 @@ export class PaylinkService extends ServiceBase {
       done = new Set()
       PaylinkService.registeredSplitTagSecrets.set(this.wallet, done)
     }
-    for (const member of this.splitMembersOf(params)) {
+    for (const member of this.splitRosterOf(params).members) {
       const key = `${instance.address.toString()}|${member.toString()}`
       if (done.has(key)) continue
       await registerEscrowTagSecret({
@@ -1479,12 +1550,15 @@ export class PaylinkService extends ServiceBase {
    * Create a split link: derive the per-link keys, register the counterfactual escrow, and
    * submit `setup`. Moves no funds — the creator seeds the pot with a follow-up
    * {@link fundSplitLink} call. Returns the reconstruction params for the share link
-   * (the member roster rides the link; on-chain only its hash exists).
+   * (the roster and signer pubkeys ride the link; on-chain only their hash exists). The sender is
+   * the creator and must be roster slot 0.
    */
   public async createSplitLink(
     args: {
       members: AztecAddress[]
+      signerPubkeys: PublicKey[]
       threshold: number
+      mode?: SplitPayoutMode
       expiresAt: bigint
       token: AztecAddress
       paylinkKeys?: PaylinkKeyMaterial
@@ -1493,17 +1567,8 @@ export class PaylinkService extends ServiceBase {
     options?: MethodOptions,
   ): Promise<PaylinkParams> {
     const paylinkType = DEFAULT_CONTRACTS.paylinkSplit
-    assert(
-      args.token.equals(this.tokenService.tokenAddress),
-      `split link token ${args.token.toString()} does not match the wallet's token`,
-    )
     assert(args.expiresAt > BigInt(Math.floor(Date.now() / 1000)), "expiry must be in the future")
-    const padded = padSplitMembers(args.members)
-    const memberCount = args.members.length
-    assert(
-      args.threshold >= 1 && args.threshold <= memberCount,
-      "threshold must be between 1 and the member count",
-    )
+    const setup = this.splitSetupArgs(args)
 
     assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
     const paylinkKeys =
@@ -1523,9 +1588,12 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
     const interaction = contract.methods.setup!(
-      padded,
-      memberCount,
-      args.threshold,
+      setup.padded,
+      setup.pkX,
+      setup.pkY,
+      setup.memberCount,
+      setup.modeCode,
+      setup.threshold,
       args.expiresAt,
       args.token,
     )
@@ -1567,6 +1635,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType,
       amount: 0n,
       members: args.members,
+      signerPubkeys: args.signerPubkeys,
       taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
@@ -1583,8 +1652,7 @@ export class PaylinkService extends ServiceBase {
     options?: MethodOptions<{ resolveDepositSpendMetadata?: DepositSpendMetadataResolver }>,
   ) {
     assert(amount > 0n, "amount must be greater than 0")
-    const members = this.splitMembersOf(params)
-    const padded = padSplitMembers(members)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
 
     // Fresh pull nonce per contribution — "any amount, any number of times" includes repeating the
@@ -1598,7 +1666,7 @@ export class PaylinkService extends ServiceBase {
       transferNonce,
     )
     const fundInteraction = contract.methods.fund!(
-      padded,
+      ...roster,
       this.sender.getAddress(),
       amount,
       0,
@@ -1653,57 +1721,27 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Sign a payout proposal (the amounts, one per member, in roster order). A member can sign
-   * any number of DISTINCT proposals — e.g. re-sign after the pot moved — but each proposal
-   * only once.
+   * Execute the payout with the members' off-chain signatures over `amounts` (one per member,
+   * roster order; see `signPotProposal`). Multisig pots need `threshold` of them, creator-only
+   * pots the creator's. Consumes the pot terminally and mints per-member payout notes; members
+   * pull theirs via {@link claimSplitPayout}.
    */
-  public async approveSplit(params: PaylinkParams, amounts: bigint[], options?: MethodOptions) {
-    const members = this.splitMembersOf(params)
-    const padded = padSplitMembers(members)
-    const paddedAmounts = this.padSplitAmounts(members, amounts)
-    const { contract, instance } = await this.reconstructSplitContract(params)
-
-    const interaction = contract.methods.approve!(
-      padded,
-      this.sender.getAddress(),
-      paddedAmounts,
-      0,
-    )
-    assertNotCancelled(options)
-    return this.sendAndWait(
-      async () => ({ interaction }),
-      ({ txHash, receipt }) => ({ txHash, receipt }),
-      {
-        sendOptions: {
-          ...options?.sendOptions,
-          from: this.sender.getAddress(),
-          additionalScopes: [instance.address],
-          sendMessagesAs: instance.address,
-        },
-        operationId: options?.operationId,
-        kind: options?.kind,
-        confirmGate: options?.confirmGate,
-        isCancelled: options?.isCancelled,
-      },
-    )
-  }
-
-  /**
-   * Execute the payout once `threshold` matching signatures exist on-chain (the executor's
-   * own included — send {@link approveSplit} first and wait for it to mine). Consumes the pot
-   * terminally and mints per-member payout notes; members pull theirs via
-   * {@link claimSplitPayout}.
-   */
-  public async distributeSplit(params: PaylinkParams, amounts: bigint[], options?: MethodOptions) {
-    const members = this.splitMembersOf(params)
-    const padded = padSplitMembers(members)
+  public async distributeSplit(
+    params: PaylinkParams,
+    amounts: bigint[],
+    signatures: PotMemberSignature[],
+    options?: MethodOptions,
+  ) {
+    const { members } = this.splitRosterOf(params)
+    const roster = this.splitRosterArgs(params)
     const paddedAmounts = this.padSplitAmounts(members, amounts)
     const { contract, instance } = await this.reconstructSplitContract(params)
 
     const interaction = contract.methods.distribute!(
-      padded,
+      ...roster,
       this.sender.getAddress(),
       paddedAmounts,
+      buildDistributeSignatures(members.length, signatures),
       0,
     )
     assertNotCancelled(options)
@@ -1727,11 +1765,10 @@ export class PaylinkService extends ServiceBase {
 
   /** Pull the caller's decided payout share (escrow → member; claim-shaped escrow spend). */
   public async claimSplitPayout(params: PaylinkParams, options?: MethodOptions) {
-    const members = this.splitMembersOf(params)
-    const padded = padSplitMembers(members)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
 
-    const interaction = contract.methods.claim_payout!(padded, this.sender.getAddress(), 0)
+    const interaction = contract.methods.claim_payout!(...roster, this.sender.getAddress(), 0)
     return this.submitSplitEscrowSpend(params, instance, paylinkKeys, interaction, options)
   }
 
@@ -1741,11 +1778,10 @@ export class PaylinkService extends ServiceBase {
    * "nothing to refund".
    */
   public async refundSplitLink(params: PaylinkParams, options?: MethodOptions) {
-    const members = this.splitMembersOf(params)
-    const padded = padSplitMembers(members)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
 
-    const interaction = contract.methods.refund!(padded, this.sender.getAddress(), 0)
+    const interaction = contract.methods.refund!(...roster, this.sender.getAddress(), 0)
     return this.submitSplitEscrowSpend(params, instance, paylinkKeys, interaction, options)
   }
 
@@ -1794,7 +1830,9 @@ export class PaylinkService extends ServiceBase {
   public async createSponsoredSplitLink(
     args: {
       members: AztecAddress[]
+      signerPubkeys: PublicKey[]
       threshold: number
+      mode?: SplitPayoutMode
       expiresAt: bigint
       token: AztecAddress
       masterSecret: Fr
@@ -1803,16 +1841,7 @@ export class PaylinkService extends ServiceBase {
     options?: { operationId?: string },
   ): Promise<PaylinkParams> {
     const paylinkType = DEFAULT_CONTRACTS.paylinkSplit
-    assert(
-      args.token.equals(this.tokenService.tokenAddress),
-      `split link token ${args.token.toString()} does not match the wallet's token`,
-    )
-    const padded = padSplitMembers(args.members)
-    const memberCount = args.members.length
-    assert(
-      args.threshold >= 1 && args.threshold <= memberCount,
-      "threshold must be between 1 and the member count",
-    )
+    const setup = this.splitSetupArgs(args)
 
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const paylinkKeys = await this.deriveDepositKeys(paylinkType, args.masterSecret)
@@ -1833,9 +1862,12 @@ export class PaylinkService extends ServiceBase {
       sponsor,
       instance,
       interaction: escrow.methods.setup!(
-        padded,
-        memberCount,
-        args.threshold,
+        setup.padded,
+        setup.pkX,
+        setup.pkY,
+        setup.memberCount,
+        setup.modeCode,
+        setup.threshold,
         args.expiresAt,
         args.token,
       ),
@@ -1850,6 +1882,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType,
       amount: 0n,
       members: args.members,
+      signerPubkeys: args.signerPubkeys,
       taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
@@ -1863,20 +1896,14 @@ export class PaylinkService extends ServiceBase {
     options?: { operationId?: string },
   ): Promise<string> {
     assert(amount > 0n, "amount must be greater than 0")
-    const members = this.splitMembersOf(params)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     const transferNonce = Fr.random()
     return this.sendSponsoredSplitBatch({
       sponsor,
       instance,
-      interaction: contract.methods.fund!(
-        padSplitMembers(members),
-        user,
-        amount,
-        Fr.random(),
-        transferNonce,
-      ),
+      interaction: contract.methods.fund!(...roster, user, amount, Fr.random(), transferNonce),
       pullAmount: amount,
       pullNonce: transferNonce,
       kind: "paylink-create",
@@ -1884,47 +1911,26 @@ export class PaylinkService extends ServiceBase {
     })
   }
 
-  /** Sponsored `approve` — signs one payout proposal. */
-  public async approveSponsoredSplit(
-    params: PaylinkParams,
-    amounts: bigint[],
-    sponsor: PaylinkSponsorContext,
-    options?: { operationId?: string },
-  ): Promise<string> {
-    const members = this.splitMembersOf(params)
-    const { contract, instance } = await this.reconstructSplitContract(params)
-    const user = this.asObsidionAccount().getAddress()
-    return this.sendSponsoredSplitBatch({
-      sponsor,
-      instance,
-      interaction: contract.methods.approve!(
-        padSplitMembers(members),
-        user,
-        this.padSplitAmounts(members, amounts),
-        Fr.random(),
-      ),
-      kind: "send",
-      operationId: options?.operationId,
-    })
-  }
-
-  /** Sponsored `distribute` — executes the payout on mined signatures. */
+  /** Sponsored `distribute` — executes the payout on the members' off-chain signatures. */
   public async distributeSponsoredSplit(
     params: PaylinkParams,
     amounts: bigint[],
+    signatures: PotMemberSignature[],
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    const members = this.splitMembersOf(params)
+    const { members } = this.splitRosterOf(params)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredSplitBatch({
       sponsor,
       instance,
       interaction: contract.methods.distribute!(
-        padSplitMembers(members),
+        ...roster,
         user,
         this.padSplitAmounts(members, amounts),
+        buildDistributeSignatures(members.length, signatures),
         Fr.random(),
       ),
       kind: "send",
@@ -1938,13 +1944,13 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    const members = this.splitMembersOf(params)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredSplitBatch({
       sponsor,
       instance,
-      interaction: contract.methods.claim_payout!(padSplitMembers(members), user, Fr.random()),
+      interaction: contract.methods.claim_payout!(...roster, user, Fr.random()),
       escrowSpendTxHash: TxHash.fromString(params.txHash),
       escrowSpendKeys: paylinkKeys,
       kind: "paylink-claim",
@@ -1958,13 +1964,13 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext,
     options?: { operationId?: string },
   ): Promise<string> {
-    const members = this.splitMembersOf(params)
+    const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     return this.sendSponsoredSplitBatch({
       sponsor,
       instance,
-      interaction: contract.methods.refund!(padSplitMembers(members), user, Fr.random()),
+      interaction: contract.methods.refund!(...roster, user, Fr.random()),
       escrowSpendTxHash: TxHash.fromString(params.txHash),
       escrowSpendKeys: paylinkKeys,
       kind: "paylink-refund",
@@ -2032,7 +2038,7 @@ export class PaylinkService extends ServiceBase {
       args.sponsor.subscribe?.setupPubkey,
     )
 
-    // Note-only legs (setup, approve, distribute) move no tokens, so there is nothing for the TEE
+    // Note-only legs (setup, distribute) move no tokens, so there is nothing for the TEE
     // to attest — they ride the plain ClaimFPC batch. The TEE wrap below is for the legs whose
     // token accounting the TEE must sign: the funding pull and the escrow-outward spends.
     const teeAttested = args.pullAmount !== undefined || args.escrowSpendTxHash !== undefined
@@ -2125,9 +2131,9 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Assemble the full off-chain view of a split link: config, settled/expired flags, pot
-   * total, and the contribution/approval/payout ledgers, via the escrow's utility views and
-   * the settle-nullifier probe.
+   * Assemble the on-chain view of a split link: config, settled flag, pot total, and the
+   * contribution/payout ledgers, via the escrow's utility views and the settle-nullifier probe.
+   * Payout signatures are off-chain (XMTP-gossiped) and are not part of this view.
    */
   public async getSplitLinkStatus(
     params: PaylinkParams,
@@ -2155,6 +2161,7 @@ export class PaylinkService extends ServiceBase {
     const expiresAt = data & 0xffffffffffffffffn
     const memberCount = Number((data >> 64n) & 0xffn)
     const threshold = Number((data >> 72n) & 0xffn)
+    const mode = splitModeFromCode(Number((data >> 80n) & 0xffn))
 
     const potTotal = settled
       ? 0n
@@ -2165,8 +2172,7 @@ export class PaylinkService extends ServiceBase {
       for (let page = 0; ; page++) {
         const sim = await contract.methods[method]!(...(paged ? [page] : [])).simulate(scopes)
         const [indices, values, limitReached] = sim.result as [bigint[], bigint[], boolean]
-        // Zero-value rows are padding: contributions/payouts always carry amount > 0, and an
-        // approval's proposal hash is never 0.
+        // Zero-value rows are padding: contributions/payouts always carry amount > 0.
         for (let i = 0; i < values.length; i++) {
           const value = values[i]
           const index = indices[i]
@@ -2182,11 +2188,6 @@ export class PaylinkService extends ServiceBase {
       memberIndex: r.memberIndex,
       amount: r.value,
     }))
-    const approvalsRaw = await readPaged("view_approvals", true)
-    const approvals = approvalsRaw.map((r) => ({
-      memberIndex: r.memberIndex,
-      proposalHash: new Fr(r.value).toString(),
-    }))
     const pendingPayouts = settled
       ? (await readPaged("view_payouts", false)).map((r) => ({
           memberIndex: r.memberIndex,
@@ -2196,13 +2197,13 @@ export class PaylinkService extends ServiceBase {
 
     return {
       memberCount,
+      mode,
       threshold,
       expiresAt,
       tokenAddress: config.token_address.toString(),
       settled,
       potTotal,
       contributions,
-      approvals,
       pendingPayouts,
     }
   }

@@ -17,6 +17,23 @@ function request(overrides: Partial<PaymentRequest> = {}): PaymentRequest {
 }
 
 describe("RequestStorage", () => {
+  it("applyStatus lands the signing-pubkey patch with the accept flip only", async () => {
+    const store = new RequestStorage(new InMemoryStorageAdapter())
+    await store.add(request({ id: "inv", invite: "split-pot" }))
+    const pk = "0x" + "ab".repeat(64)
+    expect(await store.applyStatus("inv", "accepted", undefined, { signingPubkey: pk })).toEqual({
+      applied: true,
+    })
+    expect((await store.findById("inv"))?.signingPubkey).toBe(pk)
+    // A second flip is a monotonic no-op and must not overwrite the committed pubkey.
+    expect(
+      await store.applyStatus("inv", "accepted", undefined, {
+        signingPubkey: "0x" + "cd".repeat(64),
+      }),
+    ).toEqual({ applied: false })
+    expect((await store.findById("inv"))?.signingPubkey).toBe(pk)
+  })
+
   it("round-trips add and list", async () => {
     const store = new RequestStorage(new InMemoryStorageAdapter())
     await store.add(request())

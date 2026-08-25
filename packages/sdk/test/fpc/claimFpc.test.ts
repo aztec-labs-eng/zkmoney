@@ -67,6 +67,12 @@ import {
   registerPaylinkContractWithKeys,
 } from "../../src/services/paylink/paylinkKeys.js"
 import {
+  buildDistributeSignatures,
+  derivePotSigningPubkey,
+  padSplitSignerPubkeys,
+  signPotProposal,
+} from "../../src/services/paylink/potSigning.js"
+import {
   TEST_CLAIM_FPC_PASSWORD,
   TEST_MAX_FEE_PER_GAS,
   type ClaimFPCFixture,
@@ -164,7 +170,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
 
     // Production-shaped policy: ONE `ByAny` entry. Allowance budget: subscribe burns 1, then
     // the sponsor test, the bare authorize_intents, the overhead batch, the public-call batch,
-    // the sponsored paylink creations + claims, and the split lifecycle's eight sponsored txs
+    // the sponsored paylink creations + claims, and the split lifecycle's seven sponsored txs
     // each burn one more.
     openPolicyEntries = [byAnyEntry()]
     const config = await makeTestClaimFpcConfig(openPolicyEntries, { maxDailyTx: 20 })
@@ -1011,14 +1017,31 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
   )
 
   it(
-    "sponsors the SPLIT link lifecycle under the OPEN entry (setup, fund, approve, distribute, claim_payout, refund)",
+    "sponsors the SPLIT link lifecycle under the OPEN entry (setup, fund, distribute, claim_payout, refund)",
     async () => {
       const POT_AMOUNT = TRANSFER_AMOUNT
-      // Roster: the user plus a passive second member; threshold 1 so one signature pays out.
+      // Roster: the user (creator, slot 0) plus a passive second member; threshold 1 so the
+      // creator's off-chain signature pays out.
       const members = [user.getAddress(), recipient]
       const paddedMembers = [...members]
       while (paddedMembers.length < 10) paddedMembers.push(AztecAddress.ZERO)
+      const userMaster = Fr.random()
+      const { x: pkX, y: pkY } = padSplitSignerPubkeys([
+        await derivePotSigningPubkey(userMaster),
+        await derivePotSigningPubkey(Fr.random()),
+      ])
+      const roster = [paddedMembers, pkX, pkY] as const
       const amounts = [POT_AMOUNT, ...Array.from({ length: 9 }, () => 0n)]
+      const signedDistribute = async (potAddress: AztecAddress) => {
+        const { signature } = await signPotProposal({
+          masterSecret: userMaster,
+          potAddress,
+          chainId: user.getChainId(),
+          version: user.getVersion(),
+          amounts: amounts.slice(0, 2),
+        })
+        return buildDistributeSignatures(2, [{ memberIndex: 0, signature }])
+      }
 
       const makeEscrow = async () => {
         const keys = await derivePaylinkKeys({
@@ -1048,7 +1071,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const sponsorSplitCall = async (
         target: Awaited<ReturnType<typeof makeEscrow>>,
         interaction: ReturnType<Contract["methods"][string]>,
-        opts?: { callAuthwit?: boolean; pullAmount?: bigint },
+        opts?: { callAuthwit?: boolean; pullAmount?: bigint; pullNonce?: Fr },
       ) => {
         const intentHashes: Fr[] = []
         if (opts?.callAuthwit !== false) {
@@ -1060,12 +1083,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           )
         }
         if (opts?.pullAmount !== undefined) {
+          // The pull intent hashes over the same `transfer_nonce` the fund call carries.
           const pull = token.methods.transfer(
             user.getAddress(),
             target.instance.address,
             opts.pullAmount,
             emptyTransferMeta(),
-            0,
+            opts.pullNonce ?? 0,
           )
           intentHashes.push(
             await computeAuthWitMessageHash(
@@ -1083,12 +1107,13 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
         const authCall = (
           await accountContract.methods.authorize_intents(padIntentHashes(intentHashes)).request()
         ).calls[0]!
+        const innerCalls = [authCall, (await interaction.request()).calls[0]!]
         const payload = await buildClaimSponsorPayload({
           fpcAddress: fpc.fpcAddress,
           fpcArtifact: fpc.fpcArtifact,
           policy: fpc.policy,
           user: user.getAddress(),
-          innerCalls: [authCall, (await interaction.request()).calls[0]!],
+          innerCalls,
           classWitnesses: [accountWitness, target.witness],
           intentHashes,
           combinedAuthWitness: combinedWitness,
@@ -1097,7 +1122,7 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
           from: NO_FROM,
           sendMessagesAs: user.getAddress(),
           additionalScopes: [user.getAddress(), target.instance.address],
-          fee: claimFpcSponsoredFee(),
+          fee: claimFpcSponsoredFee(fpc.policy, innerCalls),
         })
       }
 
@@ -1106,28 +1131,31 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const linkA = await makeEscrow()
       await sponsorSplitCall(
         linkA,
-        linkA.escrow.methods.setup(paddedMembers, 2, 1, untilA, token.address),
+        linkA.escrow.methods.setup(...roster, 2, 0, 1, untilA, token.address),
         { callAuthwit: false },
       )
+      const nonceA = Fr.random()
       await sponsorSplitCall(
         linkA,
-        linkA.escrow.methods.fund(paddedMembers, user.getAddress(), POT_AMOUNT, Fr.random()),
-        { pullAmount: POT_AMOUNT },
+        linkA.escrow.methods.fund(...roster, user.getAddress(), POT_AMOUNT, Fr.random(), nonceA),
+        { pullAmount: POT_AMOUNT, pullNonce: nonceA },
       )
       await sponsorSplitCall(
         linkA,
-        linkA.escrow.methods.approve(paddedMembers, user.getAddress(), amounts, Fr.random()),
-      )
-      await sponsorSplitCall(
-        linkA,
-        linkA.escrow.methods.distribute(paddedMembers, user.getAddress(), amounts, Fr.random()),
+        linkA.escrow.methods.distribute(
+          ...roster,
+          user.getAddress(),
+          amounts,
+          await signedDistribute(linkA.instance.address),
+          Fr.random(),
+        ),
       )
       const balanceBefore = (
         await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
       ).result
       await sponsorSplitCall(
         linkA,
-        linkA.escrow.methods.claim_payout(paddedMembers, user.getAddress(), Fr.random()),
+        linkA.escrow.methods.claim_payout(...roster, user.getAddress(), Fr.random()),
       )
       const balanceAfter = (
         await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
@@ -1140,20 +1168,21 @@ describe("ClaimFPC: NameClaim-gated sponsorship (e2e)", () => {
       const linkB = await makeEscrow()
       await sponsorSplitCall(
         linkB,
-        linkB.escrow.methods.setup(paddedMembers, 2, 1, untilB, token.address),
+        linkB.escrow.methods.setup(...roster, 2, 0, 1, untilB, token.address),
         { callAuthwit: false },
       )
+      const nonceB = Fr.random()
       await sponsorSplitCall(
         linkB,
-        linkB.escrow.methods.fund(paddedMembers, user.getAddress(), POT_AMOUNT, Fr.random()),
-        { pullAmount: POT_AMOUNT },
+        linkB.escrow.methods.fund(...roster, user.getAddress(), POT_AMOUNT, Fr.random(), nonceB),
+        { pullAmount: POT_AMOUNT, pullNonce: nonceB },
       )
       const refundBalanceBefore = (
         await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })
       ).result
       await sponsorSplitCall(
         linkB,
-        linkB.escrow.methods.refund(paddedMembers, user.getAddress(), Fr.random()),
+        linkB.escrow.methods.refund(...roster, user.getAddress(), Fr.random()),
       )
       const refundBalanceAfter = (
         await token.methods.balance_of(user.getAddress()).simulate({ from: user.getAddress() })

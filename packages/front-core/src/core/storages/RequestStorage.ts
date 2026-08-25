@@ -30,6 +30,10 @@ export interface PaymentRequest {
   link?: string
   /** Marks the request as a shared-pot invitation rather than a bill. */
   invite?: string
+  /** Pot invites: the payout policy the pot will be created with (`SplitPayoutMode`). */
+  potMode?: string
+  /** Pot invites, creator side: the joiner's pot-signing pubkey, set by their accept signal. */
+  signingPubkey?: string
   /** Contact request vs shareable link. Defaults to `"contact"` on read. */
   kind?: RequestKind
   /** Token contract address (hex) — carried on requests delivered over XMTP. */
@@ -56,6 +60,9 @@ export interface PaymentRequest {
 interface StoredShape {
   requests: PaymentRequest[]
 }
+
+/** Row fields a status flip may set alongside the status. */
+export type RequestStatusPatch = Pick<PaymentRequest, "signingPubkey">
 
 // Status transition ranks used by the monotonic guard. `fulfilled` is terminal
 // and always wins (a real on-chain payment is authoritative); `declined` /
@@ -174,19 +181,26 @@ export class RequestStorage {
   /**
    * Apply a status transition under the monotonic guard. `applied:false` when
    * there is no matching row or the transition is disallowed (e.g. already
-   * fulfilled). Idempotent — re-applying the same status is a no-op.
+   * fulfilled). Idempotent — re-applying the same status is a no-op. `patch`
+   * lands on the row with the flip (e.g. the joiner's pot-signing pubkey).
    */
   async applyStatus(
     id: string,
     status: RequestStatus,
     txHash?: string,
+    patch?: RequestStatusPatch,
   ): Promise<{ applied: boolean }> {
     return this.mutate(async () => {
       const all = await this.read()
       const idx = all.findIndex((r) => r.id === id)
       if (idx < 0) return { applied: false }
       if (!canApply(all[idx].status, status)) return { applied: false }
-      all[idx] = { ...all[idx], status, ...(txHash ? { fulfillmentTxHash: txHash } : {}) }
+      all[idx] = {
+        ...all[idx],
+        status,
+        ...(txHash ? { fulfillmentTxHash: txHash } : {}),
+        ...(patch?.signingPubkey ? { signingPubkey: patch.signingPubkey } : {}),
+      }
       await this.write(all)
       return { applied: true }
     })

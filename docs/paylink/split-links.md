@@ -4,47 +4,85 @@ title: Split Links
 
 # Split Links (`paylinkSplit`)
 
-A split link is a **shared pot**: a fixed roster of 2–10 members contribute arbitrary amounts, any
-number of times, and the pot pays out **once** — when a threshold of members have signed identical
-per-member payout amounts. After expiry, an unsettled pot is reclaimed contribution-by-contribution.
+A split link is a **shared pot** (split the bill, a shared gift, a poker game): a fixed roster of
+2–10 members contribute arbitrary amounts, any number of times, and the pot pays out **once**. Who
+authorizes the payout is fixed at creation: in **multisig** mode a threshold of members sign
+identical per-member payout amounts; in **creator-only** mode the creator (roster slot 0) decides
+alone. Signatures are off-chain Schnorr signatures gossiped over XMTP; any member holding enough of
+them submits the one payout tx. After expiry, an unsettled pot is reclaimed
+contribution-by-contribution.
 
 > Source of truth: `packages/contracts/contracts/paylink/paylink_split/src/main.nr` and the note
 > library `packages/contracts/contracts/libs/split_link_note/src/lib.nr`. SDK surface: the split
-> methods on `packages/sdk/src/services/PaylinkService.ts`. Web UI (behind
-> `VITE_ENABLE_SPLIT_LINKS`):
-> `packages/web-wallet/src/features/paylink/{splitLink.ts, NewSplitLinkScreen.tsx, SplitLinkScreen.tsx}`.
+> methods on `packages/sdk/src/services/PaylinkService.ts` and the signing helpers in
+> `packages/sdk/src/services/paylink/potSigning.ts`. Web UI (behind `VITE_ENABLE_SPLIT_LINKS`):
+> `packages/web-wallet/src/features/paylink/{splitLink.ts, potRoster.ts, NewSplitLinkScreen.tsx, SplitLinkScreen.tsx, PotJoinScreen.tsx}`.
 
 ## 1. Escrow shape
 
 Same counterfactual, initializerless, key-derived escrow as the other flavours (`initHash = 0`, salt
 0, address a pure function of the link's key material; flavor id 3 in the `(day, n, flavor)` key
-nonce). The state generalizes from one note to four:
+nonce). The state generalizes from one note to three:
 
-| State           | Kind                           | Holds                                                                 |
-| --------------- | ------------------------------ | --------------------------------------------------------------------- |
-| `config`        | `SinglePrivateImmutable`       | `members_hash`, packed `(threshold, member_count, expires_at)`, token |
-| `pot`           | `SinglePrivateMutable`         | running `total` — the serialization point                             |
-| `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution (refund accounting)         |
-| `approvals`     | `PrivateSet<ApprovalNote>`     | `{member_index, proposal_hash}` per signature                         |
-| `payouts`       | `PrivateSet<PayoutNote>`       | `{member_index, amount}` decided shares awaiting their pull           |
+| State           | Kind                           | Holds                                                                       |
+| --------------- | ------------------------------ | --------------------------------------------------------------------------- |
+| `config`        | `SinglePrivateImmutable`       | `members_hash`, packed `(mode, threshold, member_count, expires_at)`, token |
+| `pot`           | `SinglePrivateMutable`         | running `total` — the serialization point                                   |
+| `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution (refund accounting)               |
+| `payouts`       | `PrivateSet<PayoutNote>`       | `{member_index, amount}` decided shares awaiting their pull                 |
 
-The config note commits to the roster with `members_hash = Poseidon2([SEP, ...members[10]])`; the
-addresses themselves ride the **link fragment** (`members` codec field, type int 2) and every call's
-private calldata — on-chain they never appear. All escrow-contract notes deliver
-`MessageDelivery::onchain_constrained().with_sender(self.address)`, so anyone holding the link syncs
-the full pot/approval/payout state without registering any member as a PXE sender. The escrow's
-**token** notes are not self-tagged: a sponsored `fund` mints them tagged `(funder → escrow)`, so
-opening a split link additionally registers one escrow tag secret per roster member
-(`computeEscrowTagSecret` from the link's viewing key + the member address) — without those, another
-member's PXE never discovers contributions it didn't make and `claim_payout` cannot spend them.
+The config note commits to the roster AND each member's pot-signing pubkey in one hash,
+`members_hash = Poseidon2([SEP, ...members[10], ...pk_x[10], ...pk_y[10]])`; the addresses and
+pubkeys ride the **link fragment** (`members` / `signerPubkeys` codec fields, plus a display-only
+`memberTags` list) and every call's private calldata — on-chain they never appear. All
+escrow-contract notes deliver `MessageDelivery::onchain_constrained().with_sender(self.address)`, so
+anyone holding the link syncs the full pot/payout state without registering any member as a PXE
+sender. The escrow's **token** notes are not self-tagged: a sponsored `fund` mints them tagged
+`(funder → escrow)`, so opening a split link additionally registers one escrow tag secret per roster
+member (`computeEscrowTagSecret` from the link's viewing key + the member address) — without those,
+another member's PXE never discovers contributions it didn't make and `claim_payout` cannot spend
+them.
 
-## 2. Lifecycle
+## 2. Payout authorization: one key per account, signatures off-chain
 
-1. **`setup(members[10], member_count, threshold, expires_at, token)`** — validates the roster
-   (2–10, distinct, zero-padded), initializes config + pot(0), and manually emits the one-time
-   private initialization nullifier. Moves no funds; the creator's seed contribution is a separate
-   `fund` tx.
-2. **`fund(members, funder, amount, authwit_nonce, transfer_nonce)`** — member-gated
+Each account has one **pot-signing key**: a Grumpkin scalar
+`sha512ToGrumpkinScalar([masterSecret, "POTS"])` (`derivePotSigningKey`), so a restored wallet signs
+again with no per-pot state. A member hands its pubkey to the creator when it joins (§7); the
+creator commits it into the roster at `setup`.
+
+A member approves a payout by signing, with `noir-lang/schnorr` v0.4.0 (Poseidon2 challenge, the
+same scheme the FPC libs verify), the Field
+
+```
+msg = Poseidon2([4814, pot_address, chain_id, version, proposal_hash])
+proposal_hash = Poseidon2([4811, ...amounts[10]])
+```
+
+The binding is deliberate: the pot address stops cross-pot replay (`proposal_hash` alone is
+amount-only and identical across pots), and `chain_id`/`version` stop cross-network replay (the same
+key material yields the same escrow address on testnet and mainnet). Within one pot a signature
+stays valid until the pot moves: a second `distribute` is impossible (the pot note is gone) and any
+further funding fails the exact-sum check, so members re-sign against the new total. **A signature
+cannot be retracted** before payout; a member who changes their mind can only fund the pot (which
+invalidates every outstanding signature) or wait for expiry.
+
+Signatures travel as the `pot-signature` XMTP message (§7) and are stored per device
+(`PotSignatureStore`). Receivers verify before storing: the pot must be one this device holds a link
+for, the sender's tag must bind (Registry) to both the DM peer and the roster address at the claimed
+slot, the wire hash must match the amounts, and the Schnorr check must pass against the roster
+pubkey. TS signs with `@aztec/foundation`'s `Schnorr` (bb.js) and the contract verifies with
+`schnorr::verify_signature`; `libs/split_link_note` pins a TS-produced vector to keep the pairing
+honest.
+
+## 3. Lifecycle
+
+1. **`setup(members[10], signer_pk_x[10], signer_pk_y[10], member_count, mode, threshold, expires_at, token)`**
+   — validates the roster (2–10, distinct addresses, distinct on-curve pubkeys, zero-padded), the
+   mode (`0` multisig / `1` creator-only, which forces `threshold == 1`), initializes config +
+   pot(0), and manually emits the one-time private initialization nullifier. Moves no funds; the
+   creator's seed contribution is a separate `fund` tx. Slot 0 is the creator (the SDK asserts the
+   sender is `members[0]`).
+2. **`fund(members, pk_x, pk_y, funder, amount, authwit_nonce, transfer_nonce)`** — member-gated
    (`#[authorize_once("funder", ...)]`), any amount, repeatable. Replaces the pot note with
    `total + amount`, inserts a `ContributionNote`, and pulls the tokens (`transfer(funder → escrow)`
    behind the standard token authwit, same staging as a deposit). The pull's authwit hashes over
@@ -52,29 +90,32 @@ member's PXE never discovers contributions it didn't make and `claim_payout` can
    a fixed nonce would make two identical `(funder, amount)` pulls collide on the consumed-authwit
    nullifier. Two concurrent contributions race the pot-note nullifier; the loser retries. Pure
    private — no public checks, so contributions stay cheap.
-3. **`approve(members, approver, amounts[10], authwit_nonce)`** — signs
-   `proposal_hash = Poseidon2([SEP, ...amounts])`. The nullifier is per `(member, proposal)`: a
-   member can sign a _different_ proposal later (e.g. the pot moved), but never the same one twice.
-4. **`distribute(members, executor, amounts[10], authwit_nonce)`** — pops `>= threshold` approval
-   notes matching the hash, asserts distinct signer indices, **terminally pops the pot note**,
-   asserts `sum(amounts) == pot.total > 0`, checks `now <= expires_at`, mints one
-   `PayoutNote{member_index, amount}` per non-zero share, and pushes a deterministic settle
-   nullifier (`Poseidon2([SETTLE_SEP, escrow])`) for off-chain status. The executor's own signature
-   must already be on-chain — the UI sends `approve` first and `distribute` after it mines ("Sign &
-   pay out" is two sequential txs for the threshold-th signer).
-5. **`claim_payout(members, member, authwit_nonce)`** — pops the caller's `PayoutNote` and transfers
-   the share (`escrow → member`). No expiry gate: a payout decided in time stays claimable forever.
-6. **`refund(members, member, authwit_nonce)`** — post-expiry only (`now > expires_at`). Pops up to
-   8 of the caller's own contribution notes per tx (call again for more), decrements the pot note,
-   and transfers the sum back.
+3. **Sign (off-chain)** — a member computes `msg` for the proposed amounts and Schnorr-signs it
+   (`signPotProposal`). No tx, no passkey prompt. The signature is stored locally and sent to every
+   other member as a `pot-signature` message; the first signature doubles as the proposal.
+4. **`distribute(members, pk_x, pk_y, executor, amounts[10], signatures[10][4], authwit_nonce)`** —
+   `signatures[i]` is member i's `(s, e)` in the FPC libs' four-limb layout, all zero when absent.
+   Every present signature must verify against the committed pubkey at its slot (a present signature
+   at a padding slot reverts); multisig needs `>= threshold` of them, creator-only needs slot 0.
+   Distinct signers are structural (one slot per member). Then the pot note is **terminally
+   popped**, `sum(amounts) == pot.total > 0` asserted, `now <= expires_at` checked, one
+   `PayoutNote{member_index, amount}` minted per non-zero share, and a deterministic settle
+   nullifier (`Poseidon2([SETTLE_SEP, escrow])`) pushed for off-chain status. The executor need not
+   be a signer.
+5. **`claim_payout(members, pk_x, pk_y, member, authwit_nonce)`** — pops the caller's `PayoutNote`
+   and transfers the share (`escrow → member`). No expiry gate: a payout decided in time stays
+   claimable forever.
+6. **`refund(members, pk_x, pk_y, member, authwit_nonce)`** — post-expiry only (`now > expires_at`),
+   in either payout mode. Pops up to 8 of the caller's own contribution notes per tx (call again for
+   more), decrements the pot note, and transfers the sum back.
 
-## 3. Why payouts are pulled, not pushed
+## 4. Why payouts are pulled, not pushed
 
 `MAX_PRIVATE_CALL_STACK_LENGTH_PER_CALL = 8`: a distribute that fanned out 10 token transfers cannot
 fit one private call. Minting payout notes costs no calls, keeps distribute's side-effect budget
 flat, and sidesteps zero-amount transfers for zero-share members.
 
-## 4. Safety invariants
+## 5. Safety invariants
 
 - **One payout ever.** Distribute consumes the pot note; a second distribute has nothing to pop.
 - **Exact-sum payouts.** `sum(amounts) == pot.total` — a contribution landing after signatures
@@ -83,74 +124,100 @@ flat, and sidesteps zero-amount transfers for zero-share members.
 - **Payout/refund exclusion.** Refund also needs the pot note (to decrement it) and is
   timestamp-gated to _after_ expiry while distribute is gated to _before_ — disjoint in both state
   and time. Funds reserved for unclaimed payout notes can never be refunded away.
-- **No vote double-counting.** Per-`(member, proposal)` nullifiers plus a distinct-signer check
-  across the popped approvals.
-- **Membership everywhere.** Every entrypoint recomputes `members_hash` from calldata against the
-  config commitment and resolves the caller's roster index.
+- **No vote double-counting.** One signature slot per roster member; a signature verifies only
+  against the pubkey committed for that slot.
+- **No replay.** The signed message binds pot address, chain id, and protocol version; a signature
+  for pot A is invalid on pot B and on another network.
+- **Membership everywhere.** Every entrypoint recomputes `members_hash` from calldata (addresses and
+  pubkeys) against the config commitment and resolves the caller's roster index.
 
-## 5. Status derivation (off-chain)
+## 6. Status derivation (off-chain)
 
-`PaylinkService.getSplitLinkStatus` assembles the UI view: **settled** via the settle nullifier
-(siloed, probed in the nullifier tree — same trick as `isPaylinkClaimed`), **pot / ledgers** via the
-escrow's utility views (`sync_config`, `pot_total`, paged `view_contributions` / `view_approvals` /
-`view_payouts`), **expired** by comparing `expires_at` from the config note. The web screen
-recomputes the proposal hash client-side (`computeSplitProposalHash`) to count matching signatures
-for the amounts being edited.
+`PaylinkService.getSplitLinkStatus` assembles the on-chain view: **settled** via the settle
+nullifier (siloed, probed in the nullifier tree — same trick as `isPaylinkClaimed`), **pot /
+ledgers** via the escrow's utility views (`sync_config`, `pot_total`, paged `view_contributions`,
+`view_payouts`), **mode / threshold / expiry** unpacked from the config note. Signatures are NOT
+part of it: the pot screen reads `PotSignatureStore` for the signatures this device knows (its own
+plus those gossiped to it), groups them by `computeSplitProposalHash`, and shows the count with
+per-member attribution. That count is **true but possibly incomplete** — a fresh device knows only
+its own signature until XMTP re-syncs (history does re-sync per inbox, so this heals), and two
+members can transiently disagree. There is no chain-derived approval ledger; the executor acts when
+they hold enough. The screen keeps itself fresh with a visibility-gated poll (20 s, one refresh in
+flight at a time) plus an immediate refresh on every signature landing and on return to the tab.
 
-## 6. Fees
+## 7. Fees
 
 Split legs are **ClaimFPC-sponsored** (gasless), like the other flavours. Sponsorship is open — the
 shipped policy's single `ByAny` entry matches any private, non-FPC call an eligible user batches
-under the flat per-batch gas caps — so the split entrypoints needed no FPC-side registration: no
-per-flavor policy entries or budgets, no redeploy. The web UI uses the sponsored methods
-(`createSponsoredSplitLink`, `fundSponsoredSplitLink`, `approveSponsoredSplit`,
+under the flat per-batch gas caps — so the split entrypoints needed no FPC-side registration. The
+web UI uses the sponsored methods (`createSponsoredSplitLink`, `fundSponsoredSplitLink`,
 `distributeSponsoredSplit`, `claimSponsoredSplitPayout`, `refundSponsoredSplitLink`); the
 token-moving legs (`fund`, `claim_payout`, `refund`) are TEE-attested like every asserted-token
-spend, while the note-only legs (`setup`, `approve`, `distribute`) ride a plain ClaimFPC batch — no
-token accounting exists for the TEE to sign. Every sponsored leg carries the member's FPC-caller
-authwit intent over the escrow call, `setup` included even though `setup` has no authwit check: the
+spend, while the note-only legs (`setup`, `distribute`) ride a plain ClaimFPC batch — no token
+accounting exists for the TEE to sign. Every sponsored leg carries the member's FPC-caller authwit
+intent over the escrow call, `setup` included even though `setup` has no authwit check: the
 account's `authorize_intents` initializes an immutable note per intent-set hash, an empty intent set
 hashes identically every time, and one account gets that slot exactly once — the escrow address in
-the setup intent is what keeps a creator's second pot from colliding. The self-paid twins remain for
-integration tests and non-sponsored callers.
+the setup intent is what keeps a creator's second pot from colliding. Signing costs nothing: it is a
+local operation. The self-paid twins remain for integration tests and non-sponsored callers.
 
-## 7. Draft, join, deploy — how a pot reaches its members
+## 8. Draft, join, deploy — how a split link reaches its members
 
-A pot's roster is fixed on-chain at deploy, so the pot starts as a local DRAFT and nothing exists
+A split link's roster is fixed on-chain at deploy, so it starts as a local DRAFT and nothing exists
 on-chain until everyone has agreed to be in it. The whole lifecycle rides the existing XMTP
-payment-request rail (`obsidion.xyz/payment-request:1.0`), which gains three optional pieces for
-pots: an `invite: "split-pot"` marker on `request`, a `link` field carrying a paylink URL, and a
-`request-accepted` lifecycle kind (joining needs no tx, so there is nothing to "fulfill").
+payment-request rail (`obsidion.xyz/payment-request:1.0`):
 
-1. **Draft** — the creator picks members from their CONTACTS only (tagged L2 rows; there is no
-   free-address input, so every member already has a wallet and a resolvable XMTP binding). The
-   draft (roster, threshold, seed) persists in localStorage (`potDraft.ts`); the Links page shows it
-   as "waiting for members".
-2. **Invite** — each member gets a `request` marked `invite: "split-pot"` (amount `"0"`). The
+| Message                   | Extra fields                                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `request` (invite)        | `invite: "split-pot"`, `potMode`                                                                           |
+| `request-accepted` (join) | `signingPubkey` (the joiner's pot-signing pubkey), `joinerTag` (invite-link joins only)                    |
+| `request` (share)         | `link` — the `/link#<fragment>` URL                                                                        |
+| `pot-signature`           | `potAddress`, `proposalHash`, `amountsAtomic[]`, `memberIndex`, `senderTag`, `signature` (Schnorr `s ‖ e`) |
+
+1. **Draft** — the creator picks a payout mode (members sign / creator decides) and members via the
+   contact search (tagged L2 contacts, with an inline "add and invite" for an unknown @tag). The
+   draft (roster, mode, threshold, seed) persists in localStorage (`potDraft.ts`); the Links page
+   shows it as "waiting for members".
+2. **Invite** — each picked contact gets a `request` marked `invite: "split-pot"` with the mode. The
    creator persists one outgoing row per member (`pot-invite-<draftId>-<tag>`); the member's chat
-   renders a "Pot invite" bubble with Join / Decline.
-3. **Join** — Join sends `request-accepted` back; the receiver flips the creator's outgoing row to
-   `accepted` (sender-binding-gated like every flip). The creator's draft screen shows live per-
-   member state and stays editable — add or remove members, change the threshold — while invites are
-   pending.
-4. **Deploy** — enabled only when every member has joined. `setup` runs, and each member then
-   receives the pot itself: a `request` whose `link` carries the `/link#<fragment>` URL, rendering
-   an "Open pot" bubble in their chat. Delivery is best-effort per member; the success pane shows
+   renders a "Split link invite" bubble stating the mode, with Join / Decline. The draft also offers
+   an **invite link** (`/join#<draftId>.<creatorTag>.<mode>`) for anyone not yet a contact.
+3. **Join** — Join sends `request-accepted` back with the joiner's `signingPubkey`; the creator's
+   receiver flips the outgoing row to `accepted` and stores the pubkey on it (sender-binding-gated
+   like every flip). An invite-link join carries `joinerTag` too: the creator holds no row for that
+   member, so the receiver creates an accepted row after checking the tag's Registry binding is the
+   DM peer. Joined invites stay in both chats as a settled "Joined" bubble. The creator's draft
+   shows live per-member state (contact invitees and link joiners, removable) and stays editable
+   while invites are pending.
+4. **Deploy** — enabled only when every member has joined with a pubkey. `setup` commits the roster
+   (creator first; link joiners' addresses come from the Registry), and each member then receives
+   the pot itself: a `request` whose `link` carries the `/link#<fragment>` URL, rendering an "Open
+   split link" bubble in their chat. Delivery is best-effort per member; the success pane shows
    per-member outcomes and keeps the copyable URL as the fallback.
+5. **Sign and pay out** — in multisig mode any member enters the amounts and signs (local); the
+   signature goes to every other member (routed by the fragment's `memberTags`, else a contact with
+   that address). Whoever holds `threshold` signatures sees "Pay out" and executes. In creator-only
+   mode only the creator sees the editor; "Pay out" signs and executes in one step, and members see
+   who decides.
 
 The pot view is member-only: a locked wallet is offered `/enter` with a `next` back to the pot, and
-a non-member holding the URL gets a closed door — no pot data. There is no watch-only state and no
-signup path from a pot link; membership is decided before the pot exists.
+a non-member holding the URL gets a closed door — no pot UI (the fragment itself is the read
+capability). Every member next to an amount or a state is shown as "You", a contact's name + @tag,
+the fragment's @tag, or a short address — never a bare index; the creator slot is marked.
 
-## 8. Known limits
+## 9. Known limits
 
 - The pot view and all actions are member-only; a non-member holding the URL sees nothing.
-- `distribute` requires the executor's approval to be mined first (two txs for the last signer).
+- The signature count is device-local and eventually consistent (§6); a member whose tag cannot be
+  resolved (no contact, no fragment tag) does not receive signatures until they re-open the pot.
+- A signature cannot be retracted before payout (§2).
 - A refund tx pops at most 8 contribution notes; heavy contributors reclaim over multiple txs.
 - Split links are excluded from `recoverPaylinks`' default flavour scan (the refund flow differs);
-  recovery-by-master-secret is a follow-up.
+  recovery-by-master-secret is a follow-up. The pot-signing key itself restores with the master
+  secret.
 - Nothing on-chain enumerates a wallet's pots (the roster rides the fragment). The web wallet's
   Links page (`/links`, `linkRecords.ts`) indexes every link this browser created or opened in
   localStorage — a convenience list, not recovery: losing the browser still means keeping the URL.
-- The pot draft is browser-local: invites keep landing if the creator switches devices, but the
-  draft (and so the deploy) lives where it was started.
+  The same index is what tells the receiver which pots' signatures to verify and store.
+- The pot draft is browser-local: joins keep landing if the creator switches devices, but the draft
+  (and so the deploy) lives where it was started.

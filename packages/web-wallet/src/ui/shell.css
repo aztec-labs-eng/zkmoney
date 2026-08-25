@@ -3002,6 +3002,103 @@
   align-items: center;
   gap: 10px;
 }
+/* Contact picker (split-link members): search field + dropdown, modal-safe. */
+.ww-picker {
+  position: relative;
+}
+.ww-picker__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+}
+.ww-picker__field:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.ww-picker__field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--text-primary);
+  font: inherit;
+}
+.ww-picker__field input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-picker__field input::-webkit-search-cancel-button {
+  display: none;
+}
+.ww-picker__results {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface-sheet);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ww-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+.ww-picker__row:not(.ww-picker__row--static):hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-picker__status,
+.ww-picker__trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+/* Payout-mode choice (split-link create). */
+.ww-pot-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.zkm-btn-reset.ww-pot-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 12px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-pot-mode[data-selected="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent-green, #2ecc71);
+}
+.ww-pot-mode__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ww-pot-mode__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .ww-pot-step b {
   min-width: 56px;
   text-align: center;

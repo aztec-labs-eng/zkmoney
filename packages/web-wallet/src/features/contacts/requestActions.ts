@@ -4,7 +4,11 @@
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
+import { derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
+import { getAuthService } from "../../platform/auth/useAuthenticator"
+import type { PotInvite } from "../paylink/potDraft"
+import { potInviteRequestId } from "../paylink/potDraft"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
@@ -39,26 +43,63 @@ export async function declineRequestById(id: string): Promise<boolean> {
   return declined
 }
 
-/** Join a pot invite: flip the local row and signal the creator; their invite row flips too. */
+/** This account's pot-signing pubkey (wire form); the creator commits it into the pot at setup. */
+export async function ownPotSigningPubkey(): Promise<string> {
+  const masterSecret = await getAuthService().getSecretKey()
+  if (!masterSecret) throw new Error("wallet is locked. Unlock to join a split link")
+  return encodePotPubkey(await derivePotSigningPubkey(masterSecret))
+}
+
+/**
+ * Join a split-link invite: flip the local row and signal the creator with this account's
+ * pot-signing pubkey. Without the signal landing, the creator cannot seat this member — so a
+ * failed send is an error here, not a warning.
+ */
 export async function acceptRequestById(id: string): Promise<boolean> {
   const store = RequestStorage.get()
   const target = await store.findById(id)
-  const { applied } = await store.applyStatus(id, "accepted")
-  if (!applied) return false
+  if (!target?.contactTag) return false
+  const signingPubkey = await ownPotSigningPubkey()
   const broadcaster = getRequestBroadcaster()
-  if (!broadcaster || !target?.contactTag) return true
-  try {
-    const xmtpAddress = await resolveXmtpAddress(target.contactTag)
-    if (!xmtpAddress) return true
-    await broadcaster.signalAccepted({
-      recipientXmtpAddress: xmtpAddress,
-      requestId: id,
-      networkId: target.networkId ?? getActiveNetworkId()!,
-    })
-  } catch (err) {
-    console.warn("[requestActions] accept signal failed", err)
+  if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
+  const xmtpAddress = await resolveXmtpAddress(target.contactTag)
+  if (!xmtpAddress) throw new Error(`@${target.contactTag} has no messaging address`)
+  const result = await broadcaster.signalAccepted({
+    recipientXmtpAddress: xmtpAddress,
+    requestId: id,
+    networkId: target.networkId ?? getActiveNetworkId()!,
+    signingPubkey,
+  })
+  if (result.status !== "sent") {
+    throw new Error(`join could not be delivered (${result.reason})`)
   }
-  return true
+  const { applied } = await store.applyStatus(id, "accepted")
+  return applied
+}
+
+/**
+ * Join from an invite link: same accept signal a contact invite sends, addressed by the
+ * creator's tag and carrying this account's tag (the creator holds no row for us yet).
+ */
+export async function joinPotByInviteLink(invite: PotInvite): Promise<void> {
+  const myTag = loadWalletIdentity()?.handle
+  if (!myTag) throw new Error("wallet identity not ready")
+  if (myTag.toLowerCase() === invite.creatorTag) throw new Error("this is your own split link")
+  const signingPubkey = await ownPotSigningPubkey()
+  const broadcaster = getRequestBroadcaster()
+  if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
+  const xmtpAddress = await resolveXmtpAddress(invite.creatorTag)
+  if (!xmtpAddress) throw new Error(`@${invite.creatorTag} has no messaging address`)
+  const result = await broadcaster.signalAccepted({
+    recipientXmtpAddress: xmtpAddress,
+    requestId: potInviteRequestId(invite.draftId, myTag),
+    networkId: getActiveNetworkId()!,
+    signingPubkey,
+    joinerTag: myTag,
+  })
+  if (result.status !== "sent") {
+    throw new Error(`join could not be delivered (${result.reason})`)
+  }
 }
 
 export async function cancelRequestById(id: string): Promise<boolean> {

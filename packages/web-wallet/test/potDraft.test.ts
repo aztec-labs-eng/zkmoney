@@ -7,6 +7,9 @@ import {
   loadPotDraft,
   POT_DRAFT_KEY,
   potInviteRequestId,
+  potInviteLink,
+  parsePotInviteFragment,
+  linkJoinerRows,
   potMemberContactOptions,
   savePotDraft,
   type PotDraft,
@@ -24,6 +27,7 @@ function fakeStorage(): DraftStorage {
 const draft: PotDraft = {
   draftId: "d1",
   members: [{ tag: "alice", name: "Alice", address: "0xa" }],
+  mode: "multisig",
   threshold: 2,
   seedAmount: "5",
   createdAt: 1000,
@@ -60,5 +64,74 @@ describe("potDraft", () => {
       { name: "No tag", tag: "", address: "0xc", addressKind: "aztec-l2" },
     ] as ContactRow[]
     expect(potMemberContactOptions(rows)).toEqual([{ name: "Alice", tag: "alice", address: "0xa" }])
+  })
+})
+
+describe("potDraft payout mode and invite link", () => {
+  it("reads a draft written before `mode` existed as multisig and rejects an unknown mode", () => {
+    const storage = fakeStorage()
+    storage.setItem(
+      POT_DRAFT_KEY,
+      JSON.stringify({ draftId: "d1", members: [], threshold: 2, seedAmount: "", createdAt: 1 }),
+    )
+    expect(loadPotDraft(storage)?.mode).toBe("multisig")
+    storage.setItem(
+      POT_DRAFT_KEY,
+      JSON.stringify({
+        draftId: "d1",
+        members: [],
+        mode: "anyone",
+        threshold: 2,
+        seedAmount: "",
+        createdAt: 1,
+      }),
+    )
+    expect(loadPotDraft(storage)).toBeNull()
+  })
+
+  it("round-trips the invite link and fails closed on malformed fragments", () => {
+    const invite = {
+      draftId: "1700000000-ab12cd",
+      creatorTag: "alice",
+      mode: "creator-only" as const,
+    }
+    const url = potInviteLink("https://w", invite)
+    expect(url).toBe("https://w/join#1700000000-ab12cd.alice.creator-only")
+    expect(parsePotInviteFragment(url.split("#")[1]!)).toEqual(invite)
+    expect(parsePotInviteFragment("#1700000000-ab12cd.Alice.multisig")).toEqual({
+      ...invite,
+      mode: "multisig",
+    })
+    expect(parsePotInviteFragment("nope")).toBeNull()
+    expect(parsePotInviteFragment("1700000000-ab12cd.alice.anyone")).toBeNull()
+    expect(parsePotInviteFragment("bad id.alice.multisig")).toBeNull()
+    expect(parsePotInviteFragment("1700000000-ab12cd..multisig")).toBeNull()
+  })
+
+  it("lists invite-link joiners: accepted invite rows for the draft not covered by a contact invite", () => {
+    const row = (
+      id: string,
+      contactTag: string,
+      status: "accepted" | "pending",
+      invite = "split-pot",
+    ) =>
+      ({
+        id,
+        contactTag,
+        amount: 0,
+        asset: "zkUSD",
+        direction: "outgoing" as const,
+        status,
+        createdAt: 1,
+        invite,
+      } as never)
+    const rows = [
+      row("pot-invite-d1-bob", "bob", "accepted"),
+      row("pot-invite-d1-carol", "carol", "accepted"),
+      row("pot-invite-d1-dave", "dave", "pending"),
+      row("pot-invite-d2-erin", "erin", "accepted"),
+      row("pot-invite-d1-frank", "frank", "accepted", "bill"),
+    ]
+    expect(linkJoinerRows(rows, "d1", ["Bob"]).map((r) => r.contactTag)).toEqual(["carol"])
   })
 })

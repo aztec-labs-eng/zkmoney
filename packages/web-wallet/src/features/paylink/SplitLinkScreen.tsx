@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { computeSplitProposalHash, type PaylinkParams } from "@obsidion/sdk"
+import {
+  computeSplitProposalHash,
+  type PaylinkParams,
+  type PotMemberSignature,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import type { SplitLinkStatus } from "@obsidion/core/types"
-import { parseEscrowAmount } from "@obsidion/front-core"
+import {
+  parseEscrowAmount,
+  PotSignatureStore,
+  useContactsDirectory,
+  type PotSignatureRow,
+} from "@obsidion/front-core"
 import {
   Card,
   DoubleCheckIcon,
@@ -15,40 +24,45 @@ import {
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { useBack } from "../../ui/hooks"
+import { createLiveRefresher } from "./liveRefresh"
+import { resolveMemberLabels } from "./memberLabels"
 import {
   claimSplitPayoutWeb,
   decodeSplitFragment,
+  executeSplitPayout,
   fundSplitLinkWeb,
+  knownSplitSignatures,
   reclaimSplitWeb,
   signSplitPayout,
   splitLinkStatus,
   splitMemberIndex,
+  type PotSignatureDelivery,
 } from "./splitLink"
 import { rememberLink } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
 
-type Busy = "fund" | "sign" | "claim" | "reclaim" | undefined
+type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
-/** Where the pot renders: "app" = centered card inside the sidebar shell (links/pot),
+/** Where the link renders: "app" = centered card inside the sidebar shell (links/pot),
  *  "link" = the shared /link#fragment surface in the onboarding card. Same logic, two hosts. */
 type Host = "app" | "link"
 
-function short(addr: string): string {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`
-}
+/** Polling cadence while the tab is visible; store pushes and visibility changes refresh sooner. */
+const LIVE_REFRESH_MS = 20_000
 
-/** In-app pot route (links/pot#fragment) — the shell host around SplitLinkScreen. */
+/** In-app split-link route (links/pot#fragment) — the shell host around SplitLinkScreen. */
 export function SplitPotScreen() {
   const fragment = useLocation().hash.replace(/^#/, "")
   return <SplitLinkScreen fragment={fragment} host="app" />
 }
 
-/** Shared-pot view, member-only: pot, add funds, payout signing, reclaim. */
+/** Split-link view, member-only: pot, add funds, payout signing/execution, reclaim. */
 export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string; host?: Host }) {
   const navigate = useNavigate()
   const back = useBack(host === "app" ? "/links" : "/")
   const deps = usePaylinkDeps()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+  const { contacts } = useContactsDirectory()
 
   const params = useMemo<PaylinkParams | null>(() => {
     try {
@@ -58,7 +72,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     }
   }, [fragment])
 
-  // Members only: a pot someone else's link happens to reach is not "yours" to index.
+  // Members only: a link someone else's URL happens to reach is not "yours" to index.
   useEffect(() => {
     if (!params || !deps) return
     if (splitMemberIndex(params, deps.account.getAddress()) < 0) return
@@ -71,62 +85,81 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   }, [fragment, params, deps])
 
   const [status, setStatus] = useState<SplitLinkStatus>()
+  const [signatureRows, setSignatureRows] = useState<PotSignatureRow[]>([])
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<Busy>()
   const [fundAmount, setFundAmount] = useState("")
   const [payoutInputs, setPayoutInputs] = useState<string[]>()
+  const [deliveries, setDeliveries] = useState<PotSignatureDelivery[]>()
 
   const refresh = useCallback(async () => {
     if (!deps || !params) return
     try {
-      const { status } = await splitLinkStatus(deps, fragment)
+      const [{ status }, known] = await Promise.all([
+        splitLinkStatus(deps, fragment),
+        knownSplitSignatures(fragment),
+      ])
       setStatus(status)
+      setSignatureRows(known.rows)
       setLoadError(undefined)
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
     }
   }, [deps, params, fragment])
 
+  // Live: poll while visible, refresh on return to the tab and on every signature landing.
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    if (!deps || !params) return
+    const live = createLiveRefresher({
+      refresh,
+      intervalMs: LIVE_REFRESH_MS,
+      isVisible: () => document.visibilityState === "visible",
+      onVisibilityChange: (listener) => {
+        document.addEventListener("visibilitychange", listener)
+        return () => document.removeEventListener("visibilitychange", listener)
+      },
+      subscribe: [(listener) => PotSignatureStore.get().subscribe(listener)],
+    })
+    live.start()
+    live.trigger()
+    return () => live.stop()
+  }, [refresh, deps, params])
 
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell host={host} title="Shared pot" onBack={back}>
+      <Shell host={host} title="Split link" onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          Shared pots aren't enabled in this build.
+          Split links aren't enabled in this build.
         </span>
       </Shell>
     )
   }
   if (!params) {
     return (
-      <Shell host={host} title="Shared pot" onBack={back}>
+      <Shell host={host} title="Split link" onBack={back}>
         <span style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
         </span>
       </Shell>
     )
   }
-  // Pots reach members through their contact chat, so the only pre-auth state is a locked
-  // wallet: hand off to /enter and return here through `state.next`. The in-app host sits
-  // behind the unlock gate already — there, missing deps just means the asset layer is
-  // still connecting.
+  // Split links reach members through their contact chat, so the only pre-auth state is a locked
+  // wallet: hand off to /enter and return here through `state.next`. The in-app host sits behind
+  // the unlock gate already — there, missing deps just means the asset layer is still connecting.
   if (!deps) {
     if (host === "app") {
       return (
-        <Shell host={host} title="Shared pot" onBack={back}>
+        <Shell host={host} title="Split link" onBack={back}>
           <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-            Loading the pot…
+            Loading…
           </span>
         </Shell>
       )
     }
     return (
-      <Shell host={host} title="Shared pot" onBack={back}>
+      <Shell host={host} title="Split link" onBack={back}>
         <div className="ww-pot-hero">
-          <span className="ww-pot-hero__label">Open your wallet to see this pot.</span>
+          <span className="ww-pot-hero__label">Open your wallet to see this split link.</span>
         </div>
         <div style={{ marginTop: 24 }}>
           <PrimaryGradientButton
@@ -139,40 +172,56 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   }
   if (!status) {
     return (
-      <Shell host={host} title="Shared pot" onBack={back}>
+      <Shell host={host} title="Split link" onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          {loadError ? `Couldn't load this link: ${loadError}` : "Loading the pot…"}
+          {loadError ? `Couldn't load this link: ${loadError}` : "Loading…"}
         </span>
       </Shell>
     )
   }
 
   const members = params.members!
+  const me = deps.account.getAddress().toString()
   const meIdx = splitMemberIndex(params, deps.account.getAddress())
-  // Pots are member-only: they arrive through each member's chat, so a non-member holding the
-  // URL gets a closed door, not a view of the pot.
+  // Member-only: the link arrives through each member's chat, so a non-member holding the URL
+  // gets a closed door, not a view of the pot.
   if (meIdx < 0) {
     return (
-      <Shell host={host} title="Shared pot" onBack={back}>
+      <Shell host={host} title="Split link" onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          This pot isn't shared with your wallet.
+          This split link isn't shared with your wallet.
         </span>
       </Shell>
     )
   }
+  const labels = resolveMemberLabels(params, contacts, me)
+  const who = (idx: number) => labels[idx]?.label ?? `#${idx}`
   const nowSec = BigInt(Math.floor(Date.now() / 1000))
   const expired = !status.settled && nowSec > status.expiresAt
   const fmt = (v: bigint) => `$${formatUnits(v, decimals)}`
+  const creatorOnly = status.mode === "creator-only"
+  const isCreator = meIdx === 0
 
   const contributedBy = (idx: number) =>
     status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
   const myContrib = contributedBy(meIdx)
 
-  // Payout editor state, seeded contribution-proportional on first render with a pot. Every
-  // member gets an editable amount — the contract pays out the full roster in one shot.
+  // Signatures are what this device knows (its own + those gossiped to it). Group by proposal;
+  // the most-signed proposal seeds the editor unless the user has typed.
+  const byProposal = new Map<string, PotSignatureRow[]>()
+  for (const row of signatureRows) {
+    const list = byProposal.get(row.proposalHash) ?? []
+    list.push(row)
+    byProposal.set(row.proposalHash, list)
+  }
+  const leading = [...byProposal.values()].sort((a, b) => b.length - a.length)[0]
   const inputs =
     payoutInputs ??
-    members.map((_, i) => (status.potTotal > 0n ? formatUnits(contributedBy(i), decimals) : "0"))
+    (leading && leading[0]!.amountsAtomic.length === members.length
+      ? leading[0]!.amountsAtomic.map((a) => formatUnits(BigInt(a), decimals))
+      : members.map((_, i) =>
+          status.potTotal > 0n ? formatUnits(contributedBy(i), decimals) : "0",
+        ))
   const parsedAmounts = inputs.map((v) => {
     try {
       return parseEscrowAmount(v || "0", decimals).atomic
@@ -186,11 +235,13 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   const sumsMatch = payoutSum !== undefined && payoutSum === status.potTotal
   const proposalHash =
     amountsValid && sumsMatch ? computeSplitProposalHash(parsedAmounts as bigint[]) : undefined
-  const signatures = proposalHash
-    ? status.approvals.filter((a) => a.proposalHash === proposalHash)
-    : []
+  const signatures = proposalHash ? byProposal.get(proposalHash) ?? [] : []
   const iSigned = signatures.some((s) => s.memberIndex === meIdx)
-  const executesPayout = !iSigned && signatures.length + 1 >= status.threshold
+  const enough = creatorOnly
+    ? signatures.some((s) => s.memberIndex === 0)
+    : signatures.length >= status.threshold
+  const toDistribute = (): PotMemberSignature[] =>
+    signatures.map((s) => ({ memberIndex: s.memberIndex, signature: s.signature }))
 
   const run = async (kind: Busy, fn: () => Promise<unknown>) => {
     setBusy(kind)
@@ -204,19 +255,32 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
     }
   }
 
+  const sign = () =>
+    run("sign", async () => {
+      const result = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
+      setDeliveries(result.deliveries)
+    })
+  const execute = (sigs: PotMemberSignature[]) =>
+    run("execute", () => executeSplitPayout(deps, fragment, parsedAmounts as bigint[], sigs))
+  // Creator-only: one step. The creator's own signature is enough, so sign locally and execute.
+  const signAndExecute = () =>
+    run("execute", async () => {
+      const { signature } = await signSplitPayout(deps, fragment, parsedAmounts as bigint[])
+      await executeSplitPayout(deps, fragment, parsedAmounts as bigint[], [
+        { memberIndex: 0, signature },
+      ])
+    })
+
   const myPending = status.pendingPayouts.find((p) => p.memberIndex === meIdx)
+  const payoutRule = creatorOnly
+    ? `${isCreator ? "You decide" : `${who(0)} decides`} the payout`
+    : `${status.threshold} of ${status.memberCount} signatures to pay out`
 
   return (
     <Shell
       host={host}
-      title="Shared pot"
-      subtitle={
-        status.settled
-          ? "paid out"
-          : expired
-          ? "expired"
-          : `${status.threshold} of ${status.memberCount} signatures to pay out`
-      }
+      title="Split link"
+      subtitle={status.settled ? "paid out" : expired ? "expired" : payoutRule}
       onBack={back}
     >
       {status.settled ? (
@@ -224,9 +288,11 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
           <div className="ww-pot-hero">
             <DoubleCheckIcon size={40} />
             <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
-              Pot paid out
+              Paid out
             </span>
-            <span className="ww-pot-hero__sub">A pot pays out once. This one is closed.</span>
+            <span className="ww-pot-hero__sub">
+              A split link pays out once. This one is closed.
+            </span>
           </div>
           {status.pendingPayouts.length > 0 && (
             <Card radius={16} padding={16}>
@@ -236,9 +302,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
               {status.pendingPayouts.map((p) => (
                 <Row
                   key={p.memberIndex}
-                  label={
-                    p.memberIndex === meIdx ? "You" : short(members[p.memberIndex]!.toString())
-                  }
+                  label={who(p.memberIndex)}
                   value={fmt(p.amount)}
                   tone="green"
                 />
@@ -269,17 +333,17 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
         <>
           <div className="ww-pot-hero">
             <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
-              Pot expired
+              Expired
             </span>
             <span className="ww-pot-hero__sub">
               No payout happened. Each member takes back what they put in.
             </span>
           </div>
           <Card radius={16} padding={16}>
-            {members.map((m, i) => (
+            {members.map((_, i) => (
               <Row
                 key={i}
-                label={i === meIdx ? "You" : short(m.toString())}
+                label={who(i)}
                 value={contributedBy(i) > 0n ? `${fmt(contributedBy(i))} to reclaim` : "nothing in"}
                 tone={contributedBy(i) > 0n ? "green" : undefined}
               />
@@ -308,8 +372,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             <span className="ww-pot-hero__amount">{fmt(status.potTotal)}</span>
             <span className="ww-pot-hero__sub">
               {status.contributions.length} contribution
-              {status.contributions.length === 1 ? "" : "s"} · pays out with {status.threshold} of{" "}
-              {status.memberCount} signatures
+              {status.contributions.length === 1 ? "" : "s"} · {payoutRule}
             </span>
           </div>
 
@@ -317,10 +380,10 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             <div className="ww-pot-label">
               <span className="zkm-field__label">Members</span>
             </div>
-            {members.map((m, i) => (
+            {members.map((_, i) => (
               <Row
                 key={i}
-                label={i === meIdx ? "You" : short(m.toString())}
+                label={i === 0 ? `${who(i)} · Creator` : who(i)}
                 value={contributedBy(i) > 0n ? `in ${fmt(contributedBy(i))}` : "nothing yet"}
                 tone={contributedBy(i) > 0n ? "green" : undefined}
               />
@@ -355,17 +418,26 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             </div>
           </Card>
 
-          {status.potTotal > 0n && (
+          {status.potTotal > 0n && creatorOnly && !isCreator && (
+            <Card radius={16} padding={16} style={{ marginTop: 12 }}>
+              <div className="ww-pot-label">
+                <span className="zkm-field__label">Payout</span>
+              </div>
+              <span className="ww-pot-hint">
+                {who(0)} decides the payout. Your share lands here when it happens.
+              </span>
+            </Card>
+          )}
+
+          {status.potTotal > 0n && (!creatorOnly || isCreator) && (
             <Card radius={16} padding={16} style={{ marginTop: 12 }}>
               <div className="ww-pot-label">
                 <span className="zkm-field__label">Payout</span>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {members.map((m, i) => (
+                {members.map((_, i) => (
                   <div key={i} className="ww-pot-row">
-                    <span className="ww-pot-row__who">
-                      {i === meIdx ? "You" : short(m.toString())}
-                    </span>
+                    <span className="ww-pot-row__who">{who(i)}</span>
                     <div className="ww-pot-row__field">
                       <TextField
                         placeholder="0.00"
@@ -399,46 +471,77 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
                 </div>
               )}
               <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-                Amounts must equal the pot. If the pot changes, signatures reset.
+                Amounts must equal the pot. If the pot changes, everyone signs again.
               </span>
-              {proposalHash && (
-                <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-                  {signatures.length} of {status.threshold} signatures for these amounts
-                  {iSigned ? " · you signed" : ""}
-                </span>
+
+              {creatorOnly ? (
+                <div style={{ marginTop: 12 }}>
+                  <PrimaryGradientButton
+                    title={busy === "execute" ? "Paying out…" : `Pay out ${fmt(status.potTotal)}`}
+                    isDisabled={!!busy || !sumsMatch}
+                    onClick={() => void signAndExecute()}
+                  />
+                </div>
+              ) : (
+                <>
+                  {proposalHash && (
+                    <div style={{ marginTop: 8 }}>
+                      <Row
+                        label="Signed"
+                        value={`${signatures.length} of ${status.threshold}`}
+                        tone={enough ? "green" : undefined}
+                      />
+                      {signatures.length > 0 && (
+                        <span className="ww-pot-hint" style={{ display: "block" }}>
+                          {signatures
+                            .map((s) => s.memberIndex)
+                            .sort((a, b) => a - b)
+                            .map(who)
+                            .join(", ")}
+                        </span>
+                      )}
+                      <span className="ww-pot-hint" style={{ display: "block", marginTop: 4 }}>
+                        Signatures travel in chat. This count is what your wallet has seen.
+                      </span>
+                    </div>
+                  )}
+                  {deliveries && deliveries.some((d) => !d.delivered) && (
+                    <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                      Not delivered to{" "}
+                      {deliveries
+                        .filter((d) => !d.delivered)
+                        .map((d) => who(d.memberIndex))
+                        .join(", ")}
+                      . They see your signature once messaging catches up.
+                    </span>
+                  )}
+                  <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                    {!iSigned && (
+                      <PrimaryGradientButton
+                        title={busy === "sign" ? "Signing…" : "Sign these amounts"}
+                        isDisabled={!!busy || !sumsMatch}
+                        onClick={() => void sign()}
+                      />
+                    )}
+                    {iSigned && !enough && (
+                      <PrimaryGradientButton
+                        title="Signed. Waiting for others"
+                        buttonStyle="dark"
+                        isDisabled
+                      />
+                    )}
+                    {enough && (
+                      <PrimaryGradientButton
+                        title={
+                          busy === "execute" ? "Paying out…" : `Pay out ${fmt(status.potTotal)}`
+                        }
+                        isDisabled={!!busy}
+                        onClick={() => void execute(toDistribute())}
+                      />
+                    )}
+                  </div>
+                </>
               )}
-              <div style={{ marginTop: 12 }}>
-                <PrimaryGradientButton
-                  title={
-                    busy === "sign"
-                      ? "Signing…"
-                      : iSigned
-                      ? signatures.length >= status.threshold
-                        ? "Execute payout"
-                        : "Signed. Waiting for others"
-                      : executesPayout
-                      ? `Sign & pay out ${fmt(status.potTotal)}`
-                      : "Sign these amounts"
-                  }
-                  isDisabled={
-                    !!busy || !sumsMatch || (iSigned && signatures.length < status.threshold)
-                  }
-                  onClick={() =>
-                    run("sign", () =>
-                      signSplitPayout(
-                        deps,
-                        fragment,
-                        parsedAmounts as bigint[],
-                        iSigned && signatures.length >= status.threshold
-                          ? "execute"
-                          : executesPayout
-                          ? "sign-and-execute"
-                          : "sign",
-                      ),
-                    )
-                  }
-                />
-              </div>
             </Card>
           )}
         </>

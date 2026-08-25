@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { Point } from "@aztec/foundation/curves/grumpkin"
+import type { SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
   resolveAssetConstants,
   RequestStorage,
   useBalance,
   useContactsDirectory,
-  type RequestStatus,
+  type ContactRow,
+  type PaymentRequest,
 } from "@obsidion/front-core"
+import { decodePotPubkey } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
@@ -22,18 +26,22 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { getConfig } from "../../config/env"
 import { getRequestBroadcaster, getXmtpSenderAddress } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { resolveXmtpAddress } from "../contacts/requestActions"
+import { ContactPicker } from "../contacts/ContactPicker"
+import { verifyTag } from "../contacts/registryResolution"
+import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActions"
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
 import { createSplitLink } from "./splitLink"
 import {
   clearPotDraft,
+  linkJoinerRows,
   loadPotDraft,
   newPotDraftId,
+  potInviteLink,
   potInviteRequestId,
-  potMemberContactOptions,
   savePotDraft,
+  SPLIT_MODE_LABEL,
   type PotDraft,
   type PotDraftMember,
 } from "./potDraft"
@@ -48,20 +56,25 @@ import { usd } from "../../ui/format"
 type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
 const STAGES: { key: CreateStage; label: string }[] = [
-  { key: "building", label: "Building the pot" },
+  { key: "building", label: "Building the split link" },
   { key: "proving", label: "Proving. This can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
 const PHASE_SUBTITLES: Record<Exclude<Phase, "success">, string> = {
-  details: "Pick members from your contacts",
-  waiting: "The pot is created when everyone joins",
+  details: "Split the bill, shared gifts, poker games",
+  waiting: "The link is created when everyone joins",
   confirm: "Review and create",
-  proving: "Creating the pot",
+  proving: "Creating the split link",
 }
 
 const MAX_MEMBERS = 10
 const EXPIRY_DAYS = 7
+
+const MODE_SUB: Record<SplitPayoutMode, string> = {
+  "multisig": "Enough members sign the same amounts",
+  "creator-only": "You alone pick the amounts",
+}
 
 /** XMTP deps for the invite/share legs, or null while the wallet identity isn't ready. */
 function potXmtpDeps(tokenAddress: string | undefined) {
@@ -78,11 +91,14 @@ function potXmtpDeps(tokenAddress: string | undefined) {
   }
 }
 
+/** A member's join state, read off their invite row. */
+type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
+
 /**
- * Create a shared pot as a modal over the Links page. The pot deploys only after everyone joins:
- * pick members from contacts, each gets an XMTP invitation, the draft stays editable while
- * invites are pending, and the deploy unlocks when every member has accepted. Members then
- * receive the pot in their chat.
+ * Create a split link as a modal over the Links page. The link deploys only after everyone joins:
+ * pick a payout mode, invite contacts (each gets an XMTP invitation) or share an invite link, the
+ * draft stays editable while invites are pending, and the deploy unlocks when every invited member
+ * has joined with their pot-signing key. Members then receive the link in their chat.
  */
 export function NewSplitLinkScreen() {
   const navigate = useNavigate()
@@ -93,9 +109,11 @@ export function NewSplitLinkScreen() {
   const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(localStorage))
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
+  const [mode, setMode] = useState<SplitPayoutMode>(draft?.mode ?? "multisig")
   const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
   const [seedAmount, setSeedAmount] = useState(draft?.seedAmount ?? "")
-  const [joinStatuses, setJoinStatuses] = useState<Record<string, RequestStatus>>({})
+  const [joins, setJoins] = useState<Record<string, JoinState>>({})
+  const [linkJoiners, setLinkJoiners] = useState<PaymentRequest[]>([])
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const [shareOutcomes, setShareOutcomes] = useState<PotShareOutcome[]>()
@@ -104,30 +122,43 @@ export function NewSplitLinkScreen() {
   const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const { copied, copy } = useCopy()
-  const { contacts } = useContactsDirectory()
+  const { copied: inviteCopied, copy: copyInvite } = useCopy()
+  const { contacts, refresh: refreshContacts } = useContactsDirectory()
 
   const creator = deps?.account.getAddress()
   const creatorAddress = creator?.toString()
-  const contactOptions = useMemo(() => {
-    const taken = new Set(selected.map((o) => o.address))
-    return potMemberContactOptions(contacts).filter(
-      (o) => !taken.has(o.address) && o.address !== creatorAddress,
-    )
-  }, [contacts, selected, creatorAddress])
+  const creatorTag = loadWalletIdentity()?.handle
+  const excluded = useMemo(
+    () =>
+      new Set(
+        [...selected.map((o) => o.address), creatorAddress ?? ""]
+          .filter(Boolean)
+          .map((a) => a.toLowerCase()),
+      ),
+    [selected, creatorAddress],
+  )
 
-  // Per-member join state = the outgoing invite rows, flipped by accept/decline over XMTP.
+  // Per-member join state = the outgoing invite rows, flipped by accept/decline over XMTP; link
+  // joiners are accepted rows for this draft that no contact invite created.
   const refreshJoins = useCallback(async () => {
     if (!draft) return
     const rows = await RequestStorage.get()
       .list()
       .catch(() => [])
-    const statuses: Record<string, RequestStatus> = {}
+    const next: Record<string, JoinState> = {}
     for (const m of draft.members) {
       const row = rows.find((r) => r.id === potInviteRequestId(draft.draftId, m.tag))
-      if (row) statuses[m.tag] = row.status
+      if (row) next[m.tag] = { status: row.status, signingPubkey: row.signingPubkey }
     }
-    setJoinStatuses(statuses)
-  }, [draft])
+    setJoins(next)
+    setLinkJoiners(
+      linkJoinerRows(
+        rows,
+        draft.draftId,
+        draft.members.map((m) => m.tag),
+      ).filter((r) => r.contactTag.toLowerCase() !== creatorTag?.toLowerCase()),
+    )
+  }, [draft, creatorTag])
 
   useEffect(() => {
     void refreshJoins()
@@ -144,83 +175,97 @@ export function NewSplitLinkScreen() {
     seedAmount.trim() !== "" &&
     seedParsed > (walletAsset?.balance ?? 0) &&
     !hasPendingDeposits()
+  const joined = (tag: string) => joins[tag]?.status === "accepted" && !!joins[tag]?.signingPubkey
+  const rosterSize = (draft?.members.length ?? 0) + linkJoiners.length + 1
   const allJoined =
     !!draft &&
-    draft.members.length > 0 &&
-    draft.members.every((m) => joinStatuses[m.tag] === "accepted")
+    rosterSize >= 2 &&
+    rosterSize <= MAX_MEMBERS &&
+    draft.members.every((m) => joined(m.tag)) &&
+    linkJoiners.every((r) => !!r.signingPubkey)
   const ready = !!deps
+  const inviteUrl =
+    draft && creatorTag
+      ? potInviteLink(location.origin, { draftId: draft.draftId, creatorTag, mode: draft.mode })
+      : undefined
 
   const persistDraft = (next: PotDraft) => {
     savePotDraft(localStorage, next)
     setDraft(next)
   }
 
-  const sendInvites = async () => {
-    if (!creator || selected.length === 0) return
+  const guardMessagingIdentity = async (requesterTag: string): Promise<boolean> => {
+    // Receivers drop any message whose sender doesn't own the claimed tag's published binding, so
+    // a stale client (identity changed since it was built) means every invite silently vanishes.
+    // Catch it here instead: same registry read the receiver's gate does, against our live client.
+    const senderAddress = getXmtpSenderAddress()
+    if (!senderAddress) return true
+    const published = await resolveXmtpAddress(requesterTag).catch(() => null)
+    if (published && published.toLowerCase() !== senderAddress.toLowerCase()) {
+      showReportableError(
+        new Error(
+          `messaging identity out of sync — sends go out as ${senderAddress} but @${requesterTag} is bound to ${published}; reload the wallet`,
+        ),
+        "paylink:pot-invite",
+      )
+      return false
+    }
+    return true
+  }
+
+  /** Start the draft: persist it, invite the picked contacts (if any), move to waiting. */
+  const startDraft = async () => {
+    if (!creator) return
     const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
     if (!xmtp) {
       showReportableError(new Error("wallet identity not ready"), "paylink:pot-invite")
       return
     }
-    // Receivers drop any message whose sender doesn't own the claimed tag's published binding, so
-    // a stale client (identity changed since it was built) means every invite silently vanishes.
-    // Catch it here instead: same registry read the receiver's gate does, against our live client.
-    const senderAddress = getXmtpSenderAddress()
-    if (senderAddress) {
-      const published = await resolveXmtpAddress(xmtp.requesterTag).catch(() => null)
-      if (published && published.toLowerCase() !== senderAddress.toLowerCase()) {
-        showReportableError(
-          new Error(
-            `messaging identity out of sync — sends go out as ${senderAddress} but @${xmtp.requesterTag} is bound to ${published}; reload the wallet`,
-          ),
-          "paylink:pot-invite",
-        )
-        return
-      }
-    }
+    if (!(await guardMessagingIdentity(xmtp.requesterTag))) return
     setBusy(true)
     const next: PotDraft = {
       draftId: newPotDraftId(),
       members: selected,
-      threshold: clampedThreshold,
+      mode,
+      threshold: mode === "creator-only" ? 1 : clampedThreshold,
       seedAmount,
       createdAt: Date.now(),
     }
     persistDraft(next)
-    const outcomes = await sendPotInvites(next.draftId, next.members, next.members.length + 1, {
-      ...xmtp,
-      store: RequestStorage.get(),
-    })
-    setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
+    if (next.members.length > 0) {
+      const outcomes = await sendPotInvites(
+        next.draftId,
+        next.members,
+        next.members.length + 1,
+        { ...xmtp, store: RequestStorage.get() },
+        next.mode,
+      )
+      setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
+    }
     setBusy(false)
     setPhase("waiting")
   }
 
-  /** Re-announce one member's invite (the row already exists; delivery is the point). */
-  const resendInvite = async (member: PotDraftMember) => {
-    if (!draft) return
+  const inviteOne = async (draftNow: PotDraft, member: PotDraftMember) => {
     const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
     if (!xmtp) return
-    const [outcome] = await sendPotInvites(draft.draftId, [member], draft.members.length + 1, {
-      ...xmtp,
-      store: RequestStorage.get(),
-    })
+    const [outcome] = await sendPotInvites(
+      draftNow.draftId,
+      [member],
+      draftNow.members.length + linkJoiners.length + 1,
+      { ...xmtp, store: RequestStorage.get() },
+      draftNow.mode,
+    )
     if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
   }
 
-  const inviteMore = async (member: PotDraftMember) => {
+  const inviteMore = async (row: ContactRow) => {
     if (!draft) return
-    const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
+    const member: PotDraftMember = { tag: row.tag, name: row.name, address: row.address }
     const next = { ...draft, members: [...draft.members, member] }
     persistDraft(next)
     setSelected(next.members)
-    if (xmtp) {
-      const [outcome] = await sendPotInvites(next.draftId, [member], next.members.length + 1, {
-        ...xmtp,
-        store: RequestStorage.get(),
-      })
-      if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
-    }
+    await inviteOne(next, member)
   }
 
   const removeMember = async (member: PotDraftMember) => {
@@ -234,35 +279,68 @@ export function NewSplitLinkScreen() {
       .catch(() => {})
   }
 
+  const removeLinkJoiner = async (row: PaymentRequest) => {
+    await RequestStorage.get()
+      .remove(row.id)
+      .catch(() => {})
+    await refreshJoins()
+  }
+
   const discardDraft = async () => {
     if (draft) {
-      await Promise.all(
-        draft.members.map((m) =>
+      await Promise.all([
+        ...draft.members.map((m) =>
           RequestStorage.get()
             .applyStatus(potInviteRequestId(draft.draftId, m.tag), "cancelled")
             .catch(() => {}),
         ),
-      )
+        ...linkJoiners.map((r) =>
+          RequestStorage.get()
+            .remove(r.id)
+            .catch(() => {}),
+        ),
+      ])
     }
     clearPotDraft(localStorage)
     setDraft(null)
     setSelected([])
+    setMode("multisig")
     setThreshold(2)
     setSeedAmount("")
     setPhase("details")
   }
 
   const create = async () => {
-    if (!draft || !creator) return
+    if (!draft || !creator || !creatorTag) return
     setPhase("proving")
     try {
-      const members = [
-        creator,
-        ...draft.members.map((m) => AztecAddress.fromStringUnsafe(m.address)),
-      ]
+      // Roster: creator first, then contact invitees, then link joiners (address from the
+      // registry, since no contact row carries it). Pubkeys come from the accept signals.
+      const members: AztecAddress[] = [creator]
+      const signerPubkeys: Point[] = [decodePotPubkey(await ownPotSigningPubkey())]
+      const memberTags: string[] = [creatorTag]
+      const targets: PotDraftMember[] = []
+      for (const m of draft.members) {
+        const pk = joins[m.tag]?.signingPubkey
+        if (!pk) throw new Error(`@${m.tag} has not joined yet`)
+        members.push(AztecAddress.fromStringUnsafe(m.address))
+        signerPubkeys.push(decodePotPubkey(pk))
+        memberTags.push(m.tag)
+        targets.push(m)
+      }
+      for (const row of linkJoiners) {
+        if (!row.signingPubkey) throw new Error(`@${row.contactTag} has not joined yet`)
+        const identity = await verifyTag(row.contactTag)
+        if (!identity?.l2Address) throw new Error(`@${row.contactTag} could not be resolved`)
+        members.push(AztecAddress.fromStringUnsafe(identity.l2Address))
+        signerPubkeys.push(decodePotPubkey(row.signingPubkey))
+        memberTags.push(row.contactTag)
+        targets.push({ tag: row.contactTag, name: row.contactTag, address: identity.l2Address })
+      }
       const created = await createSplitLink(
         deps!,
-        members,
+        { members, signerPubkeys, memberTags },
+        draft.mode,
         Math.min(draft.threshold, members.length),
         EXPIRY_DAYS,
         draft.seedAmount.trim() === "" ? undefined : draft.seedAmount,
@@ -276,16 +354,15 @@ export function NewSplitLinkScreen() {
         detail: `${members.length} members`,
       })
       clearPotDraft(localStorage)
+      setSelected(targets)
       setPhase("success")
       // Delivery is best-effort and never blocks the success pane; the copyable link is the
       // fallback for any member the announce couldn't reach.
       const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
       if (xmtp) {
-        void sharePotWithMembers(draft.members, created.url, members.length, xmtp).then(
-          setShareOutcomes,
-        )
+        void sharePotWithMembers(targets, created.url, members.length, xmtp).then(setShareOutcomes)
       } else {
-        setShareOutcomes(draft.members.map((m) => ({ ...m, delivered: false })))
+        setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
       }
     } catch (e) {
       showReportableError(e, "paylink:split-create")
@@ -295,8 +372,8 @@ export function NewSplitLinkScreen() {
   }
 
   const joinLabel = (tag: string): string => {
-    const status = joinStatuses[tag]
-    if (status === "accepted") return "Joined ✓"
+    const status = joins[tag]?.status
+    if (status === "accepted") return joined(tag) ? "Joined ✓" : "Joined, update needed"
     if (status === "declined") return "Declined"
     return "Invited…"
   }
@@ -307,29 +384,26 @@ export function NewSplitLinkScreen() {
     </span>
   )
 
-  const contactSelect = (
-    label: string,
-    placeholder: string,
-    onPick: (option: PotDraftMember) => void,
-  ) => (
-    <span className="zkm-field__box ww-select">
-      <select
-        aria-label={label}
-        value=""
-        onChange={(e) => {
-          const option = contactOptions.find((c) => c.address === e.target.value)
-          if (option) onPick(option)
-        }}
-      >
-        <option value="">{placeholder}</option>
-        {contactOptions.map((c) => (
-          <option key={c.address} value={c.address}>
-            {c.name} (@{c.tag})
-          </option>
+  const modeChoice = (
+    <div>
+      <div className="ww-pot-label">
+        <span className="zkm-field__label">Payout</span>
+      </div>
+      <div className="ww-pot-modes">
+        {(["multisig", "creator-only"] as SplitPayoutMode[]).map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pot-mode"
+            data-selected={mode === m}
+            onClick={() => setMode(m)}
+          >
+            <span className="ww-pot-mode__title">{SPLIT_MODE_LABEL[m]}</span>
+            <span className="ww-pot-mode__sub">{MODE_SUB[m]}</span>
+          </button>
         ))}
-      </select>
-      <Icon name="chevron-down" size={16} color="var(--text-primary)" />
-    </span>
+      </div>
+    </div>
   )
 
   const thresholdStepper = (value: number, of: number, onDec: () => void, onInc: () => void) => (
@@ -358,7 +432,7 @@ export function NewSplitLinkScreen() {
           </button>
         </span>
       </div>
-      <span className="ww-pot-hint">Members who must sign the payout</span>
+      <span className="ww-pot-hint">Members who must sign the same amounts</span>
     </div>
   )
 
@@ -373,6 +447,15 @@ export function NewSplitLinkScreen() {
     </button>
   )
 
+  const memberRow = (name: string, tag: string, trailing: React.ReactNode, key = tag) => (
+    <div key={key} className="ww-pot-row">
+      <span className="ww-pot-row__who">
+        {name} <span className="ww-pot-muted">@{tag}</span>
+      </span>
+      {trailing}
+    </div>
+  )
+
   return (
     <>
       <LinksScreen />
@@ -380,17 +463,17 @@ export function NewSplitLinkScreen() {
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {!getConfig().splitLinksEnabled ? (
             <>
-              <PayModalChrome title="Shared pot" subtitle="" onClose={back} avatar={potAvatar} />
-              <span className="ww-pot-hint">Shared pots aren't enabled in this build.</span>
+              <PayModalChrome title="Split link" subtitle="" onClose={back} avatar={potAvatar} />
+              <span className="ww-pot-hint">Split links aren't enabled in this build.</span>
             </>
           ) : phase === "success" && link ? (
             <>
               <PayModalChrome
-                title="Shared pot created"
+                title="Split link created"
                 subtitle={
                   Number(link.amount) > 0
-                    ? `Your $${link.amount} started the pot. It's on its way to each member's chat.`
-                    : "The pot is on its way to each member's chat."
+                    ? `Your $${link.amount} started it. It's on its way to each member's chat.`
+                    : "It's on its way to each member's chat."
                 }
                 onClose={back}
                 avatar={<DoubleCheckIcon size={40} />}
@@ -398,20 +481,18 @@ export function NewSplitLinkScreen() {
               <div className="ww-pay__form">
                 <div className="ww-pay__summary">
                   {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map(
-                    (o) => (
-                      <div key={o.tag} className="ww-pot-row">
-                        <span className="ww-pot-row__who">
-                          {o.name} <span className="ww-pot-muted">@{o.tag}</span>
-                        </span>
+                    (o) =>
+                      memberRow(
+                        o.name,
+                        o.tag,
                         <span className="ww-pot-row__status">
                           {o.delivered === undefined
                             ? "Sending…"
                             : o.delivered
                             ? "Sent ✓"
                             : "Not delivered"}
-                        </span>
-                      </div>
-                    ),
+                        </span>,
+                      ),
                   )}
                 </div>
                 {shareOutcomes?.some((o) => !o.delivered) && (
@@ -421,7 +502,7 @@ export function NewSplitLinkScreen() {
                 )}
                 <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
                 <PrimaryGradientButton
-                  title="View pot"
+                  title="View split link"
                   onClick={() => navigate(`/links/pot#${link.fragment}`, { replace: true })}
                 />
               </div>
@@ -429,7 +510,7 @@ export function NewSplitLinkScreen() {
           ) : (
             <>
               <PayModalChrome
-                title="New shared pot"
+                title="New split link"
                 subtitle={PHASE_SUBTITLES[phase as Exclude<Phase, "success">]}
                 onClose={back}
                 avatar={potAvatar}
@@ -437,6 +518,7 @@ export function NewSplitLinkScreen() {
 
               {phase === "details" && (
                 <div className="ww-pay__form">
+                  {modeChoice}
                   <div>
                     <div className="ww-pot-label">
                       <span className="zkm-field__label">Members</span>
@@ -445,47 +527,52 @@ export function NewSplitLinkScreen() {
                       </span>
                     </div>
                     <div className="ww-pay__summary">
-                      <span className="ww-pot-hint">
-                        You plus contacts you pick. Each gets an invite.
-                      </span>
                       <div className="ww-pot-row">
                         <span className="ww-pot-row__who">You</span>
                         <span className="ww-pot-row__status">Creator</span>
                       </div>
-                      {selected.map((o) => (
-                        <div key={o.address} className="ww-pot-row">
-                          <span className="ww-pot-row__who">
-                            {o.name} <span className="ww-pot-muted">@{o.tag}</span>
-                          </span>
-                          {removeButton(o.name, () =>
+                      {selected.map((o) =>
+                        memberRow(
+                          o.name,
+                          o.tag,
+                          removeButton(o.name, () =>
                             setSelected((prev) => prev.filter((p) => p.address !== o.address)),
-                          )}
-                        </div>
-                      ))}
-                      {contactOptions.length > 0 && memberCount < MAX_MEMBERS
-                        ? contactSelect("Add member from contacts", "Add from contacts…", (o) =>
-                            setSelected((prev) => [...prev, o]),
-                          )
-                        : contactOptions.length === 0 &&
-                          selected.length === 0 && (
-                            <span className="ww-pot-hint">
-                              Members come from your contacts. Add them under Contacts first.
-                            </span>
-                          )}
+                          ),
+                          o.address,
+                        ),
+                      )}
+                      {memberCount < MAX_MEMBERS && (
+                        <ContactPicker
+                          contacts={contacts}
+                          refreshContacts={refreshContacts}
+                          exclude={excluded}
+                          placeholder="Search @tag to invite"
+                          onPick={(row) =>
+                            setSelected((prev) => [
+                              ...prev,
+                              { tag: row.tag, name: row.name, address: row.address },
+                            ])
+                          }
+                        />
+                      )}
+                      <span className="ww-pot-hint">
+                        Invites go out in chat. You can also share an invite link after this step.
+                      </span>
                     </div>
                   </div>
-                  {thresholdStepper(
-                    clampedThreshold,
-                    memberCount,
-                    () => setThreshold((t) => Math.max(1, t - 1)),
-                    () => setThreshold((t) => Math.min(memberCount, t + 1)),
-                  )}
+                  {mode === "multisig" &&
+                    thresholdStepper(
+                      clampedThreshold,
+                      memberCount,
+                      () => setThreshold((t) => Math.max(1, t - 1)),
+                      () => setThreshold((t) => Math.min(memberCount, t + 1)),
+                    )}
                   <div className="ww-pay__field">
                     <span className="ww-pay__available">
                       Available: <b>${walletBalance}</b>
                     </span>
                     <TextField
-                      label="Start the pot with (optional)"
+                      label="Start with (optional)"
                       placeholder="0.00"
                       inputMode="decimal"
                       value={seedAmount}
@@ -499,13 +586,16 @@ export function NewSplitLinkScreen() {
                       }
                     />
                   </div>
-                  <span className="ww-pot-hint">
-                    Invites go out in chat. The pot is created only after everyone joins.
-                  </span>
                   <PrimaryGradientButton
-                    title={busy ? "Sending invites…" : "Send invites"}
-                    isDisabled={selected.length === 0 || !validSeed || overspent || busy || !ready}
-                    onClick={() => void sendInvites()}
+                    title={
+                      busy
+                        ? "Sending invites…"
+                        : selected.length > 0
+                        ? "Send invites"
+                        : "Continue with an invite link"
+                    }
+                    isDisabled={!validSeed || overspent || busy || !ready}
+                    onClick={() => void startDraft()}
                   />
                 </div>
               )}
@@ -517,61 +607,100 @@ export function NewSplitLinkScreen() {
                       <span className="ww-pot-row__who">You</span>
                       <span className="ww-pot-row__status">Creator</span>
                     </div>
-                    {draft.members.map((m) => (
-                      <div key={m.tag} className="ww-pot-row">
-                        <span className="ww-pot-row__who">
-                          {m.name} <span className="ww-pot-muted">@{m.tag}</span>
-                        </span>
+                    {draft.members.map((m) =>
+                      memberRow(
+                        m.name,
+                        m.tag,
                         <span className="ww-pot-row__status">
-                          {inviteOutcomes[m.tag] === false && joinStatuses[m.tag] !== "accepted" ? (
+                          {inviteOutcomes[m.tag] === false && !joined(m.tag) ? (
                             <>
                               <span data-tone="pink">Not delivered</span>
                               <button
                                 type="button"
                                 className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-                                onClick={() => void resendInvite(m)}
+                                onClick={() => void inviteOne(draft, m)}
                               >
                                 Resend
                               </button>
                             </>
                           ) : (
-                            <span
-                              data-tone={joinStatuses[m.tag] === "accepted" ? "green" : undefined}
-                            >
+                            <span data-tone={joined(m.tag) ? "green" : undefined}>
                               {joinLabel(m.tag)}
                             </span>
                           )}
                           {removeButton(m.name, () => void removeMember(m))}
-                        </span>
-                      </div>
-                    ))}
-                    {contactOptions.length > 0 &&
-                      draft.members.length + 1 < MAX_MEMBERS &&
-                      contactSelect(
-                        "Invite another contact",
-                        "Invite another contact…",
-                        (o) => void inviteMore(o),
-                      )}
+                        </span>,
+                      ),
+                    )}
+                    {linkJoiners.map((r) =>
+                      memberRow(
+                        r.contactTag,
+                        r.contactTag,
+                        <span className="ww-pot-row__status">
+                          <span data-tone={r.signingPubkey ? "green" : undefined}>
+                            {r.signingPubkey ? "Joined via link ✓" : "Joined, update needed"}
+                          </span>
+                          {removeButton(r.contactTag, () => void removeLinkJoiner(r))}
+                        </span>,
+                        r.id,
+                      ),
+                    )}
+                    {rosterSize < MAX_MEMBERS && (
+                      <ContactPicker
+                        contacts={contacts}
+                        refreshContacts={refreshContacts}
+                        exclude={excluded}
+                        placeholder="Invite another @tag"
+                        onPick={(row) => void inviteMore(row)}
+                      />
+                    )}
                   </div>
-                  {thresholdStepper(
-                    Math.min(draft.threshold, draft.members.length + 1),
-                    draft.members.length + 1,
-                    () => {
-                      const t = Math.max(1, draft.threshold - 1)
-                      persistDraft({ ...draft, threshold: t })
-                      setThreshold(t)
-                    },
-                    () => {
-                      const t = Math.min(draft.members.length + 1, draft.threshold + 1)
-                      persistDraft({ ...draft, threshold: t })
-                      setThreshold(t)
-                    },
+                  {inviteUrl && (
+                    <div>
+                      <div className="ww-pot-label">
+                        <span className="zkm-field__label">Invite link</span>
+                      </div>
+                      <CopyableLinkRow
+                        url={inviteUrl}
+                        copied={inviteCopied}
+                        onCopy={() => copyInvite(inviteUrl)}
+                      />
+                      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                        Anyone with this link can join. Remove anyone you don't want before
+                        creating.
+                      </span>
+                    </div>
                   )}
+                  <div className="ww-pot-row">
+                    <span className="ww-pot-row__who ww-pot-muted">Payout</span>
+                    <span className="ww-pot-row__status">{SPLIT_MODE_LABEL[draft.mode]}</span>
+                  </div>
+                  {draft.mode === "multisig" &&
+                    thresholdStepper(
+                      Math.min(draft.threshold, rosterSize),
+                      rosterSize,
+                      () => {
+                        const t = Math.max(1, draft.threshold - 1)
+                        persistDraft({ ...draft, threshold: t })
+                        setThreshold(t)
+                      },
+                      () => {
+                        const t = Math.min(rosterSize, draft.threshold + 1)
+                        persistDraft({ ...draft, threshold: t })
+                        setThreshold(t)
+                      },
+                    )}
                   <span className="ww-pot-hint">
-                    You can still edit the pot while invites are out.
+                    You can still edit members while invites are out.
                   </span>
                   <PrimaryGradientButton
-                    title={allJoined ? "Create the pot" : "Waiting for everyone to join…"}
+                    title={
+                      rosterSize < 2
+                        ? "Waiting for someone to join…"
+                        : allJoined
+                        ? "Create the split link"
+                        : "Waiting for everyone to join…"
+                    }
                     isDisabled={!allJoined || !ready}
                     onClick={() => setPhase("confirm")}
                   />
@@ -597,7 +726,7 @@ export function NewSplitLinkScreen() {
                     <span className="ww-pot-hero__label">
                       {draft.seedAmount.trim() !== ""
                         ? "Your first contribution"
-                        : "Starting an empty pot"}
+                        : "Starting empty"}
                     </span>
                     <span className="ww-pot-hero__amount">
                       {draft.seedAmount.trim() !== ""
@@ -608,14 +737,21 @@ export function NewSplitLinkScreen() {
                   <div className="ww-pay__summary">
                     <ConfirmationSheetDetailRow
                       label="Members"
-                      value={`You + ${draft.members.map((o) => o.name).join(", ")}`}
+                      value={`You + ${[
+                        ...draft.members.map((o) => o.name),
+                        ...linkJoiners.map((r) => `@${r.contactTag}`),
+                      ].join(", ")}`}
                     />
                     <ConfirmationSheetDetailRow
-                      label="Signatures to pay out"
-                      value={`${Math.min(draft.threshold, draft.members.length + 1)} of ${
-                        draft.members.length + 1
-                      }`}
+                      label="Payout"
+                      value={SPLIT_MODE_LABEL[draft.mode]}
                     />
+                    {draft.mode === "multisig" && (
+                      <ConfirmationSheetDetailRow
+                        label="Signatures to pay out"
+                        value={`${Math.min(draft.threshold, rosterSize)} of ${rosterSize}`}
+                      />
+                    )}
                     <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
                     <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
                     <hr className="ww-divider" />
@@ -625,15 +761,15 @@ export function NewSplitLinkScreen() {
                     />
                   </div>
                   <span className="ww-pot-hint">
-                    Everyone joined. Creating sends the pot to each member's chat. Members add funds
-                    any time. One payout, when enough members sign the same amounts.
+                    Everyone joined. Creating sends the split link to each member's chat. Members
+                    add funds any time. One payout, then it closes.
                   </span>
                   <PrimaryGradientButton
                     title={
                       ready
                         ? draft.seedAmount.trim() !== ""
                           ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
-                          : "Create shared pot"
+                          : "Create split link"
                         : "Connecting…"
                     }
                     isDisabled={!ready}
@@ -646,7 +782,7 @@ export function NewSplitLinkScreen() {
                 <div className="ww-pay__form">
                   <StageProgress stages={STAGES} activeKey={stage} />
                   <span className="ww-pay__warn" style={{ textAlign: "center" }}>
-                    Don't close this page until the pot is created
+                    Don't close this page until the split link is created
                   </span>
                 </div>
               )}

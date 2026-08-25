@@ -1,11 +1,13 @@
 import type { ChatMessage } from "@obsidion/front-core"
 import { GradientInitialAvatar, Icon, avatarColors } from "@obsidion/web-ds"
+import { splitModeInviteLine } from "../paylink/potDraft"
 import { bubbleViewOf } from "./contactChat"
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`
- *  sit beside it as siblings, never inside it. Pot messages (`invite`/`link`) ride the same rail
- *  with a honey-pot face; their Join/Decline/Open-pot buttons come in via `actions`. */
+ *  sit beside it as siblings, never inside it. Split-link messages (`invite`/`link`) ride the same
+ *  rail with a honey-pot face; their Join/Decline/Open buttons come in via `actions`. A joined
+ *  invite stays as a settled "Joined" bubble on both sides. */
 export function ChatBubble({
   message,
   leftName,
@@ -26,12 +28,17 @@ export function ChatBubble({
   const right = view.side === "right"
   const avatarName = right ? rightName : leftName
   const isPot = !!message.invite || !!message.link
+  const joined = message.role === "request-accepted-in" || message.role === "request-accepted-out"
   const label = message.invite
-    ? right
-      ? "Pot invite sent"
-      : "Pot invite"
+    ? joined
+      ? right
+        ? `${leftName} joined`
+        : "Joined"
+      : right
+      ? "Split link invite sent"
+      : "Split link invite"
     : message.link
-    ? "Shared pot"
+    ? "Split link"
     : view.label
   return (
     <div className="ww-chat__row" data-side={view.side}>
@@ -68,7 +75,12 @@ export function ChatBubble({
               ? message.amount.replace(/^[+-]/, "")
               : message.amount}
           </span>
-          {!view.request && (
+          {message.invite && (
+            <span className="ww-bubble__time">
+              {splitModeInviteLine(message.potMode, right ? "You" : leftName)}
+            </span>
+          )}
+          {!view.request && !message.invite && (
             <span className="ww-bubble__time">
               {message.timeLabel}
               {view.confirmed && (

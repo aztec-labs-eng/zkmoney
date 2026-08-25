@@ -109,9 +109,15 @@ export const PAYMENT_REQUEST_ID_MAX_LEN = 128
 /** Max accepted length of a request `note`, mirroring the send-transfer memo cap. */
 export const PAYMENT_REQUEST_NOTE_MAX_LEN = 500
 
-/** Max accepted length of a request `link` — a paylink URL whose fragment alone can reach 1024
- * chars (the inline-codec cap for a 10-member split roster), plus origin and path. */
-export const PAYMENT_REQUEST_LINK_MAX_LEN = 1600
+/** Max accepted length of a request `link` — a paylink URL whose fragment alone can reach ~1600
+ * chars (a 10-member split roster with signer pubkeys, under the 2048-byte codec cap), plus origin
+ * and path. */
+export const PAYMENT_REQUEST_LINK_MAX_LEN = 2800
+
+/** 64 bytes, lowercase hex: a Grumpkin point (x || y) or a Schnorr signature (s || e). */
+const HEX_64_BYTES = /^0x[0-9a-f]{128}$/
+/** A split link's payout policy, mirrored from `SplitPayoutMode`. */
+export const POT_PAYOUT_MODES = ["multisig", "creator-only"] as const
 
 /**
  * Payment-request content carried by the custom XMTP content type
@@ -127,7 +133,10 @@ export const PAYMENT_REQUEST_LINK_MAX_LEN = 1600
  *   - `request-fulfilled` — the payer signals the fulfilling L2 tx back.
  *   - `request-declined`  — the payer signals a decline back.
  *   - `request-accepted`  — the recipient accepts a no-payment request (a pot invite: joining
- *                           needs no tx, so there is nothing to fulfill).
+ *                           needs no tx, so there is nothing to fulfill). Carries the joiner's
+ *                           pot-signing pubkey, which the creator commits into the pot at setup.
+ *   - `pot-signature`     — a member's off-chain Schnorr signature over one payout proposal of a
+ *                           deployed pot, gossiped to the other members so any of them can execute.
  *
  * `requestId` is the join key that matches a fulfillment/decline to its
  * originating request across devices. Payloads carry no `Fr`/`Point` — only
@@ -161,6 +170,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** Marks the request as an invitation rather than a bill. `"split-pot"`: join a shared pot
      * before it deploys — the recipient answers with `request-accepted` or `request-declined`. */
     invite: z.literal("split-pot").optional(),
+    /** Pot invites: who will authorize the payout. Absent on bills. */
+    potMode: z.enum(POT_PAYOUT_MODES).optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
   }),
@@ -183,8 +194,40 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     kind: z.literal("request-accepted"),
     requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
     networkId: z.string().min(1),
+    /** The joiner's pot-signing pubkey (Grumpkin x || y). Required to take a roster slot. */
+    signingPubkey: z.string().regex(HEX_64_BYTES).optional(),
+    /** Invite-link joins only: the joiner's tag, since the creator holds no row for them yet.
+     * Receivers gate on its published binding like every other flip. */
+    joinerTag: z.string().min(1).max(64).optional(),
+  }),
+  z.object({
+    kind: z.literal("pot-signature"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    /** The pot escrow address the signature is bound to. */
+    potAddress: z.string().regex(/^0x[0-9a-f]{64}$/),
+    networkId: z.string().min(1),
+    /** Poseidon2 commitment to `amountsAtomic`; receivers recompute it. */
+    proposalHash: z.string().regex(/^0x[0-9a-f]{64}$/),
+    /** Payout amounts in roster order, base units. */
+    amountsAtomic: z
+      .array(z.string().regex(/^[0-9]+$/))
+      .min(2)
+      .max(10),
+    /** Signer's roster slot. */
+    memberIndex: z.number().int().min(0).max(9),
+    /** Signer's tag — receivers check its published XMTP binding is the DM peer and its L2
+     * address is the roster member at `memberIndex`. */
+    senderTag: z.string().min(1),
+    /** Schnorr (s || e) over the pot-approval message. */
+    signature: z.string().regex(HEX_64_BYTES),
   }),
 ])
+
+export type PotPayoutModeWire = (typeof POT_PAYOUT_MODES)[number]
+export type AztecPotSignatureContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "pot-signature" }
+>
 
 export type AztecPaymentRequestContent = z.infer<typeof AztecPaymentRequestContentSchema>
 

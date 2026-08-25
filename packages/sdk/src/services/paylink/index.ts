@@ -12,8 +12,24 @@ export {
   SplitPaylinkProcessor,
   padSplitMembers,
   computeSplitProposalHash,
+  splitModeFromCode,
+  SPLIT_MODE_CODES,
 } from "./processors/SplitPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export {
+  buildDistributeSignatures,
+  computePotApprovalMessage,
+  decodePotPubkey,
+  decodePotSignature,
+  derivePotSigningKey,
+  derivePotSigningPubkey,
+  encodePotPubkey,
+  encodePotSignature,
+  padSplitSignerPubkeys,
+  signPotProposal,
+  verifyPotSignature,
+  type PotMemberSignature,
+} from "./potSigning.js"
 export { buildOperationCall } from "./paylinkClaimSubmit.js"
 export { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 export {

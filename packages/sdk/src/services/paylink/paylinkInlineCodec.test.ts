@@ -6,6 +6,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { derivePaylinkKeys } from "./paylinkKeys.js"
+import { derivePotSigningPubkey } from "./potSigning.js"
 
 // pnpm test src/services/paylink/paylinkInlineCodec.test.ts
 
@@ -20,7 +21,9 @@ const encMap = (m: Map<number, unknown>) =>
 
 // Every paylink carries a tagging public key (separate tagging secret per link), so the
 // codec always encodes/decodes it. Derive one real Grumpkin point to reuse across cases.
-const TAGGING_PUBLIC_KEY = (await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })).taggingPublicKey
+const TAGGING_PUBLIC_KEY = (
+  await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+).taggingPublicKey
 
 function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
   return {
@@ -34,6 +37,9 @@ function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
     ...overrides,
   }
 }
+
+const splitPubkeys = (n: number) =>
+  Promise.all(Array.from({ length: n }, () => derivePotSigningPubkey(Fr.random())))
 
 function expectRoundTrip(params: PaylinkParams) {
   const decoded = decodePaylinkInline(encodePaylinkInline(params))
@@ -57,25 +63,58 @@ describe("paylinkInlineCodec", () => {
       AztecAddress.random(),
       AztecAddress.random(),
     ])
-    const split = expectRoundTrip(makeParams({ paylinkType: "paylinkSplit", members }))
+    const signerPubkeys = await splitPubkeys(3)
+    const memberTags = ["alice", "bob", "carol"]
+    const split = expectRoundTrip(
+      makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys, memberTags }),
+    )
     expect(split.members?.map((m) => m.toString())).toEqual(members.map((m) => m.toString()))
+    expect(split.memberTags).toEqual(memberTags)
+    expect(
+      expectRoundTrip(makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys }))
+        .memberTags,
+    ).toBeUndefined()
+    expect(split.signerPubkeys?.map((p, i) => p.equals(signerPubkeys[i]!))).toEqual([
+      true,
+      true,
+      true,
+    ])
   })
 
   it("round-trips a full 10-member split roster and stays under the size cap", async () => {
     const members = await Promise.all(Array.from({ length: 10 }, () => AztecAddress.random()))
-    const fragment = encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit", members }))
+    const signerPubkeys = await splitPubkeys(10)
+    const memberTags = members.map((_, i) => `member-with-a-long-tag-${i}`)
+    const fragment = encodePaylinkInline(
+      makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys, memberTags }),
+    )
     expect(fragment).not.toMatch(/[+/=]/)
-    // Decoded payload must clear the raised 1024-byte cap with the 320-byte roster aboard.
+    // The 320-byte roster plus 640 bytes of pubkeys must clear the 2048-byte cap, and the URL
+    // must fit the XMTP `link` field.
+    expect(fragment.length).toBeLessThan(2600)
     const decoded = decodePaylinkInline(fragment)
     expect(decoded.members).toHaveLength(10)
+    expect(decoded.signerPubkeys).toHaveLength(10)
   })
 
-  it("refuses to encode a split link without a valid roster", async () => {
+  it("refuses to encode a split link without a valid roster or matching pubkeys", async () => {
     expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit" }))).toThrow()
     const lone = await AztecAddress.random()
+    const signerPubkeys = await splitPubkeys(2)
     expect(() =>
-      encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit", members: [lone] })),
+      encodePaylinkInline(
+        makeParams({ paylinkType: "paylinkSplit", members: [lone], signerPubkeys }),
+      ),
     ).toThrow()
+    const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
+    expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkSplit", members }))).toThrow(
+      /one signer pubkey per member/,
+    )
+    expect(() =>
+      encodePaylinkInline(
+        makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys: [signerPubkeys[0]!] }),
+      ),
+    ).toThrow(/one signer pubkey per member/)
   })
 
   it("round-trips the escrow tag secret, and omits it when absent", () => {
@@ -87,9 +126,9 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("keeps a tag-secret-bearing link inside the fragment cap", () => {
-    expect(encodePaylinkInline(makeParams({ escrowTagSecret: TAGGING_PUBLIC_KEY })).length).toBeLessThan(
-      512,
-    )
+    expect(
+      encodePaylinkInline(makeParams({ escrowTagSecret: TAGGING_PUBLIC_KEY })).length,
+    ).toBeLessThan(512)
   })
 
   it("round-trips amount boundaries (0, typical, max u128)", () => {
@@ -138,7 +177,9 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("carries the tagging public key the link needs to reconstruct the address", async () => {
-    const taggingPublicKey = (await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })).taggingPublicKey
+    const taggingPublicKey = (
+      await derivePaylinkKeys({ secretKey: Fr.random(), taggingSecret: Fr.random() })
+    ).taggingPublicKey
     const fragment = encodePaylinkInline(makeParams({ taggingPublicKey }))
     expect(fragment).not.toMatch(/[+/=]/)
     // One Grumpkin point (64 bytes), not the full 256-byte PublicKeys struct.
@@ -256,8 +297,42 @@ describe("paylinkInlineCodec", () => {
         const m = base()
         m.set(2, 2)
         m.set(11, Buffer.alloc(bytes, 1))
+        m.set(12, Buffer.alloc((bytes / 32) * 64, 1))
         expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
       }
+    })
+
+    it("rejects a split roster whose pubkey field is missing or does not match the member count", () => {
+      const m = base()
+      m.set(2, 2)
+      m.set(11, Buffer.alloc(64, 1))
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+      m.set(12, Buffer.alloc(64, 1))
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects member tags that do not line up with the roster", async () => {
+      const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
+      const signerPubkeys = await splitPubkeys(2)
+      expect(() =>
+        encodePaylinkInline(
+          makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys, memberTags: ["a"] }),
+        ),
+      ).toThrow(/one tag per member/)
+      const m = base()
+      m.set(2, 2)
+      m.set(11, Buffer.alloc(64, 1))
+      m.set(12, Buffer.alloc(128, 1))
+      m.set(13, ["only-one"])
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+      m.set(13, ["ok", 7])
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
+    })
+
+    it("rejects a signer pubkey field on a non-split link", () => {
+      const m = base()
+      m.set(12, Buffer.alloc(128))
+      expect(() => decodePaylinkInline(encMap(m))).toThrow("Invalid paylink link")
     })
 
     it("refuses to encode a paylink type outside the table", () => {

@@ -349,11 +349,9 @@ export interface SplitContribution {
   amount: bigint
 }
 
-/** One member's signature over a payout proposal (the hash commits the amounts). */
-export interface SplitApproval {
-  memberIndex: number
-  proposalHash: string
-}
+/** Who authorizes a split link's payout: `threshold` member signatures, or the creator (roster
+ * slot 0) alone. Committed in the config note at setup. */
+export type SplitPayoutMode = "multisig" | "creator-only"
 
 /** A decided payout share awaiting (or after) its member's pull. */
 export interface SplitPayout {
@@ -364,6 +362,8 @@ export interface SplitPayout {
 /** Full off-chain view of a split link, assembled from utility views + nullifier probes. */
 export interface SplitLinkStatus {
   memberCount: number
+  mode: SplitPayoutMode
+  /** Signatures needed to pay out; always 1 in creator-only mode. */
   threshold: number
   expiresAt: bigint
   tokenAddress: string
@@ -372,7 +372,6 @@ export interface SplitLinkStatus {
   /** Pot total; 0 once settled (the pot note is gone). */
   potTotal: bigint
   contributions: SplitContribution[]
-  approvals: SplitApproval[]
   /** Unclaimed payout shares; only ever non-empty once settled. */
   pendingPayouts: SplitPayout[]
 }

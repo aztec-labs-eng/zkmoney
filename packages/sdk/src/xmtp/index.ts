@@ -32,9 +32,12 @@ export {
   AztecPaymentRequestContentSchema,
   PAYMENT_REQUEST_ID_MAX_LEN,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
+  POT_PAYOUT_MODES,
   type AztecSendTransferContent,
   type ConnectBackContent,
   type AztecPaymentRequestContent,
+  type AztecPotSignatureContent,
+  type PotPayoutModeWire,
 } from "./types.js"
 
 export {
@@ -53,8 +56,11 @@ export {
   buildPaymentRequestFulfilled,
   buildPaymentRequestDeclined,
   buildPaymentRequestAccepted,
+  buildPotSignature,
+  potSignatureRequestId,
   type BuildPaymentRequestArgs,
   type BuildPaymentRequestFulfilledArgs,
   type BuildPaymentRequestDeclinedArgs,
   type BuildPaymentRequestAcceptedArgs,
+  type BuildPotSignatureArgs,
 } from "./buildPaymentRequest.js"

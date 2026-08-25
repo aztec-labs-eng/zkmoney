@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
   buildPaymentRequest,
   buildPaymentRequestAccepted,
+  buildPotSignature,
+  potSignatureRequestId,
 } from "../../src/xmtp/buildPaymentRequest.js"
-import { AztecPaymentRequestContentSchema } from "../../src/xmtp/types.js"
+import {
+  AztecPaymentRequestContentSchema,
+  PAYMENT_REQUEST_LINK_MAX_LEN,
+} from "../../src/xmtp/types.js"
 
 const base = {
   requestId: "pot-invite-d1-alice",
@@ -31,7 +36,9 @@ describe("buildPaymentRequest pot fields", () => {
   })
 
   it("rejects an oversized link", () => {
-    expect(() => buildPaymentRequest({ ...base, link: "x".repeat(1601) })).toThrow()
+    expect(() =>
+      buildPaymentRequest({ ...base, link: "x".repeat(PAYMENT_REQUEST_LINK_MAX_LEN + 1) }),
+    ).toThrow()
   })
 })
 
@@ -40,5 +47,60 @@ describe("buildPaymentRequestAccepted", () => {
     const accepted = buildPaymentRequestAccepted({ requestId: "r1", networkId: "net" })
     expect(accepted).toEqual({ kind: "request-accepted", requestId: "r1", networkId: "net" })
     expect(AztecPaymentRequestContentSchema.parse(accepted)).toEqual(accepted)
+  })
+})
+
+const HEX64 = "0x" + "ab".repeat(64)
+
+describe("pot payout mode and signing pubkey on the wire", () => {
+  it("carries the invite's payout mode", () => {
+    const invite = buildPaymentRequest({ ...base, invite: "split-pot", potMode: "creator-only" })
+    expect(invite).toMatchObject({ potMode: "creator-only" })
+    expect(AztecPaymentRequestContentSchema.parse(invite)).toEqual(invite)
+    expect(() => buildPaymentRequest({ ...base, potMode: "nope" as never })).toThrow()
+  })
+
+  it("carries the joiner's signing pubkey on accept, lowercased, and rejects a malformed one", () => {
+    const accepted = buildPaymentRequestAccepted({
+      requestId: "pot-invite-d1-alice",
+      networkId: "aztec-sandbox",
+      signingPubkey: HEX64.toUpperCase().replace("0X", "0x"),
+    })
+    expect(accepted).toMatchObject({ kind: "request-accepted", signingPubkey: HEX64 })
+    expect(() =>
+      buildPaymentRequestAccepted({ requestId: "r", networkId: "n", signingPubkey: "0x1234" }),
+    ).toThrow()
+  })
+})
+
+describe("buildPotSignature", () => {
+  const args = {
+    potAddress: "0x" + "11".repeat(32),
+    networkId: "aztec-sandbox",
+    proposalHash: "0x" + "22".repeat(32),
+    amountsAtomic: ["100000", 400000n],
+    memberIndex: 1,
+    senderTag: "bob",
+    signature: HEX64,
+  }
+
+  it("builds a schema-valid payload with a deterministic per-slot request id", () => {
+    const content = buildPotSignature(args)
+    expect(content).toMatchObject({
+      kind: "pot-signature",
+      amountsAtomic: ["100000", "400000"],
+      memberIndex: 1,
+      senderTag: "bob",
+      requestId: potSignatureRequestId(args.potAddress, args.proposalHash, 1),
+    })
+    expect(AztecPaymentRequestContentSchema.parse(content)).toEqual(content)
+    expect(buildPotSignature(args).requestId).toBe(content.requestId)
+  })
+
+  it("rejects out-of-range slots, non-numeric amounts, and short signatures", () => {
+    expect(() => buildPotSignature({ ...args, memberIndex: 10 })).toThrow()
+    expect(() => buildPotSignature({ ...args, amountsAtomic: ["1.5", "2"] })).toThrow()
+    expect(() => buildPotSignature({ ...args, amountsAtomic: ["1"] })).toThrow()
+    expect(() => buildPotSignature({ ...args, signature: "0xab" })).toThrow()
   })
 })

@@ -1,5 +1,5 @@
 /**
- * XMTP legs of the shared-pot lifecycle, creator side. Two moments:
+ * XMTP legs of the split-link lifecycle, creator side. Two moments:
  *
  *  - `sendPotInvites` — before anything exists on-chain, each picked contact gets an invitation
  *    (a payment-request message marked `invite: "split-pot"`). The creator persists one outgoing
@@ -12,6 +12,7 @@
  * injected so vitest covers this without a client.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
 import { potInviteRequestId, type PotDraftMember } from "./potDraft"
 
@@ -39,6 +40,7 @@ export function newPotInviteRow(
   member: PotDraftMember,
   networkId: string,
   decimals: number,
+  mode: SplitPayoutMode = "multisig",
 ): PaymentRequest {
   return {
     id: potInviteRequestId(draftId, member.tag),
@@ -52,6 +54,7 @@ export function newPotInviteRow(
     amountAtomic: "0",
     tokenDecimals: decimals,
     invite: "split-pot",
+    potMode: mode,
     networkId,
   }
 }
@@ -62,12 +65,13 @@ export async function sendPotInvites(
   members: PotDraftMember[],
   memberCount: number,
   deps: PotInviteDeps,
+  mode: SplitPayoutMode = "multisig",
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     members.map(async (member) => {
       // A duplicate row (re-invite) is fine — the announce below is the point.
       await deps.store
-        .addIfAbsent(newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals))
+        .addIfAbsent(newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode))
         .catch(() => {})
       if (!deps.broadcaster) return { tag: member.tag, name: member.name, delivered: false }
       try {
@@ -79,8 +83,9 @@ export async function sendPotInvites(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Shared pot invite (${memberCount} members)`,
+          note: `Split link invite (${memberCount} members)`,
           invite: "split-pot",
+          potMode: mode,
         })
         return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
       } catch {
@@ -109,7 +114,7 @@ export async function sharePotWithMembers(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Shared pot (${memberCount} members)`,
+          note: `Split link (${memberCount} members)`,
           link: potUrl,
         })
         return { tag: target.tag, name: target.name, delivered: result.status === "sent" }

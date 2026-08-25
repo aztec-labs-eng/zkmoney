@@ -132,3 +132,59 @@ describe("RequestBroadcaster.signalFulfilled / signalDeclined", () => {
     expect(fake.sendRequestCalls[0].content.kind).toBe("request-declined")
   })
 })
+
+describe("RequestBroadcaster pot extensions", () => {
+  const HEX64 = "0x" + "ab".repeat(64)
+
+  it("signalAccepted carries the joiner's signing pubkey", async () => {
+    const fake = new FakeXmtpSender()
+    const result = await new RequestBroadcaster(fake).signalAccepted({
+      recipientXmtpAddress: PEER,
+      requestId: "pot-invite-d1-bob",
+      networkId: "aztec-sandbox",
+      signingPubkey: HEX64,
+    })
+    expect(result).toEqual({ status: "sent", messageId: "fake-msg-1" })
+    expect(fake.sendRequestCalls[0].content).toMatchObject({
+      kind: "request-accepted",
+      signingPubkey: HEX64,
+    })
+  })
+
+  it("announce carries the invite's payout mode", async () => {
+    const fake = new FakeXmtpSender()
+    await new RequestBroadcaster(fake).announce(
+      announceInput({ invite: "split-pot", potMode: "creator-only" }),
+    )
+    expect(fake.sendRequestCalls[0].content).toMatchObject({ potMode: "creator-only" })
+  })
+
+  it("broadcastPotSignature builds the pot-signature payload; a malformed one fails, never throws", async () => {
+    const fake = new FakeXmtpSender()
+    const input = {
+      recipientXmtpAddress: PEER,
+      potAddress: "0x" + "11".repeat(32),
+      networkId: "aztec-sandbox",
+      proposalHash: "0x" + "22".repeat(32),
+      amountsAtomic: ["100", 400n],
+      memberIndex: 0,
+      senderTag: "alice",
+      signature: HEX64,
+    }
+    expect(await new RequestBroadcaster(fake).broadcastPotSignature(input)).toEqual({
+      status: "sent",
+      messageId: "fake-msg-1",
+    })
+    expect(fake.sendRequestCalls[0].content).toMatchObject({
+      kind: "pot-signature",
+      amountsAtomic: ["100", "400"],
+      memberIndex: 0,
+      senderTag: "alice",
+    })
+    const bad = await new RequestBroadcaster(fake).broadcastPotSignature({
+      ...input,
+      signature: "0x1234",
+    })
+    expect(bad.status).toBe("failed")
+  })
+})

@@ -1,5 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import type { Point } from "@aztec/foundation/curves/grumpkin"
+import type { SplitPayoutMode } from "@obsidion/core/types"
 import { ContractName } from "@obsidion/contracts"
 import { CommitmentInput, ClaimInput } from "../types.js"
 
@@ -22,6 +24,8 @@ export interface PaylinkConstructorArgs {
   // `until_claimable`; `amount` is the creator's optional seed contribution.
   members?: AztecAddress[]
   threshold?: number
+  signerPubkeys?: Point[]
+  mode?: SplitPayoutMode
 }
 
 /**

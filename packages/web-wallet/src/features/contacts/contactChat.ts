@@ -114,6 +114,10 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
     return { ...base, side: "left", label: "You owe", icon: "clock", request: true }
   if (role === "request-paid")
     return { ...base, side: "left", label: "You paid", icon: "check", settled: true }
+  if (role === "request-accepted-out")
+    return { ...base, side: "right", label: "Joined", icon: "check", settled: true }
+  if (role === "request-accepted-in")
+    return { ...base, side: "left", label: "Joined", icon: "check", settled: true }
   if (role === "request-declined")
     return {
       ...base,

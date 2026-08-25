@@ -172,6 +172,46 @@ describe("buildChatMessages", () => {
     expect(roleById["r-declined"]).toBe("request-declined")
   })
 
+  it("keeps a joined pot invite in the chat on both sides as an accepted bubble", () => {
+    const creatorSide = request({
+      id: "pot-invite-d1-maria",
+      direction: "outgoing",
+      status: "accepted",
+      amount: 0,
+      invite: "split-pot",
+      potMode: "creator-only",
+    })
+    const memberSide = request({
+      id: "pot-invite-d2-me",
+      direction: "incoming",
+      status: "accepted",
+      amount: 0,
+      invite: "split-pot",
+    })
+    const potLink = request({
+      id: "pot-share-1",
+      direction: "incoming",
+      status: "pending",
+      amount: 0,
+      link: "https://w/link#frag",
+    })
+    const result = buildChatMessages(maria, { requests: [creatorSide, memberSide, potLink] })
+    const byId = Object.fromEntries(result.map((m) => [m.id, m]))
+    expect(result).toHaveLength(3)
+    expect(byId["pot-invite-d1-maria"]).toMatchObject({
+      role: "request-accepted-out",
+      invite: "split-pot",
+      potMode: "creator-only",
+      amount: "$0.00",
+    })
+    expect(byId["pot-invite-d2-me"]).toMatchObject({
+      role: "request-accepted-in",
+      invite: "split-pot",
+    })
+    // The deployed pot's link row is a separate bubble beside the joined invite.
+    expect(byId["pot-share-1"]).toMatchObject({ role: "request-in", link: "https://w/link#frag" })
+  })
+
   it("renders incoming requests: pending→request-in, fulfilled→request-paid (unsigned), drops declined", () => {
     const pending = request({ id: "r-in-pending", direction: "incoming", status: "pending" })
     const paid = request({

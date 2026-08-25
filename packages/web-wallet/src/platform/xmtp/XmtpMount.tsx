@@ -15,6 +15,7 @@ import {
   ContactStorage,
   IssuedConnectStorage,
   PendingConnectBackStorage,
+  PotSignatureStore,
   RequestReceiver,
   RequestStorage,
   TransactionStorage,
@@ -35,6 +36,7 @@ import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter
 import {
   createContactsByL2,
   createNodeAdapter,
+  createPotSignatureIngest,
   createRequestBindingResolver,
   createRequestStoreWrites,
   createTransferVerifier,
@@ -130,12 +132,19 @@ async function mountReceivePipeline(
     receiverLogger,
   )
 
-  // Binding- and verification-gated — see RequestReceiver.
+  // Binding- and verification-gated — see RequestReceiver. Pot signatures are verified against
+  // the pot's roster before they are stored — see PotSignatureIngest.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
     createRequestBindingResolver(),
     TransactionStorage.get(storage),
+    createPotSignatureIngest(
+      PotSignatureStore.get(storage),
+      localStorage,
+      () => services().wallet,
+      receiverLogger,
+    ),
   )
 
   // Flip pending request rows whose claimed fulfilment tx verifies later.

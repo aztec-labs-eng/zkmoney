@@ -8,7 +8,11 @@
  * second Zod validation on encode.
  */
 
-import { AztecPaymentRequestContentSchema, type AztecPaymentRequestContent } from "./types.js"
+import {
+  AztecPaymentRequestContentSchema,
+  type AztecPaymentRequestContent,
+  type PotPayoutModeWire,
+} from "./types.js"
 
 export interface BuildPaymentRequestArgs {
   /** Join key minted by the requester; echoed back on fulfill/decline. */
@@ -34,6 +38,8 @@ export interface BuildPaymentRequestArgs {
   link?: string
   /** Marks the request as a shared-pot invitation rather than a bill. */
   invite?: "split-pot"
+  /** Pot invites: the payout policy the invitee is agreeing to. */
+  potMode?: PotPayoutModeWire
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -58,6 +64,7 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   if (args.note) draft.note = args.note
   if (args.link) draft.link = args.link
   if (args.invite) draft.invite = args.invite
+  if (args.potMode) draft.potMode = args.potMode
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
 
   return AztecPaymentRequestContentSchema.parse(draft)
@@ -100,17 +107,60 @@ export function buildPaymentRequestDeclined(
 export interface BuildPaymentRequestAcceptedArgs {
   requestId: string
   networkId: string
+  /** The joiner's pot-signing pubkey (`encodePotPubkey` form). */
+  signingPubkey?: string
+  /** Invite-link joins: the joiner's own tag. */
+  joinerTag?: string
 }
 
 /** Build the `request-accepted` signal payload (pot-invite join; no tx involved). */
 export function buildPaymentRequestAccepted(
   args: BuildPaymentRequestAcceptedArgs,
 ): AztecPaymentRequestContent {
-  return AztecPaymentRequestContentSchema.parse({
+  const draft: Record<string, unknown> = {
     kind: "request-accepted",
     requestId: args.requestId,
     networkId: args.networkId,
+  }
+  if (args.signingPubkey) draft.signingPubkey = args.signingPubkey.toLowerCase()
+  if (args.joinerTag) draft.joinerTag = args.joinerTag
+  return AztecPaymentRequestContentSchema.parse(draft)
+}
+
+export interface BuildPotSignatureArgs {
+  potAddress: string
+  networkId: string
+  proposalHash: string
+  amountsAtomic: (string | bigint)[]
+  memberIndex: number
+  senderTag: string
+  signature: string
+}
+
+/** Build the `pot-signature` payload. `requestId` derives from the pot, proposal, and slot, so a
+ * re-broadcast of the same signature carries the same id. */
+export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequestContent {
+  const potAddress = normalizeHex(args.potAddress)
+  const proposalHash = normalizeHex(args.proposalHash)
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "pot-signature",
+    requestId: potSignatureRequestId(potAddress, proposalHash, args.memberIndex),
+    potAddress,
+    networkId: args.networkId,
+    proposalHash,
+    amountsAtomic: args.amountsAtomic.map((a) => a.toString()),
+    memberIndex: args.memberIndex,
+    senderTag: args.senderTag,
+    signature: normalizeHex(args.signature),
   })
+}
+
+export function potSignatureRequestId(
+  potAddress: string,
+  proposalHash: string,
+  memberIndex: number,
+): string {
+  return `pot-sig-${potAddress.slice(2, 18)}-${proposalHash.slice(2, 18)}-${memberIndex}`
 }
 
 function normalizeHex(input: string): string {

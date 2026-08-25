@@ -7,15 +7,19 @@
 
 import { TxHash } from "@aztec/stdlib/tx"
 import type { ObsidionWallet, TokenService } from "@obsidion/sdk"
+import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   createTokenTransferVerifier,
   incomingRequestToRow,
+  PotSignatureIngest,
   type Contact,
   type ContactsByL2,
   type ITokenTransferVerifier,
   type IncomingRequestInput,
+  type LinkJoinInput,
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
+  type PotSignatureStore,
   type RequestStorage,
   type RequestStoreWrites,
   type RequestTagBindingResolver,
@@ -24,6 +28,12 @@ import {
   type VerifiedTransferEvent,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
+import type { DraftStorage } from "../../features/paylink/linkRecords"
+import {
+  createPotRosterResolver,
+  createPotSenderBindingResolver,
+  createPotSignatureVerifier,
+} from "../../features/paylink/potRoster"
 
 /** Live asset-layer services, read at verify time — the client can outlive a tokenService swap. */
 export interface TransferVerifierServices {
@@ -123,9 +133,46 @@ export function createRequestStoreWrites(store: RequestStorage): RequestStoreWri
       store.recordFulfillmentClaim(requestId, txHash),
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input)),
-    applyStatus: (requestId, status: RequestTerminalStatus, txHash?: string) =>
-      store.applyStatus(requestId, status, txHash),
+    applyStatus: (
+      requestId,
+      status: RequestTerminalStatus,
+      txHash?: string,
+      patch?: { signingPubkey?: string },
+    ) => store.applyStatus(requestId, status, txHash, patch),
+    // An invite-link joiner: the creator's draft lists this row like a contact invite that has
+    // already been accepted.
+    addLinkJoin: (input: LinkJoinInput) =>
+      store.addIfAbsent({
+        id: input.requestId,
+        contactTag: input.joinerTag,
+        amount: 0,
+        asset: WALLET_TOKEN_SYMBOL,
+        direction: "outgoing",
+        status: "accepted",
+        createdAt: Date.now(),
+        kind: "contact",
+        amountAtomic: "0",
+        invite: "split-pot",
+        networkId: input.networkId,
+        signingPubkey: input.signingPubkey,
+      }),
   }
+}
+
+/** Verified `pot-signature` ingestion over the Links index, the live node, and the Registry. */
+export function createPotSignatureIngest(
+  store: PotSignatureStore,
+  linkIndex: DraftStorage,
+  getWallet: () => ObsidionWallet | undefined,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): PotSignatureIngest {
+  return new PotSignatureIngest(
+    store,
+    createPotRosterResolver(linkIndex),
+    createPotSignatureVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    logger,
+  )
 }
 
 /** Receipt probe over the wallet's Aztec node; throws while the wallet is absent so the receiver defers. */
@@ -144,4 +191,3 @@ export function createNodeAdapter(
     },
   }
 }
-

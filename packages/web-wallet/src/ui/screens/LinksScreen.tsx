@@ -19,7 +19,7 @@ import { loadPotDraft } from "../../features/paylink/potDraft"
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
   direct: "Payment link",
   email: "Email link",
-  split: "Shared pot",
+  split: "Split link",
 }
 
 const FLAVOR_ICONS: Record<LinkRecordFlavor, string> = {
@@ -56,7 +56,7 @@ export function LinksScreen() {
           <PrimaryGradientButton title="New link" onClick={() => navigate("/links/new")} />
           {getConfig().splitLinksEnabled && (
             <PrimaryGradientButton
-              title="New shared pot"
+              title="New split link"
               onClick={() => navigate("/links/new-split")}
             />
           )}
@@ -83,7 +83,7 @@ export function LinksScreen() {
                     <IconCircle name="person" />
                     <span className="ww-links__text">
                       <span className="ww-links__title">
-                        Shared pot draft · {draft.members.length + 1} members
+                        Split link draft · {draft.members.length + 1} members
                       </span>
                       <span className="ww-links__sub">Waiting for members to join</span>
                     </span>

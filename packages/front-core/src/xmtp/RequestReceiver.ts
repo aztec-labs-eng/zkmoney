@@ -8,6 +8,7 @@
 import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
 import type {
+  PotSignatureIngestLike,
   RequestReceiveInput,
   RequestReceiveStatus,
   RequestStoreWrites,
@@ -49,6 +50,8 @@ export class RequestReceiver {
     private readonly binding?: RequestTagBindingResolver,
     /** Optional: flip fulfilled only when the cited tx is a verified matching receive; else record claim. */
     private readonly verifiedTransfers?: Pick<TransactionStorage, "findByTxHash">,
+    /** Optional: verified `pot-signature` ingestion; without it those messages are ignored. */
+    private readonly potSignatures?: PotSignatureIngestLike,
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
@@ -81,6 +84,7 @@ export class RequestReceiver {
           note: content.note,
           link: content.link,
           invite: content.invite,
+          potMode: content.potMode,
           expiresAt: content.expiresAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
@@ -96,13 +100,43 @@ export class RequestReceiver {
           : { status: "ignored", reason: "no-matching-request" }
       }
       case "request-accepted": {
+        // Invite-link join: no row exists for this member yet, so the joiner's own tag is the
+        // binding anchor and the row is created accepted.
+        if (content.joinerTag && this.store.addLinkJoin && this.store.findById) {
+          const existing = await this.store.findById(content.requestId)
+          if (existing === null) {
+            if (this.binding) {
+              const gate = await this.bindingGate(content.joinerTag, senderXmtpAddress)
+              if (gate) return gate
+            }
+            const { inserted } = await this.store.addLinkJoin({
+              requestId: content.requestId,
+              joinerTag: content.joinerTag,
+              networkId: content.networkId,
+              signingPubkey: content.signingPubkey,
+            })
+            return inserted
+              ? { status: "accepted", kind: "request-accepted" }
+              : { status: "duplicate" }
+          }
+        }
         const gate = await this.flipGate(content.requestId, senderXmtpAddress)
         if (gate) return gate
-        const { applied } = await this.store.applyStatus(content.requestId, "accepted")
+        const { applied } = await this.store.applyStatus(
+          content.requestId,
+          "accepted",
+          undefined,
+          content.signingPubkey ? { signingPubkey: content.signingPubkey } : undefined,
+        )
         return applied
           ? { status: "accepted", kind: "request-accepted" }
           : { status: "ignored", reason: "no-matching-request" }
       }
+      case "pot-signature":
+        if (!this.potSignatures) {
+          return { status: "ignored", reason: "pot-signatures-unavailable" }
+        }
+        return this.potSignatures.ingest(content, senderXmtpAddress)
     }
   }
 

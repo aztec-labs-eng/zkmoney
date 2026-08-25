@@ -8,6 +8,7 @@
  *   - a member who contributed nothing claims a payout on a separate PXE (their PXE only
  *     discovers other members' sponsored contributions via the per-member escrow tag secrets)
  *   - the creator pulls their own share through the sponsored escrow-spend leg
+ *   - a payout executed by one member on ANOTHER member's off-chain signature (the gossip shape)
  *
  * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  */
@@ -48,6 +49,7 @@ import { ContractService } from "../../../src"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { RECEIVER_ACCOUNT_INDEX, TIMEOUT, getChainTimestamp, setupAdditionalPXE } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { derivePotSigningPubkey, signPotProposal } from "../../../src/services/paylink/potSigning"
 import {
   type ClaimFPCFixture,
   byAnyEntry,
@@ -76,6 +78,8 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
   let bService: PaylinkService
 
   const FUND_AMOUNT = 250000n
+  const userMaster = Fr.random()
+  const bMaster = Fr.random()
 
   beforeAll(async () => {
     sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
@@ -154,6 +158,10 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
   it("two pots, repeated same-amount funds, distribute, cross-PXE claim by a non-contributor", async () => {
     const userAddr = user.getAddress()
     const members = [userAddr, bAccount.getAddress()]
+    const signerPubkeys = [
+      await derivePotSigningPubkey(userMaster),
+      await derivePotSigningPubkey(bMaster),
+    ]
     const masterSecret = Fr.random()
     const expiresAt = BigInt((await getChainTimestamp(node)) + 86400)
     const sponsor: PaylinkSponsorContext = {
@@ -161,12 +169,34 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       fpcArtifact: fpc.fpcArtifact,
       policy: fpc.policy,
     }
+    const info = await node.getNodeInfo()
+    const chain = { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
+    const signFor = async (
+      master: Fr,
+      memberIndex: number,
+      params: typeof p1,
+      amounts: bigint[],
+    ) => {
+      const potAddress = await userService.getContractAddress(
+        DEFAULT_CONTRACTS.paylinkSplit,
+        params.initHash,
+        params.secret,
+        params.taggingPublicKey,
+      )
+      const { signature } = await signPotProposal({
+        masterSecret: master,
+        potAddress,
+        ...chain,
+        amounts,
+      })
+      return { memberIndex, signature }
+    }
 
     // Pot #1: the creator's first-ever sponsored batch — subscribe + account setup fold in.
     const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
     const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
     const p1 = await userService.createSponsoredSplitLink(
-      { members, threshold: 1, expiresAt, token, masterSecret },
+      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
       {
         ...sponsor,
         subscribe: {
@@ -176,11 +206,12 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
       },
     )
     expect(p1.members).toHaveLength(2)
+    expect(p1.signerPubkeys).toHaveLength(2)
 
     // Pot #2, same creator, same master secret, straight after — must land on a fresh slot
     // and mine without touching pot #1's nullifiers.
     const p2 = await userService.createSponsoredSplitLink(
-      { members, threshold: 1, expiresAt, token, masterSecret },
+      { members, signerPubkeys, threshold: 1, expiresAt, token, masterSecret },
       sponsor,
     )
     expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
@@ -192,10 +223,14 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     expect(funded.potTotal).toBe(FUND_AMOUNT * 2n)
     expect(funded.contributions).toHaveLength(2)
 
-    // Most of the pot goes to B, who put in nothing.
+    // Most of the pot goes to B, who put in nothing. The creator signs off-chain and executes.
     const amounts = [100000n, 400000n]
-    await userService.approveSponsoredSplit(p1, amounts, sponsor)
-    await userService.distributeSponsoredSplit(p1, amounts, sponsor)
+    await userService.distributeSponsoredSplit(
+      p1,
+      amounts,
+      [await signFor(userMaster, 0, p1, amounts)],
+      sponsor,
+    )
     const settled = await userService.getSplitLinkStatus(p1)
     expect(settled.settled).toBe(true)
     expect(settled.pendingPayouts).toHaveLength(2)
@@ -210,7 +245,19 @@ describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
     await userService.claimSponsoredSplitPayout(p1, sponsor)
     const drained = await userService.getSplitLinkStatus(p1)
     expect(drained.pendingPayouts).toHaveLength(0)
-  }, 1_800_000)
+
+    // Pot #2: B signs off-chain (as if gossiped over XMTP) and the CREATOR executes on B's
+    // signature alone — the executor need not be a signer.
+    await userService.fundSponsoredSplitLink(p2, FUND_AMOUNT, sponsor)
+    const p2Amounts = [FUND_AMOUNT, 0n]
+    await userService.distributeSponsoredSplit(
+      p2,
+      p2Amounts,
+      [await signFor(bMaster, 1, p2, p2Amounts)],
+      sponsor,
+    )
+    expect((await userService.getSplitLinkStatus(p2)).settled).toBe(true)
+  }, 2_400_000)
 
   it("an empty-intent sponsored batch is once-per-account (the invariant every split leg must respect)", async () => {
     // `authorize_intents` initializes an immutable note in `intents_hashes[H(intent set)]`.

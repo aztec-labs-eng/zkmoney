@@ -18,6 +18,8 @@ import {
   buildPaymentRequestAccepted,
   buildPaymentRequestDeclined,
   buildPaymentRequestFulfilled,
+  buildPotSignature,
+  type PotPayoutModeWire,
 } from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
@@ -46,6 +48,8 @@ export interface AnnounceRequestInput {
   link?: string
   /** Marks the request as a shared-pot invitation rather than a bill. */
   invite?: "split-pot"
+  /** Pot invites: the payout policy the invitee agrees to. */
+  potMode?: PotPayoutModeWire
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -70,6 +74,22 @@ export interface SignalAcceptedInput {
   recipientXmtpAddress: string | null | undefined
   requestId: string
   networkId: string
+  /** The joiner's pot-signing pubkey; the creator commits it into the pot at setup. */
+  signingPubkey?: string
+  /** Invite-link joins: the joiner's own tag (the creator has no row for them yet). */
+  joinerTag?: string
+}
+
+/** Inputs to `broadcastPotSignature` — one member's payout signature, sent to another member. */
+export interface BroadcastPotSignatureInput {
+  recipientXmtpAddress: string | null | undefined
+  potAddress: string
+  networkId: string
+  proposalHash: string
+  amountsAtomic: (string | bigint)[]
+  memberIndex: number
+  senderTag: string
+  signature: string
 }
 
 export class RequestBroadcaster {
@@ -86,6 +106,7 @@ export class RequestBroadcaster {
         note: input.note,
         link: input.link,
         invite: input.invite,
+        potMode: input.potMode,
         expiresAt: input.expiresAt,
       }),
     )
@@ -115,6 +136,22 @@ export class RequestBroadcaster {
       buildPaymentRequestAccepted({
         requestId: input.requestId,
         networkId: input.networkId,
+        signingPubkey: input.signingPubkey,
+        joinerTag: input.joinerTag,
+      }),
+    )
+  }
+
+  async broadcastPotSignature(input: BroadcastPotSignatureInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPotSignature({
+        potAddress: input.potAddress,
+        networkId: input.networkId,
+        proposalHash: input.proposalHash,
+        amountsAtomic: input.amountsAtomic,
+        memberIndex: input.memberIndex,
+        senderTag: input.senderTag,
+        signature: input.signature,
       }),
     )
   }

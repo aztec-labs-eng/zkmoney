@@ -28,8 +28,13 @@ const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one ke
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
 // Split-flavor member roster, concatenated 32-byte addresses. On-chain the config note commits
-// only their hash, so the link is the sole carrier of the addresses themselves.
+// only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
 const KEY_MEMBERS = 11
+// Split-flavor pot-signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
+const KEY_SIGNER_PUBKEYS = 12
+// Split-flavor member tags (CBOR text array, roster order). Routing/display hint only.
+const KEY_MEMBER_TAGS = 13
+const MAX_TAG_LEN = 64
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -41,8 +46,8 @@ const TYPE_TO_INT: Record<string, number> = {
 const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit"]
 
 // DoS guard before decode. Sized for the largest legal payload: a 10-member split roster
-// (320 bytes) on top of the base fields.
-const MAX_FRAGMENT_BYTES = 1024
+// (320 bytes) plus its signer pubkeys (640 bytes) and tags on top of the base fields.
+const MAX_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
@@ -117,7 +122,19 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     if (members.length < MIN_SPLIT_MEMBERS || members.length > MAX_SPLIT_MEMBERS) {
       throw new Error("split members out of range")
     }
+    const pubkeys = params.signerPubkeys ?? []
+    if (pubkeys.length !== members.length) throw new Error("one signer pubkey per member required")
     m.set(KEY_MEMBERS, Buffer.concat(members.map((a) => a.toBuffer())))
+    m.set(KEY_SIGNER_PUBKEYS, Buffer.concat(pubkeys.map((p) => p.toBuffer())))
+    if (params.memberTags) {
+      if (
+        params.memberTags.length !== members.length ||
+        params.memberTags.some((t) => t.length === 0 || t.length > MAX_TAG_LEN)
+      ) {
+        throw new Error("one tag per member required")
+      }
+      m.set(KEY_MEMBER_TAGS, params.memberTags)
+    }
   }
   m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
   // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
@@ -175,22 +192,45 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     }
 
     let members: AztecAddress[] | undefined
+    let signerPubkeys: Point[] | undefined
+    let memberTags: string[] | undefined
     const membersBytes = m.get(KEY_MEMBERS)
+    const pubkeyBytes = m.get(KEY_SIGNER_PUBKEYS)
+    const tagsVal = m.get(KEY_MEMBER_TAGS)
     if (paylinkType === "paylinkSplit") {
       if (!(membersBytes instanceof Uint8Array) || membersBytes.length % FIELD_BYTES !== 0) {
         throw new Error("members")
       }
       const count = membersBytes.length / FIELD_BYTES
       if (count < MIN_SPLIT_MEMBERS || count > MAX_SPLIT_MEMBERS) throw new Error("members")
+      if (!(pubkeyBytes instanceof Uint8Array) || pubkeyBytes.length !== count * POINT_BYTES) {
+        throw new Error("signerPubkeys")
+      }
       members = []
+      signerPubkeys = []
       for (let i = 0; i < count; i++) {
         members.push(
           AztecAddress.fromBuffer(
             Buffer.from(membersBytes.subarray(i * FIELD_BYTES, (i + 1) * FIELD_BYTES)),
           ),
         )
+        signerPubkeys.push(
+          Point.fromBuffer(
+            Buffer.from(pubkeyBytes.subarray(i * POINT_BYTES, (i + 1) * POINT_BYTES)),
+          ),
+        )
       }
-    } else if (membersBytes !== undefined) {
+      if (tagsVal !== undefined) {
+        if (
+          !Array.isArray(tagsVal) ||
+          tagsVal.length !== count ||
+          tagsVal.some((t) => typeof t !== "string" || t.length === 0 || t.length > MAX_TAG_LEN)
+        ) {
+          throw new Error("memberTags")
+        }
+        memberTags = tagsVal as string[]
+      }
+    } else if (membersBytes !== undefined || pubkeyBytes !== undefined || tagsVal !== undefined) {
       throw new Error("members")
     }
 
@@ -224,6 +264,8 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       commitment,
       email,
       members,
+      signerPubkeys,
+      memberTags,
       taggingPublicKey,
       escrowTagSecret,
     }

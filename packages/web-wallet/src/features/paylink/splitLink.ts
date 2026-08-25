@@ -1,23 +1,38 @@
 /**
  * Web glue for split links (shared-pot paylinks): the same ClaimFPC-sponsored (gasless) rail
- * as the direct/email flavors — every split leg rides a NO_FROM FPC batch via the sponsored
- * split methods on `PaylinkService`. This module supplies the web inputs (sponsor context,
- * master secret, amount parsing, activity rows) and the fragment round-trips.
+ * as the direct/email flavors — every on-chain split leg rides a NO_FROM FPC batch via the
+ * sponsored split methods on `PaylinkService`. Payout approval is off-chain: a member signs the
+ * proposal with their pot-signing key and gossips it over XMTP; whoever holds enough signatures
+ * executes. This module supplies the web inputs (sponsor context, master secret, amount parsing,
+ * activity rows, signature storage + routing) and the fragment round-trips.
  */
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { Point } from "@aztec/foundation/curves/grumpkin"
 import { formatUnits } from "viem"
 import {
   PaylinkService,
   encodePaylinkInline,
   decodePaylinkInline,
+  encodePotPubkey,
   nextOperationId,
   PaylinkActionEnum,
+  signPotProposal,
   type PaylinkParams,
+  type PotMemberSignature,
 } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import type { SplitLinkStatus } from "@obsidion/core/types"
-import { parseEscrowAmount } from "@obsidion/front-core"
+import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
+import {
+  getActiveNetworkId,
+  parseEscrowAmount,
+  PotSignatureStore,
+  type PotSignatureRow,
+} from "@obsidion/front-core"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
+import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { resolveXmtpAddress } from "../contacts/requestActions"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { chainBinding, rosterTags, splitEscrowAddress } from "./potRoster"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
@@ -50,7 +65,11 @@ function decimals(): number {
 /** Decode a split fragment, failing loudly on any other flavor. */
 export function decodeSplitFragment(fragment: string): PaylinkParams {
   const params = decodePaylinkInline(fragment)
-  if (params.paylinkType !== "paylinkSplit" || !params.members?.length) {
+  if (
+    params.paylinkType !== "paylinkSplit" ||
+    !params.members?.length ||
+    params.signerPubkeys?.length !== params.members.length
+  ) {
     throw new Error("not a split link")
   }
   return params
@@ -64,8 +83,15 @@ export function splitMemberIndex(params: PaylinkParams, account: { toString(): s
 
 async function requireMasterSecret() {
   const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked — unlock before creating a split link")
+  if (!masterSecret) throw new Error("wallet is locked. Unlock to use this split link")
   return masterSecret
+}
+
+export interface SplitRosterInput {
+  /** Slot 0 is the creator. */
+  members: AztecAddress[]
+  signerPubkeys: Point[]
+  memberTags: string[]
 }
 
 /**
@@ -74,7 +100,8 @@ async function requireMasterSecret() {
  */
 export async function createSplitLink(
   deps: SplitLinkDeps,
-  members: AztecAddress[],
+  roster: SplitRosterInput,
+  mode: SplitPayoutMode,
   threshold: number,
   expiryDays: number,
   seedAmountDisplay?: string,
@@ -91,8 +118,10 @@ export async function createSplitLink(
   onStage?.("proving")
   const params = await svc.createSponsoredSplitLink(
     {
-      members,
-      threshold,
+      members: roster.members,
+      signerPubkeys: roster.signerPubkeys,
+      mode,
+      threshold: mode === "creator-only" ? 1 : threshold,
       expiresAt,
       token: deps.tokenService.tokenAddress,
       masterSecret,
@@ -100,6 +129,7 @@ export async function createSplitLink(
     sponsor,
     { operationId: nextOperationId("paylink-create") },
   )
+  params.memberTags = roster.memberTags
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   maybeRefuelFpc(deps)
 
@@ -153,44 +183,106 @@ export async function fundSplitLinkWeb(
   }
 }
 
+/** Where a signature went: one outcome per other roster member. */
+export interface PotSignatureDelivery {
+  memberIndex: number
+  tag: string | null
+  delivered: boolean
+}
+
 /**
- * Advance a payout proposal. `amounts` is one atomic value per member, roster order, summing
- * to the pot. Modes: "sign" records the caller's signature; "sign-and-execute" signs and, once
- * that signature has mined, executes the payout (the threshold-th signer's path); "execute"
- * runs the payout on already-mined signatures (e.g. the caller signed earlier and quorum
- * arrived since — signing again would revert on the per-proposal nullifier).
+ * Sign a payout proposal locally (no tx, no passkey: the master secret is in memory), remember
+ * the signature, and gossip it to every other member so any of them can execute. `amounts` is one
+ * atomic value per member, roster order, summing to the pot.
  */
 export async function signSplitPayout(
   deps: SplitLinkDeps,
   fragment: string,
   amounts: bigint[],
-  mode: "sign" | "sign-and-execute" | "execute",
-): Promise<{ approveTxHash?: string; distributeTxHash?: string }> {
+): Promise<{ proposalHash: string; signature: string; deliveries: PotSignatureDelivery[] }> {
+  const params = decodeSplitFragment(fragment)
+  const meIdx = splitMemberIndex(params, deps.account.getAddress())
+  if (meIdx < 0) throw new Error("not a member of this split link")
+  const masterSecret = await requireMasterSecret()
+  const potAddress = await splitEscrowAddress(fragment, params)
+  const { signature, proposalHash } = await signPotProposal({
+    masterSecret,
+    potAddress,
+    ...(await chainBinding(deps.wallet)),
+    amounts,
+  })
+  const amountsAtomic = amounts.map((a) => a.toString())
+  await PotSignatureStore.get().addIfAbsent(potAddress.toString(), {
+    proposalHash,
+    amountsAtomic,
+    memberIndex: meIdx,
+    pubkey: encodePotPubkey(params.signerPubkeys![meIdx]!),
+    signature,
+    mine: true,
+    receivedAt: Date.now(),
+  })
+
+  const broadcaster = getRequestBroadcaster()
+  const senderTag = loadWalletIdentity()?.handle
+  const networkId = getActiveNetworkId()
+  const tags = await rosterTags(params)
+  const deliveries = await Promise.all(
+    params.members!.map(async (_, memberIndex): Promise<PotSignatureDelivery | null> => {
+      if (memberIndex === meIdx) return null
+      const tag = tags[memberIndex] ?? null
+      if (!tag || !broadcaster || !senderTag || !networkId) {
+        return { memberIndex, tag, delivered: false }
+      }
+      try {
+        const result = await broadcaster.broadcastPotSignature({
+          recipientXmtpAddress: await resolveXmtpAddress(tag),
+          potAddress: potAddress.toString(),
+          networkId,
+          proposalHash,
+          amountsAtomic,
+          memberIndex: meIdx,
+          senderTag,
+          signature,
+        })
+        return { memberIndex, tag, delivered: result.status === "sent" }
+      } catch {
+        return { memberIndex, tag, delivered: false }
+      }
+    }),
+  )
+  return {
+    proposalHash,
+    signature,
+    deliveries: deliveries.filter((d): d is PotSignatureDelivery => d !== null),
+  }
+}
+
+/** Execute the payout with the signatures this device holds for `amounts` (one sponsored tx). */
+export async function executeSplitPayout(
+  deps: SplitLinkDeps,
+  fragment: string,
+  amounts: bigint[],
+  signatures: PotMemberSignature[],
+): Promise<string> {
   const params = decodeSplitFragment(fragment)
   const svc = service(deps)
-  let sponsor = await claimSponsorContext(deps)
-
-  let approveTxHash: string | undefined
-  if (mode !== "execute") {
-    // The sponsored send waits for the receipt, so the signature is mined (and its approval
-    // note syncable) before a follow-up distribute pops it.
-    approveTxHash = await svc.approveSponsoredSplit(params, amounts, sponsor, {
-      operationId: nextOperationId("send"),
-    })
-    // The first sponsored tx batches the ClaimFPC subscribe; a follow-up tx repeating it
-    // collides on the subscription nullifier — mark it and rebuild the context.
-    if (sponsor.subscribe) {
-      noteSubscribed(deps.account, sponsor.fpcAddress)
-      sponsor = await claimSponsorContext(deps)
-    }
-  }
-
-  if (mode === "sign") return { approveTxHash }
-
-  const distributeTxHash = await svc.distributeSponsoredSplit(params, amounts, sponsor, {
+  const sponsor = await claimSponsorContext(deps)
+  const txHash = await svc.distributeSponsoredSplit(params, amounts, signatures, sponsor, {
     operationId: nextOperationId("send"),
   })
-  return { approveTxHash, distributeTxHash }
+  if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
+  maybeRefuelFpc(deps)
+  return txHash
+}
+
+/** The signatures this device knows for one pot, grouped by proposal (most-signed first). */
+export async function knownSplitSignatures(
+  fragment: string,
+): Promise<{ potAddress: string; rows: PotSignatureRow[] }> {
+  const params = decodeSplitFragment(fragment)
+  const potAddress = (await splitEscrowAddress(fragment, params)).toString()
+  const rows = await PotSignatureStore.get().list(potAddress)
+  return { potAddress, rows }
 }
 
 /** Pull the caller's decided payout share. Records a CLAIM activity row. */

@@ -271,7 +271,7 @@ export function ContactDetailScreen() {
   const requestActions = (m: ChatMessage) => {
     if (m.link) {
       const fragment = m.link.split("#")[1] ?? ""
-      return [{ label: "Open pot", onClick: () => navigate(`/links/pot#${fragment}`) }]
+      return [{ label: "Open split link", onClick: () => navigate(`/links/pot#${fragment}`) }]
     }
     if (m.invite) {
       if (m.role !== "request-in") return undefined

@@ -16,9 +16,11 @@ interface ApplyCall {
   requestId: string
   status: RequestTerminalStatus
   txHash?: string
+  patch?: { signingPubkey?: string }
 }
 
 class FakeStore implements RequestStoreWrites {
+  addLinkJoin?: RequestStoreWrites["addLinkJoin"]
   added: IncomingRequestInput[] = []
   applies: ApplyCall[] = []
   claims: { requestId: string; txHash: string }[] = []
@@ -45,8 +47,9 @@ class FakeStore implements RequestStoreWrites {
     requestId: string,
     status: RequestTerminalStatus,
     txHash?: string,
+    patch?: { signingPubkey?: string },
   ): Promise<{ applied: boolean }> {
-    this.applies.push({ requestId, status, txHash })
+    this.applies.push({ requestId, status, txHash, ...(patch ? { patch } : {}) })
     return { applied: this.applyResult }
   }
 }
@@ -149,6 +152,116 @@ describe("RequestReceiver", () => {
     })
     expect(result).toEqual({ status: "accepted", kind: "request-accepted" })
     expect(store.applies[0].status).toBe("accepted")
+    expect(store.applies[0].patch).toBeUndefined()
+  })
+
+  it("lands the joiner's signing pubkey on the accept flip", async () => {
+    const store = new FakeStore()
+    const signingPubkey = "0x" + "ab".repeat(64)
+    await new RequestReceiver(store).process({
+      content: {
+        kind: "request-accepted",
+        requestId: "req-1",
+        networkId: "aztec-sandbox",
+        signingPubkey,
+      },
+    })
+    expect(store.applies[0]).toEqual({
+      requestId: "req-1",
+      status: "accepted",
+      txHash: undefined,
+      patch: { signingPubkey },
+    })
+  })
+
+  it("creates an accepted row for an invite-link join, binding-gated on the joiner's tag", async () => {
+    const store = new FakeStore()
+    const joins: unknown[] = []
+    store.addLinkJoin = async (input) => {
+      joins.push(input)
+      return { inserted: true }
+    }
+    const signingPubkey = "0x" + "ab".repeat(64)
+    const binding: RequestTagBindingResolver = {
+      resolveXmtpBinding: async (tag) => (tag === "carol" ? "0xCarol" : null),
+    }
+    const content = {
+      kind: "request-accepted" as const,
+      requestId: "pot-invite-d1-carol",
+      networkId: "aztec-sandbox",
+      signingPubkey,
+      joinerTag: "carol",
+    }
+    const receiver = new RequestReceiver(store, undefined, binding)
+    expect(await receiver.process({ content, senderXmtpAddress: "0xcarol" })).toEqual({
+      status: "accepted",
+      kind: "request-accepted",
+    })
+    expect(joins).toEqual([
+      {
+        requestId: "pot-invite-d1-carol",
+        joinerTag: "carol",
+        networkId: "aztec-sandbox",
+        signingPubkey,
+      },
+    ])
+    expect(store.applies).toHaveLength(0)
+    // A peer that does not own the joiner tag is dropped.
+    expect(await receiver.process({ content, senderXmtpAddress: "0xMallory" })).toEqual({
+      status: "ignored",
+      reason: "sender-binding-mismatch",
+    })
+    // With a row already present the accept is an ordinary flip (contact invite path).
+    store.rows["pot-invite-d1-carol"] = { contactTag: "carol", direction: "outgoing" }
+    await receiver.process({ content, senderXmtpAddress: "0xcarol" })
+    expect(store.applies[0]).toMatchObject({ status: "accepted", patch: { signingPubkey } })
+    expect(joins).toHaveLength(1)
+  })
+
+  it("stores the invite's payout mode on the incoming row", async () => {
+    const store = new FakeStore()
+    await new RequestReceiver(store).process({
+      content: { ...requestContent, invite: "split-pot", potMode: "creator-only" },
+    })
+    expect(store.added[0].potMode).toBe("creator-only")
+  })
+
+  describe("pot-signature routing", () => {
+    const content: AztecPaymentRequestContent = {
+      kind: "pot-signature",
+      requestId: "pot-sig-1",
+      potAddress: "0x" + "11".repeat(32),
+      networkId: "aztec-sandbox",
+      proposalHash: "0x" + "22".repeat(32),
+      amountsAtomic: ["1", "2"],
+      memberIndex: 1,
+      senderTag: "bob",
+      signature: "0x" + "ab".repeat(64),
+    }
+
+    it("ignores pot signatures when no ingest is wired", async () => {
+      const result = await new RequestReceiver(new FakeStore()).process({ content })
+      expect(result).toEqual({ status: "ignored", reason: "pot-signatures-unavailable" })
+    })
+
+    it("hands pot signatures to the ingest with the DM peer", async () => {
+      const calls: unknown[] = []
+      const ingest = {
+        ingest: async (c: unknown, peer: unknown) => {
+          calls.push([c, peer])
+          return { status: "accepted", kind: "pot-signature" } as const
+        },
+      }
+      const result = await new RequestReceiver(
+        new FakeStore(),
+        undefined,
+        undefined,
+        undefined,
+        ingest,
+      ).process({ content, senderXmtpAddress: "0xpeer" })
+      expect(result).toEqual({ status: "accepted", kind: "pot-signature" })
+      expect(calls).toEqual([[content, "0xpeer"]])
+    })
   })
 
   it("defers on a store-write throw", async () => {
