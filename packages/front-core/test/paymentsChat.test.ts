@@ -5,6 +5,7 @@ import {
   buildContactPayload,
   formatDateLabel,
   formatTimeLabel,
+  potBubbleLabel,
   type BuildChatMessageSources,
   type PaymentRequest,
   type SelectedContact,
@@ -647,5 +648,91 @@ describe("formatTimeLabel", () => {
   it("formats double-digit hours and minutes correctly", () => {
     const t = new Date(2026, 1, 3, 23, 59, 0).getTime()
     expect(formatTimeLabel(t)).toBe("23:59")
+  })
+})
+
+describe("group invites and links in the chat", () => {
+  it("keeps a joined group invite visible as a settled bubble on both sides", () => {
+    const creatorSide = request({
+      id: "group-invite-d1-maria",
+      direction: "outgoing",
+      status: "accepted",
+      amount: 0,
+      invite: "split-pot",
+      potKind: "group",
+    })
+    const memberSide = request({
+      id: "group-invite-d2-me",
+      direction: "incoming",
+      status: "accepted",
+      amount: 0,
+      invite: "split-pot",
+      potKind: "group",
+    })
+    const groupLink = request({
+      id: "group-share-1",
+      direction: "incoming",
+      status: "pending",
+      amount: 0,
+      link: "https://w/links/group#frag",
+      potKind: "group",
+    })
+    const result = buildChatMessages(maria, {
+      requests: [creatorSide, memberSide, groupLink],
+    })
+    const byId = Object.fromEntries(result.map((m) => [m.id, m]))
+    expect(result).toHaveLength(3)
+    expect(byId["group-invite-d1-maria"]).toMatchObject({
+      role: "request-accepted-out",
+      potKind: "group",
+    })
+    expect(byId["group-invite-d2-me"]).toMatchObject({
+      role: "request-accepted-in",
+      potKind: "group",
+    })
+    expect(byId["group-share-1"]).toMatchObject({ role: "request-in", potKind: "group" })
+  })
+
+  it("leaves potKind unset on a pot invite", () => {
+    const [message] = buildChatMessages(maria, {
+      requests: [request({ id: "pot-invite", amount: 0, invite: "split-pot" })],
+    })
+    expect(message.potKind).toBeUndefined()
+  })
+})
+
+describe("potBubbleLabel", () => {
+  const label = (message: Parameters<typeof potBubbleLabel>[0], outgoing: boolean): string | null =>
+    potBubbleLabel(message, { outgoing, contactName: "Maria" })
+
+  it("labels a pending group invite by side", () => {
+    const invite = { invite: "split-pot", potKind: "group" as const, role: "request-out" as const }
+    expect(label(invite, true)).toBe("Group invite sent")
+    expect(label({ ...invite, role: "request-in" }, false)).toBe("Group invite")
+  })
+
+  it("labels a joined group invite as settled on both sides", () => {
+    const invite = { invite: "split-pot", potKind: "group" as const }
+    expect(label({ ...invite, role: "request-accepted-out" }, true)).toBe("Maria joined")
+    expect(label({ ...invite, role: "request-accepted-in" }, false)).toBe("Joined")
+  })
+
+  it("labels a delivered group link", () => {
+    expect(
+      label({ link: "https://w/links/group#frag", potKind: "group", role: "request-in" }, false),
+    ).toBe("Shared group")
+  })
+
+  it("keeps the pot labels unchanged", () => {
+    expect(label({ invite: "split-pot", role: "request-out" }, true)).toBe("Split link invite sent")
+    expect(label({ invite: "split-pot", role: "request-in" }, false)).toBe("Split link invite")
+    expect(label({ invite: "split-pot", role: "request-accepted-out" }, true)).toBe("Maria joined")
+    expect(label({ invite: "split-pot", role: "request-accepted-in" }, false)).toBe("Joined")
+    expect(label({ link: "https://w/link#frag", role: "request-in" }, false)).toBe("Split link")
+  })
+
+  it("declines to label an ordinary transfer or request bubble", () => {
+    expect(label({ role: "sent-confirmed" }, true)).toBeNull()
+    expect(label({ role: "request-in" }, false)).toBeNull()
   })
 })

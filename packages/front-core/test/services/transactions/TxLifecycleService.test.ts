@@ -10,13 +10,9 @@ vi.mock("src/core", async () => {
 })
 
 import { TxLifecycleService, TransactionStorage, TransactionTracker } from "src/core"
-import {
-  QueueStatus,
-  TransactionProgress,
-  PaylinkActionEnum,
-  TokenActionEnum,
-} from "@obsidion/sdk"
+import { QueueStatus, TransactionProgress, PaylinkActionEnum, TokenActionEnum } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "src/types"
+import { PAYLINK_FLAVORS } from "src/types"
 import { TOKEN_ACTIONS } from "src/core/services/transactions/constants"
 import EventEmitter from "eventemitter3"
 
@@ -171,6 +167,36 @@ describe("TxLifecycleService", () => {
       )
     })
 
+    it.each(PAYLINK_FLAVORS)("records a paylink row for every flavor: %s", (flavor) => {
+      // The validator is a membership test over PAYLINK_FLAVORS, so a widened union can never
+      // leave it behind and silently drop rows of the new flavor.
+      manager.recordTransaction(`queue-${flavor}`, "0xtxhash", PaylinkActionEnum.PAY, {
+        flavor,
+        token: mockToken,
+      })
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalledWith(
+        `queue-${flavor}`,
+        "0xtxhash",
+        PaylinkActionEnum.PAY,
+        flavor,
+        mockToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      )
+    })
+
+    it("rejects a paylink row carrying an unknown flavor", () => {
+      manager.recordTransaction("queue-bogus", "0xtxhash", PaylinkActionEnum.PAY, {
+        flavor: "pot" as (typeof PAYLINK_FLAVORS)[number],
+        token: mockToken,
+      })
+      expect(mockTransactionStorage.createPaylinkTransaction).not.toHaveBeenCalled()
+    })
+
     it("should create paylink transaction with flavor='zk'", () => {
       // Locks the third member of the widened flavor union — without this,
       // a future validator narrowing would silently regress ZK claim rows.
@@ -235,7 +261,6 @@ describe("TxLifecycleService", () => {
         txHash,
       )
     })
-
   })
 
   describe("createQueueEntry", () => {

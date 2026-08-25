@@ -19,15 +19,14 @@ import {
   type PaylinkAction,
   type Action,
   type TransactionStatus,
+  type PaylinkFlavor,
   FaucetActionEnum,
+  PAYLINK_FLAVORS,
 } from "../../../types"
 import { TransactionTracker, QUEUE_UPDATE_EVENT, type TransactionQueueItem } from "./index"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
-import type {
-  CoordinationLoopRegistration,
-  CoordinationStateAggregate,
-} from "./types"
+import type { CoordinationLoopRegistration, CoordinationStateAggregate } from "./types"
 import { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { WithdrawalRecord } from "../bridge/types"
 
@@ -201,14 +200,10 @@ export class TxLifecycleService {
   private pendingTxStore: IPendingTxStore | null = null
   private raceStorage: TxRaceStorage | null = null
   private node: NodeLike | null = null
-  private duplicateNullifierMatcher: DuplicateNullifierMatcher =
-    DEFAULT_DUPLICATE_NULLIFIER_MATCHER
+  private duplicateNullifierMatcher: DuplicateNullifierMatcher = DEFAULT_DUPLICATE_NULLIFIER_MATCHER
   private scheduler: NonNullable<TxLifecycleServiceOptions["scheduler"]> = {
     setInterval: (cb, ms) =>
-      (globalThis as unknown as { setInterval: typeof setInterval }).setInterval(
-        cb,
-        ms,
-      ),
+      (globalThis as unknown as { setInterval: typeof setInterval }).setInterval(cb, ms),
     clearInterval: (handle) =>
       (globalThis as unknown as { clearInterval: typeof clearInterval }).clearInterval(
         handle as ReturnType<typeof setInterval>,
@@ -297,10 +292,7 @@ export class TxLifecycleService {
    * records or own their oracles — keep the surface read-only to avoid
    * recreating the god-service shape the loops were extracted to escape.
    */
-  private registeredCoordinationLoops = new Map<
-    string,
-    CoordinationLoopRegistration
-  >()
+  private registeredCoordinationLoops = new Map<string, CoordinationLoopRegistration>()
 
   private constructor() {}
 
@@ -437,17 +429,15 @@ export class TxLifecycleService {
       // `handleRace`'s next tick lands the proper CANCELLED / REPLACED /
       // SUCCESS terminal. Defer the write while a race is still in flight —
       // the lifecycle's terminal write will land within one poll tick.
-      if (
-        stage === QueueStatus.FAILED &&
-        txHash &&
-        this.raceStorage
-      ) {
+      if (stage === QueueStatus.FAILED && txHash && this.raceStorage) {
         const race = this.raceStorage.get(txHash)
         if (race && !race.terminalState) {
-          logger.log(
-            "[TxLifecycleService] suppressing FAILED status — active race in progress",
-            { queueId, txHash, kind: race.kind, raceStatus: race.status },
-          )
+          logger.log("[TxLifecycleService] suppressing FAILED status — active race in progress", {
+            queueId,
+            txHash,
+            kind: race.kind,
+            raceStatus: race.status,
+          })
           return
         }
       }
@@ -472,13 +462,12 @@ export class TxLifecycleService {
       status?: QueueStatus
       hasUnknownAmount?: boolean
       /**
-       * Direct vs email-bound paylink discriminator. REQUIRED when
-       * `actionType` is a paylink action; ignored for token/faucet actions.
-       * Omitting it on a paylink write throws — silently defaulting would
-       * write a row with the wrong flavor that the read-time projection
-       * cannot recover (the heuristic only fires when `flavor` is missing).
+       * Which paylink flavor the row records. REQUIRED when `actionType` is a paylink action;
+       * ignored for token/faucet actions. Omitting it on a paylink write throws — silently
+       * defaulting would write a row with the wrong flavor that the read-time projection cannot
+       * recover (the heuristic only fires when `flavor` is missing).
        */
-      flavor?: "direct" | "email" | "zk" | "split"
+      flavor?: PaylinkFlavor
     } = {},
   ): void {
     const {
@@ -530,9 +519,9 @@ export class TxLifecycleService {
         if (!txHash) {
           throw new Error("txHash is required for paylink transactions")
         }
-        if (flavor !== "direct" && flavor !== "email" && flavor !== "zk") {
+        if (!flavor || !PAYLINK_FLAVORS.includes(flavor)) {
           throw new Error(
-            "flavor ('direct' | 'email' | 'zk') is required for paylink transactions",
+            `flavor (${PAYLINK_FLAVORS.join(" | ")}) is required for paylink transactions`,
           )
         }
         TransactionStorage.get().createPaylinkTransaction(
@@ -599,12 +588,7 @@ export class TxLifecycleService {
    * (widening on `TransactionStorage.updateTransactionCompletion`); callers
    * that only know the old SUCCESS/FAILED tri-state continue to compile.
    */
-  completeTransaction(
-    queueId: string,
-    status: QueueStatus,
-    txHash?: string,
-    error?: string,
-  ): void {
+  completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
     const queueManager = TransactionTracker.getInstance()
 
     let queueStatus: QueueStatus
@@ -753,8 +737,7 @@ export class TxLifecycleService {
     txHash: string,
     outcome: "success" | "reverted" | "dropped",
   ): Promise<void> {
-    const status =
-      outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
+    const status = outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
     try {
       const result = await TransactionStorage.get().updateByTxHash(txHash, status)
       // free op-id maps + row-source registry on the pending-only
@@ -832,7 +815,7 @@ export class TxLifecycleService {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email" | "zk" | "split"
+      flavor: PaylinkFlavor
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string
@@ -889,7 +872,6 @@ export class TxLifecycleService {
   unregisterRowSource(queueId: string): void {
     this.rowSourceRegistry.delete(queueId.toLowerCase())
   }
-
 
   /**
    * write the real `txHash` onto a synth-row keyed by `queueId` after
@@ -979,10 +961,7 @@ export class TxLifecycleService {
         )
       }
     } else {
-      await TransactionStorage.get().updateTransactionCompletion(
-        queueId,
-        QueueStatus.CANCELLED,
-      )
+      await TransactionStorage.get().updateTransactionCompletion(queueId, QueueStatus.CANCELLED)
     }
     this.clearOperationMapping(queueId)
     this.unregisterRowSource(queueId)
@@ -1024,11 +1003,7 @@ export class TxLifecycleService {
     if (this.provingProgressBridgeWired) return
     this.provingProgressBridgeWired = true
 
-    const onStageStart = (e: {
-      stage: ProvingStage
-      operationId?: string
-      txHash?: string
-    }) => {
+    const onStageStart = (e: { stage: ProvingStage; operationId?: string; txHash?: string }) => {
       if (e.operationId === undefined) return
       const queueId = this.operationToQueueId.get(e.operationId)
       if (queueId === undefined) return
@@ -1054,9 +1029,7 @@ export class TxLifecycleService {
       if (e.stage === ProvingStage.Mining && e.txHash !== undefined) {
         void TransactionStorage.get()
           .patchSynthRowAtMining(queueId, mapped, e.txHash)
-          .catch((err) =>
-            logger.error("[Bridge] patchSynthRowAtMining FAILED", err),
-          )
+          .catch((err) => logger.error("[Bridge] patchSynthRowAtMining FAILED", err))
       }
     }
     provingProgress.on("stage-start", onStageStart)
@@ -1067,9 +1040,7 @@ export class TxLifecycleService {
         if (!this.queueIdToOperationId.has(item.id)) continue
         void TransactionStorage.get()
           .patchDetailedStatusForQueue(item.id, item.status)
-          .catch((err) =>
-            logger.error("[Bridge] patchDetailedStatusForQueue FAILED", err),
-          )
+          .catch((err) => logger.error("[Bridge] patchDetailedStatusForQueue FAILED", err))
       }
     }
     const tracker = TransactionTracker.getInstance()
@@ -1485,10 +1456,7 @@ export class TxLifecycleService {
    * `getTxReceipt` was awaiting, abort terminalization for this tick (the
    * next tick will treat it as a race).
    */
-  private async handlePendingOnly(
-    pending: PendingTxRecord,
-    hashKey: string,
-  ): Promise<void> {
+  private async handlePendingOnly(pending: PendingTxRecord, hashKey: string): Promise<void> {
     const oReceipt = await this.tryGetReceipt(pending.txHash, hashKey)
     if (oReceipt === "rpc-error") return
 
@@ -1576,10 +1544,7 @@ export class TxLifecycleService {
   // Submit-rejection classifier
   // ─────────────────────────────────────────────────────────────────────────
 
-  private async handleSubmitRejection(
-    submittingRecord: TxRaceRecord,
-    err: unknown,
-  ): Promise<void> {
+  private async handleSubmitRejection(submittingRecord: TxRaceRecord, err: unknown): Promise<void> {
     const isDuplicateNullifier = this.duplicateNullifierMatcher(err)
     if (!isDuplicateNullifier) {
       const finalRecord: TxRaceRecord = {
@@ -1819,9 +1784,7 @@ export class TxLifecycleService {
 
 type LegState = "M+" | "M-" | "P" | "D" | "absent"
 
-function receiptState(
-  r: TxReceiptLike | "rpc-error" | undefined,
-): LegState {
+function receiptState(r: TxReceiptLike | "rpc-error" | undefined): LegState {
   if (r === undefined) return "absent"
   if (r === "rpc-error") return "P"
   if (r.isMined()) return r.hasExecutionSucceeded() ? "M+" : "M-"
@@ -1911,10 +1874,7 @@ function classifyRaceTerminal(o: LegState, c: LegState): TxRaceTerminalState | n
   return null
 }
 
-function classifyTransitional(
-  o: LegState,
-  c: LegState,
-): TxRaceTransitionalSignal | null {
+function classifyTransitional(o: LegState, c: LegState): TxRaceTransitionalSignal | null {
   if (o === "M-" && (c === "P" || c === "absent")) return "original-reverted"
   if ((o === "P" || o === "absent") && c === "M-") return "replacement-tx-reverted"
   if ((o === "P" || o === "absent") && c === "D") return "replacement-tx-dropped"

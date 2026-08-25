@@ -21,6 +21,7 @@ export function incomingRequestToRow(input: IncomingRequestInput): PaymentReques
     link: input.link,
     invite: input.invite,
     potMode: input.potMode,
+    potKind: input.potKind,
     expiresAt: input.expiresAt,
     networkId: input.networkId,
   }

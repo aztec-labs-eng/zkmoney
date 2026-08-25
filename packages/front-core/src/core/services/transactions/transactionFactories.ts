@@ -10,6 +10,7 @@ import {
   AccountCreationTransaction,
   AccountCreationAction,
   AccountActions,
+  PAYLINK_FLAVORS,
 } from "src/types"
 import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
 import { logger } from "src/utils/logger"
@@ -102,14 +103,9 @@ function makePaylink(params: Partial<PaylinkTransaction>): PaylinkTransaction {
   // would otherwise let a row through with no discriminator. Producing such a
   // row would force the read-time recipient-shape projection to take a guess
   // it can't reliably make on a fresh write. Fail loudly at the boundary instead.
-  if (
-    params.flavor !== "direct" &&
-    params.flavor !== "email" &&
-    params.flavor !== "zk" &&
-    params.flavor !== "split"
-  ) {
+  if (!params.flavor || !PAYLINK_FLAVORS.includes(params.flavor)) {
     logger.error(`${LOG_PREFIX} Paylink transaction missing flavor discriminator`)
-    throw new Error("Paylink transaction requires a flavor: 'direct' | 'email' | 'zk' | 'split'")
+    throw new Error(`Paylink transaction requires a flavor: ${PAYLINK_FLAVORS.join(" | ")}`)
   }
   return {
     ...params,

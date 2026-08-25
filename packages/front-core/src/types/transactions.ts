@@ -94,6 +94,14 @@ export type FaucetTransaction = BaseTransaction & {
 // `emailPaymentAction` is kept unchanged for back-compat with stored rows; new
 // rows write `flavor` to distinguish direct vs email-validated paylinks (legacy
 // rows are read-time projected by recipient-shape heuristic in TransactionStorage).
+/**
+ * Paylink flavors: `direct` has no recipient validation, `email` is email-bound, `zk` is
+ * ZkPassport-gated, `split` is a shared pot, `group` a long-running shared balance.
+ */
+export const PAYLINK_FLAVORS = ["direct", "email", "zk", "split", "group"] as const
+
+export type PaylinkFlavor = (typeof PAYLINK_FLAVORS)[number]
+
 export type PaylinkTransaction = BaseTransaction & {
   action: PaylinkAction
   token?: TokenInTxService
@@ -105,12 +113,10 @@ export type PaylinkTransaction = BaseTransaction & {
    */
   emailPaymentAction: PaylinkAction
   /**
-   * Discriminates direct paylinks (no recipient validation) from email
-   * paylinks (email-bound) and split links (shared pot). Required on new
-   * writes; legacy rows missing this field get a recipient-shape heuristic
-   * projection at read time.
+   * Which flavor the row records. Required on new writes; legacy rows missing
+   * this field get a recipient-shape heuristic projection at read time.
    */
-  flavor: "direct" | "email" | "zk" | "split"
+  flavor: PaylinkFlavor
   from?: string
   to?: string
   payToEmailSecret?: string

@@ -2,8 +2,9 @@ import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { POT_SIGNATURE_STORAGE_PREFIX } from "./storage-constants.js"
 
 /**
- * One member's verified off-chain payout signature for a split link. Rows are what this device
- * knows — its own signatures plus the ones gossiped to it over XMTP — never a chain-derived ledger.
+ * One member's verified off-chain payout signature for a split link or a group. Rows are what this
+ * device knows — its own signatures plus the ones gossiped to it over XMTP — never a chain-derived
+ * ledger.
  */
 export interface PotSignatureRow {
   /** Poseidon2 commitment to `amountsAtomic`; groups signatures into proposals. */
@@ -15,6 +16,11 @@ export interface PotSignatureRow {
   pubkey: string
   /** Schnorr (s || e), the contract's calldata form once limb-split. */
   signature: string
+  /** Group proposals only: the client salt folded into `proposalHash`. */
+  salt?: string
+  /** Group proposals only: whether the proposal also closes the group. Folded into `proposalHash`
+   * too, and needed to rebuild the proposal these signatures authorize. */
+  closesGroup?: boolean
   /** Set when this device produced the signature. */
   mine?: boolean
   senderTag?: string
@@ -23,9 +29,9 @@ export interface PotSignatureRow {
 }
 
 /**
- * `IStorageAdapter`-backed store of pot payout signatures, one key per pot. Dedupes on
- * `(proposalHash, memberIndex)`; change listeners fire after every write so a pot screen can
- * re-read without polling.
+ * `IStorageAdapter`-backed store of payout signatures, one key per escrow address — pots and groups
+ * share it. Dedupes on `(proposalHash, memberIndex)`, which for a group already covers the salt;
+ * change listeners fire after every write so a pot or group screen can re-read without polling.
  */
 export class PotSignatureStore {
   private static instance: PotSignatureStore | null = null

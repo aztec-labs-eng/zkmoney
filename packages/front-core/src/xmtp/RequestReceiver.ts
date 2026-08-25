@@ -5,6 +5,7 @@
  * become `deferred` for retry. Idempotency lives in the store.
  */
 
+import { potKindOf } from "../core/potKind.js"
 import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
 import type {
@@ -85,6 +86,7 @@ export class RequestReceiver {
           link: content.link,
           invite: content.invite,
           potMode: content.potMode,
+          potKind: potKindOf(content),
           expiresAt: content.expiresAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
@@ -114,6 +116,7 @@ export class RequestReceiver {
               joinerTag: content.joinerTag,
               networkId: content.networkId,
               signingPubkey: content.signingPubkey,
+              potKind: potKindOf(content),
             })
             return inserted
               ? { status: "accepted", kind: "request-accepted" }

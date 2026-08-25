@@ -1,3 +1,4 @@
+import type { PotKind } from "../potKind.js"
 import type { IStorageAdapter, StorageLock } from "./adapter.js"
 import { REQUEST_STORAGE_KEY } from "./storage-constants.js"
 
@@ -32,6 +33,9 @@ export interface PaymentRequest {
   invite?: string
   /** Pot invites: the payout policy the pot will be created with (`SplitPayoutMode`). */
   potMode?: string
+  /** Whether `invite` / `link` points at a pot or a group. Absent on rows that predate groups,
+   * which are pots. */
+  potKind?: PotKind
   /** Pot invites, creator side: the joiner's pot-signing pubkey, set by their accept signal. */
   signingPubkey?: string
   /** Contact request vs shareable link. Defaults to `"contact"` on read. */

@@ -3,6 +3,7 @@ import type { Transaction } from "src/types"
 import { depositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
+import { potKindOf, type PotKind } from "./potKind.js"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
 
 export interface SelectedContact {
@@ -29,9 +30,9 @@ export type ChatMessageRole =
   | "request-in"
   | "request-paid"
   | "request-declined"
-  /** A pot invite the contact joined (creator side). */
+  /** A pot or group invite the contact joined (creator side). */
   | "request-accepted-out"
-  /** A pot invite the user joined (member side). */
+  /** A pot or group invite the user joined (member side). */
   | "request-accepted-in"
 
 /** One chat bubble. Structurally identical to mobile's SwiftUI `NativeContactChatMessageDTO`. */
@@ -53,6 +54,8 @@ export interface ChatMessage {
   invite?: string
   /** Pot invites: the payout policy (`SplitPayoutMode`). */
   potMode?: string
+  /** Whether an `invite` / `link` bubble points at a pot or a group. Absent = pot. */
+  potKind?: PotKind
 }
 
 /** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
@@ -250,8 +253,8 @@ export function buildChatMessages(
       role = "request-declined"
       amount = `$${r.amount.toFixed(2)}`
     } else if (r.status === "accepted") {
-      // A joined pot invite stays in the chat as a settled bubble on both sides; the pot itself
-      // arrives later as a separate `link` row.
+      // A joined pot or group invite stays in the chat as a settled bubble on both sides; the
+      // deployed link itself arrives later as a separate `link` row.
       role = r.direction === "outgoing" ? "request-accepted-out" : "request-accepted-in"
       amount = `$${r.amount.toFixed(2)}`
     }
@@ -267,12 +270,32 @@ export function buildChatMessages(
       link: r.link,
       invite: r.invite,
       potMode: r.potMode,
+      potKind: r.potKind,
       _ts: r.createdAt,
     })
   }
 
   messages.sort((a, b) => a._ts - b._ts)
   return messages.map(({ _ts: _, ...rest }) => rest)
+}
+
+/**
+ * Label for a shared-link bubble: a pot or group invite (pending or joined) or a delivered link.
+ * `null` for ordinary transfer and request bubbles, which label themselves.
+ */
+export function potBubbleLabel(
+  message: Pick<ChatMessage, "invite" | "link" | "role" | "potKind">,
+  opts: { outgoing: boolean; contactName: string },
+): string | null {
+  const group = potKindOf(message) === "group"
+  if (message.invite) {
+    if (message.role === "request-accepted-out") return `${opts.contactName} joined`
+    if (message.role === "request-accepted-in") return "Joined"
+    if (group) return opts.outgoing ? "Group invite sent" : "Group invite"
+    return opts.outgoing ? "Split link invite sent" : "Split link invite"
+  }
+  if (message.link) return group ? "Shared group" : "Split link"
+  return null
 }
 
 function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {

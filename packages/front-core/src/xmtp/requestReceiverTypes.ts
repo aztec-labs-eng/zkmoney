@@ -3,6 +3,7 @@
  */
 
 import type { AztecPaymentRequestContent, AztecPotSignatureContent } from "@obsidion/sdk"
+import type { PotKind } from "../core/potKind.js"
 
 /** Store writes the receiver needs. */
 export interface RequestStoreWrites {
@@ -31,6 +32,8 @@ export interface LinkJoinInput {
   joinerTag: string
   networkId: string
   signingPubkey?: string
+  /** Pot or group; the row keeps it so the UI can tell the two invites apart. */
+  potKind?: PotKind
 }
 
 /** Row fields the receiver reads for bind / verify. */
@@ -72,6 +75,8 @@ export interface IncomingRequestInput {
   invite?: string
   /** Pot invites: the payout policy (`SplitPayoutMode`). */
   potMode?: string
+  /** Pot or group; the row keeps it so the UI can tell the two invites apart. */
+  potKind?: PotKind
   expiresAt?: number
 }
 

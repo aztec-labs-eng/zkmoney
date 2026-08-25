@@ -17,6 +17,7 @@ import {
   ContractCallTransaction,
   FaucetAction,
   AccountActions,
+  type PaylinkFlavor,
 } from "src/types"
 import {
   TransactionTracker,
@@ -648,7 +649,8 @@ export class TransactionStorage {
     }>(
       (transactions) => {
         const existing = transactions.find(
-          (tx) => tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
+          (tx) =>
+            tx.action === TokenActionEnum.RECEIVE && normalizeTxHash(tx.txHash ?? "") === txHash,
         ) as TokenTransaction | undefined
         if (existing) {
           return { tx: existing, inserted: false }
@@ -736,7 +738,7 @@ export class TransactionStorage {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email" | "zk" | "split"
+      flavor: PaylinkFlavor
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string
@@ -979,7 +981,7 @@ export class TransactionStorage {
     queueId: string,
     txHash: string,
     paylinkAction: PaylinkAction,
-    flavor: "direct" | "email" | "zk" | "split",
+    flavor: PaylinkFlavor,
     token?: TokenInTxService | null,
     recipient?: string,
     payToEmailSecret?: string,

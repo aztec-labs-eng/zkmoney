@@ -203,6 +203,7 @@ describe("RequestReceiver", () => {
         joinerTag: "carol",
         networkId: "aztec-sandbox",
         signingPubkey,
+        potKind: "pot",
       },
     ])
     expect(store.applies).toHaveLength(0)

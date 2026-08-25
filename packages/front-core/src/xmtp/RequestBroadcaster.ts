@@ -22,6 +22,7 @@ import {
   type PotPayoutModeWire,
 } from "@obsidion/sdk"
 
+import type { PotKind } from "../core/potKind.js"
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
 /** Inputs to `announce` — mirrors the shape needed to build a `request`. */
@@ -50,6 +51,8 @@ export interface AnnounceRequestInput {
   invite?: "split-pot"
   /** Pot invites: the payout policy the invitee agrees to. */
   potMode?: PotPayoutModeWire
+  /** Whether the invite is to a pot or a group. Omit for a pot. */
+  potKind?: PotKind
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -78,6 +81,8 @@ export interface SignalAcceptedInput {
   signingPubkey?: string
   /** Invite-link joins: the joiner's own tag (the creator has no row for them yet). */
   joinerTag?: string
+  /** Whether the joined invite was a pot or a group. Omit for a pot. */
+  potKind?: PotKind
 }
 
 /** Inputs to `broadcastPotSignature` — one member's payout signature, sent to another member. */
@@ -90,6 +95,14 @@ export interface BroadcastPotSignatureInput {
   memberIndex: number
   senderTag: string
   signature: string
+  /** Group proposals only: the client salt folded into the proposal hash. */
+  salt?: string
+  /** Group proposals only: whether executing the proposal also closes the group. Part of the
+   * proposal hash, so a receiver that never sees it recomputes a different hash and rejects the
+   * signature. */
+  closesGroup?: boolean
+  /** Whether the signature is for a pot or a group payout. Omit for a pot. */
+  potKind?: PotKind
 }
 
 export class RequestBroadcaster {
@@ -107,6 +120,7 @@ export class RequestBroadcaster {
         link: input.link,
         invite: input.invite,
         potMode: input.potMode,
+        potKind: input.potKind,
         expiresAt: input.expiresAt,
       }),
     )
@@ -138,6 +152,7 @@ export class RequestBroadcaster {
         networkId: input.networkId,
         signingPubkey: input.signingPubkey,
         joinerTag: input.joinerTag,
+        potKind: input.potKind,
       }),
     )
   }
@@ -152,6 +167,9 @@ export class RequestBroadcaster {
         memberIndex: input.memberIndex,
         senderTag: input.senderTag,
         signature: input.signature,
+        salt: input.salt,
+        closesGroup: input.closesGroup,
+        potKind: input.potKind,
       }),
     )
   }
