@@ -31,7 +31,7 @@ import { computeSecretHash, siloNullifier } from "@aztec/stdlib/hash"
 import { computeFeeJuiceMessageNullifier } from "@aztec/stdlib/messaging"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { FeeJuicePortalAbi } from "@aztec/l1-artifacts/FeeJuicePortalAbi"
-import { encodeFunctionData, getContract, parseAbiItem, type Hex } from "viem"
+import { encodeFunctionData, getContract, parseAbiItem, parseEventLogs, type Hex } from "viem"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import {
   computeFpcPasswordHash,
@@ -297,19 +297,13 @@ async function depositAndPersist(
   })
 
   await deps.ensureL1Balance?.(params.bridgeAmount)
-  await approveAndDeposit(deps, params, instance.address, portalAddress, claimSecretHash)
-
-  const resolved = await recoverDeposit(
+  const resolved = await approveAndDeposit(
     deps,
+    params,
     instance.address,
-    claimSecretHash.toString(),
-    params.bridgeAmount,
+    portalAddress,
+    claimSecretHash,
   )
-  if (!resolved) {
-    throw new Error(
-      `deposit to ${instance.address.toString()} did not surface on L1 — the staged claim secret is persisted, re-run to resume`,
-    )
-  }
 
   await deps.store.enrich(fingerprint, {
     messageHash: resolved.messageHash.toString(),
@@ -330,7 +324,7 @@ async function approveAndDeposit(
   recipient: AztecAddress,
   portalAddress: Hex,
   secretHash: Fr,
-): Promise<void> {
+): Promise<{ messageHash: Fr; messageLeafIndex: bigint }> {
   const { l1ContractAddresses } = await deps.node.getNodeInfo()
   const token = getContract({
     address: l1ContractAddresses.feeJuiceAddress.toString() as Hex,
@@ -347,18 +341,44 @@ async function approveAndDeposit(
     )
   }
   const approveHash = await token.write.approve([portalAddress, params.bridgeAmount])
-  await deps.l1.waitForTransactionReceipt({ hash: approveHash })
+  const approveReceipt = await deps.l1.waitForTransactionReceipt({ hash: approveHash })
+  if (approveReceipt.status !== "success") {
+    throw new Error(`fee-juice approve reverted (${approveHash})`)
+  }
+
+  const args = [recipient.toString(), params.bridgeAmount, secretHash.toString()] as const
+  // Simulate first: a reverted deposit would otherwise surface much later as a missing L1 log,
+  // pointing at the wrong thing entirely.
+  await deps.l1.simulateContract({
+    address: portalAddress,
+    abi: FeeJuicePortalAbi,
+    functionName: "depositToAztecPublic",
+    args,
+    account: deps.l1.account,
+  })
 
   log.info(`depositing ${params.bridgeAmount} to ${recipient.toString()}`)
   const depositHash = await deps.l1.sendTransaction({
     to: portalAddress,
-    data: encodeFunctionData({
-      abi: FeeJuicePortalAbi,
-      functionName: "depositToAztecPublic",
-      args: [recipient.toString(), params.bridgeAmount, secretHash.toString()],
-    }),
+    data: encodeFunctionData({ abi: FeeJuicePortalAbi, functionName: "depositToAztecPublic", args }),
   })
-  await deps.l1.waitForTransactionReceipt({ hash: depositHash })
+  const depositReceipt = await deps.l1.waitForTransactionReceipt({ hash: depositHash })
+  if (depositReceipt.status !== "success") {
+    throw new Error(`fee-juice deposit reverted (${depositHash}) — nothing was bridged`)
+  }
+
+  // Read the message out of the receipt rather than querying logs: the client's block number lags
+  // the receipt, so a log query bounded by it can miss the block the deposit just landed in.
+  const [event] = parseEventLogs({
+    abi: FeeJuicePortalAbi,
+    eventName: "DepositToAztecPublic",
+    logs: depositReceipt.logs,
+  })
+  if (!event) {
+    throw new Error(`deposit ${depositHash} mined without a DepositToAztecPublic event`)
+  }
+  const { key, index } = event.args as { key: Hex; index: bigint }
+  return { messageHash: Fr.fromHexString(key), messageLeafIndex: index }
 }
 
 /** Resolve a deposit from L1 logs by its exact secret hash, recipient and amount. */
@@ -369,13 +389,14 @@ async function recoverDeposit(
   amount: bigint,
 ): Promise<{ messageHash: Fr; messageLeafIndex: bigint } | undefined> {
   const { l1ContractAddresses } = await deps.node.getNodeInfo()
-  const latest = await deps.l1.getBlockNumber()
+  const latest = await deps.l1.getBlockNumber({ cacheTime: 0 })
   const logs = await deps.l1.getLogs({
     address: l1ContractAddresses.feeJuicePortalAddress.toString() as Hex,
     event: DEPOSIT_TO_AZTEC_PUBLIC,
     args: { to: recipient.toString() as Hex },
     fromBlock: latest > L1_RECOVERY_SCAN_BLOCKS ? latest - L1_RECOVERY_SCAN_BLOCKS : 0n,
-    toBlock: latest,
+    // Not the fetched number: the client's view of the tip can lag a block that already mined.
+    toBlock: "latest",
   })
   const wanted = secretHash.toLowerCase()
   for (const entry of logs) {

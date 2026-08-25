@@ -66,6 +66,7 @@ import {
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
   SANDBOX_CLAIM_FPC_PASSWORD,
+  SANDBOX_FPC_PASSWORD,
   TESTNET_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -316,6 +317,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const { network, version } = options
   const env = resolveEnv(options)
   const isSandbox = network === Network.SANDBOX
+  // Sandbox opts in rather than defaulting on: its canonical SponsoredFPC is free, so bootstrapping
+  // there would add exactly the deploy-time cost this removes. CI sets the flag, so the path has
+  // coverage that is not a production deploy.
+  const usePasswordFpc = !isSandbox || process.env.PASSWORD_FPC_ON_SANDBOX === "true"
 
   console.log(`\n🚀 Deploying to ${network} (slot ${version}, node ${env.nodeUrl})`)
 
@@ -607,7 +612,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // The admin is a governance key and must never hold fee juice, so the graph pays through a
   // PasswordFPC that funded its own deployment. It has to be live before `fees` is built, not
   // merely before `runDeployment` — the framework resolves the whole fee session up front.
-  const passwordFpc = isSandbox
+  const passwordFpc = !usePasswordFpc
     ? undefined
     : await bootstrapPasswordFpcForDeploy({
         nodeUrl: env.nodeUrl,
@@ -617,12 +622,13 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         l1RpcUrl: env.l1RpcUrl,
         l1ChainId: env.l1ChainId,
         salt: slotSalt(version),
-        password: assertFpcPassword(),
+        password: isSandbox ? SANDBOX_FPC_PASSWORD : assertFpcPassword(),
         maxFee: FPC_MAX_FEE,
         threshold: FPC_MIN_BALANCE,
         bridgeAmount: FPC_FEE_JUICE_AMOUNT,
         artifact: passwordFpcArtifact,
         stateDir: resolveDeployStateDir(network),
+        local: isSandbox,
       })
 
   const fees: FeePolicy = passwordFpc ? passwordFpc.fees : { kind: "sponsored" }
