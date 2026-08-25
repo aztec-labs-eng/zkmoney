@@ -116,15 +116,6 @@ describe("ContractService profile mode — reads", () => {
     expect(await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
   })
 
-  it("degrades getRegistryL1Addresses to empty values instead of throwing", async () => {
-    const { service } = makeService(makeConfig())
-    expect(await service.getRegistryL1Addresses()).toEqual({
-      token: "",
-      portal: "",
-      resolver: "",
-    })
-  })
-
   // The caller's (name, address) pair must travel together: re-deriving the address inside the
   // artifact fetch would pair the name with whatever generation's map is current by then.
   it("anchors the PXE probe on the caller's address, never a re-derived one", async () => {
@@ -329,6 +320,6 @@ describe("ContractService profile mode — oxide overlay", () => {
 
   it("fails a mainnet boot closed when nothing supplies the L1 token and portal", async () => {
     const { service } = makeService(makeConfig({ network: Network.MAINNET, oxide: null }))
-    await expect(service.getL1Addresses()).rejects.toThrow(/mainnet L1 token/)
+    await expect(service.getL1Addresses()).rejects.toThrow(/mainnet L1 token\/portal/)
   })
 })

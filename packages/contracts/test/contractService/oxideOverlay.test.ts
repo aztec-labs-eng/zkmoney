@@ -125,16 +125,6 @@ describe("ContractService oxide overlay", () => {
     expect(l1.portal).toBe(ROLLED_PORTAL)
   })
 
-  it("getRegistryL1Addresses returns the raw pre-overlay values while the overlay is active", async () => {
-    const { service } = makeService({ source: "profile", config: makeConfig() })
-    await service.getL1Addresses() // tuple applied
-    expect(await service.getRegistryL1Addresses()).toEqual({
-      token: "",
-      portal: "",
-      resolver: "",
-    })
-  })
-
   it("overlays tuple.l2Token for assertedToken; other contracts untouched", async () => {
     const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
     const asserted = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)

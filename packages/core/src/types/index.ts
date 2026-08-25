@@ -62,7 +62,6 @@ export interface ContractServiceOptions {
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string
-    resolver: string
   }) => void
 }
 

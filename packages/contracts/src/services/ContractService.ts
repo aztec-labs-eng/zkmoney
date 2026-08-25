@@ -44,16 +44,6 @@ function cloneMeta(contract: string, meta: Record<string, unknown>): Record<stri
   }
 }
 
-/** Two pointers at the same manifest stream — the client only needs rebuilding when they differ. */
-function sameOxideProfile(a: OxideEnvProfile | null, b: OxideEnvProfile | null): boolean {
-  if (!a || !b) return a === b
-  return (
-    a.manifestUrl === b.manifestUrl &&
-    a.version === b.version &&
-    a.expectedGitSha === b.expectedGitSha
-  )
-}
-
 /**
  * A mainnet read needed the oxide tuple and none resolved — an outage or configuration fault
  * that must surface, distinct from "contract not deployed" (which callers may swallow).
@@ -339,58 +329,33 @@ export class ContractService {
   }
 
   /**
-   * Get L1 contract addresses (token, portal, resolver) for the current network.
-   * `token`/`portal` are oxide-owned: when an oxide tuple resolves they come
-   * from the manifest (read-time overlay). The account factory is oxide-owned
-   * too and read from the tuple directly by its consumers — it is not part of
-   * this snapshot. No tuple (manifest down with no cache) → the raw
-   * pre-overlay values, whole-source — except mainnet, which fails closed when
-   * those raw values are the empty placeholders (no valid deployment to boot
-   * against).
+   * L1 contract addresses for the current network. `token`/`portal` are oxide-owned and come from
+   * the resolved manifest tuple; the account factory is oxide-owned too and read from the tuple
+   * directly by its consumers. A local ledger states no L1 addresses. With no tuple the pair reads
+   * as absent — except on mainnet, which fails closed rather than hand back empty addresses for
+   * real funds.
    */
   public async getL1Addresses(): Promise<{
     token: string
     portal: string
-    resolver: string
   }> {
-    const l1 = await this.getRegistryL1Addresses()
+    if (!this.config) {
+      throw new Error(
+        `No L1 addresses found for network "${this.network}" — a local ledger states none`,
+      )
+    }
     const tuple = await this.resolveOxideTuple()
-    if (!tuple) {
-      if (this.network === Network.MAINNET) {
-        // No oxide tuple and the raw values are the empty/zero placeholders →
-        // refuse to boot flows against them (all-zero is truthy, so a plain regex
-        // would let it through).
-        requireNonZeroL1Address(l1.token, "mainnet L1 token")
-        requireNonZeroL1Address(l1.portal, "mainnet L1 portal")
-      }
-      return l1
-    }
-    return {
-      token: tuple.token,
-      portal: tuple.portal,
-      resolver: l1.resolver,
-    }
-  }
 
-  /**
-   * Pre-overlay L1 addresses, straight from the config snapshot — the
-   * comparison anchor for reconciliation/roll detection. Most callers want
-   * getL1Addresses() instead.
-   */
-  public async getRegistryL1Addresses(): Promise<{
-    token: string
-    portal: string
-    resolver: string
-  }> {
-    // A profile carries no L1 addresses: `token`/`portal` come from the oxide manifest, and no
-    // profile field supplies `resolver`. They stay empty here, so getL1Addresses overlays the
-    // first two from a tuple and its mainnet guard rejects a read with no tuple.
-    if (this.config) {
-      return { token: "", portal: "", resolver: "" }
+    if (!tuple) {
+      // A profile never carried token/portal, so nothing supplies them without a tuple. On mainnet
+      // that is not a soft state — refuse rather than hand back empty addresses for real funds.
+      if (this.network === Network.MAINNET) {
+        requireNonZeroL1Address("", "mainnet L1 token/portal")
+      }
+      return { token: "", portal: "" }
     }
-    throw new Error(
-      `No L1 addresses found for network "${this.network}" — a local ledger states none`,
-    )
+
+    return { token: tuple.token, portal: tuple.portal }
   }
 
   /**
