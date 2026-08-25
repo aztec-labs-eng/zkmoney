@@ -119,6 +119,15 @@ describe("DepositScreen — claiming gate", () => {
       )
     })
 
+  /** First visit opens the privacy disclaimer in front of generate / copy / QR. */
+  const dismissDisclaimer = () =>
+    act(async () => {
+      const gotIt = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Got it!",
+      )
+      gotIt?.click()
+    })
+
   beforeEach(() => {
     vi.clearAllMocks()
     l1.account = null
@@ -176,6 +185,7 @@ describe("DepositScreen — claiming gate", () => {
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
+    await dismissDisclaimer()
 
     const generate = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Generate",
