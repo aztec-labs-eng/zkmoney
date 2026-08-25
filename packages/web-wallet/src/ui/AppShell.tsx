@@ -15,7 +15,13 @@ import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
-import { NotificationsPanel, activityStateFor } from "./NotificationsPanel"
+import {
+  NotificationsPanel,
+  activityStateFor,
+  freshToasts,
+  toastKey,
+  useNotificationsPanelOpen,
+} from "./NotificationsPanel"
 import {
   useAccountContext,
   useAppNotifications,
@@ -235,7 +241,7 @@ export function SidebarLayout() {
 /** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
 function NotificationsBell() {
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
   const close = useCallback(() => {
@@ -243,19 +249,19 @@ function NotificationsBell() {
     void markAllRead()
   }, [markAllRead])
 
-  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind
-  // the bell. An id leaves the queue once its toast has shown.
+  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
+  // bell. An id leaves the queue once its toast has shown.
   const seen = useRef<Set<string> | null>(null)
   const [queue, setQueue] = useState<AppNotificationEntry[]>([])
   const toast = queue[0] ?? null
   useEffect(() => {
     if (!hydrated) return
     if (!seen.current) {
-      seen.current = new Set(entries.map((e) => e.id))
+      seen.current = new Set(entries.map(toastKey))
       return
     }
-    const fresh = entries.filter((e) => !e.read && !seen.current!.has(e.id))
-    fresh.forEach((e) => seen.current!.add(e.id))
+    const fresh = freshToasts(entries, seen.current)
+    fresh.forEach((e) => seen.current!.add(toastKey(e)))
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated])
   const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])

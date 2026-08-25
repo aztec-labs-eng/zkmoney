@@ -3119,6 +3119,8 @@
 }
 .ww-shell .ww-notifications__time {
   flex: none;
+  display: flex;
+  align-items: center;
 }
 .ww-shell .ww-notifications__dot {
   flex: none;
