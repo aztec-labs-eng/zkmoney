@@ -17,6 +17,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveMasterMessageSigningSecretKey } from "@aztec/stdlib/keys"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { runDeployment } from "@aztec/aztec/deploy"
@@ -27,13 +28,22 @@ import {
   L1_CHAIN_ID,
   L1_RPC_URL,
 } from "@obsidion/core/constants"
-import { registerSponsoredFPC, waitForSandboxL1ToL2Message } from "@obsidion/sdk"
+import {
+  PasswordFPCPaymentMethod,
+  registerSponsoredFPC,
+  waitForSandboxL1ToL2Message,
+} from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { FeeJuiceBridgeHandler } from "../../../src/fpc/FeeJuiceBridgeHandler.js"
-import { fileBootstrapClaimStore } from "../../../src/fpc/bootstrapClaimStore.js"
 import {
+  fileBootstrapClaimStore,
+  type StagedClaim,
+} from "../../../src/fpc/bootstrapClaimStore.js"
+import {
+  bootstrapFingerprint,
   bootstrapPasswordFpc,
+  derivePasswordFpcInstance,
   passwordFpcFeePolicy,
   type BootstrapDeps,
   type BootstrapParams,
@@ -58,6 +68,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
   let admin: AztecAddress
   let first: BootstrapResult
   let adminBefore: bigint
+  let feeJuiceContract: Awaited<ReturnType<typeof setupFeesTestHarnessWithBridge>>["feeJuiceContract"]
 
   const feeJuiceOf = async (owner: AztecAddress) => await bridgeHandler.getL2Balance(owner, admin)
 
@@ -65,6 +76,7 @@ describe("PasswordFPC self-funded bootstrap", () => {
     const harness = await setupFeesTestHarnessWithBridge()
     wallet = harness.wallet
     bridgeHandler = harness.bridgeHandler
+    feeJuiceContract = harness.feeJuiceContract
     admin = harness.deployerAccount.getAddress()
 
     // The sandbox block-advancer pays through SponsoredFPC, which resolves off PXE registration.
@@ -184,6 +196,85 @@ describe("PasswordFPC self-funded bootstrap", () => {
     expect(await feeJuiceOf(graphAdmin)).toBe(0n)
     expect(await feeJuiceOf(first.instance.address)).toBeLessThan(fpcBefore)
   }, 600_000)
+
+  it("resumes a crashed bootstrap without bridging a second time", async () => {
+    // The invariant the whole claim record exists for. The first attempt bridges and then dies
+    // before it can claim; the retry must reuse that deposit rather than send another one, because
+    // a message is claimed by its secret and a fresh secret could never reach the first deposit.
+    const crashParams = { ...params, salt: Fr.random() }
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-crash-")))
+    const crashDeps: BootstrapDeps = {
+      ...deps,
+      store,
+      awaitMessageReady: async () => {
+        throw new Error("simulated crash after the deposit, before the claim")
+      },
+    }
+    await expect(bootstrapPasswordFpc(crashDeps, crashParams)).rejects.toThrow(/simulated crash/)
+
+    const derived = await derivePasswordFpcInstance(crashParams, admin)
+    expect(await feeJuiceOf(derived.address)).toBe(0n) // bridged, but never claimed
+    const staged = await store.load(bootstrapFingerprint(derived, crashParams))
+    expect(staged?.claimSecret).toBeDefined()
+    expect(staged?.depositTxHash).toBeDefined()
+
+    const l1BeforeRetry = await bridgeHandler.getL1Balance()
+    const resumed = await bootstrapPasswordFpc({ ...crashDeps, store, awaitMessageReady: deps.awaitMessageReady }, crashParams)
+
+    expect(resumed.created).toBe(true)
+    expect(resumed.instance.address.toString()).toBe(derived.address.toString())
+    // No second bridge: the L1 reserve is untouched by the retry.
+    expect(await bridgeHandler.getL1Balance()).toBe(l1BeforeRetry)
+    expect(await feeJuiceOf(derived.address)).toBeGreaterThan(0n)
+  }, 900_000)
+
+  it("clears a record whose claim already landed, instead of deadlocking on it", async () => {
+    // A bootstrap that mined and then died before clearing leaves a spent record. Left in place it
+    // would later be reported as a foreign deposit and block every deploy over juice already spent.
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-spent-")))
+    const spentParams = { ...params, salt: Fr.random() }
+    const recorded: StagedClaim[] = []
+    const recording = {
+      ...store,
+      stage: async (fp: string, c: StagedClaim) => {
+        recorded.push(c)
+        return await store.stage(fp, c)
+      },
+      enrich: async (fp: string, f: Partial<StagedClaim>) => {
+        Object.assign(recorded[recorded.length - 1]!, f)
+        return await store.enrich(fp, f)
+      },
+    }
+    const built = await bootstrapPasswordFpc({ ...deps, store: recording }, spentParams)
+    const fp = bootstrapFingerprint(built.instance, spentParams)
+    expect(await store.load(fp)).toBeUndefined() // cleared on success
+
+    // Put the spent record back, as a crash between mining and clear would have left it.
+    await store.stage(fp, recorded[recorded.length - 1]!)
+    const after = await bootstrapPasswordFpc({ ...deps, store }, spentParams)
+
+    expect(after.created).toBe(false)
+    expect(await store.load(fp)).toBeUndefined() // reconciled away, not treated as outstanding
+  }, 900_000)
+
+  it("rejects a payment whose declared fee exceeds the FPC's immutable max_fee", async () => {
+    // The check that would have caught the refuel ceiling. Sandbox fees are tiny, but the settings
+    // a caller DECLARES are ours to choose — so the contract's assertion is reachable here.
+    const { txsLimits } = await wallet.node.getNodeInfo()
+    const overCeiling = GasSettings.fallback({
+      gasLimits: Gas.from(txsLimits.gas),
+      maxFeesPerGas: new GasFees(MAX_FEE, MAX_FEE), // worst case dwarfs max_fee
+    })
+    await expect(
+      feeJuiceContract.methods.check_balance(0n).send({
+        from: admin,
+        fee: {
+          paymentMethod: new PasswordFPCPaymentMethod(PASSWORD, first.instance.address, overCeiling),
+          gasSettings: overCeiling,
+        },
+      } as never),
+    ).rejects.toThrow(/max_fee|Gas settings exceed/i)
+  }, 300_000)
 
   it("is idempotent: a second run finds it whole, bridges nothing, and creates nothing", async () => {
     const l1Before = await bridgeHandler.getL1Balance()

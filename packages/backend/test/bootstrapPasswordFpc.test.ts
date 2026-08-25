@@ -16,7 +16,11 @@ import {
   type BootstrapInventory,
   type BootstrapParams,
 } from "../src/fpc/bootstrapPasswordFpc.js"
-import { fileBootstrapClaimStore, type StagedClaim } from "../src/fpc/bootstrapClaimStore.js"
+import {
+  BOOTSTRAP_CLAIM_FILE,
+  fileBootstrapClaimStore,
+  type StagedClaim,
+} from "../src/fpc/bootstrapClaimStore.js"
 import { assertWithinFpcMaxFee } from "../src/fpc/bootstrapPasswordFpcForDeploy.js"
 
 const whole: BootstrapInventory = {
@@ -100,6 +104,18 @@ describe("bootstrapFingerprint", () => {
     const address = await AztecAddress.random()
     const args = [instance(address, new Fr(1n)), params(10n, new Fr(7n))] as const
     expect(bootstrapFingerprint(...args)).toBe(bootstrapFingerprint(...args))
+  })
+})
+
+describe("CI state round-trip", () => {
+  it("names the claim file in the deploy script that persists it", () => {
+    // The claim secret is only recoverable if CI carries this file between runs; it lives beside
+    // state.json, so adding one and forgetting the other silently strands a bridged deposit.
+    const script = readFileSync(
+      join(import.meta.dirname, "../../../.github/scripts/contracts-deploy.sh"),
+      "utf8",
+    )
+    expect(script).toContain(BOOTSTRAP_CLAIM_FILE)
   })
 })
 

@@ -63,8 +63,11 @@ const LOCK_STALE_MS = 30 * 60 * 1000
  * File-backed store. One file per network/slot state directory, matching how the deploy framework
  * scopes its own state.
  */
+/** Also named in `.github/scripts/contracts-deploy.sh`, which round-trips it through S3. */
+export const BOOTSTRAP_CLAIM_FILE = "passwordFpcBootstrap.json"
+
 export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
-  const path = join(stateDir, "passwordFpcBootstrap.json")
+  const path = join(stateDir, BOOTSTRAP_CLAIM_FILE)
   const lockPath = `${path}.lock`
 
   const read = (): StoreFile => {
