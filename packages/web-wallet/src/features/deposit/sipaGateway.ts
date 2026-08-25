@@ -131,7 +131,7 @@ interface CachedSipa {
   published: boolean
 }
 
-// Every field is checked because every field is load-bearing: `nonce` is what regenerates the
+// Every field is checked `nonce` is what regenerates the
 // message secret, and a missing one makes the publish step derive a DIFFERENT address than the
 // one already handed to the user.
 function isCachedSipa(v: unknown): v is CachedSipa {
@@ -228,10 +228,10 @@ export function decideSipaCache(cached: CachedSipa | null, fresh: boolean): Sipa
 
 export interface SipaDepositGateway {
   /**
-   * A single-use deposit address for THIS wallet, self-derived and broadcast on L2 so the relayer
-   * will sweep it. Needs an unlocked session (the derivation uses the stealth key) and costs a
-   * proof plus one sponsored-broadcast slot per call, so callers resolve once per view rather than
-   * per render. `fresh` discards even an unpublished derivation instead of finishing it.
+   * A single-use deposit address for THIS wallet. Pops a pooled pre-broadcast entry when one is
+   * ready (no proof). An empty pool derives and publishes — that path needs an unlocked session
+   * and costs a proof plus one sponsored-broadcast slot. `fresh` skips finishing an unpublished
+   * slot and still prefers the pool. Callers resolve once per view rather than per render.
    */
   depositAddress(
     wallet: ObsidionWallet,
@@ -455,8 +455,9 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       const entry: CachedSipa = { address, day, nonce, published: false }
       writeCachedSipa(cacheKey, entry)
       // The address is fully determined by the derivation — the proof and broadcast only tell the
-      // relayer it exists — so hand it back now and publish behind it. Funding an unpublished SIPA
-      // is safe: it sits at the counterfactual address until the broadcast lands and the sweep runs.
+      // relayer it exists — so hand it back now and publish behind it. Funds sent before that
+      // lands sit at the counterfactual address (not lost) but are not swept until the relayer is
+      // told. Callers that show or fund the address wait on `published`.
       return {
         address,
         name,
@@ -488,10 +489,11 @@ class RealSipaDepositGateway implements SipaDepositGateway {
 
   /**
    * Put a just-handed-out address back on the deposit scanner's per-tick lane and stamp the feed
-   * time as hand-out. Its record was created when the background broadcast was discovered, so by
-   * hand-out it has aged onto the slow scan lane (funding would surface minutes late) and its
-   * `startTime` is the pool-fill moment (the activity row would sort as if it were old). Only the
-   * hidden unfunded shape is touched — a record with any evidence of funds is the scanner's.
+   * time as hand-out. The record was created when the background broadcast was discovered, so
+   * `startTime` is the fill moment (the activity row would sort as if it were old) and, if it sat
+   * in the pool past the 10-minute fresh window, it has already dropped onto the 5-minute slow
+   * lane. Only the hidden unfunded shape is touched — a record with any evidence of funds is the
+   * scanner's.
    */
   private async rearmDepositRecord(address: Address): Promise<void> {
     try {

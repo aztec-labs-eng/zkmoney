@@ -165,8 +165,9 @@ export function DepositScreen() {
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       setStage(next)
     }
-    // The address is held back until the publish lands: only a broadcast address is sweepable, so
-    // showing it earlier invites a deposit that can strand.
+    // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
+    // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
+    // looking at an address nobody is watching.
     return gateway
       .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
       .then(async (next) => {
