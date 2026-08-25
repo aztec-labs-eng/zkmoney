@@ -125,7 +125,7 @@ describe("useInlineAddContact", () => {
     expect(args.addContact).not.toHaveBeenCalled()
   })
 
-  it("saveResolvedTag rejects a duplicate contact", async () => {
+  it("saveResolvedTag returns an existing contact instead of erroring", async () => {
     const { args, result } = setup({
       getContacts: vi.fn().mockResolvedValue([{ name: "Bob", address: L2_ADDRESS, tag: "bob" }]),
     })
@@ -136,8 +136,8 @@ describe("useInlineAddContact", () => {
       saved = await result.current.saveResolvedTag("bob")
     })
 
-    expect(saved).toBeNull()
-    expect(result.current.saveError).toBe("@bob.zk.money is already in your contacts")
+    expect(saved).toEqual({ tag: "bob", address: L2_ADDRESS })
+    expect(result.current.saveError).toBe("")
     expect(args.addContact).not.toHaveBeenCalled()
   })
 

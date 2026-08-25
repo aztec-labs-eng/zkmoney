@@ -27,9 +27,9 @@ const SHARER_XMTP = "0xSHARER0000000000000000000000000000000001"
 const SHARER_L2 = "0xL2SHARER"
 const PKT = "Zm9vYmFyYmF6cXV4" // an opaque base64url packet token (mock ignores it)
 
-// A well-formed handshake link the scanner emits as the raw QR string.
-const CONNECT_LINK = `alice.zk.money/connect#${PKT}`
-const NAMELESS_LINK = `zk.money/connect#${PKT}`
+// A well-formed handshake link the scanner emits as the raw QR string. The host carries no
+// identity, so the tagged / tag-less distinction lives in the decoded packet, not here.
+const CONNECT_LINK = `https://wallet.staging.zk.money/connect#${PKT}`
 // A legacy bare-tag link the OLD `openTag` path handles.
 const BARE_TAG_LINK = "https://bob.zk.money"
 
@@ -40,6 +40,7 @@ function packet(overrides: Partial<HandshakeInlinePacket> = {}): HandshakeInline
     xmtpHandle: SHARER_XMTP,
     uuid: FIXED_UUID,
     l2Address: SHARER_L2,
+    tag: "alice",
     ...overrides,
   }
 }
@@ -216,14 +217,18 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(result.kind).toBe("handshake")
   })
 
-  it("registry: name-less link → verify skipped (verifyTag not called), add verified:false (lower-trust path)", async () => {
+  it("registry: tag-less packet → verify skipped (verifyTag not called), add verified:false (lower-trust path)", async () => {
     const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
-    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+      verifyTag,
+      decodeInline: (() =>
+        packet({ tag: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
+    })
 
-    const result = await runQRHandshakeScan(NAMELESS_LINK, deps)
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
-    // No registry integrity guard for a name-less link — accepted, documented.
+    // No registry integrity guard for a tag-less packet — accepted, documented.
     expect(verifyTag).not.toHaveBeenCalled()
     expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
@@ -246,7 +251,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("edge: sharer already a contact → no-op add, connect-back still sent", async () => {
-    const existing = buildScannedContact(packet(), "alice")!
+    const existing = buildScannedContact(packet())!
     const addOrMergeContact = vi.fn(async () => existing)
     const { deps, sendConnectBack } = makeDeps({
       addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
@@ -443,13 +448,16 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     })
   })
 
-  it("name-less link without L2: stores a pending handshake row, no tag", async () => {
+  it("tag-less packet without L2: stores a pending handshake row, no tag", async () => {
     const { deps, addOrMergeContact } = makeDeps({
       decodeInline: (() =>
-        packet({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
+        packet({
+          l2Address: undefined,
+          tag: undefined,
+        })) as unknown as QRHandshakeScanDeps["decodeInline"],
     })
 
-    const result = await runQRHandshakeScan(NAMELESS_LINK, deps)
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
     await flush()
 
     expect(addOrMergeContact).toHaveBeenCalledWith(
@@ -518,12 +526,19 @@ describe("isSupportedConnectVersion", () => {
 })
 
 describe("buildScannedContact / navigateIdFor", () => {
-  it("uses the link name as both display name and tag (lowercased)", () => {
-    const c = buildScannedContact(packet(), "Alice")
+  it("uses the packet tag as both display name and tag", () => {
+    const c = buildScannedContact(packet())
     expect(c.name).toBe("alice")
     expect(c.tag).toBe("alice")
     expect(c.address).toBe(SHARER_L2)
     expect(c.provenance).toBe("qr-scan")
     expect(navigateIdFor(c)).toBe("alice")
+  })
+
+  it("without a packet tag the contact is tag-less — and therefore inert for payments", () => {
+    const c = buildScannedContact(packet({ tag: undefined }))
+    expect(c.name).toBe(SHARER_XMTP)
+    expect(c.tag).toBeUndefined()
+    expect(navigateIdFor(c)).toBe(SHARER_L2)
   })
 })

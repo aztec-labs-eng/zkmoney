@@ -1,13 +1,18 @@
 /**
- * The bell panel reads the shared notification store: the "N new" badge counts unread entries, and
- * a row tap dismisses its entry and hands the activity feed the router state that opens its detail.
+ * The bell panel reads the shared notification store: the "N new" badge counts unread entries, a
+ * row tap dismisses its entry and hands the activity feed the router state that opens its detail,
+ * and a live row spins instead of showing a timestamp and survives the tap.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { AppNotificationStore, type IStorageAdapter } from "@obsidion/front-core"
-import { NotificationsPanel } from "../src/ui/NotificationsPanel"
+import {
+  AppNotificationStore,
+  type AppNotificationEntry,
+  type IStorageAdapter,
+} from "@obsidion/front-core"
+import { NotificationsPanel, freshToasts, toastKey } from "../src/ui/NotificationsPanel"
 
 declare global {
   // eslint-disable-next-line no-var
@@ -81,5 +86,71 @@ describe("NotificationsPanel", () => {
     })
     expect(AppNotificationStore.get().unreadCount()).toBe(0)
     expect(AppNotificationStore.get().get("transfer:receive:0xabc")?.dismissedAt).toBeTruthy()
+  })
+
+  it("spins on a live row and leaves it for its producer to retire", async () => {
+    const store = AppNotificationStore.get()
+    await store.upsert({
+      id: "send:1",
+      producer: "send",
+      domain: "transaction",
+      sourceId: "send:1",
+      title: "Sending",
+      description: "$25 to @alice · Proving privately",
+      timestampMs: 1_700_000_000_000,
+      systemIcon: "arrow.up.right",
+      severity: "info",
+      pending: true,
+      target: { type: "transfer.pending" },
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route path="/" element={<NotificationsPanel onClose={() => {}} />} />
+            <Route path="/activity" element={<Activity />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    const row = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(".ww-notifications__row"),
+    ).find((r) => r.textContent?.includes("Proving privately"))!
+    expect(row.querySelector(".zkm-spinner-icon")).toBeTruthy()
+
+    await act(async () => row.click())
+    expect(store.get("send:1")?.dismissedAt).toBeUndefined()
+  })
+})
+
+describe("freshToasts", () => {
+  const entry = (patch: Partial<AppNotificationEntry>): AppNotificationEntry =>
+    ({
+      id: "send:1",
+      producer: "send",
+      domain: "transaction",
+      sourceId: "send:1",
+      title: "Sending",
+      description: "$25 to @alice",
+      timestampMs: 1,
+      systemIcon: "arrow.up.right",
+      severity: "info",
+      read: false,
+      ...patch,
+    } as AppNotificationEntry)
+
+  it("never toasts a live row — the flow pops the panel itself once the user has signed", () => {
+    expect(freshToasts([entry({ pending: true })], new Set())).toEqual([])
+  })
+
+  it("toasts the outcome of a row it watched in flight", () => {
+    const seen = new Set([toastKey(entry({ pending: true }))])
+    expect(freshToasts([entry({})], seen)).toHaveLength(1)
+  })
+
+  it("toasts a settled entry once, and never one already read", () => {
+    const seen = new Set([toastKey(entry({}))])
+    expect(freshToasts([entry({})], seen)).toEqual([])
+    expect(freshToasts([entry({ read: true })], new Set())).toEqual([])
   })
 })

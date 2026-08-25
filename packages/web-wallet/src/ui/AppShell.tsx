@@ -8,13 +8,20 @@ import {
 } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
 import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
-import { NotificationsPanel, activityStateFor } from "./NotificationsPanel"
+import {
+  NotificationsPanel,
+  activityStateFor,
+  freshToasts,
+  toastKey,
+  useNotificationsPanelOpen,
+} from "./NotificationsPanel"
 import {
   useAccountContext,
   useAppNotifications,
@@ -115,6 +122,7 @@ export function SidebarLayout() {
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [shareTag, setShareTag] = useState(false)
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
@@ -162,8 +170,8 @@ export function SidebarLayout() {
             <button
               type="button"
               className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
-              aria-label="My code"
-              onClick={() => navigate("/contacts/my-code")}
+              aria-label="Share @tag"
+              onClick={() => setShareTag(true)}
             >
               <Icon name="qr-code" size={24} color="#fff" />
             </button>
@@ -201,8 +209,8 @@ export function SidebarLayout() {
               <button
                 type="button"
                 className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-                aria-label="My code"
-                onClick={() => navigate("/contacts/my-code")}
+                aria-label="Share @tag"
+                onClick={() => setShareTag(true)}
               >
                 <Icon name="qr-code" size={24} />
               </button>
@@ -225,6 +233,7 @@ export function SidebarLayout() {
         </div>
       </main>
       {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+      {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
     </div>
   )
 }
@@ -232,7 +241,7 @@ export function SidebarLayout() {
 /** Bell + dropdown. Closing by any route marks everything read (mobile parity). */
 function NotificationsBell() {
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, hydrated, unreadCount, dismiss, markAllRead } = useAppNotifications(webStorage)
   const close = useCallback(() => {
@@ -240,19 +249,19 @@ function NotificationsBell() {
     void markAllRead()
   }, [markAllRead])
 
-  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind
-  // the bell. An id leaves the queue once its toast has shown.
+  // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind the
+  // bell. An id leaves the queue once its toast has shown.
   const seen = useRef<Set<string> | null>(null)
   const [queue, setQueue] = useState<AppNotificationEntry[]>([])
   const toast = queue[0] ?? null
   useEffect(() => {
     if (!hydrated) return
     if (!seen.current) {
-      seen.current = new Set(entries.map((e) => e.id))
+      seen.current = new Set(entries.map(toastKey))
       return
     }
-    const fresh = entries.filter((e) => !e.read && !seen.current!.has(e.id))
-    fresh.forEach((e) => seen.current!.add(e.id))
+    const fresh = freshToasts(entries, seen.current)
+    fresh.forEach((e) => seen.current!.add(toastKey(e)))
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated])
   const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])
