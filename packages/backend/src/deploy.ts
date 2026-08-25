@@ -304,12 +304,18 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const manifestHandoff = resolveManifestHandoff(options)
 
   // patches/@aztec__aztec.patch is load-bearing: without its universal hunk the ClaimFPC step
-  // publishes deployer-bound at the wrong address. Fail before any tx when the patch is absent.
-  const runnerPath = createRequire(import.meta.url)
+  // publishes deployer-bound at the wrong address, and without its fee-policy hunk the run
+  // bridges fee juice to the admin. Fail before any tx when either is absent.
+  const deployDist = createRequire(import.meta.url)
     .resolve("@aztec/aztec/deploy")
-    .replace(/index\.js$/, "runner.js")
-  if (!readFileSync(runnerPath, "utf8").includes("universalDeploy")) {
+    .replace(/index\.js$/, "")
+  if (!readFileSync(`${deployDist}runner.js`, "utf8").includes("universalDeploy")) {
     throw new Error("@aztec/aztec is unpatched — reinstall so patches/@aztec__aztec.patch applies")
+  }
+  if (!readFileSync(`${deployDist}fees.js`, "utf8").includes("payment-method")) {
+    throw new Error(
+      "@aztec/aztec lacks the payment-method fee policy — reinstall so patches/@aztec__aztec.patch applies",
+    )
   }
 
   const { network, version } = options
