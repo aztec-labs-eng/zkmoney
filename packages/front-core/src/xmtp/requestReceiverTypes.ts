@@ -77,6 +77,8 @@ export interface IncomingRequestInput {
   potMode?: string
   /** Pot or group; the row keeps it so the UI can tell the two invites apart. */
   potKind?: PotKind
+  /** The pot's or group's user-given name, already sanitized for display. */
+  potName?: string
   expiresAt?: number
 }
 

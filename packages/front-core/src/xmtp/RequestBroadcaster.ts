@@ -25,6 +25,9 @@ import {
 import type { PotKind } from "../core/potKind.js"
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
+/** `potName` is display-only and optional on every message that carries it. */
+type WithPotName<T> = T & { potName?: string }
+
 /** Inputs to `announce` — mirrors the shape needed to build a `request`. */
 export interface AnnounceRequestInput {
   /** Requester's resolved XMTP address (from the ens-gateway tag lookup). */
@@ -53,6 +56,8 @@ export interface AnnounceRequestInput {
   potMode?: PotPayoutModeWire
   /** Whether the invite is to a pot or a group. Omit for a pot. */
   potKind?: PotKind
+  /** The pot's or group's user-given name, for the invitee's chat bubble. */
+  potName?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -103,14 +108,16 @@ export interface BroadcastPotSignatureInput {
   closesGroup?: boolean
   /** Whether the signature is for a pot or a group payout. Omit for a pot. */
   potKind?: PotKind
+  /** The pot's or group's user-given name, for the receiver's display. */
+  potName?: string
 }
 
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
   async announce(input: AnnounceRequestInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPaymentRequest({
+    return this.send(input.recipientXmtpAddress, () => {
+      const args: WithPotName<Parameters<typeof buildPaymentRequest>[0]> = {
         requestId: input.requestId,
         requesterTag: input.requesterTag,
         amountAtomic: input.amountAtomic,
@@ -121,9 +128,11 @@ export class RequestBroadcaster {
         invite: input.invite,
         potMode: input.potMode,
         potKind: input.potKind,
+        potName: input.potName,
         expiresAt: input.expiresAt,
-      }),
-    )
+      }
+      return buildPaymentRequest(args)
+    })
   }
 
   async signalFulfilled(input: SignalFulfilledInput): Promise<BroadcastStatus> {
@@ -158,8 +167,8 @@ export class RequestBroadcaster {
   }
 
   async broadcastPotSignature(input: BroadcastPotSignatureInput): Promise<BroadcastStatus> {
-    return this.send(input.recipientXmtpAddress, () =>
-      buildPotSignature({
+    return this.send(input.recipientXmtpAddress, () => {
+      const args: WithPotName<Parameters<typeof buildPotSignature>[0]> = {
         potAddress: input.potAddress,
         networkId: input.networkId,
         proposalHash: input.proposalHash,
@@ -170,8 +179,10 @@ export class RequestBroadcaster {
         salt: input.salt,
         closesGroup: input.closesGroup,
         potKind: input.potKind,
-      }),
-    )
+        potName: input.potName,
+      }
+      return buildPotSignature(args)
+    })
   }
 
   /**

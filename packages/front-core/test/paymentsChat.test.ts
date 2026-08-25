@@ -6,6 +6,7 @@ import {
   formatDateLabel,
   formatTimeLabel,
   potBubbleLabel,
+  sanitizePotName,
   type BuildChatMessageSources,
   type PaymentRequest,
   type SelectedContact,
@@ -730,16 +731,77 @@ describe("potBubbleLabel", () => {
     ).toBe("Shared group")
   })
 
-  it("keeps the pot labels unchanged", () => {
-    expect(label({ invite: "split-pot", role: "request-out" }, true)).toBe("Split link invite sent")
-    expect(label({ invite: "split-pot", role: "request-in" }, false)).toBe("Split link invite")
+  it("labels pots the way the product names them, pairing with the group labels", () => {
+    expect(label({ invite: "split-pot", role: "request-out" }, true)).toBe("Pot invite sent")
+    expect(label({ invite: "split-pot", role: "request-in" }, false)).toBe("Pot invite")
     expect(label({ invite: "split-pot", role: "request-accepted-out" }, true)).toBe("Maria joined")
     expect(label({ invite: "split-pot", role: "request-accepted-in" }, false)).toBe("Joined")
-    expect(label({ link: "https://w/link#frag", role: "request-in" }, false)).toBe("Split link")
+    expect(label({ link: "https://w/link#frag", role: "request-in" }, false)).toBe("Shared pot")
+  })
+
+  it("appends a pot's name to every one of its bubbles", () => {
+    const named = { invite: "split-pot", potName: "Ski trip" }
+    expect(label({ ...named, role: "request-out" }, true)).toBe("Pot invite sent: Ski trip")
+    expect(label({ ...named, role: "request-in" }, false)).toBe("Pot invite: Ski trip")
+    expect(label({ ...named, role: "request-accepted-out" }, true)).toBe("Maria joined Ski trip")
+    expect(label({ ...named, role: "request-accepted-in" }, false)).toBe("Joined Ski trip")
+    expect(
+      label({ link: "https://w/link#frag", potName: "Ski trip", role: "request-in" }, false),
+    ).toBe("Shared pot: Ski trip")
+  })
+
+  it("appends a group's name to every one of its bubbles", () => {
+    const named = { invite: "split-pot", potKind: "group" as const, potName: "Flat bills" }
+    expect(label({ ...named, role: "request-out" }, true)).toBe("Group invite sent: Flat bills")
+    expect(label({ ...named, role: "request-in" }, false)).toBe("Group invite: Flat bills")
+    expect(label({ ...named, role: "request-accepted-out" }, true)).toBe("Maria joined Flat bills")
+    expect(label({ ...named, role: "request-accepted-in" }, false)).toBe("Joined Flat bills")
+    expect(
+      label({ link: "https://w/links/group#frag", potKind: "group", potName: "Flat bills" }, false),
+    ).toBe("Shared group: Flat bills")
+  })
+
+  it("leaves no dangling colon when a name is unusable", () => {
+    expect(label({ invite: "split-pot", potName: "   ", role: "request-in" }, false)).toBe(
+      "Pot invite",
+    )
+    expect(label({ invite: "split-pot", potName: "x".repeat(49), role: "request-in" }, false)).toBe(
+      "Pot invite",
+    )
+    expect(label({ link: "https://w/link#frag", potName: "", role: "request-in" }, false)).toBe(
+      "Shared pot",
+    )
   })
 
   it("declines to label an ordinary transfer or request bubble", () => {
     expect(label({ role: "sent-confirmed" }, true)).toBeNull()
     expect(label({ role: "request-in" }, false)).toBeNull()
+  })
+})
+
+describe("sanitizePotName", () => {
+  it("trims and collapses internal whitespace", () => {
+    expect(sanitizePotName("  Ski   trip  ")).toBe("Ski trip")
+    expect(sanitizePotName("Ski\ntrip")).toBe("Ski trip")
+  })
+
+  it("drops a name with nothing usable left", () => {
+    expect(sanitizePotName("")).toBeUndefined()
+    expect(sanitizePotName("   ")).toBeUndefined()
+    expect(sanitizePotName(undefined)).toBeUndefined()
+    expect(sanitizePotName(42)).toBeUndefined()
+  })
+
+  it("drops a name over the byte cap, measured in bytes not characters", () => {
+    expect(sanitizePotName("x".repeat(48))).toBe("x".repeat(48))
+    expect(sanitizePotName("x".repeat(49))).toBeUndefined()
+    // 16 four-byte emoji are 16 characters but 64 bytes.
+    expect(sanitizePotName("\u{1f3bf}".repeat(16))).toBeUndefined()
+    expect(sanitizePotName("\u{1f3bf}".repeat(12))).toBe("\u{1f3bf}".repeat(12))
+  })
+
+  it("strips control characters a peer could smuggle in", () => {
+    expect(sanitizePotName("Ski\u0000trip")).toBe("Ski trip")
+    expect(sanitizePotName("\u0007")).toBeUndefined()
   })
 })

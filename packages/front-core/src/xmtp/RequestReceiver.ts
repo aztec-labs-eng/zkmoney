@@ -6,6 +6,7 @@
  */
 
 import { potKindOf } from "../core/potKind.js"
+import { sanitizePotName } from "../core/potName.js"
 import type { TransactionStorage } from "../core/storages/TransactionStorage.js"
 import type { TokenTransaction } from "../types/transactions.js"
 import type {
@@ -87,6 +88,7 @@ export class RequestReceiver {
           invite: content.invite,
           potMode: content.potMode,
           potKind: potKindOf(content),
+          potName: sanitizePotName((content as { potName?: unknown }).potName),
           expiresAt: content.expiresAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }

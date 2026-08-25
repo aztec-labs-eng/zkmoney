@@ -3,7 +3,9 @@ import type { AztecPaymentRequestContent, AztecPotSignatureContent } from "@obsi
 import {
   PotSignatureIngest,
   RequestReceiver,
+  buildChatMessages,
   incomingRequestToRow,
+  potBubbleLabel,
   potKindOf,
   type IncomingRequestInput,
   type LinkJoinInput,
@@ -101,6 +103,40 @@ describe("group invites on the request wire", () => {
       senderXmtpAddress: PEER,
     })
     expect(h.joins[0].potKind).toBe("pot")
+  })
+
+  it("carries a name from the wire through the row to the chat bubble", async () => {
+    const h = receiverHarness()
+    await h.receiver.process({
+      content: wire(invite, { potKind: "group", potName: "  Flat   bills " }),
+      senderXmtpAddress: PEER,
+    })
+    expect(h.added[0].potName).toBe("Flat bills")
+
+    const row = incomingRequestToRow(h.added[0])
+    expect(row.potName).toBe("Flat bills")
+
+    const [message] = buildChatMessages(
+      { id: "maria", name: "Maria", tag: "maria", addressKind: "aztec-l2" },
+      { requests: [{ ...row, contactTag: "maria", direction: "incoming" }] },
+    )
+    expect(message.potName).toBe("Flat bills")
+    expect(potBubbleLabel(message, { outgoing: false, contactName: "Maria" })).toBe(
+      "Group invite: Flat bills",
+    )
+  })
+
+  it("drops an unusable name but still lands the invite", async () => {
+    for (const potName of ["   ", "x".repeat(49), 42]) {
+      const h = receiverHarness()
+      const status = await h.receiver.process({
+        content: wire(invite, { potKind: "group", potName }),
+        senderXmtpAddress: PEER,
+      })
+      expect(status).toEqual({ status: "accepted", kind: "request" })
+      expect(h.added[0].potName).toBeUndefined()
+      expect(h.added[0].potKind).toBe("group")
+    }
   })
 
   it("drops a group invite whose sender is not the tag's published binding", async () => {

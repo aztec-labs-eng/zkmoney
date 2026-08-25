@@ -4,6 +4,7 @@ import { depositAmounts } from "./services/deposits/depositAmounts"
 import type { SIPADepositPhase, SIPADepositRecord } from "./services/deposits/SIPADepositStore"
 import type { WithdrawalRecord } from "./services/bridge/types"
 import { potKindOf, type PotKind } from "./potKind.js"
+import { sanitizePotName } from "./potName.js"
 import type { PaymentRequest } from "./storages/RequestStorage.js"
 
 export interface SelectedContact {
@@ -59,6 +60,8 @@ export interface ChatMessage {
   potMode?: string
   /** Whether an `invite` / `link` bubble points at a pot or a group. Absent = pot. */
   potKind?: PotKind
+  /** The pot's or group's user-given name, when it has one. */
+  potName?: string
 }
 
 /** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
@@ -274,6 +277,7 @@ export function buildChatMessages(
       invite: r.invite,
       potMode: r.potMode,
       potKind: r.potKind,
+      potName: sanitizePotName(r.potName),
       _ts: r.createdAt,
     })
   }
@@ -284,20 +288,27 @@ export function buildChatMessages(
 
 /**
  * Label for a shared-link bubble: a pot or group invite (pending or joined) or a delivered link.
- * `null` for ordinary transfer and request bubbles, which label themselves.
+ * `null` for ordinary transfer and request bubbles, which label themselves. A named pot or group
+ * appends its name; an unnamed one reads as the bare label.
  */
 export function potBubbleLabel(
-  message: Pick<ChatMessage, "invite" | "link" | "role" | "potKind">,
+  message: Pick<ChatMessage, "invite" | "link" | "role" | "potKind" | "potName">,
   opts: { outgoing: boolean; contactName: string },
 ): string | null {
-  const group = potKindOf(message) === "group"
+  const kind = potKindOf(message) === "group" ? "Group" : "Pot"
+  const name = sanitizePotName(message.potName)
   if (message.invite) {
-    if (message.role === "request-accepted-out") return `${opts.contactName} joined`
-    if (message.role === "request-accepted-in") return "Joined"
-    if (group) return opts.outgoing ? "Group invite sent" : "Group invite"
-    return opts.outgoing ? "Split link invite sent" : "Split link invite"
+    if (message.role === "request-accepted-out") {
+      return name ? `${opts.contactName} joined ${name}` : `${opts.contactName} joined`
+    }
+    if (message.role === "request-accepted-in") return name ? `Joined ${name}` : "Joined"
+    const label = opts.outgoing ? `${kind} invite sent` : `${kind} invite`
+    return name ? `${label}: ${name}` : label
   }
-  if (message.link) return group ? "Shared group" : "Split link"
+  if (message.link) {
+    const label = `Shared ${kind.toLowerCase()}`
+    return name ? `${label}: ${name}` : label
+  }
   return null
 }
 

@@ -36,6 +36,8 @@ export interface PaymentRequest {
   /** Whether `invite` / `link` points at a pot or a group. Absent on rows that predate groups,
    * which are pots. */
   potKind?: PotKind
+  /** The pot's or group's user-given name, sanitized at ingestion. Display only. */
+  potName?: string
   /** Pot invites, creator side: the joiner's pot-signing pubkey, set by their accept signal. */
   signingPubkey?: string
   /** Contact request vs shareable link. Defaults to `"contact"` on read. */
