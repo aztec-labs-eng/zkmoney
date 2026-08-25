@@ -61,18 +61,27 @@ export function useInlineContactSearch(
     return () => clearTimeout(timer)
   }, [query, contacts, inline.resolveTag])
 
+  // The hook's own lock only covers the write; this one covers the commit-resolution fetch in front
+  // of it, where `isSaving` is still false and the CTA still enabled.
+  const savingRef = useRef(false)
   const save = async (tag: string): Promise<InlineAddedContact | null> => {
-    let fresh
+    if (savingRef.current) return null
+    savingRef.current = true
     try {
-      fresh = await resolveTagForCommit(tag)
-    } catch {
-      return null
+      let fresh
+      try {
+        fresh = await resolveTagForCommit(tag)
+      } catch {
+        return null
+      }
+      if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
+        await inline.resolveTag(tag)
+        return null
+      }
+      return await inline.saveResolvedTag(tag)
+    } finally {
+      savingRef.current = false
     }
-    if (!freshResolutionConfirms(inline.lastResolved, tag, fresh)) {
-      await inline.resolveTag(tag)
-      return null
-    }
-    return inline.saveResolvedTag(tag)
   }
 
   return {
