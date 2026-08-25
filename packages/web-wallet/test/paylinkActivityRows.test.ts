@@ -115,6 +115,50 @@ describe("paylink activity rows", () => {
     expect(view.amount).toBe("-$25.00")
   })
 
+  it("split flavor: a contribution reads as a pot with no claim lifecycle, a payout as a pot payout", async () => {
+    const fundId = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-create",
+      PaylinkActionEnum.PAY,
+      25,
+      {
+        flavor: "split",
+      },
+    )
+    await finishPaylinkRow(fundId, TX_HASH, {
+      payToEmailSecret: SECRET,
+      paylink: "https://wallet.example/link#pot",
+      untilClaimable: 1234,
+    })
+    await settle()
+    const [fund] = (await store.getTransactions()) as PaylinkTransaction[]
+    expect(fund.flavor).toBe("split")
+    const [fundView] = buildActivityRows([fund], emptyDirectory)
+    expect(fundView.counterparty).toBe("Added to pot")
+    expect(fundView.avatarIcon).toBe("person")
+    expect(fundView.paylinkStatus).toBeUndefined()
+
+    const claimId = await startPaylinkRow(
+      deps,
+      svcStub,
+      "paylink-claim",
+      PaylinkActionEnum.CLAIM,
+      40,
+      {
+        flavor: "split",
+      },
+    )
+    await finishPaylinkRow(claimId, TX_HASH)
+    await settle()
+    const claim = ((await store.getTransactions()) as PaylinkTransaction[]).find(
+      (r) => r.emailPaymentAction === PaylinkActionEnum.CLAIM,
+    )!
+    const [claimView] = buildActivityRows([claim], emptyDirectory)
+    expect(claimView.counterparty).toBe("Pot payout")
+    expect(claimView.amount).toBe("+$40.00")
+  })
+
   it("create (email flavor): row carries flavor 'email' and the locked recipient", async () => {
     await startPaylinkRow(deps, svcStub, "paylink-create", PaylinkActionEnum.PAY, 25, {
       flavor: "email",

@@ -3230,7 +3230,6 @@
   color: var(--text-primary);
 }
 
-||||||| b2c82e5ef
 /* Notifications: bell unread dot + dropdown panel anchored under the bell. */
 .ww-shell .ww-notifications__anchor {
   position: relative;
