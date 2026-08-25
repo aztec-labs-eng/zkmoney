@@ -1,4 +1,7 @@
+import docsHowItWorksMd from "../content/how-it-works.md?raw"
 import docsIndexMd from "../content/index.md?raw"
+import docsLimitsMd from "../content/limits.md?raw"
+import docsSecurityMd from "../content/security-and-exit.md?raw"
 import howItWorksMd from "../../web-wallet-desktop/HOW-IT-WORKS.md?raw"
 import userGuideMd from "../../web-wallet-desktop/USER-GUIDE.md?raw"
 
@@ -36,6 +39,21 @@ export const DOC_PAGES: Record<string, DocPage> = {
     title: "zk.money documentation",
     markdown: docsIndexMd,
     nav: { group: "zk.money", label: "Start here" },
+  },
+  "/docs/how-it-works": {
+    title: "How zk.money works",
+    markdown: docsHowItWorksMd,
+    nav: { group: "zk.money", label: "How it works" },
+  },
+  "/docs/limits": {
+    title: "Limits and availability — zk.money",
+    markdown: docsLimitsMd,
+    nav: { group: "zk.money", label: "Limits and availability" },
+  },
+  "/docs/security-and-exit": {
+    title: "Security and exit — zk.money",
+    markdown: docsSecurityMd,
+    nav: { group: "zk.money", label: "Security and exit" },
   },
   "/guide": {
     title: "zk.money Desktop — User guide",
