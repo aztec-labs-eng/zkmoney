@@ -28,6 +28,7 @@ import {
   type DepositTokenOption,
 } from "./loadDepositFacts"
 import { useL1Wallet } from "./l1Wallet"
+import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
@@ -38,6 +39,9 @@ const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   resolving: "Deriving your deposit address",
   broadcasting: "Publishing it to the network",
 }
+
+/** How often the address on screen is checked for a transfer nobody told us about. */
+const FUNDING_POLL_MS = 10_000
 
 /** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
 function friendlyError(e: unknown): string {
@@ -178,6 +182,28 @@ export function DepositScreen() {
 
   const ready = !!deposit && !generating && fee != null
   const qrToken = token.address ?? manifestToken
+
+  // A third-party send leaves no local trace, and the sync loop's own funding read drops to a
+  // five-minute lane once the address is ten minutes old — too slow for a screen someone is
+  // watching. Leaving is the whole signal: the deposit shows itself in the activity feed.
+  useEffect(() => {
+    // The connected-wallet path is tracked by its own detail sheet, not by leaving.
+    if (!deposit || !qrToken || fundOpen || sent) return
+    let cancelled = false
+    // ponytail: only the picked token is watched; funding in another one still lands via the
+    // sync loop's own read, just without closing the screen.
+    const timer = setInterval(() => {
+      void readL1TokenBalance(qrToken, deposit.address)
+        .then((balance) => {
+          if (!cancelled && balance > 0n) navigate("/")
+        })
+        .catch((e) => console.warn("[deposit] funding poll failed:", e))
+    }, FUNDING_POLL_MS)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [deposit, qrToken, fundOpen, sent, navigate])
 
   // The warning gates first use: the clipboard is written on "Got it", not before.
   const copyAddress = () => {

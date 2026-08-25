@@ -42,9 +42,7 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  // WebStorageAdapter reads this key at import time; the rest of front-core stays stubbed.
-  NETWORK_STORAGE_KEY: (await importOriginal<typeof import("@obsidion/front-core")>())
-    .NETWORK_STORAGE_KEY,
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   useAccountContext: () => ({ ...accountState, retryUnlock }),
   useAztecContext: () => aztec,
   useAssetContext: () => asset,
