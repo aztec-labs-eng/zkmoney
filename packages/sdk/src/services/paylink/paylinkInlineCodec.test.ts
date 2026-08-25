@@ -86,19 +86,19 @@ describe("paylinkInlineCodec", () => {
     ])
   })
 
-  it("round-trips a group link on type int 3, roster and all", async () => {
+  it("pins each flavor's type int independently of any TS declaration order", async () => {
     const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
     const signerPubkeys = await splitPubkeys(2)
-    const memberTags = ["alice", "bob"]
-    const params = makeParams({ paylinkType: "paylinkGroup", members, signerPubkeys, memberTags })
-    const group = expectRoundTrip(params)
-    expect(group.paylinkType).toBe("paylinkGroup")
-    expect(group.members?.map((m) => m.toString())).toEqual(members.map((m) => m.toString()))
-    expect(group.memberTags).toEqual(memberTags)
-    // The type int is pinned independently of any TS declaration order.
-    const raw = cborDecode(Buffer.from(fromBase64Url(encodePaylinkInline(params)), "base64"))
-    expect((raw as Map<number, unknown>).get(2)).toBe(3)
-    expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkGroup" }))).toThrow()
+    const intOf = (params: PaylinkParams) =>
+      (
+        cborDecode(Buffer.from(fromBase64Url(encodePaylinkInline(params)), "base64")) as Map<
+          number,
+          unknown
+        >
+      ).get(2)
+    expect(intOf(makeParams({ paylinkType: "paylinkDirect" }))).toBe(0)
+    expect(intOf(makeParams({ paylinkType: "paylinkEmail", commitment: Fr.random() }))).toBe(1)
+    expect(intOf(makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys }))).toBe(2)
   })
 
   it("round-trips a full 10-member split roster with a max-length name, under the size cap", async () => {
@@ -126,7 +126,7 @@ describe("paylinkInlineCodec", () => {
   it("carries an optional name on roster flavors, capped in BYTES and fail-closed", async () => {
     const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
     const signerPubkeys = await splitPubkeys(2)
-    const roster = { paylinkType: "paylinkGroup", members, signerPubkeys } as const
+    const roster = { paylinkType: "paylinkSplit", members, signerPubkeys } as const
 
     expect(expectRoundTrip(makeParams({ ...roster, name: "Ski trip" })).name).toBe("Ski trip")
     // Absent stays absent — an unnamed pot must not decode to an empty string.

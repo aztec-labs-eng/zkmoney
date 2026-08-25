@@ -1,30 +1,29 @@
 /**
- * Off-chain payout authorization for split and group links: one Grumpkin Schnorr key per ACCOUNT
- * (derived from the master secret, so a restored wallet signs again without any per-pot state),
- * signatures over an escrow-bound message, and the wire/limb encodings the contract and the XMTP
- * rail share. Pots and groups sign different messages under separate domains, so neither flavor's
- * signature carries over to the other.
+ * Off-chain authorization for split links and the group IOU ledger: one Grumpkin Schnorr key per
+ * ACCOUNT (derived from the master secret, so a restored wallet signs again without any per-pot
+ * state), signatures over a domain-bound message, and the wire/limb encodings the contract and the
+ * XMTP rail share. Pot payouts and ledger entries sign under separate domains, so no signature
+ * carries from one to the other.
  *
- * Mirrors `libs/split_link_note`: `compute_pot_approval_message`, `compute_group_approval_message`,
- * and the `[s.lo, s.hi, e.lo, e.hi]` limb layout. @zkpassport/poseidon2 matches noir stdlib's
+ * Mirrors `libs/split_link_note`: `compute_pot_approval_message` and the
+ * `[s.lo, s.hi, e.lo, e.hi]` limb layout. @zkpassport/poseidon2 matches noir stdlib's
  * `Poseidon2::hash`.
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
+import { sha256ToField } from "@aztec/foundation/crypto/sha256"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { GrumpkinScalar, Point } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Buffer } from "buffer"
 import { MAX_SPLIT_MEMBERS, computeSplitProposalHash } from "./processors/SplitPaylinkProcessor.js"
-import { computeGroupProposalHash } from "./processors/GroupPaylinkProcessor.js"
-import type { GroupPayout, GroupSignature } from "@obsidion/core/types"
+import type { GroupSplitKindWire } from "../../xmtp/types.js"
 
 // Frozen 4-byte ASCII selector ("POTS"). Changing it changes every account's pot-signing key.
 const POT_SIGNING_KEY_SEPARATOR = 0x504f5453
-// Mirrors split_link_note's POT_APPROVAL_MSG_SEP / GROUP_APPROVAL_MSG_SEP.
+// Mirrors split_link_note's POT_APPROVAL_MSG_SEP.
 const POT_APPROVAL_MSG_SEP = 4814n
-const GROUP_APPROVAL_MSG_SEP = 4816n
 
 const POINT_HEX = /^0x[0-9a-f]{128}$/
 const SIGNATURE_HEX = /^0x[0-9a-f]{128}$/
@@ -120,62 +119,259 @@ export async function verifyPotSignature(args: {
   }
 }
 
-// ── Groups ───────────────────────────────────────────────────────────────────
-// Same account key, a distinct domain, and a proposal hash that covers the legs, the client salt,
-// and whether the proposal closes the group.
+// ── Group ledger (IOUs) ──────────────────────────────────────────────────────
+// A group's expenses are claims about the real world, not on-chain state, so they are signed but
+// never proved. The recorder signs a canonical byte encoding of the entry; the groupId is inside it,
+// so an entry lifted out of one group verifies against nothing in another.
+//
+// Byte layout, shared with front-core: every element is `u32be(utf8ByteLength) || utf8Bytes`,
+// concatenated in the fixed order below, then sha256 reduced into a field. Length prefixes make the
+// encoding injective, so no value can be shifted into its neighbour, and the order is fixed in code
+// rather than read off object keys, so field ordering cannot change the hash.
+//
+//   group-expense      domain, groupId, id, payerTag, description, amount, splitKind,
+//                      count(between), between..., count(weights), weights...,
+//                      recordedAt, recordedBy
+//   group-expense-void domain, groupId, id, recordedBy
+//   group-settled      domain, groupId, fromTag, toTag, amount, txHash
+//   group-settlement   domain, groupId, round, count(edges),
+//                      (fromTag, toTag, amount) per edge, proposedBy, proposedAt
+//
+// Amounts and counts are canonical base-10; txHash is lowercased. Domains are frozen: changing one
+// invalidates every signature minted under it.
 
-export { computeGroupProposalHash }
+const GROUP_EXPENSE_DOMAIN = "obsidion/group-expense:1"
+const GROUP_EXPENSE_VOID_DOMAIN = "obsidion/group-expense-void:1"
+const GROUP_SETTLEMENT_DOMAIN = "obsidion/group-settled:1"
+const GROUP_SETTLEMENT_ROUND_DOMAIN = "obsidion/group-settlement-round:1"
 
-/** The Field a group proposal's approvers sign. */
-export function computeGroupApprovalMessage(args: {
-  groupAddress: AztecAddress
-  chainId: Fr
-  version: Fr
-  proposalHash: string
-}): Fr {
-  return new Fr(
-    poseidon2Hash([
-      GROUP_APPROVAL_MSG_SEP,
-      args.groupAddress.toBigInt(),
-      args.chainId.toBigInt(),
-      args.version.toBigInt(),
-      Fr.fromString(args.proposalHash).toBigInt(),
-    ]),
-  )
+/** One recorded real-world cost. Mirrors front-core's `GroupExpense` minus its signature, so a
+ * stored record signs and verifies as-is. `id` is `expenseId` on the wire. */
+export interface GroupExpenseSigningInput {
+  groupId: string
+  id: string
+  payerTag: string
+  description: string
+  /** Base units. */
+  amount: bigint | string
+  between: string[]
+  splitKind: GroupSplitKindWire
+  weights?: (bigint | string)[]
+  recordedAt: number
+  recordedBy: string
 }
 
-export async function signGroupProposal(args: {
+/** A retraction of one entry by its original recorder. */
+export interface GroupExpenseVoidSigningInput {
+  groupId: string
+  id: string
+  recordedBy: string
+}
+
+/** A whole settle-up plan, signed as one message. Edge order is part of the hash: the plan is
+ * derived deterministically, so a reordered list is a different plan. */
+export interface GroupSettlementRoundSigningInput {
+  groupId: string
+  /** Identifies the ledger state being settled. */
+  round: string
+  edges: { fromTag: string; toTag: string; amount: bigint | string }[]
+  proposedBy: string
+  proposedAt: number
+}
+
+/** One settle-up transfer announced back to the group. */
+export interface GroupSettlementSigningInput {
+  groupId: string
+  fromTag: string
+  toTag: string
+  /** Base units. */
+  amount: bigint | string
+  txHash: string
+}
+
+/** The signed field for one expense. `0x` + 64 hex. */
+export function canonicalGroupExpenseHash(expense: GroupExpenseSigningInput): string {
+  return groupExpenseMessage(expense).toString()
+}
+
+export function canonicalGroupExpenseVoidHash(input: GroupExpenseVoidSigningInput): string {
+  return groupExpenseVoidMessage(input).toString()
+}
+
+export function canonicalGroupSettlementHash(input: GroupSettlementSigningInput): string {
+  return groupSettlementMessage(input).toString()
+}
+
+export function canonicalGroupSettlementRoundHash(input: GroupSettlementRoundSigningInput): string {
+  return groupSettlementRoundMessage(input).toString()
+}
+
+export async function signGroupExpense(args: {
   masterSecret: Fr
-  groupAddress: AztecAddress
-  chainId: Fr
-  version: Fr
-  payout: GroupPayout
-}): Promise<{ signature: string; proposalHash: string }> {
-  const proposalHash = computeGroupProposalHash(args.payout)
-  const msg = computeGroupApprovalMessage({ ...args, proposalHash })
+  expense: GroupExpenseSigningInput
+}): Promise<{ signature: string; expenseHash: string }> {
+  const msg = groupExpenseMessage(args.expense)
   const signature = await new Schnorr().constructSignature(
     msg,
     derivePotSigningKey(args.masterSecret),
   )
-  return { signature: encodePotSignature(signature), proposalHash }
+  return { signature: encodePotSignature(signature), expenseHash: msg.toString() }
 }
 
 /** False for any malformed input; never throws. */
-export async function verifyGroupSignature(args: {
+export async function verifyGroupExpense(args: {
   pubkey: Point | string
-  groupAddress: AztecAddress
-  chainId: Fr
-  version: Fr
-  payout: GroupPayout
+  expense: GroupExpenseSigningInput
   signature: string
 }): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => groupExpenseMessage(args.expense))
+}
+
+export async function signGroupExpenseVoid(args: {
+  masterSecret: Fr
+  void: GroupExpenseVoidSigningInput
+}): Promise<{ signature: string; voidHash: string }> {
+  const msg = groupExpenseVoidMessage(args.void)
+  const signature = await new Schnorr().constructSignature(
+    msg,
+    derivePotSigningKey(args.masterSecret),
+  )
+  return { signature: encodePotSignature(signature), voidHash: msg.toString() }
+}
+
+/** False for any malformed input; never throws. */
+export async function verifyGroupExpenseVoid(args: {
+  pubkey: Point | string
+  void: GroupExpenseVoidSigningInput
+  signature: string
+}): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => groupExpenseVoidMessage(args.void))
+}
+
+export async function signGroupSettlement(args: {
+  masterSecret: Fr
+  settlement: GroupSettlementSigningInput
+}): Promise<{ signature: string; settlementHash: string }> {
+  const msg = groupSettlementMessage(args.settlement)
+  const signature = await new Schnorr().constructSignature(
+    msg,
+    derivePotSigningKey(args.masterSecret),
+  )
+  return { signature: encodePotSignature(signature), settlementHash: msg.toString() }
+}
+
+/** False for any malformed input; never throws. */
+export async function verifyGroupSettlement(args: {
+  pubkey: Point | string
+  settlement: GroupSettlementSigningInput
+  signature: string
+}): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => groupSettlementMessage(args.settlement))
+}
+
+export async function signGroupSettlementRound(args: {
+  masterSecret: Fr
+  round: GroupSettlementRoundSigningInput
+}): Promise<{ signature: string; roundHash: string }> {
+  const msg = groupSettlementRoundMessage(args.round)
+  const signature = await new Schnorr().constructSignature(
+    msg,
+    derivePotSigningKey(args.masterSecret),
+  )
+  return { signature: encodePotSignature(signature), roundHash: msg.toString() }
+}
+
+/** False for any malformed input; never throws. */
+export async function verifyGroupSettlementRound(args: {
+  pubkey: Point | string
+  round: GroupSettlementRoundSigningInput
+  signature: string
+}): Promise<boolean> {
+  return verifyOver(args.pubkey, args.signature, () => groupSettlementRoundMessage(args.round))
+}
+
+function groupExpenseMessage(expense: GroupExpenseSigningInput): Fr {
+  const weights = expense.weights ?? []
+  return canonicalHash(GROUP_EXPENSE_DOMAIN, [
+    expense.groupId,
+    expense.id,
+    expense.payerTag,
+    expense.description,
+    decimal(expense.amount),
+    expense.splitKind,
+    decimal(expense.between.length),
+    ...expense.between,
+    decimal(weights.length),
+    ...weights.map(decimal),
+    decimal(expense.recordedAt),
+    expense.recordedBy,
+  ])
+}
+
+function groupExpenseVoidMessage(input: GroupExpenseVoidSigningInput): Fr {
+  return canonicalHash(GROUP_EXPENSE_VOID_DOMAIN, [input.groupId, input.id, input.recordedBy])
+}
+
+function groupSettlementMessage(input: GroupSettlementSigningInput): Fr {
+  return canonicalHash(GROUP_SETTLEMENT_DOMAIN, [
+    input.groupId,
+    input.fromTag,
+    input.toTag,
+    decimal(input.amount),
+    input.txHash.toLowerCase(),
+  ])
+}
+
+function groupSettlementRoundMessage(input: GroupSettlementRoundSigningInput): Fr {
+  return canonicalHash(GROUP_SETTLEMENT_ROUND_DOMAIN, [
+    input.groupId,
+    input.round,
+    decimal(input.edges.length),
+    ...input.edges.flatMap((edge) => [edge.fromTag, edge.toTag, decimal(edge.amount)]),
+    input.proposedBy,
+    decimal(input.proposedAt),
+  ])
+}
+
+function canonicalHash(domain: string, parts: string[]): Fr {
+  const encoder = new TextEncoder()
+  const chunks = [domain, ...parts].map((part) => encoder.encode(part))
+  const message = new Uint8Array(chunks.reduce((total, chunk) => total + 4 + chunk.length, 0))
+  const lengths = new DataView(message.buffer)
+  let at = 0
+  for (const chunk of chunks) {
+    lengths.setUint32(at, chunk.length, false)
+    message.set(chunk, at + 4)
+    at += 4 + chunk.length
+  }
+  return sha256ToField([asCalleeBuffer(message)])
+}
+
+/**
+ * The message as whichever `Buffer` class the callee tests with `Buffer.isBuffer`. The polyfill and
+ * the platform's global are not always the same class, and a foreign instance — or a plain
+ * `Uint8Array` — fails that check and throws. Assembling the bytes plainly and converting at this
+ * one boundary is what keeps the two identities from diverging.
+ */
+function asCalleeBuffer(bytes: Uint8Array): Buffer {
+  const Callee = (globalThis as { Buffer?: typeof Buffer }).Buffer ?? Buffer
+  return Callee.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+}
+
+/** Canonical base-10, so `"0600"`, `600`, and `600n` all encode identically. Throws on a
+ * non-integer. */
+function decimal(value: bigint | string | number): string {
+  return BigInt(value).toString()
+}
+
+async function verifyOver(
+  pubkey: Point | string,
+  signature: string,
+  message: () => Fr,
+): Promise<boolean> {
   try {
-    const pubkey = typeof args.pubkey === "string" ? decodePotPubkey(args.pubkey) : args.pubkey
-    const msg = computeGroupApprovalMessage({
-      ...args,
-      proposalHash: computeGroupProposalHash(args.payout),
-    })
-    return await new Schnorr().verifySignature(msg, pubkey, decodePotSignature(args.signature))
+    const point = typeof pubkey === "string" ? decodePotPubkey(pubkey) : pubkey
+    return await new Schnorr().verifySignature(message(), point, decodePotSignature(signature))
   } catch {
     return false
   }
@@ -185,7 +381,7 @@ export async function verifyGroupSignature(args: {
  * elsewhere. */
 export function buildDistributeSignatures(
   memberCount: number,
-  signatures: (PotMemberSignature | GroupSignature)[],
+  signatures: PotMemberSignature[],
 ): Fr[][] {
   const rows: Fr[][] = Array.from({ length: MAX_SPLIT_MEMBERS }, () => [
     Fr.ZERO,

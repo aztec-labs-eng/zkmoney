@@ -116,6 +116,8 @@ export const PAYMENT_REQUEST_LINK_MAX_LEN = 2800
 
 /** 64 bytes, lowercase hex: a Grumpkin point (x || y) or a Schnorr signature (s || e). */
 const HEX_64_BYTES = /^0x[0-9a-f]{128}$/
+/** 32 bytes, lowercase hex: an Aztec address or a tx hash in `toString()` form. */
+const AZTEC_ADDRESS_HEX = /^0x[0-9a-f]{64}$/
 /** A split link's payout policy, mirrored from `SplitPayoutMode`. */
 export const POT_PAYOUT_MODES = ["multisig", "creator-only"] as const
 /** Which shared-escrow flavor an invite, join, or signature belongs to. Absent means `"pot"`, so
@@ -135,6 +137,83 @@ const potNameSchema = z
     message: `potName must be at most ${POT_NAME_MAX_BYTES} UTF-8 bytes`,
   })
 
+/** How an expense divides across the tags it is shared between. */
+export const GROUP_SPLIT_KINDS = ["equal", "shares", "exact"] as const
+
+/** Roster ceiling, mirroring the split contract's `MAX_SPLIT_MEMBERS`. An expense can be shared
+ * between at most the whole roster. */
+export const GROUP_BETWEEN_MAX = 10
+
+/** BYTES, not characters — `z.string().max()` counts code points, so a cap of 64 there would let
+ * ~256 bytes of astral emoji through. */
+export const GROUP_EXPENSE_DESCRIPTION_MAX_BYTES = 64
+
+/** Max accepted length of a `groupId` / `expenseId` on the wire (a UUID is 36). */
+export const GROUP_ID_MAX_LEN = 64
+
+/** Max accepted length of any tag on a group message, mirroring `joinerTag`. */
+export const GROUP_TAG_MAX_LEN = 64
+
+/** A settle-up plan clears every balance in at most one transfer fewer than the roster. */
+export const GROUP_SETTLEMENT_EDGE_MAX = GROUP_BETWEEN_MAX - 1
+
+/** Max accepted length of a settle-up round identifier. */
+export const GROUP_ROUND_ID_MAX_LEN = 64
+
+/** A decimal integer in the token's base units. */
+const DECIMAL = /^[0-9]+$/
+
+const groupTagSchema = z.string().min(1).max(GROUP_TAG_MAX_LEN)
+const groupIdSchema = z.string().min(1).max(GROUP_ID_MAX_LEN)
+
+/** Strictly positive: a zero-cost expense moves no balance and only pollutes the ledger. */
+const positiveAtomicSchema = z
+  .string()
+  .regex(DECIMAL)
+  .refine((v) => BigInt(v) > 0n, { message: "amount must be greater than zero" })
+
+/** One transfer of a settle-up plan. */
+const settlementEdgeSchema = z.object({
+  fromTag: groupTagSchema,
+  toTag: groupTagSchema,
+  amountAtomic: positiveAtomicSchema,
+})
+
+/** What the expense was for. User text, so it is capped in bytes and bound into the signature but
+ * never interpreted. */
+const expenseDescriptionSchema = z
+  .string()
+  .min(1)
+  .refine((v) => new TextEncoder().encode(v).length <= GROUP_EXPENSE_DESCRIPTION_MAX_BYTES, {
+    message: `description must be at most ${GROUP_EXPENSE_DESCRIPTION_MAX_BYTES} UTF-8 bytes`,
+  })
+
+/**
+ * Cross-field gate on an expense's split. Fails closed: a weight list that does not line up with
+ * `between`, or an `exact` split that does not account for every base unit, would silently
+ * mis-charge a member. Runs only once the field-level schemas have passed, so every string here is
+ * already a valid decimal.
+ */
+function splitInconsistency(v: {
+  amountAtomic: string
+  between: string[]
+  splitKind: GroupSplitKindWire
+  weights?: string[]
+}): string | null {
+  if (new Set(v.between).size !== v.between.length) return "between has duplicate tags"
+  if (v.splitKind === "equal") return v.weights ? "equal splits carry no weights" : null
+  if (!v.weights) return `${v.splitKind} splits need one weight per between entry`
+  if (v.weights.length !== v.between.length) {
+    return `weights (${v.weights.length}) must match between (${v.between.length})`
+  }
+  if (v.weights.some((w) => BigInt(w) <= 0n)) return "every weight must be greater than zero"
+  if (v.splitKind === "exact") {
+    const total = v.weights.reduce((sum, w) => sum + BigInt(w), 0n)
+    if (total !== BigInt(v.amountAtomic)) return "exact weights must sum to amountAtomic"
+  }
+  return null
+}
+
 /**
  * Payment-request content carried by the custom XMTP content type
  * `obsidion.xyz/payment-request:1.0`.
@@ -153,6 +232,13 @@ const potNameSchema = z
  *                           pot-signing pubkey, which the creator commits into the pot at setup.
  *   - `pot-signature`     — a member's off-chain Schnorr signature over one payout proposal of a
  *                           deployed pot, gossiped to the other members so any of them can execute.
+ *   - `group-expense`     — one real-world cost recorded against a group's shared ledger. No money
+ *                           moves: it is a signed claim about what someone paid and who shares it.
+ *   - `group-expense-void`— the recorder retracts one of their own entries. Corrections are voids
+ *                           plus a fresh entry; entries are never edited in place.
+ *   - `group-settlement`  — one signed settle-up plan: the whole netted edge list for a round, so
+ *                           every device can recompute it and refuse a plan that disagrees.
+ *   - `group-settled`     — announces one of that round's transfers as paid, with its tx hash.
  *
  * `requestId` is the join key that matches a fulfillment/decline to its
  * originating request across devices. Payloads carry no `Fr`/`Point` — only
@@ -220,6 +306,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** Invite-link joins only: the joiner's tag, since the creator holds no row for them yet.
      * Receivers gate on its published binding like every other flip. */
     joinerTag: z.string().min(1).max(64).optional(),
+    /** The joiner's own L2 account address. Only the joiner can state it authoritatively, so the
+     * creator seats them here rather than from a contact entry, whose address may be stale or
+     * divergent and would seat them under an address they do not control. Absent on older
+     * clients: the creator then falls back to resolving the tag. */
+    joinerL2Address: z.string().regex(AZTEC_ADDRESS_HEX).optional(),
     /** Which flavor the joiner is accepting. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
   }),
@@ -232,21 +323,11 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** Poseidon2 commitment to the proposal; receivers recompute it. */
     proposalHash: z.string().regex(/^0x[0-9a-f]{64}$/),
     /** Payout amounts in ROSTER order, base units — one entry per roster slot, zero where a member
-     * is paid nothing. A group's sparse legs expand to this on the way out and rebuild from it on
-     * the way in, so a zero-amount recipient is not representable. */
+     * is paid nothing. */
     amountsAtomic: z
       .array(z.string().regex(/^[0-9]+$/))
       .min(2)
       .max(10),
-    /** Group proposals only: the client salt inside the proposal hash — without it a receiver
-     * cannot recompute the hash. */
-    salt: z
-      .string()
-      .regex(/^0x[0-9a-f]{64}$/)
-      .optional(),
-    /** Group proposals only: true when executing the proposal also closes the group. Signed over,
-     * so a receiver that omits it recomputes a different hash and rejects the signature. */
-    closesGroup: z.boolean().optional(),
     /** Which flavor the signature authorizes. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
     /** The pot's display name, so a signature bubble can name it. Display-only. */
@@ -259,10 +340,118 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** Schnorr (s || e) over the pot-approval message. */
     signature: z.string().regex(HEX_64_BYTES),
   }),
+  z
+    .object({
+      kind: z.literal("group-expense"),
+      /** Deterministic from `groupId` + `expenseId`, so a re-broadcast dedupes. */
+      requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+      /** The group's local id. Bound into the signature, so an entry cannot be replayed into
+       * another group. */
+      groupId: groupIdSchema,
+      /** Id of this entry, minted by the recorder. Voids address it. */
+      expenseId: groupIdSchema,
+      /** Who paid in the real world. Need not appear in `between`. */
+      payerTag: groupTagSchema,
+      description: expenseDescriptionSchema,
+      /** The cost, in the group token's base units. */
+      amountAtomic: positiveAtomicSchema,
+      /** Roster tags sharing this cost. Non-empty, deduped, at most the roster. */
+      between: z.array(groupTagSchema).min(1).max(GROUP_BETWEEN_MAX),
+      splitKind: z.enum(GROUP_SPLIT_KINDS),
+      /** `shares`: one weight per `between` entry. `exact`: one base-unit amount per entry,
+       * summing to `amountAtomic`. Absent for `equal`. */
+      weights: z.array(z.string().regex(DECIMAL)).min(1).max(GROUP_BETWEEN_MAX).optional(),
+      /** Epoch ms the recorder stamped. Display and ordering only. */
+      recordedAt: z.number().int().nonnegative(),
+      /** Whose key signed. Receivers verify against the roster pubkey for this tag. */
+      recordedBy: groupTagSchema,
+      /** The claimed sender. Receivers check its published XMTP binding is the DM peer before
+       * anything else, exactly as `pot-signature` does. */
+      senderTag: groupTagSchema,
+      /** Schnorr (s || e) over the canonical expense hash. */
+      signature: z.string().regex(HEX_64_BYTES),
+    })
+    .superRefine((v, ctx) => {
+      const problem = splitInconsistency(v)
+      if (problem) ctx.addIssue({ code: "custom", message: problem })
+    }),
+  z.object({
+    kind: z.literal("group-expense-void"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    /** The entry being retracted. */
+    expenseId: groupIdSchema,
+    /** Only the original recorder's void counts; receivers check this against the entry. */
+    recordedBy: groupTagSchema,
+    /** Epoch ms the retraction was stamped. Ordering and display only — outside the signature, so
+     * a receiver that drops it still verifies. */
+    voidedAt: z.number().int().nonnegative().optional(),
+    /** The claimed sender, gated against the DM peer's published binding. */
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical void hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("group-settlement"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    /** Identifies the ledger state being settled, so a stale plan is never mistaken for the live
+     * one. */
+    round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN),
+    /** The whole netted plan in one message. Order is part of the signature: every device
+     * recomputes the plan and refuses a round whose edges disagree. */
+    edges: z.array(settlementEdgeSchema).min(1).max(GROUP_SETTLEMENT_EDGE_MAX),
+    /** Who proposed the round; receivers verify against their roster pubkey. */
+    proposedBy: groupTagSchema,
+    proposedAt: z.number().int().nonnegative(),
+    /** The claimed sender, gated against the DM peer's published binding. */
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical round hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
+  z.object({
+    kind: z.literal("group-settled"),
+    requestId: z.string().min(1).max(PAYMENT_REQUEST_ID_MAX_LEN),
+    groupId: groupIdSchema,
+    /** Payer of the settling transfer. */
+    fromTag: groupTagSchema,
+    /** Payee of the settling transfer. */
+    toTag: groupTagSchema,
+    amountAtomic: positiveAtomicSchema,
+    /** The L2 transfer that cleared the debt. The receiver resolves it on chain. */
+    txHash: z.string().regex(AZTEC_ADDRESS_HEX),
+    /** The round this edge belongs to. Absent on a one-off transfer settled outside a plan. */
+    round: z.string().min(1).max(GROUP_ROUND_ID_MAX_LEN).optional(),
+    /** Epoch ms the payer stamped. Outside the signature, like `voidedAt`. */
+    settledAt: z.number().int().nonnegative().optional(),
+    /** Which chain `txHash` lives on. Absent means the group's own network. */
+    networkId: z.string().min(1).optional(),
+    /** The claimed sender, gated against the DM peer's published binding. */
+    senderTag: groupTagSchema,
+    /** Schnorr (s || e) over the canonical settlement hash. */
+    signature: z.string().regex(HEX_64_BYTES),
+  }),
 ])
 
 export type PotPayoutModeWire = (typeof POT_PAYOUT_MODES)[number]
 export type PotKindWire = (typeof POT_KINDS)[number]
+export type GroupSplitKindWire = (typeof GROUP_SPLIT_KINDS)[number]
+export type AztecGroupExpenseContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-expense" }
+>
+export type AztecGroupExpenseVoidContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-expense-void" }
+>
+export type AztecGroupSettlementContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-settlement" }
+>
+export type AztecGroupSettledContent = Extract<
+  AztecPaymentRequestContent,
+  { kind: "group-settled" }
+>
 export type AztecPotSignatureContent = Extract<
   AztecPaymentRequestContent,
   { kind: "pot-signature" }

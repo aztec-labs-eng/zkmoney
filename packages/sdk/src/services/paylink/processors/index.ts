@@ -6,13 +6,3 @@ export {
   padSplitMembers,
   computeSplitProposalHash,
 } from "./SplitPaylinkProcessor.js"
-export {
-  GroupPaylinkProcessor,
-  MAX_GROUP_PAYOUT_LEGS,
-  assertGroupPayoutLegs,
-  computeGroupProposalHash,
-  groupPayoutFromRosterAmounts,
-  groupPayoutToRosterAmounts,
-  padGroupPayoutLegs,
-  parseGroupSalt,
-} from "./GroupPaylinkProcessor.js"

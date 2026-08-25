@@ -13,10 +13,7 @@
  */
 
 import { ContentTypeId } from "@xmtp/content-type-primitives"
-import type {
-  ContentCodec,
-  EncodedContent,
-} from "@xmtp/content-type-primitives"
+import type { ContentCodec, EncodedContent } from "@xmtp/content-type-primitives"
 
 import {
   AztecPaymentRequestContentSchema,
@@ -94,6 +91,14 @@ export class AztecPaymentRequestCodec implements ContentCodec<AztecPaymentReques
         return "Request paid"
       case "request-declined":
         return "Request declined"
+      case "group-expense":
+        return "Group expense"
+      case "group-expense-void":
+        return "Group expense removed"
+      case "group-settlement":
+        return "Group settle-up plan"
+      case "group-settled":
+        return "Group settled up"
       default:
         return "Payment request"
     }

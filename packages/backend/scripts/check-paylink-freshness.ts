@@ -64,7 +64,6 @@ export const PAYLINK_ARTIFACTS: Array<{ dir: string; pascal: string; key: string
   { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" },
   { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" },
   { dir: "paylink_split", pascal: "PaylinkSplit", key: "paylinkSplit" },
-  { dir: "paylink_group", pascal: "PaylinkGroup", key: "paylinkGroup" },
 ]
 
 export class DriftError extends Error {}

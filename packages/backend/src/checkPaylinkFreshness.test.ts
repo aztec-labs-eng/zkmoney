@@ -96,7 +96,6 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(PAYLINK_ARTIFACTS.map((p) => p.key).sort()).toEqual([
       "paylinkDirect",
       "paylinkEmail",
-      "paylinkGroup",
       "paylinkSplit",
     ])
   })

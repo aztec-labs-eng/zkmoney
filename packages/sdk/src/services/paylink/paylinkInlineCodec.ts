@@ -27,14 +27,14 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
-// Roster flavors (split, group): concatenated 32-byte member addresses. On-chain the config note
+// Roster flavors (split): concatenated 32-byte member addresses. On-chain the config note
 // commits only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
 const KEY_MEMBERS = 11
 // Roster flavors: signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
 const KEY_SIGNER_PUBKEYS = 12
 // Roster flavors: member tags (CBOR text array, roster order). Routing/display hint only.
 const KEY_MEMBER_TAGS = 13
-// Roster flavors: the pot/group's display name ("Ski trip"). Never on chain, never authenticated —
+// Roster flavors: the pot's display name ("Ski trip"). Never on chain, never authenticated —
 // anyone who can rewrite the fragment can rewrite it; the roster is what binds.
 const KEY_NAME = 14
 const MAX_TAG_LEN = 64
@@ -47,12 +47,11 @@ const TYPE_TO_INT: Record<string, number> = {
   paylinkDirect: 0,
   paylinkEmail: 1,
   paylinkSplit: 2,
-  paylinkGroup: 3,
 }
-const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit", "paylinkGroup"]
+const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit"]
 
 /** Flavors whose link carries a member roster and its signing pubkeys. */
-const ROSTER_TYPES = new Set(["paylinkSplit", "paylinkGroup"])
+const ROSTER_TYPES = new Set(["paylinkSplit"])
 
 // DoS guard before decode. Sized for the largest legal payload: a 10-member roster (320 bytes)
 // plus its signer pubkeys (640 bytes), tags, and a name on top of the base fields.

@@ -259,7 +259,6 @@ export async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCo
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
     paylink_split: "paylinkSplit",
-    paylink_group: "paylinkGroup",
   }
   const classIds: Record<string, string> = {}
 
@@ -313,7 +312,6 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
     { dir: "paylink_split", pascal: "PaylinkSplit", key: "paylinkSplit" as ContractName },
-    { dir: "paylink_group", pascal: "PaylinkGroup", key: "paylinkGroup" as ContractName },
   ]
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -358,7 +356,7 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
   // Generate new section. Sort paylink keys alphabetically (matching the
   // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
-    ["paylinkDirect", "paylinkEmail", "paylinkGroup", "paylinkSplit"] as ContractName[]
+    ["paylinkDirect", "paylinkEmail", "paylinkSplit"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
   const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
@@ -397,12 +395,7 @@ export async function refreshPaylinkClassIdSnapshot(): Promise<void> {
 export async function recompilePaylinks(): Promise<PaylinkCompileResult> {
   console.log(`\n🔄 Recompiling paylink contracts...`)
   await refreshZkJwtVkeyHash()
-  const result = await compilePaylinks([
-    "paylink_email",
-    "paylink_direct",
-    "paylink_split",
-    "paylink_group",
-  ])
+  const result = await compilePaylinks(["paylink_email", "paylink_direct", "paylink_split"])
   await refreshPaylinkClassIdSnapshot()
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   return result
