@@ -91,3 +91,27 @@ export function useCopy() {
 
   return { copied, copy }
 }
+
+/** Web Share of a link, with clipboard fallback where the API is absent or declines. */
+export function useLinkSharing(url?: string, title = "Payment request") {
+  const { copied, copy: copyText } = useCopy()
+
+  const copy = useCallback(async () => {
+    if (url) await copyText(url)
+  }, [copyText, url])
+
+  const share = useCallback(async () => {
+    if (!url) return
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, url })
+        return
+      } catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError") return
+      }
+    }
+    await copyText(url)
+  }, [copyText, title, url])
+
+  return { copied, copy, share }
+}
