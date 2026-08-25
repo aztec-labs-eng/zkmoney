@@ -81,8 +81,8 @@ function checkbox(container: HTMLElement) {
 }
 
 function warningGotIt(container: HTMLElement) {
-  return [...container.querySelectorAll(".ww-deposit-warning button")].find((b) =>
-    b.textContent?.includes("Got it!"),
+  return [...container.querySelectorAll<HTMLButtonElement>(".ww-deposit-warning button")].find(
+    (b) => b.textContent?.includes("Got it!"),
   )
 }
 
