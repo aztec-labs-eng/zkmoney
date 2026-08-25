@@ -173,11 +173,14 @@ export function OnboardingScreen({
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Opt-in consent, prompted once and persisted either way. The funnel starts at the decision, so a
-  // granting user's first event is not dropped behind the modal. `asked` only ever goes false→true,
-  // so this effect fires exactly once.
+  // Opt-in consent, asked once when the visitor commits to signing up — never over the page they
+  // arrived on, which on a paylink or request link is the payment itself. The funnel starts at
+  // that decision, so a granting user's first event is not dropped behind the modal. `asked` only
+  // ever goes false→true, so this effect fires exactly once.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
+  // The handle held behind an unanswered consent prompt — set means the prompt is up.
+  const [consentFor, setConsentFor] = useState<string>()
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     if (!asked) return
@@ -679,11 +682,18 @@ export function OnboardingScreen({
 
   const modals = (
     <>
-      {!asked && (
+      {consentFor !== undefined && (
         <AnalyticsConsentModal
           onChoose={(granted) => {
-            void setConsent(granted)
-            void setAsked(true)
+            const handleToUnlock = consentFor
+            setConsentFor(undefined)
+            // Ordered: consent must be persisted before unlockAccess fires its first funnel
+            // event, or a granting user's signin event is dropped by the gate.
+            void (async () => {
+              await setConsent(granted)
+              await setAsked(true)
+              await unlockAccess(handleToUnlock)
+            })()
           }}
         />
       )}
@@ -775,7 +785,7 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
-        onUnlock={(h) => void unlockAccess(h)}
+        onUnlock={(h) => (asked ? void unlockAccess(h) : setConsentFor(h))}
         onLogIn={logIn}
         onCancelSignIn={() => signInAbort.current?.abort()}
       />
