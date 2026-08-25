@@ -86,6 +86,9 @@ export interface SignalAcceptedInput {
   signingPubkey?: string
   /** Invite-link joins: the joiner's own tag (the creator has no row for them yet). */
   joinerTag?: string
+  /** The joiner's own L2 address. Only the joiner knows which account they joined with, so the
+   * creator seats this rather than whatever their contact entry holds. */
+  joinerL2Address?: string
   /** Whether the joined invite was a pot or a group. Omit for a pot. */
   potKind?: PotKind
 }
@@ -155,6 +158,7 @@ export class RequestBroadcaster {
         networkId: input.networkId,
         signingPubkey: input.signingPubkey,
         joinerTag: input.joinerTag,
+        joinerL2Address: input.joinerL2Address,
         potKind: input.potKind,
       }),
     )

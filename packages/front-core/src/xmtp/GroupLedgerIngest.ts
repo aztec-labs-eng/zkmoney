@@ -236,11 +236,14 @@ export class GroupLedgerIngest {
     if (!(await this.verifier.verifyRound(round, pubkey))) return ignored("invalid-group-entry")
 
     const ledger = await this.store.list(groupId)
+    // Checked against the ledger as it stood when the round went out. Its own paid edges are left
+    // out, so a re-delivery after one of its transfers cleared is still the same round, not a
+    // tampered one.
     const verdict = verifySettlementPlan(round, {
       groupId,
       roster: roster.memberTags,
       expenses: ledger.expenses,
-      settled: ledger.settled,
+      settled: ledger.settled.filter((edge) => edge.round !== round.round),
     })
     if (!verdict.ok) {
       this.logger.warn("[GroupLedgerIngest] settlement round refused", {

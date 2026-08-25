@@ -42,7 +42,10 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
 }))
-vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => DECIMALS }))
+vi.mock("@obsidion/core/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
+  tokenDecimalsForNetwork: () => DECIMALS,
+}))
 vi.mock("@obsidion/front-core", () => ({
   RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
   GroupLedgerStore: {

@@ -398,6 +398,17 @@ describe("GroupLedgerIngest — settlement rounds", () => {
     expect((await h.store.list(GROUP)).rounds).toHaveLength(1)
   })
 
+  it("still verifies a round re-delivered after one of its own edges was paid", async () => {
+    const h = await seeded()
+    expect(await h.ingest.ingest(plannedRound(), PEER)).toMatchObject({ status: "accepted" })
+    expect(await h.ingest.ingest(settledWire(), PEER)).toMatchObject({ status: "accepted" })
+
+    // `duplicate` only comes from the store, which is reached after the plan check — so this is
+    // proof the round still verified rather than being refused as a mismatch.
+    expect(await h.ingest.ingest(plannedRound(), PEER)).toEqual({ status: "duplicate" })
+    expect((await h.store.list(GROUP)).rounds).toHaveLength(1)
+  })
+
   it("refuses a round proposed by somebody outside the roster", async () => {
     const h = await seeded()
     expect(

@@ -13,13 +13,11 @@
  * inside the wire's `link` cap. Fail-closed: anything malformed reads as `null`.
  */
 import { POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
+import { PAYMENT_REQUEST_LINK_MAX_LEN } from "@obsidion/sdk"
 import { MAX_GROUP_MEMBERS, normalizeTag, type GroupMember } from "./groupStore"
 
 /** Version prefix. A manifest a device cannot read is dropped, never guessed at. */
 const VERSION = "g1"
-
-/** Mirrors the payment-request schema's cap on `link`; the schema throws past it. */
-const LINK_MAX_LEN = 2800
 
 /** In-app path a group manifest resolves to. */
 export const GROUP_PATH = "/groups"
@@ -114,7 +112,7 @@ export function manifestFromUrl(url: string): GroupManifest | null {
  * dropped announcement would leave members unable to verify each other, so it is checked.
  */
 export function manifestUrlFits(url: string): boolean {
-  return url.length <= LINK_MAX_LEN
+  return url.length <= PAYMENT_REQUEST_LINK_MAX_LEN
 }
 
 /** Trims a typed group name to the wire's byte cap without splitting a character in half. */

@@ -151,6 +151,21 @@ describe("RequestBroadcaster pot extensions", () => {
     })
   })
 
+  it("signalAccepted carries the joiner's own account address", async () => {
+    const fake = new FakeXmtpSender()
+    const joinerL2Address = "0x" + "cd".repeat(32)
+    const result = await new RequestBroadcaster(fake).signalAccepted({
+      recipientXmtpAddress: PEER,
+      requestId: "pot-invite-d1-bob",
+      networkId: "aztec-sandbox",
+      signingPubkey: HEX64,
+      joinerTag: "bob",
+      joinerL2Address,
+    })
+    expect(result).toMatchObject({ status: "sent" })
+    expect(fake.sendRequestCalls[0].content).toMatchObject({ joinerTag: "bob", joinerL2Address })
+  })
+
   it("announce carries the invite's payout mode", async () => {
     const fake = new FakeXmtpSender()
     await new RequestBroadcaster(fake).announce(
