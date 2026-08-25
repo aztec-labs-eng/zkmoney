@@ -21,8 +21,7 @@ import { createAztecDeploymentWallet } from "./deploySandboxOxide.js"
 const DEFAULT_VERSION = "v4"
 const DEFAULT_L1_RPC_URL = "http://localhost:8545"
 const DEFAULT_AZTEC_NODE_URL = "http://localhost:8080"
-const DEFAULT_MANIFEST_URL = "http://localhost:8082/oxide/sandbox.json"
-const DEFAULT_MANIFEST_PATH = "address-registry/sandbox.json"
+const DEFAULT_MANIFEST_PATH = "config-service/generated/oxide/sandbox.json"
 const DEFAULT_MINTER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 const HEX_PRIVATE_KEY = /^0x[0-9a-fA-F]{64}$/
 // The sandbox L2 has no continuous sequencer — an L1->L2 message only becomes consumable once
@@ -54,9 +53,9 @@ function printHelp(): void {
 Options:
   --sipa <address>          SIPA deposit address to fund (required; may be first positional)
   --amount <amount>         Human token amount, using token decimals (default: 1000)
-  --manifestUrl <url>       Sandbox manifest URL (default: ${DEFAULT_MANIFEST_URL})
-  --manifestPath <path>     Fallback manifest path (default: ${DEFAULT_MANIFEST_PATH})
-  --version <version>       Manifest versions.* key (default: v4; use v5 for the :8182 canonical band)
+  --manifestPath <path>     Sandbox manifest file (default: ${DEFAULT_MANIFEST_PATH})
+  --version <version>       Manifest versions.* key (default: v4; pass v5 with the dual-band
+                            launcher's own --manifestPath for the canonical band)
   --l1RpcUrl <url>          Local L1 RPC URL (default: ${DEFAULT_L1_RPC_URL})
   --aztecNodeUrl <url>      Local Aztec node URL, used to advance L2 blocks after the sweep
                             (default: ${DEFAULT_AZTEC_NODE_URL})
@@ -74,23 +73,14 @@ function requirePrivateKey(value: string): Hex {
   return value as Hex
 }
 
-async function loadManifest(params: { manifestUrl: string; manifestPath: string }): Promise<unknown> {
-  try {
-    const response = await fetch(params.manifestUrl)
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-    return await response.json()
-  } catch (error) {
-    const path = resolve(params.manifestPath)
-    if (!existsSync(path)) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new Error(
-        `failed to fetch ${params.manifestUrl} (${message}) and fallback manifest does not exist at ${path}`,
-      )
-    }
-    return JSON.parse(readFileSync(path, "utf8"))
+function loadManifest(manifestPath: string): unknown {
+  const path = resolve(manifestPath)
+  if (!existsSync(path)) {
+    throw new Error(
+      `sandbox manifest not found at ${path} — run the sandbox oxide deploy first, or pass --manifestPath`,
+    )
   }
+  return JSON.parse(readFileSync(path, "utf8"))
 }
 
 async function main(): Promise<void> {
@@ -101,7 +91,6 @@ async function main(): Promise<void> {
     options: {
       sipa: { type: "string" },
       amount: { type: "string" },
-      manifestUrl: { type: "string" },
       manifestPath: { type: "string" },
       version: { type: "string" },
       l1RpcUrl: { type: "string" },
@@ -125,12 +114,11 @@ async function main(): Promise<void> {
 
   const amountText = values.amount ?? positionals[1] ?? "1000"
   const version = values.version ?? env("OXIDE_VERSION", DEFAULT_VERSION)
-  const manifestUrl = values.manifestUrl ?? env("OXIDE_SANDBOX_MANIFEST_URL", DEFAULT_MANIFEST_URL)
   const manifestPath = values.manifestPath ?? env("OXIDE_SANDBOX_MANIFEST_PATH", DEFAULT_MANIFEST_PATH)
   const l1RpcUrl = values.l1RpcUrl ?? env("L1_RPC_URL", DEFAULT_L1_RPC_URL)
   const privateKey = requirePrivateKey(values.privateKey ?? env("L1_PRIVATE_KEY", DEFAULT_MINTER_KEY))
 
-  const manifest = await loadManifest({ manifestUrl, manifestPath })
+  const manifest = loadManifest(manifestPath)
   const { tuple } = extractOxideEnvTuple(manifest, version)
   if (!tuple.depositFeeStore) {
     throw new Error("sandbox manifest is missing shared.depositFeeStore")

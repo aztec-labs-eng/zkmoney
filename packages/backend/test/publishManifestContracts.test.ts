@@ -37,7 +37,11 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
   oxide: { manifestUrl: MANIFEST_URL, stack: STACK, timestamp: TIMESTAMP },
   contracts: {
     accountFactory: { address: "0x" + "f1".repeat(20) },
-    claimFpc: { address: "0x" + "0c".repeat(32), classId: "0x" + "1c".repeat(32) },
+    claimFpc: {
+      address: "0x" + "0c".repeat(32),
+      classId: "0x" + "1c".repeat(32),
+      meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1, entries: [] } },
+    },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
   vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
@@ -125,6 +129,66 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
     ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
     ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, stack: STACK } })],
+    [
+      "claimFpc without its config meta",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: { address: "0x" + "0c".repeat(32), classId: "0x" + "1c".repeat(32) },
+        },
+      }),
+    ],
+    [
+      "claimFpc meta without policyManifest",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32) },
+          },
+        },
+      }),
+    ],
+    [
+      "accountFactory absent",
+      envelope({
+        contracts: {
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+          },
+        },
+      }),
+    ],
+    [
+      "a claimFpc address with a trailing newline",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(20) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32) + "\n",
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+          },
+        },
+      }),
+    ],
+    [
+      "accountFactory with an L2-shaped address",
+      envelope({
+        contracts: {
+          accountFactory: { address: "0x" + "f1".repeat(32) },
+          claimFpc: {
+            address: "0x" + "0c".repeat(32),
+            classId: "0x" + "1c".repeat(32),
+            meta: { configHash: "0x" + "3c".repeat(32), policyManifest: { version: 1 } },
+          },
+        },
+      }),
+    ],
     // Two documents in one file: the merge reads the first, so the second must not be what
     // decides whether the file is acceptable.
     [
@@ -206,6 +270,37 @@ describe("contracts publish: composition", () => {
       "schemaVersion",
       "vkeys",
     ])
+  })
+})
+
+describe("finalize: the store accepts only what the validator accepts", () => {
+  const runFinalize = () => {
+    const merged: Record<string, string | undefined> = {
+      ...process.env,
+      MANIFEST_AZTEC_VERSION: "v5",
+      MANIFEST_DIR: outDir,
+      READ_SSM_FACTS_BIN: join(dir, "bin", "read-ssm-facts.sh"),
+      PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+    }
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(merged)) {
+      if (value !== undefined) env[key] = value
+    }
+    return spawnSync("bash", [SCRIPT, "finalize", TARGET, SHA], {
+      cwd: REPO_ROOT,
+      env,
+      encoding: "utf8",
+    })
+  }
+
+  it("refuses to publish an unpromoted skeleton whose current resolves nowhere", () => {
+    write(envelope())
+    expect(runPublish().status).toBe(0)
+
+    const { status, stderr } = runFinalize()
+
+    expect(status).not.toBe(0)
+    expect(stderr).toContain("refusing to publish")
   })
 })
 
