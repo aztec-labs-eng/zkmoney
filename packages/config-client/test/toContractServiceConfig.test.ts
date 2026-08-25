@@ -27,12 +27,38 @@ describe("toContractServiceConfig", () => {
     expect(config.oxide?.manifestUrl).toBe(live.oxide.manifestUrl)
   })
 
-  it("translates alphaAccount to its ContractName and drops keys the wallet has none for", () => {
+  it("keeps the keys that name a contract and drops keys the wallet has none for", () => {
     const config = toContractServiceConfig(parsed())
     expect(config.contracts.obsidionAccountAlpha?.classId).toMatch(/^0x[0-9a-f]{64}$/)
-    expect("alphaAccount" in config.contracts).toBe(false)
     // adminAccount is a deploy-side identity, not a wallet contract.
     expect("adminAccount" in config.contracts).toBe(false)
+  })
+
+  it("parses a document still spelling the account key the old way, and drops that row", () => {
+    // The rollout premise: `contracts` is an open record, so a live document published before the
+    // key rename still parses and a build carrying the rename simply ignores the stale row. Safe
+    // only while nothing dereferences that class — getConfiguredClassId is called for the two
+    // paylink escrows alone. If that stops being true, this test is where it should break.
+    const doc = stagingDoc()
+    const live = doc.versions[doc.current].contracts
+    live.alphaAccount = live.obsidionAccountAlpha
+    delete live.obsidionAccountAlpha
+
+    const config = toContractServiceConfig(parseConfigProfile(doc))
+    expect("alphaAccount" in config.contracts).toBe(false)
+    expect("obsidionAccountAlpha" in config.contracts).toBe(false)
+    // The rest of the document is unaffected — one unknown key is dropped, not the map.
+    expect(config.contracts.sponsorFPC?.classId).toMatch(/^0x[0-9a-f]{64}$/)
+  })
+
+  it("takes the new spelling from a document carrying both", () => {
+    const doc = stagingDoc()
+    const live = doc.versions[doc.current].contracts
+    const expected = live.obsidionAccountAlpha.classId
+    live.alphaAccount = { classId: "0x" + "9".repeat(64) }
+
+    const config = toContractServiceConfig(parseConfigProfile(doc))
+    expect(config.contracts.obsidionAccountAlpha?.classId).toBe(expected)
   })
 
   it("drops a contract key no ContractName covers", () => {

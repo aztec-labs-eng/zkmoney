@@ -8,8 +8,8 @@ import { type ConfigProfile, type ProfileNetwork, isL2ContractEntry } from "./sc
 import { resolveVersion } from "./client.js"
 
 /**
- * Profile → ContractService config. Every translation between the two vocabularies lives here, so
- * a consumer never maps by hand and a rename is a one-file change.
+ * Profile → ContractService config. The two vocabularies now spell every contract the same way, so
+ * this is a filter rather than a translation; it stays the one place a divergence would land.
  */
 
 const NETWORKS: Record<ProfileNetwork, Network> = {
@@ -19,14 +19,9 @@ const NETWORKS: Record<ProfileNetwork, Network> = {
 }
 
 /**
- * Profile contract keys that differ from their ContractName. Keys absent here pass through when
- * they name a contract; anything the wallet has no ContractName for — `adminAccount`, or a key a
- * later schema adds — is dropped, and stays reachable on the raw profile for whoever wants it.
+ * Profile contract keys that name a ContractName. Anything else — `adminAccount`, or a key a later
+ * schema adds — is dropped, and stays reachable on the raw profile for whoever wants it.
  */
-const CONTRACT_KEYS: Record<string, ContractName> = {
-  alphaAccount: "obsidionAccountAlpha" as ContractName,
-}
-
 const KNOWN: ReadonlySet<string> = new Set<string>([
   "oidcKeyRegistry",
   "sponsorFPC",
@@ -40,8 +35,6 @@ const KNOWN: ReadonlySet<string> = new Set<string>([
 ])
 
 function toContractName(profileKey: string): ContractName | undefined {
-  const mapped = CONTRACT_KEYS[profileKey]
-  if (mapped) return mapped
   return KNOWN.has(profileKey) ? (profileKey as ContractName) : undefined
 }
 

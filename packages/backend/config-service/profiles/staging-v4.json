@@ -51,7 +51,7 @@
         "paylinkEmail": {
           "classId": "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6"
         },
-        "alphaAccount": {
+        "obsidionAccountAlpha": {
           "classId": "0x1a292ff22477bff6c8b83f30c0ea210681e3f1a0367a51c2d4bfb117eeaf4fdb"
         }
       }

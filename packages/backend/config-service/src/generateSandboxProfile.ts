@@ -46,7 +46,7 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   passwordFPC: { instance: true, boot: false },
   paylinkDirect: { instance: false, boot: true },
   paylinkEmail: { instance: false, boot: true },
-  alphaAccount: { instance: false, boot: true },
+  obsidionAccountAlpha: { instance: false, boot: true },
 }
 
 /** Envelope entries the profile deliberately never carries. */

@@ -54,7 +54,7 @@ function demoProfile() {
         },
         contracts: {
           accountFactory: { address: "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001" },
-          alphaAccount: { classId: F32(102) },
+          obsidionAccountAlpha: { classId: F32(102) },
           paylinkDirect: { classId: F32(106) },
         },
       },
