@@ -95,9 +95,10 @@ The admin account is an initializerless Schnorr account — no deploy tx; its ad
 `ADMIN_SECRET_KEY` (salt 0, message-signing key).
 
 > **Your L1 account must already hold the fee-juice asset** (the L2 gas token) — not just ETH for
-> gas. The deploy bridges that balance to the admin so it can pay for its own deploys; it does
-> **not** mint fee juice (mainnet has no `FeeAssetHandler` faucet, so the framework's bridge route
-> transfers your own balance and throws on a shortfall). Hold it beforehand.
+> gas. The deploy bridges that balance to the `passwordFPC`, which pays for every deploy
+> transaction; the admin signs them and holds no fee juice at any point. It does **not** mint fee
+> juice (mainnet has no `FeeAssetHandler` faucet, so the bridge transfers your own balance and
+> throws on a shortfall). Hold it beforehand.
 
 ### 1.2 Preview (no transactions)
 
@@ -123,17 +124,20 @@ and no force flag — the on-chain inventory decides what actually deploys:
 pnpm run:deploy:mainnet --version 0.0.3 --nodeUrl <mainnet-node> --l1RpcUrl <mainnet-l1-rpc>
 ```
 
-The admin account self-bootstraps by bridging fee juice from L1; each step's deployed address is
+The run starts by bootstrapping the `passwordFPC`: it bridges fee juice from L1 to the FPC's
+counterfactual address and sends one batch that claims the juice and deploys the contract, paid for
+by the contract being deployed. Every later step pays through it. Each step's deployed address is
 printed in the run log (deterministic in artifact, config, and slot, so re-derivable). The L1
 token + portal are **oxide-deployed** — the deployer doesn't touch them; consumers read them from
 oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
-  nothing on device pays through it, so mainnet bridges no float into it. The admin pays every
-  deploy directly from its bridged fee juice. Mobile has no fee payer on a deployment cut from
-  this tree: `obsidionFPC` is not deployed.
-- **`passwordFPC`** funds the oidc-jwk-cron JWK sync; it deploys (and is funded) on testnet and
-  mainnet, so `FPC_PASSWORD` is required.
+  nothing on device pays through it, so mainnet bridges no float into it. Mobile has no fee payer
+  on a deployment cut from this tree: `obsidionFPC` is not deployed.
+- **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
+  bootstrapped before the step graph rather than deployed by it, and tops itself up through its own
+  `refuel` — so `FPC_PASSWORD` is required on testnet and mainnet, and a job that only needs to
+  cover fees can be handed `FPC_PASSWORD` and nothing else.
 - **Account recovery is disabled in the launch build** (it pays through `sponsorFPC`);
   re-enabling it means funding `sponsorFPC`.
 
