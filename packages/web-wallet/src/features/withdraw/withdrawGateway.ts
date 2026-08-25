@@ -109,8 +109,11 @@ export function submitSponsoredWithdrawal(
   recipient: Address,
   amountDisplay: string,
   onStage: (stage: WithdrawStage) => void,
+  recipientAlias?: string,
 ): Promise<WithdrawalRecord> {
-  return runUserFlow(() => submitSponsoredWithdrawalFlow(deps, recipient, amountDisplay, onStage))
+  return runUserFlow(() =>
+    submitSponsoredWithdrawalFlow(deps, recipient, amountDisplay, onStage, recipientAlias),
+  )
 }
 
 async function submitSponsoredWithdrawalFlow(
