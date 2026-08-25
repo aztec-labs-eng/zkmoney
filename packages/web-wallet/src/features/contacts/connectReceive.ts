@@ -1,10 +1,9 @@
 /**
- * /connect receive orchestration: the inbound `{tag}.zk.money/connect#<packet>` link is
- * stashed to sessionStorage at the app shell BEFORE any gate redirect can drop the fragment, then
- * replayed post-unlock as a two-phase flow — `previewConnect` decodes and verifies only; the
- * contact write and the connect-back queue happen in `confirmConnect`, after the user's explicit
- * confirmation (AE10). The pre-redirect source tag rides in the stash (`?tag=` from the gateway
- * forward, or the original `{tag}.zk.money` href) — never the wallet's own origin.
+ * /connect receive orchestration: the inbound `/connect#<packet>` fragment is stashed to
+ * sessionStorage at the app shell BEFORE any gate redirect can drop it, then replayed post-unlock
+ * as a two-phase flow — `previewConnect` decodes and verifies only; the contact write and the
+ * connect-back queue happen in `confirmConnect`, after the user's explicit confirmation (AE10).
+ * The fragment is the whole identity: the sharer's tag is inside the packet, not the URL.
  */
 import {
   ERR_INVALID,
@@ -12,7 +11,6 @@ import {
   buildHandshakeLink,
   commitQRHandshake,
   navigateIdFor,
-  parseConnectLink,
   previewQRHandshake,
   type Contact,
   type HandshakeInlinePacket,
@@ -24,8 +22,6 @@ export const CONNECT_STASH_KEY = "obsidion.pending-connect"
 export interface ConnectStash {
   /** Raw `location.hash` (leading `#` included) — the packet fragment. */
   hash: string
-  /** Pre-redirect source tag; absent for the name-less / unverified form. */
-  tag?: string
 }
 
 /** sessionStorage-shaped seam. */
@@ -37,23 +33,13 @@ interface StringStore {
 
 interface ConnectLocation {
   pathname: string
-  search: string
   hash: string
-  href: string
 }
 
-/**
- * Stash an inbound /connect fragment. The source tag comes from the gateway's `?tag=` forward, or
- * (dev / direct open) from the original href when it is a `{tag}.zk.money` connect link — the
- * shared parser's `zk.money` anchor means the wallet's own origin can never yield a tag.
- */
+/** Stash an inbound /connect fragment. Nothing outside the fragment is read — the URL has no identity. */
 export function captureConnectStash(loc: ConnectLocation, store: StringStore): boolean {
   if (loc.pathname !== "/connect" || loc.hash.length < 2) return false
-  const tag =
-    new URLSearchParams(loc.search).get("tag")?.toLowerCase() ??
-    parseConnectLink(loc.href)?.name?.toLowerCase()
   const stash: ConnectStash = { hash: loc.hash }
-  if (tag) stash.tag = tag
   store.setItem(CONNECT_STASH_KEY, JSON.stringify(stash))
   return true
 }
@@ -76,11 +62,12 @@ export function takeConnectStash(store: StringStore = sessionStorage): ConnectSt
 }
 
 /**
- * Rebuild the canonical scan payload from the stash so the shared parser re-validates the tag and
- * packet charset exactly as mobile validates a scanned link. A hostile `?tag=` fails the parse.
+ * Rebuild the canonical scan payload from the stash so the shared parser re-validates the packet
+ * charset exactly as mobile validates a scanned link. The anchor origin is arbitrary here — the
+ * parser reads no identity from the host — so this never has to match the minting origin.
  */
 export function stashToPayload(stash: ConnectStash): string {
-  return buildHandshakeLink(HANDSHAKE_LINK_HOST, stash.tag, stash.hash.slice(1))
+  return buildHandshakeLink(HANDSHAKE_LINK_HOST, stash.hash.slice(1))
 }
 
 /** Browser entry for App: stash, then drop the fragment from the URL (the packet lives in the stash). */
@@ -119,12 +106,11 @@ export async function previewConnect(
   const result = await previewQRHandshake(payload, {
     decodeInline: deps.decodeInline,
     verifyTag: deps.verifyTag,
-    isSelfScan: (packet, linkName) => {
+    isSelfScan: (packet) => {
       const ownL2 = deps.ownL2Address?.toLowerCase()
       const ownTag = deps.ownTag?.toLowerCase()
       return Boolean(
-        (ownL2 && packet.l2Address?.toLowerCase() === ownL2) ||
-          (ownTag && linkName?.toLowerCase() === ownTag),
+        (ownL2 && packet.l2Address?.toLowerCase() === ownL2) || (ownTag && packet.tag === ownTag),
       )
     },
   })

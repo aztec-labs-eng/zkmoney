@@ -37,6 +37,7 @@ export interface HandshakeInlinePacket {
   stealthAddress?: string
   l2Address?: string
   time?: number
+  tag?: string
 }
 
 /* -------------------------------------------------------------------------- */
@@ -59,6 +60,7 @@ const KEY_UUID = 5
 const KEY_STEALTH = 6
 const KEY_L2 = 7
 const KEY_TIME = 8
+const KEY_TAG = 9
 const KNOWN_KEYS = new Set<number>([
   KEY_FORMAT,
   KEY_CHAIN,
@@ -68,13 +70,13 @@ const KNOWN_KEYS = new Set<number>([
   KEY_STEALTH,
   KEY_L2,
   KEY_TIME,
+  KEY_TAG,
 ])
 
 const EVM_SIZE = 20
 const UUID_SIZE = 16
 const AZTEC_SIZE = 32
-const UUID_V4 =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export class HandshakeDecodeError extends Error {
   constructor() {
@@ -118,6 +120,9 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
   if (packet.time !== undefined) {
     if (!isWireTime(packet.time)) throw new HandshakeEncodeError("Invalid time")
     map.set(KEY_TIME, packet.time)
+  }
+  if (packet.tag !== undefined) {
+    map.set(KEY_TAG, asTag(packet.tag, HandshakeEncodeError))
   }
 
   return toBase64Url(cborEncode(map))
@@ -169,39 +174,52 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
     if (!isWireTime(time)) throw new HandshakeDecodeError()
     packet.time = time
   }
+  const tag = readOptional(decoded, KEY_TAG)
+  if (tag !== undefined) packet.tag = asTag(tag, HandshakeDecodeError)
 
   return packet
 }
 
+/** Mirror of front-core `normalizeTag`'s TAG_REGEX / MAX_TAG_LENGTH. */
+const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
+const MAX_TAG_LENGTH = 32
+
+/** The tag's only validator, so it rejects rather than sanitizes. The bot runs no registry check. */
+function asTag(value: unknown, Err: new (message: string) => Error): string {
+  if (typeof value !== "string" || value.length > MAX_TAG_LENGTH || !TAG_REGEX.test(value)) {
+    throw new Err("Invalid tag")
+  }
+  return value
+}
+
 /* -------------------------------------------------------------------------- */
-/*  Link plumbing (mirror qrPayload.ts)                                       */
+/*  Link plumbing (mirror connectLink.ts)                                     */
 /* -------------------------------------------------------------------------- */
 
 const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 
+/** The wallet origin handshake links are minted on — mirrors front-core `walletBaseUrl`. */
+export const HANDSHAKE_LINK_BASE_URL = "https://wallet.staging.zk.money"
+
 /**
- * Build the inline handshake link: `{name}.zk.money/connect#<packet>` (or
- * `zk.money/connect#…` when name-less). The whole base64url-CBOR packet rides
- * in the `#` fragment.
+ * Build the inline handshake link: `<baseUrl>/connect#<packet>`. The whole base64url-CBOR packet
+ * rides in the `#` fragment; the host carries no identity.
  */
-export function buildHandshakeLink(name: string | undefined, packet: string): string {
-  const host = name ? `${name}.zk.money` : "zk.money"
-  return `${host}/connect#${packet}`
+export function buildHandshakeLink(baseUrl: string, packet: string): string {
+  return `${baseUrl.replace(/\/$/, "")}/connect#${packet}`
 }
 
 /**
- * Parse an inline handshake link into `{ name?, packet }`, or `null` for
- * anything that is not a well-formed `/connect#<packet>` link.
+ * Parse an inline handshake link into its packet token, or `null` for anything that is not a
+ * well-formed `/connect#<packet>` link under `zk.money`. Any subdomain is accepted but none is
+ * read — identity lives in the packet.
  */
-export function parseConnectLink(payload: string): { name?: string; packet: string } | null {
+export function parseConnectLink(payload: string): string | null {
   if (!payload) return null
   const cleaned = payload.trim().replace(/^@/, "")
-  const match = cleaned.match(/^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/connect#(.+)$/i)
+  const match = cleaned.match(/^(?:https?:\/\/)?(?:[a-z0-9_-]+\.)*zk\.money\/connect#(.+)$/i)
   if (!match) return null
-  const name = match[1]
-  const packet = match[2]
-  if (!packet || !CONNECT_TOKEN.test(packet)) return null
-  return name ? { name, packet } : { packet }
+  return CONNECT_TOKEN.test(match[1]) ? match[1] : null
 }
 
 /**
@@ -302,7 +320,10 @@ function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
 
 function bytesToUuid(value: unknown): string {
   const hex = bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
-  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(
+    16,
+    20,
+  )}-${hex.slice(20)}`
   if (!UUID_V4.test(uuid)) throw new HandshakeDecodeError()
   return uuid
 }
