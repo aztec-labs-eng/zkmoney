@@ -244,7 +244,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const qrTag = currentWalletIdentity.tag
   const handshakeQr = useQRHandshakeShare({
     visible: qrVisible,
-    name: qrTag || undefined,
+    tag: qrTag || undefined,
     l2Address: obsidionAccount?.getAddress().toString(),
   })
   const qrDisplayLabel = useMemo(

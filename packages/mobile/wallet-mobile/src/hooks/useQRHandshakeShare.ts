@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Address } from "viem"
-import { IssuedConnectStorage } from "@obsidion/front-core"
+import { IssuedConnectStorage, walletBaseUrl } from "@obsidion/front-core"
 import { v4 as uuidv4 } from "uuid"
 import { asyncStorageAdapter } from "../platform"
 import { NETWORK } from "../config"
@@ -19,7 +19,7 @@ export {
  *
  * "Show my QR" mints a FRESH inline packet per display (serverless: no upload,
  * no encryption), records the per-share `uuid` locally for connect-back
- * matching, and renders the `{name}.zk.money/connect#<packet>` link as the QR
+ * matching, and renders the `wallet.zk.money/connect#<packet>` link as the QR
  * payload. The packet is built and encoded entirely offline.
  *
  * The hook keeps a small state machine the screen layers over `NativeQRView`:
@@ -52,8 +52,8 @@ export interface QRHandshakeShareState {
 export interface UseQRHandshakeShareArgs {
   /** Whether the QR sheet is presented — minting starts when this flips true. */
   visible: boolean
-  /** The owner's tag (link `name`); `undefined`/empty → name-less link. */
-  name: string | undefined
+  /** The owner's tag, carried in the packet; `undefined`/empty → tag-less link. */
+  tag: string | undefined
   /** Own L2 (Aztec) address, if readily available. */
   l2Address?: string
 }
@@ -64,7 +64,11 @@ export interface UseQRHandshakeShareArgs {
  * Resets to `idle` when the sheet closes so the next show mints a new
  * single-use code.
  */
-export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshakeShareArgs): QRHandshakeShareState {
+export function useQRHandshakeShare({
+  visible,
+  tag,
+  l2Address,
+}: UseQRHandshakeShareArgs): QRHandshakeShareState {
   const [status, setStatus] = useState<QRHandshakeShareStatus>("idle")
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -100,9 +104,11 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
         }
         const store = IssuedConnectStorage.get(asyncStorageAdapter)
         const link = await mintQRHandshakeShare({
-          name: name || undefined,
+          tag: tag || undefined,
           ownXmtpHandle: ownXmtpHandle as Address,
           chain: NETWORK,
+          // No origin of its own — mobile always mints on the network's canonical wallet host.
+          baseUrl: walletBaseUrl(NETWORK),
           l2Address,
           uuid: uuidv4,
           now: Date.now,
@@ -118,7 +124,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
         setStatus("error")
       }
     })()
-  }, [visible, attempt, name, l2Address])
+  }, [visible, attempt, tag, l2Address])
 
   return { status, payload, error, retry }
 }

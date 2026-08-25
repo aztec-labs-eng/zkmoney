@@ -861,7 +861,7 @@ function HomeWithAccount() {
   // on failure we show retry copy. See `src/hooks/useQRHandshakeShare.ts`.
   const handshakeQr = useQRHandshakeShare({
     visible: topOverlay.active === "qr",
-    name: userTag || undefined,
+    tag: userTag || undefined,
     l2Address: obsidionAccount?.getAddress().toString(),
   })
   const qrDisplayLabel = useMemo(
