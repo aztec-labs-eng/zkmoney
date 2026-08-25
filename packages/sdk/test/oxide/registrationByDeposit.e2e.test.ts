@@ -65,9 +65,9 @@ import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { TIMEOUT, getChainTimestamp } from "../utils/index.js"
 import {
   OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-  setupAssertedTokenSandbox,
-  type AssertedTokenSandbox,
-} from "../utils/assertedTokenOxideSandbox.js"
+  setupOxideTokenSandbox,
+  type OxideTokenSandbox,
+} from "../utils/oxideTokenSandbox.js"
 import { mintTestTokens } from "../utils/tee/oxidePortalHarness.js"
 
 // Non-zero on purpose: `@obsidion/core`'s REGISTRATION_MIN / REGISTRATION_FEE are 0 placeholders
@@ -123,7 +123,7 @@ const ERC20_BALANCE_ABI = [
 const eqAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 describe("registration by deposit (e2e)", () => {
-  let sandbox: AssertedTokenSandbox
+  let sandbox: OxideTokenSandbox
   let admin: BaseAccount
   let user: ObsidionAccount
   let registry: Address
@@ -145,7 +145,7 @@ describe("registration by deposit (e2e)", () => {
     const domainOwner = privateKeyToAccount(DOMAIN_OWNER_PK)
     feeBeneficiary = privateKeyToAccount(BENEFICIARY_PK).address
 
-    sandbox = await setupAssertedTokenSandbox({
+    sandbox = await setupOxideTokenSandbox({
       registration: {
         domainOwner: domainOwner.address,
         feeBeneficiary,

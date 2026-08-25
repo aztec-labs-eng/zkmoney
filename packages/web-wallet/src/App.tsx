@@ -99,7 +99,7 @@ function createAppServices() {
     screener: config.predicate
       ? new PredicateScreeningService(config.predicate)
       : passThroughScreener,
-    // TEE co-signer for asserted-token operations. Portal comes from the oxide
+    // TEE co-signer for oxide-token operations. Portal comes from the oxide
     // tuple; an empty `config.enclaveUrl` dials the manifest's own enclaveUrl.
     assetOptions: {
       // Same seed as mobile: without it TokenStorage stays empty on web and

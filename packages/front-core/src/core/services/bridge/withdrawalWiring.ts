@@ -48,7 +48,7 @@ export function resolveWithdrawalWiring(
     withdrawalSubsidyManager: tuple.withdrawalSubsidyManager as Hex | undefined,
     portalContext: {
       l1Portal: tuple.portal as Hex,
-      // Load-bearing: the L2 asserted-token address, NOT the L1 portal.
+      // Load-bearing: the L2 oxide-token address, NOT the L1 portal.
       l2Portal: tuple.l2Token,
       rollupVersion: BigInt(tuple.rollupVersion),
       l1ChainId,

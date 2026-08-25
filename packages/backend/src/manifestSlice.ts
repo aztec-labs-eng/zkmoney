@@ -40,7 +40,7 @@ const CLASS_ONLY = ["paylinkDirect", "paylinkEmail", "alphaAccount"] as const
 
 /**
  * Entries the deploy can publish an instance of. An address for anything else is refused rather
- * than copied through: `assertedToken` is not a manifest entry at all, so it cannot be reached
+ * than copied through: `oxideToken` is not a manifest entry at all, so it cannot be reached
  * even by a caller that resolves a class id for it.
  */
 const INSTANCE_ENTRIES: ReadonlySet<string> = new Set([

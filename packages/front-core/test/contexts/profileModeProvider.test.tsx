@@ -80,7 +80,7 @@ const {
       registerContractWithName: registerContractMock,
       getContractAddress: async (contract: string) => {
         const address =
-          contract === "assertedToken" ? overlaidToken() ?? snapshot[contract] : snapshot[contract]
+          contract === "oxideToken" ? overlaidToken() ?? snapshot[contract] : snapshot[contract]
         return address ? refs.toAddress!(address) : undefined
       },
     }

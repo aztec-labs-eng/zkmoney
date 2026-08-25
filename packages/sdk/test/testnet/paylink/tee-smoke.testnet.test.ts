@@ -20,7 +20,7 @@
  *     test/testnet/paylink/tee-smoke.testnet.test.ts
  *
  * The creator is a Schnorr account (like the fee-service admin) generated from
- * CREATOR_SK; its address is logged on run — fund it with testnet assertedToken.
+ * CREATOR_SK; its address is logged on run — fund it with testnet oxideToken.
  *
  * Skips cleanly (never fails) when the flag/env is absent or the creator is
  * unfunded.
@@ -85,7 +85,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
     benchmarkRegistry.setSampleSink((sample) => benchmarkSamples.push(sample))
 
     // Creator modeled on the fee-service admin: a Schnorr account whose signing
-    // key derives from the secret. Fund the logged address with assertedToken.
+    // key derives from the secret. Fund the logged address with oxideToken.
     creator = await setupTestnet({
       accountType: "schnorr",
       secretKey: Fr.fromString(CREATOR_SK!),
@@ -101,9 +101,9 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
     })
 
     const contractService = (await import("../../../src/index.js")).ContractService.getInstance()
-    const resolved = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const resolved = await contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     if (!resolved)
-      throw new Error("[tee-smoke] assertedToken not resolvable through the oxide overlay")
+      throw new Error("[tee-smoke] oxideToken not resolvable through the oxide overlay")
     token = resolved
 
     creatorToken = await TokenService.create(
@@ -151,7 +151,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
     "creator funds a direct paylink and a cold claimer claims it",
     async () => {
       // Register the oxide relayer's L2 account as a PXE sender so the
-      // assertedToken notes it mints (funding + claim) become visible to
+      // oxideToken notes it mints (funding + claim) become visible to
       // balance_of_private — the same side effect the mobile app gets from
       // TokenService.create(relayerUrl, relayerHeaders). Idempotent; re-run
       // here in case the relayer wasn't reachable at create() time.
@@ -175,7 +175,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
         // Non-fatal: matches the cancel-tx balance-probe precedent.
         console.warn(
           `[tee-smoke] creator ${creator.fromAddress.toString()} balance ${creatorBalance} < ${AMOUNT}; ` +
-            `fund it with testnet assertedToken and re-run. Skipping.`,
+            `fund it with testnet oxideToken and re-run. Skipping.`,
         )
         return
       }

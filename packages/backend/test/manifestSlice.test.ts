@@ -38,7 +38,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "paylinkDirect",
       "paylinkEmail",
       "obsidionAccountAlpha",
-      "assertedToken",
+      "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
 )
@@ -97,11 +97,11 @@ describe("manifest artifact mapping", () => {
     })
   })
 
-  it("reaches for no asserted-token artifact — that address is oxide's, never copied", () => {
+  it("reaches for no oxide-token artifact — that address is oxide's, never copied", () => {
     const artifacts = manifestArtifacts(CATALOG)
 
-    expect(Object.keys(artifacts)).not.toContain("assertedToken")
-    expect(Object.values(artifacts)).not.toContainEqual(tagged("assertedToken"))
+    expect(Object.keys(artifacts)).not.toContain("oxideToken")
+    expect(Object.values(artifacts)).not.toContainEqual(tagged("oxideToken"))
   })
 
   it("fails loudly when a catalog artifact is missing", () => {
@@ -157,16 +157,16 @@ describe("manifest slice", () => {
   it("never emits the oxide-owned token", () => {
     const { contracts } = buildManifestSlice(testnetInput())
 
-    expect(Object.keys(contracts)).not.toContain("assertedToken")
+    expect(Object.keys(contracts)).not.toContain("oxideToken")
   })
 
   it("refuses an address for anything it does not publish an instance of", () => {
     const poisoned = testnetInput({
-      addresses: { ...testnetInput().addresses, assertedToken: L2(9) },
-      classIds: { ...CLASS_IDS, assertedToken: CLASS(10) },
+      addresses: { ...testnetInput().addresses, oxideToken: L2(9) },
+      classIds: { ...CLASS_IDS, oxideToken: CLASS(10) },
     })
 
-    expect(() => buildManifestSlice(poisoned)).toThrow(/assertedToken/)
+    expect(() => buildManifestSlice(poisoned)).toThrow(/oxideToken/)
   })
 
   it("fails loudly when a deployed contract has no class id", () => {

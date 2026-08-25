@@ -251,9 +251,9 @@ describe("contract entries", () => {
     expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(ADMIN_ACCOUNT)
   })
 
-  it("never carries assertedToken — the envelope cannot express it, the manifest supplies it", async () => {
+  it("never carries oxideToken — the envelope cannot express it, the manifest supplies it", async () => {
     const { contracts } = liveVersion(await build())
-    expect(contracts.assertedToken).toBeUndefined()
+    expect(contracts.oxideToken).toBeUndefined()
     expect(Object.values(contracts).map((entry) => entry.address)).not.toContain(L2_TOKEN)
   })
 

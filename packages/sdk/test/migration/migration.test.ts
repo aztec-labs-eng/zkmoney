@@ -4,7 +4,7 @@
  * Runs against the dual-rollup harness (`test/migration/harness`, overridable via
  * `MIGRATION_HARNESS_DIR`): one anvil L1, two rollups in one registry, node-v4 on :8080
  * and node-v5 on :8081. The v4 phase (`v4-asserted-seed.test.ts`, executed in a
- * v4-pinned worktree) created an alpha account and sent AssertedToken transfers on v4 —
+ * v4-pinned worktree) created an alpha account and sent OxideToken transfers on v4 —
  * the constrained-delivery token is the ONLY substrate in this suite — recording
  * everything in the asserted handoff JSON.
  *

@@ -1,5 +1,5 @@
 /**
- * Fund an L2 account's REAL-token (assertedToken/oxide l2Token) balance via
+ * Fund an L2 account's REAL-token (oxideToken/oxide l2Token) balance via
  * the bridge's stored-unclaimed-deposit rail: L1 mint → approve → portal
  * deposit addressed to `computeRecipientHash(secret, recipient)`, then drive
  * L2 blocks until the L1→L2 message is consumable. Prints the STORE PARAMS
@@ -7,7 +7,7 @@
  * sim there; the next transfer claims the deposit lazily in-tx). Mirrors the
  * sdk's `u9-fund-live.ts` for the local sandbox.
  *
- * Usage: tsx scripts/fundSandboxAssertedDeposit.ts <recipientL2Address> <amountWei>
+ * Usage: tsx scripts/fundSandboxOxideDeposit.ts <recipientL2Address> <amountWei>
  * Output line to parse: `DEPOSIT_PARAMS: {"leafIndex":..,"amount":..,"recipient":..,"messageSecret":..}`
  */
 import { readFileSync } from "fs"
@@ -49,7 +49,7 @@ const erc20Abi = parseAbi([
 async function main(): Promise<void> {
   const [recipientArg, amountArg] = process.argv.slice(2)
   if (!recipientArg || !amountArg) {
-    throw new Error("usage: fundSandboxAssertedDeposit.ts <recipientL2Address> <amountWei>")
+    throw new Error("usage: fundSandboxOxideDeposit.ts <recipientL2Address> <amountWei>")
   }
   const recipient = AztecAddress.fromStringUnsafe(recipientArg)
   const amount = BigInt(amountArg)

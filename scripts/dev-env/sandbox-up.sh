@@ -196,7 +196,7 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
   DEPLOY_SOURCE_COMMIT="$(git rev-parse HEAD)" \
   pnpm run:deploy -n sandbox --version "$DEPLOY_VERSION") > "$LOG_DIR/obsidion-deploy.log" 2>&1 || {
   echo "obsidion deploy failed (see $LOG_DIR/obsidion-deploy.log)"; exit 1; }
-# The obsidion contracts come from the envelope the deploy just wrote; the asserted token is
+# The obsidion contracts come from the envelope the deploy just wrote; the oxide token is
 # oxide's, reached through its manifest (the envelope cannot express it by design).
 node -e "
 const env = require('$ENVELOPE_JSON')
@@ -204,7 +204,7 @@ const missing = ['sponsorFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.co
 if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
 const manifest = require('$MANIFEST')
 const stack = Object.keys(manifest?.versions ?? {})[0]
-if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('assertedToken (manifest l2Token)')
+if (!manifest?.versions?.[stack]?.current?.l2Token) missing.push('oxideToken (manifest l2Token)')
 if (missing.length) { console.error('missing sandbox addresses: ' + missing.join(', ')); process.exit(1) }
 "
 say "obsidion contracts OK"

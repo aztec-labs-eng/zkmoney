@@ -24,7 +24,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -91,7 +91,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
-  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+  let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   // ObsidionFPC fixture (populated in beforeAll)
   let fpcFixture: ObsidionFPCFixture
@@ -107,11 +107,11 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
-    // ── 1. Asserted-token sandbox bring-up ──
+    // ── 1. Oxide-token sandbox bring-up ──
     // The zk fixture is bound to a single account; route all three roles to
     // DEFAULT_ACCOUNT_INDEX and align the sandbox's relayer + holder there too
     // so the L1 deposit / lazy-claim deposit seeds that same account's private balance.
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
       holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -143,7 +143,7 @@ describe.skip("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     // Deploy email registry via server (same pattern as happy-path-zk)

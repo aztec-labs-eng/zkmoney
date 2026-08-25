@@ -19,7 +19,7 @@ title: TEE Attestation — Operator Runbook
 
 The bridge depends on a TEE (Trusted Execution Environment) signer for note
 attestation (L2) and exit finalization (L1). Without a registered TEE, the
-oxide `AssertedTokenContract` silently drops every claim/transfer note during
+oxide `OxideTokenContract` silently drops every claim/transfer note during
 PXE discovery, and `TEEPortal.withdraw` reverts with `UnregisteredTEE`.
 
 This document covers signer onboarding, key rotation, the four DA-capsule tags

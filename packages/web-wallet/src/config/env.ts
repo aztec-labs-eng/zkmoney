@@ -50,7 +50,7 @@ export type WebWalletConfig = {
    */
   accountServiceTestMode: boolean
   /**
-   * TEE enclave base URL (co-signer for asserted-token operations); `/rpc` is
+   * TEE enclave base URL (co-signer for oxide-token operations); `/rpc` is
    * appended. Empty means "use the manifest's own enclaveUrl verbatim".
    */
   enclaveUrl: string

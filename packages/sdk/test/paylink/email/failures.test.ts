@@ -27,7 +27,7 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
-import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import { setupOxideTokenSandbox } from "../../utils/oxideTokenSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { DepositSpendMetadataResolver } from "../../../src/oxide/index.js"
 import {
@@ -77,7 +77,7 @@ describe("PaylinkEmail: failure cases", () => {
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
   let resolveDepositSpendMetadata: DepositSpendMetadataResolver
-  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
+  let teeSigner: Awaited<ReturnType<typeof setupOxideTokenSandbox>>["teeSigner"]
 
   // The fixture's pre_email_hash corresponds to this email; any deposit that
   // commits to this hash is claimable with the fixture zkProof.
@@ -87,7 +87,7 @@ describe("PaylinkEmail: failure cases", () => {
   beforeAll(async () => {
     // Depositor is `accounts[RECEIVER_ACCOUNT_INDEX]` (= 2). Fund that account
     // by aligning the sandbox's relayer/holder indices (mirror happy-path-zk).
-    const sandbox = await setupAssertedTokenSandbox({
+    const sandbox = await setupOxideTokenSandbox({
       relayerAccountIndex: RECEIVER_ACCOUNT_INDEX,
       holderAccountIndex: RECEIVER_ACCOUNT_INDEX,
       initialFundHuman: "1000",
@@ -108,7 +108,7 @@ describe("PaylinkEmail: failure cases", () => {
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])

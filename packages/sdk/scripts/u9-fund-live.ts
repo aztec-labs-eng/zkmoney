@@ -13,7 +13,7 @@
  * PXE — running it in any other PXE lands the Deposit capsule out of scope.
  *
  * Mirrors the sandbox reference `l1DepositAndClaimPrivateBalance`
- * (`packages/sdk/test/utils/assertedTokenOxideSandbox.ts`), split so only the store
+ * (`packages/sdk/test/utils/oxideTokenSandbox.ts`), split so only the store
  * leg runs on the phone.
  *
  * Prerequisites:

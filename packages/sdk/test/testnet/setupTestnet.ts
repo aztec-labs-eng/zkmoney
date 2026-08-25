@@ -12,7 +12,7 @@
  *     `Fr.random()` — no operator setup.
  *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
  *     document and registers them in PXE so the fee call decodes against
- *     the right contract class; the asserted token comes from the oxide
+ *     the right contract class; the oxide token comes from the oxide
  *     overlay, never a seed.
  *   - The account is auto-deployed via the sponsor FPC + entrypoint_setup
  *     on its first tx.
@@ -175,7 +175,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // ContractService must be initialized BEFORE createObsidionAccount. The harness owns its
   // address store: the deployed contracts are seeded from the staging profile document's live
   // version below, so we resolve the Obsidion sponsorFPC deployment (rather than the upstream
-  // Aztec SponsoredFPC, which is a different contract). assertedToken is deliberately NOT
+  // Aztec SponsoredFPC, which is a different contract). oxideToken is deliberately NOT
   // seeded — the profile never carries it, and the ContractService oxide overlay supplies it
   // from the manifest pointer above.
   ContractService.resetInstance()
@@ -218,14 +218,14 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   console.log(`[setupTestnet] sponsorFPC: ${sponsorFpcAddress.toString()}`)
 
   // Token-op callers (paylink deposit/claim, balance reads) need the
-  // asserted-token contract instance in THIS wallet's PXE, or simulating
+  // oxide-token contract instance in THIS wallet's PXE, or simulating
   // `balance_of_private` / the transfer fails with "No contract instance
   // found". `contractService` is bound to this wallet's pxe, so this
   // registers it per-wallet. Gated on attachTeeSigner (the token-op path)
   // so non-token testnet suites are unchanged.
   let passwordFpcAddress: AztecAddress | undefined
   if (options?.attachTeeSigner) {
-    await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
+    await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
     // PasswordFPC: the testnet sponsored-fee path (the same FPC the bridge-
     // relayer pays L2 claims through). Register it in this wallet's PXE so its
     // fee_entrypoint_private decodes; the payment method is built below once
@@ -387,7 +387,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   const masterKeyProvider = makeMasterKeyProviderFromSecret(secretKey)
 
   // Optional: wire the real testnet oxide TEE signer (mirrors the app's
-  // createOxideTeeSignerSource path). asserted-token / paylink ops won't
+  // createOxideTeeSignerSource path). oxide-token / paylink ops won't
   // validate without it. The oxide env-registry client must fetch its
   // manifest tuple before the signer can load — the same lifecycle the
   // app's ContractServiceProvider drives via client.initialize().

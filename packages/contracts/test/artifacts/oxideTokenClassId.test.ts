@@ -7,14 +7,14 @@
  *
  * `VERIFY_ONCHAIN_CLASS_ID=1` checks the local build against the class the live instance runs,
  * resolved from the staging manifest's `v5.current.l2Token`. That check is the one that matters —
- * a divergence there breaks every asserted-token read and send.
+ * a divergence there breaks every oxide-token read and send.
  *
  * Re-pin per oxide deployment roll:
  * 1. Bump `vendor/oxide` to the new deploy commit.
  * 2. Run `pnpm build-contracts -c oxide_token_contract`.
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm local-build == on-chain.
  * 4. `EXPECTED_CLASS_ID` follows the local build and moves whenever the contract
- *    source does. `LIVE_ASSERTED_TOKEN_ADDRESS` follows whichever live deployment
+ *    source does. `LIVE_OXIDE_TOKEN_ADDRESS` follows whichever live deployment
  *    runs the pinned bytecode — repoint it at staging once staging rolls. If the
  *    two diverge with no pending redeploy, investigate (toolchain drift or a
  *    genuine source-level change).
@@ -33,7 +33,7 @@ const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
 describe("OxideToken class id", () => {
   it("matches the pinned class id (drift sentinel)", async () => {
-    const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
+    const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)
     const cls = await getContractClassFromArtifact(artifact)
     expect(cls.id.toString()).toBe(EXPECTED_CLASS_ID)
   })

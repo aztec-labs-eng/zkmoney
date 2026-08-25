@@ -204,7 +204,7 @@ export function createProgram(): Command {
     .command("claim-deposit <leafIndex> <amount> <messageSecret>")
     .description(
       "Record a portal deposit into the bot's PXE (pairs with backend's " +
-        "`pnpm sandbox:fund-asserted <botL2> <amountWei>` — paste its DEPOSIT_PARAMS)",
+        "`pnpm sandbox:fund-oxide <botL2> <amountWei>` — paste its DEPOSIT_PARAMS)",
     )
     .action(async (leafIndex: string, amount: string, messageSecret: string) => {
       const { tag, config } = await buildConfig(program)

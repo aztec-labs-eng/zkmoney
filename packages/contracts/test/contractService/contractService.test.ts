@@ -86,7 +86,7 @@ describe("ContractService", () => {
 
     it("answers a miss with undefined — there is nothing to refetch", async () => {
       const { service } = buildService({})
-      expect(await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)).toBeUndefined()
+      expect(await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)).toBeUndefined()
     })
 
     it("states no contract metadata — only a profile document carries it", async () => {

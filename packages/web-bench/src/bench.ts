@@ -54,8 +54,8 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
 
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-  await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
-  await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.oxideToken)
 
   return {
     wallet,

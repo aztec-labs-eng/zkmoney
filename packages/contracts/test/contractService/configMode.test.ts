@@ -269,12 +269,12 @@ describe("ContractService profile mode — construction guards", () => {
 
 describe("ContractService profile mode — oxide overlay", () => {
   it("applies the snapshot's oxide pointer across all three address views", async () => {
-    // The snapshot carries no assertedToken row at all — the manifest owns it.
+    // The snapshot carries no oxideToken row at all — the manifest owns it.
     const { service } = makeService(makeConfig({ oxide: OXIDE }), {
       fetchFunction: manifestFetch,
     })
 
-    const byName = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    const byName = await service.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
     expect(byName?.toString()).toBe(MANIFEST_L2_TOKEN)
 
   })

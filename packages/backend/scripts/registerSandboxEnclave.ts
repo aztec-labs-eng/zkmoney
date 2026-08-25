@@ -6,7 +6,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
-import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
+import { OxideTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletTest as ObsidionWalletTestClass } from "@obsidion/sdk/test"
 import { OxidePortalContract } from "@oxide/l1-contracts"
@@ -64,8 +64,8 @@ async function main(): Promise<void> {
   const from = accounts[0]
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
-  const l2TokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.assertedToken)
-  const l2Token = AssertedTokenContract.at(AztecAddress.fromStringUnsafe(current.l2Token), l2TokenArtifact, wallet)
+  const l2TokenArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.oxideToken)
+  const l2Token = OxideTokenContract.at(AztecAddress.fromStringUnsafe(current.l2Token), l2TokenArtifact, wallet)
 
   console.log(`Registering enclave at ${current.enclaveUrl} against portal ${current.portal}...`)
   await registerLiveEnclave({
