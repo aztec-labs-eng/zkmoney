@@ -13,13 +13,11 @@ import { mintMyConnectLink } from "./myCode"
  *
  *  Every affordance carries the connect link — the QR, Share, and both copy controls. Only the
  *  link reaches the scanner with the handshake packet in it; the sharer's handle alone would
- *  identify them but leave nothing to connect back to. The band shows the handle because the
- *  link's host is this deploy's own and reads identically for everyone. */
+ *  identify them but leave nothing to connect back to. The band shows the scheme-stripped link
+ *  (CSS-truncated) so the sharer can see what they're handing out. */
 export function ShareTagModal({ onClose }: { onClose: () => void }) {
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState(false)
-  const ownTag = loadWalletIdentity()?.handle
-  const handle = ownTag ? `${ownTag}.zk.money` : undefined
   // Two copy states, not one: Share falls back to the clipboard where the Web Share API is
   // missing, and its confirmation belongs on its own button.
   const { copied: shareCopied, share } = useLinkSharing(payload ?? undefined, "My zk.money tag")
@@ -72,7 +70,7 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
           <>
             <GradientQrCard
               payload={payload}
-              label={handle ?? qrPayloadDisplayLabel(payload)}
+              label={qrPayloadDisplayLabel(payload)}
               ariaLabel="My connect QR code"
               copied={linkCopied}
               onCopy={() => void copyLink(payload)}
@@ -85,7 +83,7 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
                 onClick={() => void share()}
               />
               <PrimaryGradientButton
-                title={linkCopied ? "Copied!" : "Copy @tag"}
+                title={linkCopied ? "Copied!" : "Copy link"}
                 buttonStyle="dark"
                 onClick={() => void copyLink(payload)}
               />
