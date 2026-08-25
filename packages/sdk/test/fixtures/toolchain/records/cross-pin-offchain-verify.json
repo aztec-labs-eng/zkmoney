@@ -1,0 +1,7 @@
+{
+  "question": "does bb25 verify a bb22-produced proof over ACIR_22 (off-chain)?",
+  "verifier_pin": "5.2.0",
+  "proof_pin": "5.1.0",
+  "bb25_verifies_bb22_proof": true,
+  "bb25_rejects_corrupted_bb22_proof": true
+}

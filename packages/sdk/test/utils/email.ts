@@ -3,6 +3,7 @@
  * Used by both payToEmail and email registry tests
  */
 import path from "path"
+import { fileURLToPath } from "url"
 import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -135,7 +136,7 @@ export const setupJwtMocking = (
 ): JwtMockingResult => {
   const keyFilePath = fixturesDir
     ? path.join(fixturesDir, "jwks.json")
-    : path.join(__dirname, "../fixtures/jwks.json")
+    : path.join(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/jwks.json")
 
   const keyPairs = loadKeyPairs(keyFilePath)
   const jwks = generateJwks(keyPairs)

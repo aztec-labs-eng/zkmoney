@@ -1,0 +1,29 @@
+{
+  "beta22": {
+    "artifact_sha256": "c266391dfa6bb23ea756f25cb051bca8314f75da2215af8f0e4b68d325f279be",
+    "noir_version": "1.0.0-beta.22+c57152f91260ecdb9faad4efc20abb14b6d2ece7",
+    "aztec_version": "5.1.0",
+    "status": "ok",
+    "class_id": "0x21926e5925b97096cf227f3835d13a512f0c5b873a8907689a935c068a88deec",
+    "artifact_hash": "0x10316360bed30a0d37fc17ec100609d7eb07faf5ffa3ed836b2c06fcb8211d69",
+    "private_functions_root": "0x15647dabfe952fa29079af5bfa0ae1cc640da3212b1c5033874d03c4674a3d30"
+  },
+  "beta25": {
+    "artifact_sha256": "155eaf732ea890fcdfe026f099480842c6438dfcd0644c08299c2df0fa76dc67",
+    "noir_version": "1.0.0-beta.25+75061fab15986eedee4e7d9104ff87dd9fa4ca10",
+    "aztec_version": "5.2.0",
+    "status": "ok",
+    "class_id": "0x1c38f787518ef713161ae4825c9a9e08f06b27cab012f855367eef902664ea34",
+    "artifact_hash": "0x0848429ecfcf02841a5ee4f1d0173b650de30dcf354438563a45a85717bf4e42",
+    "private_functions_root": "0x15647dabfe952fa29079af5bfa0ae1cc640da3212b1c5033874d03c4674a3d30"
+  },
+  "class_ids_match": false,
+  "artifacts_identical": false,
+  "computed_with": "5.2.0 stdlib",
+  "finding": {
+    "private_function_vk_moved": false,
+    "artifact_hash_moved": true,
+    "class_id_moved": true,
+    "note": "Identical Noir source. The per-function VK is stable across the pins (identical privateFunctionsRoot), so circuit semantics did not change; artifactHash moved because it folds sha256(fn.bytecode) and beta.25 serializes the bytecode differently. Class-id drift therefore does NOT require a semantic circuit change."
+  }
+}

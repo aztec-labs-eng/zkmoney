@@ -171,6 +171,12 @@ export const setupTest = async (): Promise<TestSetupResult> => {
 export const setupAdditionalPXE = async (
   node: AztecNode,
   dataDirectory?: string,
+  /**
+   * PXE overrides. `proverEnabled` matters for anything asserting on circuit constraints:
+   * with the default (false) no client proof is produced, so constraints like
+   * `verify_proof_with_type` are never enforced and an invalid proof still claims.
+   */
+  overridePXEConfig?: { proverEnabled?: boolean },
 ): Promise<{
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
@@ -182,6 +188,7 @@ export const setupAdditionalPXE = async (
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
     dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+    ...overridePXEConfig,
   })
 
   // Get initial test accounts - create all three accounts for flexibility

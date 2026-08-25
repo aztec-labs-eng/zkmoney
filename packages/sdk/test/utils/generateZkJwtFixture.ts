@@ -41,7 +41,7 @@ function normalizeCaller(callerHex: string): string {
   return Fr.fromHexString(callerHex).toString()
 }
 
-async function buildJwtInputForCaller(
+export async function buildJwtInputForCaller(
   callerHex: string,
   iatSeconds: number = Math.floor(Date.now() / 1000),
 ): Promise<JwtInput> {

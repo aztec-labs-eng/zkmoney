@@ -1,0 +1,28 @@
+{
+  "5.1.0": {
+    "pin": "5.1.0",
+    "corrupt_index": 100,
+    "before": "0x0d1a38a9c94777e317f82a9f9ac6c8ecf1903020cd7a67efca5156a298da52a2",
+    "after": "0x0d1a38a9c94777e317f82a9f9ac6c8ecf1903020cd7a67efca5156a298da52a3",
+    "origin_pin_verifies_original": true,
+    "origin_pin_rejects_corrupted": true,
+    "usable_as_control": true,
+    "bbjs": {
+      "path": "/Users/jack-sw/.aztec/versions/5.1.0/node_modules/@aztec/bb.js/dest/node/index.js",
+      "version": "5.1.0"
+    }
+  },
+  "5.2.0": {
+    "pin": "5.2.0",
+    "corrupt_index": 100,
+    "before": "0x27bf79212154d6a04430920af194cc51183e755775eb1eb73852d22dd563717e",
+    "after": "0x27bf79212154d6a04430920af194cc51183e755775eb1eb73852d22dd563717f",
+    "origin_pin_verifies_original": true,
+    "origin_pin_rejects_corrupted": true,
+    "usable_as_control": true,
+    "bbjs": {
+      "path": "/Users/jack-sw/.aztec/versions/5.2.0/node_modules/@aztec/bb.js/dest/node/index.js",
+      "version": "5.2.0"
+    }
+  }
+}

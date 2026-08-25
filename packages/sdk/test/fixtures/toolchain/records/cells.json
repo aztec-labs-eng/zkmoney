@@ -1,0 +1,82 @@
+{
+  "stack": {
+    "paylink_email_pin": "5.2.0",
+    "sandbox": "5.2.0"
+  },
+  "s1": "equal",
+  "corruption_controls": {
+    "5.1.0": {
+      "pin": "5.1.0",
+      "corrupt_index": 100,
+      "before": "0x0d1a38a9c94777e317f82a9f9ac6c8ecf1903020cd7a67efca5156a298da52a2",
+      "after": "0x0d1a38a9c94777e317f82a9f9ac6c8ecf1903020cd7a67efca5156a298da52a3",
+      "origin_pin_verifies_original": true,
+      "origin_pin_rejects_corrupted": true,
+      "usable_as_control": true,
+      "bbjs": {
+        "path": "/Users/jack-sw/.aztec/versions/5.1.0/node_modules/@aztec/bb.js/dest/node/index.js",
+        "version": "5.1.0"
+      }
+    },
+    "5.2.0": {
+      "pin": "5.2.0",
+      "corrupt_index": 100,
+      "before": "0x27bf79212154d6a04430920af194cc51183e755775eb1eb73852d22dd563717e",
+      "after": "0x27bf79212154d6a04430920af194cc51183e755775eb1eb73852d22dd563717f",
+      "origin_pin_verifies_original": true,
+      "origin_pin_rejects_corrupted": true,
+      "usable_as_control": true,
+      "bbjs": {
+        "path": "/Users/jack-sw/.aztec/versions/5.2.0/node_modules/@aztec/bb.js/dest/node/index.js",
+        "version": "5.2.0"
+      }
+    }
+  },
+  "cells": [
+    {
+      "cell": "A",
+      "bound_pin": "5.2.0",
+      "outcome": "claim_succeeded",
+      "deposit_tx": "0x1179ca480af2e71f9ae0ec1081a4d757a4d556184e1d24653174b4fee02caf5b",
+      "balance_moved": true
+    },
+    {
+      "cell": "A-",
+      "bound_pin": "5.2.0",
+      "outcome": "claim_failed",
+      "deposit_tx": "0x2dcfdefc1368af170dc0769b1b4be1da522f3d10fa74e409eb630a5cfd0d7f8b",
+      "boundary": "claim",
+      "error": "Failed to verify the generated proof!"
+    },
+    {
+      "cell": "B",
+      "bound_pin": "5.1.0",
+      "outcome": "claim_failed",
+      "deposit_tx": "0x082f4ea8dc4bed60ca77918e7adaace00edc09c7a729b2b2c1ad2bf89ed81625",
+      "boundary": "claim",
+      "error": "Failed to verify the generated proof!"
+    },
+    {
+      "cell": "C",
+      "bound_pin": "5.1.0",
+      "outcome": "claim_succeeded",
+      "deposit_tx": "0x214d4847e2a1902f2f8f603e2c494073e702fec51b038a4e6a707b1679b56372",
+      "balance_moved": true
+    },
+    {
+      "cell": "D",
+      "bound_pin": "5.1.0",
+      "outcome": "claim_failed",
+      "deposit_tx": "0x08ec9cd4935ae77769eefc6858e8f3d4864a2f1ad5ed7c7290d79d77f98ca281",
+      "boundary": "claim",
+      "error": "Failed to verify the generated proof!"
+    },
+    {
+      "cell": "F",
+      "bound_pin": "5.1.0",
+      "outcome": "claim_succeeded",
+      "deposit_tx": "0x162aa6cd90c277c10faae49a1145bd6ed3f2c7e6a79fd2fb12dca8fd4e0b74b3",
+      "balance_moved": true
+    }
+  ]
+}

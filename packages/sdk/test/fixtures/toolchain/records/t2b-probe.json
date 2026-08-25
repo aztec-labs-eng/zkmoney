@@ -1,0 +1,82 @@
+{
+  "verdict": "beta22_cleared_all",
+  "failed_at": null,
+  "failure_error": null,
+  "node_version": "5.2.0",
+  "chain_id": 31337,
+  "rollup_version": 3685977955,
+  "runs": {
+    "beta25": {
+      "pin": "beta25",
+      "boundaries": [
+        {
+          "phase": "artifact_load",
+          "status": "ok"
+        },
+        {
+          "phase": "class_from_artifact",
+          "status": "ok"
+        },
+        {
+          "phase": "register_class",
+          "status": "ok"
+        },
+        {
+          "phase": "deploy_simulate",
+          "status": "ok"
+        },
+        {
+          "phase": "deploy_send_and_mine",
+          "status": "ok"
+        },
+        {
+          "phase": "call_simulate",
+          "status": "ok"
+        },
+        {
+          "phase": "call_prove_and_send",
+          "status": "ok"
+        }
+      ],
+      "lastCleared": "call_prove_and_send",
+      "classId": "0x1c38f787518ef713161ae4825c9a9e08f06b27cab012f855367eef902664ea34",
+      "address": "0x1563581cc5e5e35c7a42fccdb439d7922833f26fc4de21be50bb6154ed2b009d"
+    },
+    "beta22": {
+      "pin": "beta22",
+      "boundaries": [
+        {
+          "phase": "artifact_load",
+          "status": "ok"
+        },
+        {
+          "phase": "class_from_artifact",
+          "status": "ok"
+        },
+        {
+          "phase": "register_class",
+          "status": "ok"
+        },
+        {
+          "phase": "deploy_simulate",
+          "status": "ok"
+        },
+        {
+          "phase": "deploy_send_and_mine",
+          "status": "ok"
+        },
+        {
+          "phase": "call_simulate",
+          "status": "ok"
+        },
+        {
+          "phase": "call_prove_and_send",
+          "status": "ok"
+        }
+      ],
+      "lastCleared": "call_prove_and_send",
+      "classId": "0x21926e5925b97096cf227f3835d13a512f0c5b873a8907689a935c068a88deec",
+      "address": "0x1d53bbf9054e0ee0a3c65bbc6d0848704a751d28cd4459a51fd33dee39c565f3"
+    }
+  }
+}
