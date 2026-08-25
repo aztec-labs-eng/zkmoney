@@ -6,11 +6,7 @@ import { createWalletClient, custom, type Chain, type Hex, type WalletClient } f
 import { useCallback, useState } from "react"
 import { useAccount, useSwitchChain } from "wagmi"
 import { useAccountModal, useConnectModal } from "@rainbow-me/rainbowkit"
-import {
-  disconnect as wagmiDisconnect,
-  getAccount,
-  switchChain as wagmiSwitchChain,
-} from "wagmi/actions"
+import { getAccount, switchChain as wagmiSwitchChain } from "wagmi/actions"
 import { showReportableError } from "../../errors/errorModal"
 import { l1ChainFor } from "../../config/env"
 import { wagmiConfig } from "./wagmi"
@@ -160,11 +156,22 @@ export function useL1Wallet(opts?: { expectedChainId?: number; rpcUrl?: string }
   const disconnect = useCallback(() => {
     setSelected(null)
     const config = wagmiConfig()
-    // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
-    // state only after the wallet answers, and a phone that dropped the session answers a
-    // disconnect no sooner than it answers anything else — the button has to work anyway.
+    // Tear the wallet's session down best-effort, then drop ours regardless. A phone that dropped
+    // the session answers a disconnect no sooner than it answers anything else — the button has to
+    // work anyway. wagmi's own disconnect action is unusable for that: it snapshots the connections
+    // map before awaiting the wallet and writes it back after, so a late answer wipes a reconnect
+    // made in between.
     const connector = liveConnector()
-    if (connector) void wagmiDisconnect(config, { connector }).catch(() => {})
+    if (connector) {
+      // Detach the connection listeners here too — wagmi only unwires them inside that action.
+      const { change, disconnect: onDisconnect, connect } = config._internal.events
+      connector.emitter.off("change", change)
+      connector.emitter.off("disconnect", onDisconnect)
+      connector.emitter.on("connect", connect)
+      void Promise.resolve()
+        .then(() => connector.disconnect())
+        .catch(() => {})
+    }
     config.setState({
       ...config.state,
       connections: new Map(),
