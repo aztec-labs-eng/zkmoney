@@ -197,12 +197,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # Installs the pnpm version pinned by root package.json `packageManager`.
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       # `pnpm build` is vite + swc and never runs tsc, so typecheck explicitly.

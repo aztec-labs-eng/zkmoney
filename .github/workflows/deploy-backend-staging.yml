@@ -101,17 +101,14 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
-      - uses: pnpm/action-setup@v4
-
       # 24, not 22: the fallback aztec installer refuses node < 24.12, and the
       # gantry AMI's system node is 24.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-
-      - name: Enable Corepack
-        run: corepack enable
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install: false
 
       # The Aztec toolchain shells out to forge/anvil, so this precedes it.
       - name: Install Foundry (pinned nightly)
