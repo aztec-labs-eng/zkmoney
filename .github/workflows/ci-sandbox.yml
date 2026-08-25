@@ -35,6 +35,14 @@ on:
     secrets:
       OXIDE_SUBMODULE_PAT:
         required: true
+      # Optional: unset until iac/accounts/staging is applied, and
+      # noir-cache-role.sh leaves the S3 tier off when they are.
+      AWS_NOIR_CACHE_WRITE_ROLE:
+        required: false
+      AWS_NOIR_CACHE_PR_ROLE:
+        required: false
+      AWS_NOIR_CACHE_READ_ROLE:
+        required: false
 
 # Rapid successive pushes: only the latest SHA matters.
 concurrency:
@@ -44,12 +52,18 @@ concurrency:
 env:
   AZTEC_VERSION: 5.2.0
   USE_LOCAL_ARTIFACT: "true"
+  # The Noir cache bucket and its OIDC roles live in the staging account.
+  AWS_REGION: eu-west-2
 
 jobs:
   build-contracts:
     name: Build Contracts
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft # dependents skip via needs
+    # id-token for the Noir cache role; the job reads no other AWS resource.
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - uses: actions/checkout@v4
@@ -70,13 +84,34 @@ jobs:
           version: ${{ env.AZTEC_VERSION }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Which pool this run may read and write. The script decides from the ref
+      # so no workflow input can ask a pull request for trusted/ write access;
+      # iac/accounts/staging/noir-cache.tf denies it independently.
+      - name: Resolve Noir cache role
+        id: cache-role
+        env:
+          WRITE_ROLE: ${{ secrets.AWS_NOIR_CACHE_WRITE_ROLE }}
+          PR_ROLE: ${{ secrets.AWS_NOIR_CACHE_PR_ROLE }}
+          READ_ROLE: ${{ secrets.AWS_NOIR_CACHE_READ_ROLE }}
+          BUCKET: ${{ vars.NOIR_CACHE_BUCKET }}
+        run: .github/scripts/noir-cache-role.sh
+
+      - name: Configure AWS credentials
+        if: steps.cache-role.outputs.role != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.cache-role.outputs.role }}
+          aws-region: ${{ env.AWS_REGION }}
+
       - name: Compute Noir package store key
         id: store-key
         run: echo "key=$(node .github/scripts/noir-cache.mjs store-key)" >> "$GITHUB_OUTPUT"
 
-      # The prefix restore-key is what makes this incremental: any recent store is
-      # a useful starting point, because each object inside it is addressed by its
-      # own package's source closure rather than by the state of the whole tree.
+      # Runner-local tier. Branch-scoped and evictable, but free to read, so it
+      # absorbs most lookups before S3 is consulted. The prefix restore-key is
+      # what makes it incremental: any recent store is a useful starting point,
+      # because each object inside it is addressed by its own package's source
+      # closure rather than by the state of the whole tree.
       - name: Cache Noir package store
         uses: actions/cache@v4
         with:
@@ -86,6 +121,8 @@ jobs:
 
       - name: Restore compiled packages
         id: noir
+        env:
+          NOIR_CACHE_BUCKET: ${{ steps.cache-role.outputs.bucket }}
         run: node .github/scripts/noir-cache.mjs restore
 
       - name: Setup pnpm + install workspace
@@ -102,6 +139,7 @@ jobs:
         uses: ./.github/actions/setup-nargo-deps
         with:
           aztec-version: ${{ env.AZTEC_VERSION }}
+          cache-bucket: ${{ steps.cache-role.outputs.bucket }}
 
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
@@ -111,6 +149,8 @@ jobs:
       # Unconditional: a store restored through the prefix key can carry objects
       # this commit no longer wants, and save prunes them.
       - name: Save compiled packages
+        env:
+          NOIR_CACHE_BUCKET: ${{ steps.cache-role.outputs.bucket }}
         run: node .github/scripts/noir-cache.mjs save
 
       # Consumers take the artifact, not the cache above: a same-run cache save→restore

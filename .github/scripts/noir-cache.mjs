@@ -20,6 +20,7 @@ import {
   appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
+import { storeFor } from './s3-store.mjs';
 import path from 'node:path';
 
 const KEY_SCHEMA = 'v1';
@@ -190,24 +191,54 @@ function emit(name, value) {
   else process.stdout.write(`${name}=${value}\n`);
 }
 
-function restore(store) {
+// Two tiers. The local store is whatever actions/cache restored onto this
+// runner — free to read, but branch-scoped and evictable. S3 is the global
+// tier: one object per content hash, readable from every branch.
+function restore(store, s3) {
   const items = inventory();
   const hits = [];
   const misses = [];
+  const from = new Map();
   for (const e of items) {
     const obj = objectPath(store, e);
-    if (!existsSync(obj)) {
+    let source = null;
+    if (existsSync(obj)) {
+      source = 'local';
+    } else if (s3) {
+      mkdirSync(store, { recursive: true });
+      const tmp = `${obj}.partial`;
+      if (s3.get(path.basename(obj), tmp)) {
+        execFileSync('mv', [tmp, obj]);
+        source = 's3';
+      }
+    }
+    if (!source) {
       misses.push(e);
       continue;
     }
-    mkdirSync(targetDir(e), { recursive: true });
-    execFileSync('tar', ['-xzf', obj, '-C', targetDir(e)]);
+    // A truncated or corrupt archive is a cache fault, not a build failure:
+    // drop the object and let this package compile.
+    try {
+      mkdirSync(targetDir(e), { recursive: true });
+      execFileSync('tar', ['-xzf', obj, '-C', targetDir(e)]);
+    } catch {
+      process.stderr.write(`::warning::discarding unreadable cache object ${path.basename(obj)}\n`);
+      rmSync(obj, { force: true });
+      rmSync(targetDir(e), { recursive: true, force: true });
+      misses.push(e);
+      continue;
+    }
+    from.set(e.name, source);
     hits.push(e);
   }
   for (const e of items) {
-    process.stdout.write(`${hits.includes(e) ? 'hit ' : 'MISS'} ${e.name} ${e.key.slice(0, 12)}\n`);
+    const tag = from.get(e.name) || 'MISS';
+    process.stdout.write(`${tag.padEnd(5)} ${e.name} ${e.key.slice(0, 12)}\n`);
   }
-  process.stdout.write(`\n${hits.length}/${items.length} restored, ${misses.length} to compile\n`);
+  const viaS3 = [...from.values()].filter((v) => v === 's3').length;
+  process.stdout.write(
+    `\n${hits.length}/${items.length} restored (${viaS3} from S3), ${misses.length} to compile\n`,
+  );
 
   emit('all-hit', misses.length === 0 ? 'true' : 'false');
   emit('hit-count', String(hits.length));
@@ -226,25 +257,33 @@ function restore(store) {
   }
 }
 
-function save(store) {
+function save(store, s3) {
   const items = inventory();
   mkdirSync(store, { recursive: true });
   let wrote = 0;
+  let pushed = 0;
   for (const e of items) {
     const obj = objectPath(store, e);
-    if (existsSync(obj)) continue;
-    const dir = targetDir(e);
-    if (!existsSync(dir) || readdirSync(dir).length === 0) {
-      process.stdout.write(`skip ${e.name} (no target/ produced)\n`);
-      continue;
+    if (!existsSync(obj)) {
+      const dir = targetDir(e);
+      if (!existsSync(dir) || readdirSync(dir).length === 0) {
+        process.stdout.write(`skip  ${e.name} (no target/ produced)\n`);
+        continue;
+      }
+      // Objects are immutable per key, so write via a temp name: a job cancelled
+      // mid-tar must not leave a truncated archive that later reads as a hit.
+      const tmp = `${obj}.partial`;
+      execFileSync('tar', ['-czf', tmp, '-C', dir, '.']);
+      execFileSync('mv', [tmp, obj]);
+      wrote += 1;
+      process.stdout.write(`saved ${e.name} ${e.key.slice(0, 12)}\n`);
     }
-    // Objects are immutable per key, so write via a temp name: a job cancelled
-    // mid-tar must not leave a truncated archive that later reads as a hit.
-    const tmp = `${obj}.partial`;
-    execFileSync('tar', ['-czf', tmp, '-C', dir, '.']);
-    execFileSync('mv', [tmp, obj]);
-    wrote += 1;
-    process.stdout.write(`saved ${e.name} ${e.key.slice(0, 12)}\n`);
+    // Push even a locally-restored object: it may have come from a pool this
+    // run can read but has not yet published to.
+    if (s3 && s3.put(path.basename(obj), obj)) {
+      pushed += 1;
+      process.stdout.write(`push  ${e.name} -> ${s3.pools.write}\n`);
+    }
   }
   // Prune to this commit's set so the store stays ~16 objects rather than
   // growing without bound across every key any branch has ever produced.
@@ -256,7 +295,9 @@ function save(store) {
     pruned += 1;
   }
   const size = execFileSync('du', ['-sh', store], { encoding: 'utf8' }).split('\t')[0].trim();
-  process.stdout.write(`\n${wrote} written, ${pruned} pruned, store ${size}\n`);
+  process.stdout.write(
+    `\n${wrote} written, ${pushed} pushed to S3, ${pruned} pruned, store ${size}\n`,
+  );
 }
 
 // One aggregate key so actions/cache saves a new store whenever any package
@@ -277,9 +318,9 @@ try {
   if (cmd === 'keys') {
     for (const e of inventory()) process.stdout.write(`${e.key}  ${e.dir}\n`);
   } else if (cmd === 'restore') {
-    restore(store);
+    restore(store, storeFor());
   } else if (cmd === 'save') {
-    save(store);
+    save(store, storeFor());
   } else if (cmd === 'store-key') {
     process.stdout.write(`${storeKey()}\n`);
   } else {

@@ -113,6 +113,11 @@ jobs:
       needs.detect.outputs.sbx_front_core == 'true' ||
       needs.detect.outputs.sbx_web_wallet == 'true' ||
       needs.detect.outputs.sbx_e2e == 'true'
+    # A called workflow gets the caller's permissions, and build-contracts
+    # assumes the Noir cache role over OIDC.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/ci-sandbox.yml
     with:
       run_contracts_unit: ${{ needs.detect.outputs.sbx_contracts_unit == 'true' }}
@@ -123,6 +128,9 @@ jobs:
       run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+      AWS_NOIR_CACHE_WRITE_ROLE: ${{ secrets.AWS_NOIR_CACHE_WRITE_ROLE }}
+      AWS_NOIR_CACHE_PR_ROLE: ${{ secrets.AWS_NOIR_CACHE_PR_ROLE }}
+      AWS_NOIR_CACHE_READ_ROLE: ${{ secrets.AWS_NOIR_CACHE_READ_ROLE }}
 
   # ── Stage 2: Drift guards (VK + paylink freshness) ─────────────────────────
   drift-guards:
