@@ -1,7 +1,7 @@
 /**
  * DomainService — signs the EIP-712 `NameClaim` that authorizes an L1 account to claim a Registry
- * name, plus (C6) the campaign fee waiver issued beside it. The single most sensitive signature
- * this service produces; every sign is mediated by the durable two-phase claim ledger so
+ * name, plus the operator-signed registration terms issued beside it. The single most sensitive
+ * signature this service produces; every sign is mediated by the durable two-phase claim ledger so
  * retries/crashes can't mint a second live grant or strand a device behind a dead authorization.
  *
  * Every claim is gated by the name-policy store FIRST: blocked names are refused outright, and a
@@ -23,7 +23,7 @@ import type {
   ReservationOutcome,
 } from "../../stores/PgNamePolicyStore.js"
 import type { DomainConfig } from "./config.js"
-import { buildFeeWaiverTypedData } from "./feeWaiver.js"
+import { buildSignedTermsTypedData } from "./registrationTerms.js"
 
 // A chain-read blip clears in a block or two, so the client should come straight back.
 const RETRY_AFTER_CLOCK_SEC = 15
@@ -41,11 +41,13 @@ export interface SignNameOutput {
   nonce: string
   deadline: string
   /**
-   * Present when this name is fee-free under the campaign waiver policy (registration-fee.md).
-   * `nonce`/`deadline`/`signature` are exactly the `FeeWaiver` calldata struct `register()` expects
-   * (oxide PR #504) — the caller passes this straight through.
+   * Present whenever terms signing is configured (OXIDE_REGISTRATION_TERMS). Exactly the
+   * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
+   * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
+   * one otherwise); the caller passes it straight through. Absent, the contract's immutable
+   * schedule applies. Amounts and uint256s are decimal strings — JSON has no bigint.
    */
-  waiver?: { signature: Hex; nonce: string; deadline: string }
+  terms?: { fee: string; minDeposit: string; nonce: string; deadline: string; signature: Hex }
 }
 
 export class DomainService {

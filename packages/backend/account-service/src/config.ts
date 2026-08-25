@@ -27,8 +27,14 @@ export interface AccountServiceConfig {
 
   /** L1 chain the Registry / OxideAccounts live on (EIP-712 domain chainId). */
   chainId: bigint
-  /** Deployed Registry address (EIP-712 verifyingContract for NameClaim + the fee waiver). */
+  /** Deployed Registry address (EIP-712 verifyingContract for NameClaim). */
   registry: Address
+  /**
+   * Deployed RegistrationTerms address (EIP-712 verifyingContract for SignedTerms — its own
+   * contract, not the Registry). Unset disables terms issuance entirely: /domain/sign responses
+   * carry no terms and the contract's immutable schedule applies.
+   */
+  registrationTerms?: Address
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -45,11 +51,18 @@ export interface AccountServiceConfig {
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
   maxClaimAttempts: number
 
+  /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationTerms is set. */
+  registrationFee: bigint
+  registrationMin: bigint
+  /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
+  waivedFee: bigint
+  waivedMin: bigint
   /**
-   * Total free-registration fee waivers ever issued (registration-fee.md Campaign: "first Y names
-   * free"). 0 (default) disables issuance entirely.
+   * Total reduced-schedule grants ever issued (registration-fee.md Campaign: "first Y names free").
+   * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
+   * deploy compatibility.
    */
-  freeWaiverMax: number
+  reducedTermsMax: number
 
   /**
    * Keys limiter counters so client identifiers are never stored in the clear. Must be the SAME
@@ -68,6 +81,23 @@ export interface AccountServiceConfig {
 function requireEnv(name: string): string {
   const v = process.env[name]
   if (!v) throw new Error(`${name} is required`)
+  return v
+}
+
+/** Non-negative bigint-in-string env. No `fallback` makes it required. */
+function parseBigIntEnv(name: string, fallback?: bigint): bigint {
+  const raw = process.env[name]
+  if (raw === undefined || raw === "") {
+    if (fallback === undefined) throw new Error(`${name} is required`)
+    return fallback
+  }
+  let v: bigint
+  try {
+    v = BigInt(raw)
+  } catch {
+    throw new Error(`${name} must be a base-10 integer (got "${raw}")`)
+  }
+  if (v < 0n) throw new Error(`${name} must be non-negative (got "${raw}")`)
   return v
 }
 
@@ -194,6 +224,13 @@ export function loadConfig(): AccountServiceConfig {
     )
   }
 
+  const registrationTerms = process.env.OXIDE_REGISTRATION_TERMS
+    ? requireAddress("OXIDE_REGISTRATION_TERMS", process.env.OXIDE_REGISTRATION_TERMS)
+    : undefined
+  // With a terms contract configured, a forgotten standard schedule must fail loudly at boot —
+  // defaulting to 0 would silently sign every registration free.
+  const standardFallback = registrationTerms ? undefined : 0n
+
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
     enabledServices,
@@ -201,6 +238,7 @@ export function loadConfig(): AccountServiceConfig {
     freeze: process.env.FREEZE === "true",
     chainId,
     registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
+    registrationTerms,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(
@@ -209,7 +247,11 @@ export function loadConfig(): AccountServiceConfig {
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
-    freeWaiverMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
+    registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
+    registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),
+    waivedFee: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_FEE", 0n),
+    waivedMin: parseBigIntEnv("ACCOUNT_WAIVED_REGISTRATION_MIN", 0n),
+    reducedTermsMax: parseInt(process.env.ACCOUNT_FREE_WAIVER_MAX ?? "0", 10),
     // No default: a shared constant would be no secret at all, and a per-process random value
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
