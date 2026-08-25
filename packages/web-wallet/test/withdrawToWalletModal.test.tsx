@@ -1,8 +1,8 @@
 /**
  * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that
  * plus the processor tip, MAX leaves room for the tip in exact token units, and only amounts the
- * decimal-safe parse accepts can reach the gateway. Plus the hand-off: once the passkey ceremony
- * ends the modal closes and the burn finishes without it.
+ * decimal-safe parse accepts can reach the gateway. Plus the hand-off: the modal holds the user
+ * through the prepare and sign beats, then closes and lets the burn finish without it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -146,9 +146,10 @@ describe("WithdrawToWalletModal", () => {
     await click("Withdraw money")
     await click("Confirm Withdrawal")
 
-    // Until the ceremony ends the modal stays put with a busy CTA — no progress view over the
-    // passkey sheet, and no way to dismiss out from under a burn that is already seeded.
-    expect(button("Withdrawing…").disabled).toBe(true)
+    // The prepare beat holds the user until the ceremony starts, then names what it is waiting on.
+    expect(container.textContent).toContain("Preparing transaction…")
+    await act(async () => provingProgress.emitSigningStart())
+    expect(container.textContent).toContain("Confirm with passkey…")
     expect(onClose).not.toHaveBeenCalled()
 
     await act(async () => provingProgress.emitSigningEnd())
