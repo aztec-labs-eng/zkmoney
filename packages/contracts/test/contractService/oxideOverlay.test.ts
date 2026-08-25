@@ -143,13 +143,6 @@ describe("ContractService oxide overlay", () => {
     expect(read?.toString()).not.toBe(stored?.toString())
   })
 
-  it("getRegistryContractAddress returns the stored raw value alongside an active overlay", async () => {
-    const { service } = await makeSeededLedgerService({ oxideEnvProfile: PROFILE })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    const raw = await service.getRegistryContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    expect(raw?.toString()).toBe(RAW_ASSERTED)
-  })
-
   it("sandbox (no profile): oxide client never constructed, reads are raw ledger values", async () => {
     const { service, storage } = makeService({ network: Network.SANDBOX, source: "local-ledger" })
     expect(service.getOxideClient()).toBeNull()

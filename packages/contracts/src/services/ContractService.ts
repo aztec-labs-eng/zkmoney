@@ -363,7 +363,7 @@ export class ContractService {
    * from the config snapshot (a local ledger states none). A narrow escape hatch: higher layers
    * parse contract-specific immutable data without contracts depending on sdk types.
    */
-  public async getRegistryContractMetadata(
+  private async getRegistryContractMetadata(
     contract: ContractName,
   ): Promise<Record<string, unknown> | undefined> {
     return this.config?.contracts[contract]?.meta
@@ -426,21 +426,6 @@ export class ContractService {
     return (await this.storage.getContractAddress(contract)) ?? undefined
   }
 
-  /**
-   * Pre-overlay contract address, straight from storage (raw ledger
-   * values) — the comparison anchor for reconciliation and the
-   * patch-version-bump check. Most callers want getContractAddress() instead.
-   */
-  public async getRegistryContractAddress(
-    contract: ContractName,
-  ): Promise<AztecAddress | undefined> {
-    if (this.config) return this.configAddresses.get(contract)
-    return (await this.storage.getContractAddress(contract)) ?? undefined
-  }
-
-  /**
-   * Get a contract instance for a specific contract by name
-   */
   public async getContract(contract: ContractName, account: BaseWallet): Promise<ContractBase> {
     try {
       // Get the contract address

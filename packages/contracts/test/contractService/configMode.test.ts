@@ -109,11 +109,12 @@ describe("ContractService profile mode — reads", () => {
     expect(await service.getContractAddress(DEFAULT_CONTRACTS.paylinkDirect)).toBeUndefined()
   })
 
-  it("serves per-contract metadata from the snapshot", async () => {
+  it("serves per-contract metadata from the snapshot, paired with its address", async () => {
     const { service } = makeService(makeConfig())
-    const meta = await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
-    expect(meta?.policyManifest).toEqual(POLICY)
-    expect(await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
+    const record = await service.getContractRecord(DEFAULT_CONTRACTS.claimFpc)
+    expect(record.meta?.policyManifest).toEqual(POLICY)
+    expect(record.address?.toString()).toBe(CLAIM)
+    expect((await service.getContractRecord(DEFAULT_CONTRACTS.sponsorFPC)).meta).toBeUndefined()
   })
 
   // The caller's (name, address) pair must travel together: re-deriving the address inside the
@@ -291,16 +292,6 @@ describe("ContractService profile mode — oxide overlay", () => {
     const byName = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(byName?.toString()).toBe(MANIFEST_L2_TOKEN)
 
-  })
-
-  it("keeps getRegistryContractAddress pre-overlay", async () => {
-    const { service } = makeService(makeConfig({ oxide: OXIDE }), {
-      fetchFunction: manifestFetch,
-    })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    expect(
-      await service.getRegistryContractAddress(DEFAULT_CONTRACTS.assertedToken),
-    ).toBeUndefined()
   })
 
   it("constructs the oxide client without a persisted tuple tier", async () => {

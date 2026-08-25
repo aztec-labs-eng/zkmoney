@@ -96,7 +96,7 @@ describe("ContractService", () => {
 
     it("states no contract metadata — only a profile document carries it", async () => {
       const { service } = buildService({})
-      expect(await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)).toBeUndefined()
+      expect((await service.getContractRecord(DEFAULT_CONTRACTS.claimFpc)).meta).toBeUndefined()
     })
 
     it("throws on an L1 address read — a local ledger states none", async () => {
