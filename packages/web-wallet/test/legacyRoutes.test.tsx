@@ -43,12 +43,17 @@ describe("legacy pot routes", () => {
     expect(await visit("/links/new-split")).toBe("/pots/new-pot")
     expect(await visit("/links/new-group")).toBe("/pots/new-group")
     expect(await visit("/links/pot")).toBe("/pots/pot")
-    expect(await visit("/links/group")).toBe("/pots/group")
+  })
+
+  // A group is a shared ledger, not a link: its old fragment addresses nothing, so both old group
+  // paths land on the list rather than a screen that cannot open them.
+  it("lands the old group paths on the list", async () => {
+    expect(await visit("/links/group")).toBe("/pots")
+    expect(await visit("/pots/group#abc123")).toBe("/pots#abc123")
   })
 
   it("carries the fragment through, since the fragment is the link", async () => {
     expect(await visit("/links/pot#abc123")).toBe("/pots/pot#abc123")
-    expect(await visit("/links/group#abc123")).toBe("/pots/group#abc123")
     expect(await visit("/links/pot?x=1#abc123")).toBe("/pots/pot?x=1#abc123")
   })
 

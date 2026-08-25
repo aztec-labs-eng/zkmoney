@@ -10,10 +10,12 @@ import type { ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   createTokenTransferVerifier,
+  GroupLedgerIngest,
   incomingRequestToRow,
   PotSignatureIngest,
   type Contact,
   type ContactsByL2,
+  type GroupLedgerStore,
   type ITokenTransferVerifier,
   type IncomingRequestInput,
   type LinkJoinInput,
@@ -28,6 +30,7 @@ import {
   type VerifiedTransferEvent,
 } from "@obsidion/front-core"
 import { verifyTag } from "../../features/contacts/registryResolution"
+import { createGroupRosterResolver } from "../../features/group/groupSync"
 import type { DraftStorage } from "../../features/paylink/linkRecords"
 import {
   createPotRosterResolver,
@@ -137,7 +140,7 @@ export function createRequestStoreWrites(store: RequestStorage): RequestStoreWri
       requestId,
       status: RequestTerminalStatus,
       txHash?: string,
-      patch?: { signingPubkey?: string },
+      patch?: { signingPubkey?: string; joinerL2Address?: string },
     ) => store.applyStatus(requestId, status, txHash, patch),
     // An invite-link joiner: the creator's draft lists this row like a contact invite that has
     // already been accepted.
@@ -155,6 +158,8 @@ export function createRequestStoreWrites(store: RequestStorage): RequestStoreWri
         invite: "split-pot",
         networkId: input.networkId,
         signingPubkey: input.signingPubkey,
+        joinerL2Address: input.joinerL2Address,
+        potKind: input.potKind,
       }),
   }
 }
@@ -170,6 +175,24 @@ export function createPotSignatureIngest(
     store,
     createPotRosterResolver(linkIndex),
     createPotSignatureVerifier(getWallet),
+    createPotSenderBindingResolver(),
+    logger,
+  )
+}
+
+/**
+ * Verified group-ledger ingestion over the local group index and the Registry. The roster is what
+ * this browser has been told the group is; an entry from anyone outside it, or one whose signature
+ * does not check out against the roster's key, is dropped on its own.
+ */
+export function createGroupLedgerIngest(
+  store: GroupLedgerStore,
+  groupIndex: DraftStorage,
+  logger?: { warn(message: string, context?: Record<string, unknown>): void },
+): GroupLedgerIngest {
+  return new GroupLedgerIngest(
+    store,
+    createGroupRosterResolver(groupIndex),
     createPotSenderBindingResolver(),
     logger,
   )

@@ -266,9 +266,9 @@ export function ContactDetailScreen() {
   }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step. Pot and group messages differ: a shared link opens
-  // its own screen, an incoming invite joins tx-free, and outgoing invites carry no actions —
-  // member accept/decline signals flip them.
+  // through the detail modal's confirm step. Pot and group messages differ: a pot link and a group
+  // roster each open their own screen, an incoming invite joins tx-free, and outgoing invites carry
+  // no actions — member accept/decline signals flip them.
   const requestActions = (m: ChatMessage) => {
     if (m.link) {
       const fragment = m.link.split("#")[1] ?? ""
@@ -276,7 +276,7 @@ export function ContactDetailScreen() {
       return [
         {
           label: group ? "Open group" : "Open pot",
-          onClick: () => navigate(`/pots/${group ? "group" : "pot"}#${fragment}`),
+          onClick: () => navigate(group ? `/groups#${fragment}` : `/pots/pot#${fragment}`),
         },
       ]
     }

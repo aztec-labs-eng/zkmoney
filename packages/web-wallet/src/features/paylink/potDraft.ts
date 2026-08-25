@@ -1,14 +1,17 @@
 /**
- * The pre-deploy life of a pot or group. Its roster is fixed on-chain at deploy, so it starts as a
- * local DRAFT: the creator picks a payout mode, invites contacts over XMTP or hands out an invite
- * link, and only when every invited member has joined (each join carries the member's pot-signing
- * pubkey) can the contract deploy. The draft (roster, mode, threshold, seed) lives here in
- * localStorage — one active draft per browser; per-member join state lives in the creator's
- * outgoing RequestStorage rows, flipped by the members' accept/decline signals (or created by an
+ * The pre-deploy life of a pot. Its roster is fixed on-chain at deploy, so it starts as a local
+ * DRAFT: the creator picks a payout mode, invites contacts over XMTP or hands out an invite link,
+ * and only when every invited member has joined (each join carries the member's pot-signing pubkey)
+ * can the contract deploy. The draft (roster, mode, threshold, seed) lives here in localStorage —
+ * one active draft per browser; per-member join state lives in the creator's outgoing
+ * RequestStorage rows, flipped by the members' accept/decline signals (or created by an
  * invite-link join).
+ *
+ * A group has none of this: it is a shared ledger with no contract, so it exists the moment it is
+ * named. Only the invite-rail row ids are shared, so both flavors' joins flip the same rows.
  */
 import { POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
-import type { ContactRow, PaymentRequest, PotKind } from "@obsidion/front-core"
+import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { DraftStorage } from "./linkRecords"
 
@@ -28,17 +31,8 @@ export interface PotDraft {
   threshold: number
   seedAmount: string
   createdAt: number
-  /** Pot (one payout, then settled) or group (long-running). Absent reads as a pot. */
-  potKind?: PotKind
   /** What the members call it ("Ski trip"). Display only, and optional. */
   name?: string
-}
-
-/** What the create surface, the invite and the join call each flavor. */
-export const POT_KIND_LABEL: Record<PotKind, string> = { pot: "pot", group: "group" }
-
-export function isPotKind(value: unknown): value is PotKind {
-  return value === "pot" || value === "group"
 }
 
 export const SPLIT_MODE_LABEL: Record<SplitPayoutMode, string> = {
@@ -57,12 +51,8 @@ export function isSplitPayoutMode(value: unknown): value is SplitPayoutMode {
   return value === "multisig" || value === "creator-only"
 }
 
-/** A draft's flavor; anything unset or malformed reads as a pot. */
-export function potKindOfDraft(draft: Pick<PotDraft, "potKind"> | null | undefined): PotKind {
-  return draft?.potKind === "group" ? "group" : "pot"
-}
-
-/** The outgoing RequestStorage row id for one member's invitation — the accept/decline join key. */
+/** The outgoing RequestStorage row id for one member's invitation — the accept/decline join key.
+ *  A group reuses it with its own id, so one join path serves both flavors. */
 export function potInviteRequestId(draftId: string, tag: string): string {
   return `pot-invite-${draftId}-${tag}`
 }
@@ -122,7 +112,6 @@ export interface PotInvite {
   draftId: string
   creatorTag: string
   mode: SplitPayoutMode
-  potKind: PotKind
   /** What the creator called it, so the invitee sees it before joining. */
   name?: string
 }
@@ -148,18 +137,18 @@ function decodeInviteName(encoded: string): string | undefined {
 }
 
 /**
- * `<draftId>.<creatorTag>.<mode>[.<kind>[.<name>]]`. A pot with no name keeps the three-part form
- * every wallet already reads; the later parts only appear when there is something to say.
+ * `<draftId>.<creatorTag>.<mode>[.pot[.<name>]]`. A pot with no name keeps the three-part form
+ * every wallet already reads; the flavor marker only appears ahead of a name.
  */
 export function potInviteLink(origin: string, invite: PotInvite): string {
   const parts = [invite.draftId, invite.creatorTag, invite.mode]
   const name = sanitizePotName(invite.name)
-  if (invite.potKind === "group" || name) parts.push(invite.potKind)
-  if (name) parts.push(encodeInviteName(name))
+  if (name) parts.push("pot", encodeInviteName(name))
   return `${origin}/join#${parts.join(".")}`
 }
 
-/** Fail-closed: anything malformed reads as null. */
+/** Fail-closed: anything malformed reads as null. A group is not joined by link — it has no
+ *  escrow to join — so a fragment marked `group` is refused rather than treated as a pot. */
 export function parsePotInviteFragment(fragment: string): PotInvite | null {
   const parts = fragment.replace(/^#/, "").split(".")
   if (parts.length < 3 || parts.length > 5) return null
@@ -167,12 +156,11 @@ export function parsePotInviteFragment(fragment: string): PotInvite | null {
   if (!draftId || !/^[0-9]+-[a-z0-9]+$/.test(draftId)) return null
   if (!creatorTag || !/^[a-z0-9_-]{1,64}$/i.test(creatorTag)) return null
   if (!isSplitPayoutMode(mode)) return null
-  if (kind !== undefined && !isPotKind(kind)) return null
+  if (kind !== undefined && kind !== "pot") return null
   return {
     draftId,
     creatorTag: creatorTag.toLowerCase(),
     mode,
-    potKind: kind === "group" ? "group" : "pot",
     ...(name ? { name: decodeInviteName(name) } : {}),
   }
 }
@@ -223,7 +211,6 @@ export function loadPotDraft(storage: DraftStorage): PotDraft | null {
       typeof parsed.seedAmount !== "string" ||
       typeof parsed.createdAt !== "number" ||
       (parsed.mode !== undefined && !isSplitPayoutMode(parsed.mode)) ||
-      (parsed.potKind !== undefined && !isPotKind(parsed.potKind)) ||
       (parsed.name !== undefined && typeof parsed.name !== "string")
     ) {
       return null

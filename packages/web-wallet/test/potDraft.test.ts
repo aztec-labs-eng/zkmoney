@@ -99,7 +99,6 @@ describe("potDraft payout mode and invite link", () => {
       draftId: "1700000000-ab12cd",
       creatorTag: "alice",
       mode: "creator-only" as const,
-      potKind: "pot" as const,
     }
     const url = potInviteLink("https://w", invite)
     expect(url).toBe("https://w/join#1700000000-ab12cd.alice.creator-only")
@@ -115,20 +114,13 @@ describe("potDraft payout mode and invite link", () => {
     expect(parsePotInviteFragment("1700000000-ab12cd..multisig")).toBeNull()
   })
 
-  it("carries a group's flavor on the invite link and leaves a pot's link three parts long", () => {
-    const invite = {
+  // A group has no escrow to join, so a fragment claiming one addresses nothing this build can do.
+  it("refuses an invite link that names a group", () => {
+    expect(parsePotInviteFragment("1700000000-ab12cd.alice.multisig.group")).toBeNull()
+    expect(parsePotInviteFragment("1700000000-ab12cd.alice.multisig")).toEqual({
       draftId: "1700000000-ab12cd",
       creatorTag: "alice",
-      mode: "multisig" as const,
-      potKind: "group" as const,
-    }
-    const url = potInviteLink("https://w", invite)
-    expect(url).toBe("https://w/join#1700000000-ab12cd.alice.multisig.group")
-    expect(parsePotInviteFragment(url.split("#")[1]!)).toEqual(invite)
-    // An invite minted before groups existed still reads, as a pot.
-    expect(parsePotInviteFragment("1700000000-ab12cd.alice.multisig")).toEqual({
-      ...invite,
-      potKind: "pot",
+      mode: "multisig",
     })
   })
 
@@ -137,7 +129,6 @@ describe("potDraft payout mode and invite link", () => {
       draftId: "1700000000-ab12cd",
       creatorTag: "alice",
       mode: "multisig" as const,
-      potKind: "pot" as const,
       name: "Ski trip",
     }
     const url = potInviteLink("https://w", invite)
@@ -148,7 +139,7 @@ describe("potDraft payout mode and invite link", () => {
       "https://w/join#1700000000-ab12cd.alice.multisig",
     )
     const broken = parsePotInviteFragment("1700000000-ab12cd.alice.multisig.pot.!!!!")
-    expect(broken).toMatchObject({ draftId: "1700000000-ab12cd", potKind: "pot" })
+    expect(broken).toMatchObject({ draftId: "1700000000-ab12cd", creatorTag: "alice" })
     expect(broken!.name).toBeUndefined()
   })
 

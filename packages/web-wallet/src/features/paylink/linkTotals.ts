@@ -1,7 +1,7 @@
 /**
- * Live totals for the pot and group rows on the Groups & Links page. The stored `LinkRecord`
- * carries only what was true when the link was first seen, which is why two pots look alike in a
- * list; the money is read from chain here, in the background, and swapped in as each row resolves.
+ * Live totals for the pot rows on the Groups & Links page. The stored `LinkRecord` carries only
+ * what was true when the link was first seen, which is why two pots look alike in a list; the money
+ * is read from chain here, in the background, and swapped in as each row resolves.
  *
  * The escrow's notes are tagged per member and become readable only once a device has opened the
  * link, so an all-zero read is indistinguishable from an unsynced one. Those rows keep their
@@ -9,9 +9,8 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { formatUnits } from "viem"
-import type { GroupStatus, SplitLinkStatus } from "@obsidion/core/types"
+import type { SplitLinkStatus } from "@obsidion/core/types"
 import { createLiveRefresher } from "./liveRefresh"
-import { groupLinkStatus } from "./groupLink"
 import { splitLinkStatus } from "./splitLink"
 import type { LinkRecord } from "./linkRecords"
 import { usePaylinkDeps } from "./usePaylinkDeps"
@@ -43,18 +42,8 @@ export function potTotalOf(status: SplitLinkStatus): LinkTotal {
   }
 }
 
-export function groupTotalOf(status: GroupStatus): LinkTotal {
-  const ledgerRows = status.contributions.length + status.payouts.length
-  return {
-    state: status.closed ? "settled" : stateOf(status.balance, ledgerRows),
-    balance: status.balance,
-    memberCount: status.memberCount,
-    settledLabel: status.closed ? "Closed" : undefined,
-  }
-}
-
 export function isSharedLink(record: Pick<LinkRecord, "flavor">): boolean {
-  return record.flavor === "split" || record.flavor === "group"
+  return record.flavor === "split"
 }
 
 /**
@@ -107,9 +96,7 @@ export function useLinkTotals(records: LinkRecord[]): Map<string, LinkTotal> {
           try {
             cache.set(
               record.fragment,
-              record.flavor === "group"
-                ? groupTotalOf((await groupLinkStatus(reader, record.fragment)).status)
-                : potTotalOf((await splitLinkStatus(reader, record.fragment)).status),
+              potTotalOf((await splitLinkStatus(reader, record.fragment)).status),
             )
           } catch {
             // An unreadable row keeps its stored detail; one bad fragment never blocks the rest.

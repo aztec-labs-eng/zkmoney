@@ -1,0 +1,367 @@
+/** The group screen: costs, balances and the one settle-up that moves money. The refusal path is
+ *  the load-bearing one — a round that does not match this device's own ledger is shown as a
+ *  refusal, never as a demand for money, because that is what stops a member proposing a
+ *  settlement in their own favour. */
+import React, { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { MemoryRouter } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const DECIMALS = 6
+const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
+const GROUP_ID = "1700000000-ab12cd"
+const ROSTER = ["me", "alice", "bob"]
+const PUBKEY = `0x${"11".repeat(64)}`
+
+const navigate = vi.fn()
+const ledgerState: { view: unknown } = { view: undefined }
+const roundState: { value: unknown } = { value: undefined }
+const addExpense = vi.fn(async () => ({}))
+const voidExpense = vi.fn(async () => ({}))
+const proposeSettlement = vi.fn(async () => ({}))
+const announceSettledEdge = vi.fn(async (..._args: unknown[]) => ({}))
+const sendToContact = vi.fn(async (..._args: unknown[]) => ({ txHash: "0xtx" }))
+const reportError = vi.fn()
+const groups: { rows: unknown[] } = { rows: [] }
+
+const expense = (over: Record<string, unknown> = {}) => ({
+  id: "e1",
+  groupId: GROUP_ID,
+  payerTag: "alice",
+  description: "Dinner",
+  amount: usd(60),
+  between: ROSTER,
+  splitKind: "equal",
+  recordedAt: 1,
+  recordedBy: "alice",
+  signature: "0x",
+  ...over,
+})
+
+const ledger = (over: Record<string, unknown> = {}) => ({
+  expenses: [],
+  voided: [],
+  voids: [],
+  rounds: [],
+  settled: [],
+  malformed: 0,
+  ...over,
+})
+
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => navigate,
+}))
+vi.mock("@obsidion/core/constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
+  tokenDecimalsForNetwork: () => DECIMALS,
+}))
+// The arithmetic is front-core's and covered there; the screen only has to read it back.
+vi.mock("@obsidion/front-core", async () => {
+  const actual = await vi.importActual<typeof import("@obsidion/front-core")>(
+    "@obsidion/front-core",
+  )
+  return {
+    expenseProblem: actual.expenseProblem,
+    expenseShares: actual.expenseShares,
+    groupNets: actual.groupNets,
+    parseEscrowAmount: actual.parseEscrowAmount,
+    sanitizeExpenseDescription: actual.sanitizeExpenseDescription,
+    RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
+    useContactsDirectory: () => ({ contacts: [] }),
+  }
+})
+vi.mock("../src/config/env", () => ({
+  getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
+}))
+vi.mock("../src/errors/errorModal", () => ({ showReportableError: reportError }))
+vi.mock("../src/ui/hooks", () => ({ useBack: () => () => {} }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "me", address: "0xme" }),
+}))
+vi.mock("../src/features/contacts/contactPay", () => ({
+  sendToContact: (...args: unknown[]) => sendToContact(...(args as [])),
+}))
+vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
+  usePaylinkDeps: () => ({ account: { getAddress: () => ({ toString: () => "0xme" }) } }),
+}))
+vi.mock("../src/features/group/groupSync", () => ({ syncGroupsFromRequests: () => groups.rows }))
+vi.mock("../src/features/group/groupActions", () => ({
+  ledgerStore: () => ({
+    list: async () => ledgerState.view,
+    subscribe: () => () => {},
+  }),
+  liveRound: () => roundState.value,
+  addExpense: (...args: unknown[]) => addExpense(...(args as [])),
+  voidExpense: (...args: unknown[]) => voidExpense(...(args as [])),
+  proposeSettlement: (...args: unknown[]) => proposeSettlement(...(args as [])),
+  announceSettledEdge: (...args: unknown[]) => announceSettledEdge(...(args as [])),
+}))
+vi.mock("@obsidion/web-ds", () => ({
+  Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  ScreenNavBar: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <header>
+      <h1>{title}</h1>
+      <p>{subtitle}</p>
+    </header>
+  ),
+  PrimaryGradientButton: ({
+    title,
+    onClick,
+    isDisabled,
+  }: {
+    title: string
+    onClick?: () => void
+    isDisabled?: boolean
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
+  ),
+  TextField: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label?: string
+    value?: string
+    onChange?: (v: string) => void
+  }) => (
+    <input aria-label={label} value={value ?? ""} onChange={(e) => onChange?.(e.target.value)} />
+  ),
+}))
+
+const { GroupScreen } = await import("../src/features/group/GroupScreen")
+const { rememberGroup } = await import("../src/features/group/groupStore")
+
+describe("GroupScreen", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  const render = async (fragment = GROUP_ID) => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/groups#${fragment}`]}>
+          <GroupScreen />
+        </MemoryRouter>,
+      )
+    })
+  }
+
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!
+
+  beforeEach(() => {
+    container = document.createElement("div")
+    document.body.appendChild(container)
+    root = createRoot(container)
+    localStorage.clear()
+    navigate.mockClear()
+    reportError.mockClear()
+    addExpense.mockClear()
+    voidExpense.mockClear()
+    proposeSettlement.mockClear()
+    announceSettledEdge.mockClear()
+    sendToContact.mockClear()
+    ledgerState.view = ledger()
+    roundState.value = undefined
+    groups.rows = []
+    rememberGroup(localStorage, {
+      groupId: GROUP_ID,
+      name: "Ski trip",
+      members: ROSTER.map((tag) => ({ tag, signerPubkey: PUBKEY })),
+      role: "created",
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("turns away a group this device does not hold", async () => {
+    localStorage.clear()
+    await render("1700000000-ffffff")
+    expect(container.textContent).toContain("This group isn't on this device")
+  })
+
+  it("heads the group with its name and the viewer's own balance", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await render()
+    expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
+    expect(container.querySelector("p")?.textContent).toBe("you owe $20")
+  })
+
+  it("lists each cost with its payer and the viewer's own share", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await render()
+    expect(container.textContent).toContain("Dinner")
+    expect(container.textContent).toContain("your share $20")
+  })
+
+  it("offers no Remove on somebody else's entry", async () => {
+    ledgerState.view = ledger({ expenses: [expense()] })
+    await render()
+    expect(button("Remove")).toBeUndefined()
+  })
+
+  it("retracts the viewer's own entry", async () => {
+    ledgerState.view = ledger({ expenses: [expense({ recordedBy: "me" })] })
+    await render()
+    await act(async () => button("Remove").click())
+    expect(voidExpense).toHaveBeenCalledOnce()
+  })
+
+  it("says the balances do not add up rather than rendering nonsense", async () => {
+    // An entry naming somebody outside the roster makes `groupNets` throw.
+    ledgerState.view = ledger({
+      expenses: [expense({ payerTag: "mallory", between: ["mallory"] })],
+    })
+    await render()
+    expect(container.textContent).toContain("These balances don't add up")
+    expect(container.textContent).not.toContain("is owed")
+  })
+
+  it("gates Add cost until the entry is one every device would accept", async () => {
+    await render()
+    expect(button("Add cost").disabled).toBe(true)
+    const [description, amount] = [...container.querySelectorAll("input")]
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(description!, "Dinner")
+      description!.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(button("Add cost").disabled).toBe(true)
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+      setter.call(amount!, "60")
+      amount!.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(button("Add cost").disabled).toBe(false)
+    await act(async () => button("Add cost").click())
+    expect(addExpense).toHaveBeenCalledOnce()
+  })
+
+  describe("settle up", () => {
+    it("says there is nothing to settle when everyone is square", async () => {
+      await render()
+      expect(container.textContent).toContain("Everyone is square")
+      expect(button("Settle up")).toBeUndefined()
+    })
+
+    it("proposes the round the ledger implies", async () => {
+      ledgerState.view = ledger({ expenses: [expense()] })
+      await render()
+      await act(async () => button("Settle up").click())
+      expect(proposeSettlement).toHaveBeenCalledOnce()
+    })
+
+    it("shows the netted transfers and offers Pay only on the viewer's own", async () => {
+      ledgerState.view = ledger({ expenses: [expense()] })
+      roundState.value = {
+        round: { round: "0xr1", proposedBy: "alice", edges: [] },
+        edges: [
+          {
+            round: "0xr1",
+            fromTag: "me",
+            toTag: "alice",
+            amount: usd(20),
+            paid: false,
+            direction: "owe",
+            counterpartyTag: "alice",
+          },
+          {
+            round: "0xr1",
+            fromTag: "bob",
+            toTag: "me",
+            amount: usd(5),
+            paid: false,
+            direction: "owed",
+            counterpartyTag: "bob",
+          },
+        ],
+      }
+      await render()
+      expect(container.textContent).toContain("You pay @alice $20")
+      expect(container.textContent).toContain("@bob pays you $5")
+      expect(button("Pay")).toBeTruthy()
+      expect(container.textContent).toContain("Waiting")
+    })
+
+    it("drives the ordinary transfer flow and announces the edge it cleared", async () => {
+      ledgerState.view = ledger({ expenses: [expense()] })
+      roundState.value = {
+        round: { round: "0xr1", proposedBy: "alice", edges: [] },
+        edges: [
+          {
+            round: "0xr1",
+            fromTag: "me",
+            toTag: "alice",
+            amount: usd(20),
+            paid: false,
+            direction: "owe",
+            counterpartyTag: "alice",
+          },
+        ],
+      }
+      await render()
+      await act(async () => button("Pay").click())
+      expect(sendToContact.mock.calls[0]![1]).toMatchObject({ tag: "alice", amountDisplay: "20" })
+      expect(announceSettledEdge.mock.calls[0]![2]).toMatchObject({
+        round: "0xr1",
+        toTag: "alice",
+        amount: usd(20),
+        txHash: "0xtx",
+      })
+    })
+
+    it("marks an edge that has been paid instead of offering it again", async () => {
+      roundState.value = {
+        round: { round: "0xr1", proposedBy: "alice", edges: [] },
+        edges: [
+          {
+            round: "0xr1",
+            fromTag: "me",
+            toTag: "alice",
+            amount: usd(20),
+            paid: true,
+            txHash: "0xtx",
+            direction: "owe",
+            counterpartyTag: "alice",
+          },
+        ],
+      }
+      await render()
+      expect(container.textContent).toContain("Paid")
+      expect(button("Pay")).toBeUndefined()
+    })
+
+    it("refuses a round that does not match this device's ledger, and asks for nothing", async () => {
+      ledgerState.view = ledger({ expenses: [expense()] })
+      roundState.value = {
+        round: { round: "0xr1", proposedBy: "alice", edges: [] },
+        refusal: "settlement edges do not match the ledger",
+      }
+      await render()
+      expect(container.textContent).toContain(
+        "@alice proposed a settle up that doesn't match this group's costs",
+      )
+      expect(container.textContent).toContain("settlement edges do not match the ledger")
+      expect(container.textContent).toContain("Nothing has been accepted")
+      expect(button("Pay")).toBeUndefined()
+    })
+  })
+
+  it("names the members whose entries cannot be verified yet", async () => {
+    // A merge never forgets a key, so the roster without them starts from an empty index.
+    localStorage.clear()
+    rememberGroup(localStorage, {
+      groupId: GROUP_ID,
+      name: "Ski trip",
+      members: [{ tag: "me", signerPubkey: PUBKEY }, { tag: "alice" }, { tag: "bob" }],
+      role: "created",
+    })
+    await render()
+    expect(container.textContent).toContain("Waiting on @alice, @bob to join")
+  })
+})

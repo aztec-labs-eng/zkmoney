@@ -27,7 +27,6 @@ import { StageProgress } from "../../ui/StageProgress"
 import type { CreateStage, PaymentLink } from "./types"
 import { emailClaimAvailable, obtainEmailClaimProof, type EmailClaimStage } from "./emailClaim"
 import { rememberLink } from "./linkRecords"
-import { GroupScreen } from "./GroupScreen"
 import { SplitLinkScreen } from "./SplitLinkScreen"
 import {
   claimSponsoredLink,
@@ -59,20 +58,18 @@ const EMAIL_CLAIM_STAGES: { key: ClaimStage; label: string }[] = [
 /** Payment link detail (/link#fragment): amount, status, sponsored claim. */
 export function LinkViewScreen() {
   const location = useLocation()
-  // Pots and groups have their own screens (a shared balance plus signing, not a claim). Route by
-  // the fragment's pinned flavor int — cheap and decode-tolerant (a malformed fragment falls
-  // through to the normal decode-error path below).
+  // A pot has its own screen (a shared balance plus signing, not a claim). Route by the fragment's
+  // pinned flavor int — cheap and decode-tolerant (a malformed fragment falls through to the normal
+  // decode-error path below).
   const rawFragment = location.hash.replace(/^#/, "")
-  const shared = useMemo(() => {
+  const isPot = useMemo(() => {
     try {
-      const flavor = decodeLink(rawFragment).flavor
-      return flavor === "split" || flavor === "group" ? flavor : undefined
+      return decodeLink(rawFragment).flavor === "split"
     } catch {
-      return undefined
+      return false
     }
   }, [rawFragment])
-  if (shared === "group") return <GroupScreen fragment={rawFragment} />
-  if (shared === "split") return <SplitLinkScreen fragment={rawFragment} />
+  if (isPot) return <SplitLinkScreen fragment={rawFragment} />
   return <DirectOrEmailLinkView />
 }
 

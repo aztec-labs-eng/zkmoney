@@ -211,7 +211,7 @@ export function requestAmountBucket(amount: number): string {
 
 const PAYLINK_PH_DOMAIN = "zkm/paylink-analytics/v2\0"
 
-export type PaylinkFlavor = "direct" | "email" | "zk" | "split" | "group"
+export type PaylinkFlavor = "direct" | "email" | "zk" | "split"
 
 const ROLLUP_ADDRESS_BYTES = 20
 const TAGGING_PUBLIC_KEY_BYTES = 64

@@ -166,21 +166,9 @@ describe("buildActivityRows — row projection", () => {
     expect(faucet?.amount).toBe("+$25.00")
   })
 
-  it("names the shared balance a pot or group row moved money through", () => {
+  it("names the pot a shared-balance row moved money through", () => {
     const rows = buildActivityRows(
       [
-        send(L2_ADDR, {
-          action: PaylinkActionEnum.PAY,
-          emailPaymentAction: PaylinkActionEnum.PAY,
-          flavor: "group",
-          timestamp: 4000,
-        } as never),
-        receive("x", {
-          action: PaylinkActionEnum.CLAIM,
-          emailPaymentAction: PaylinkActionEnum.CLAIM,
-          flavor: "group",
-          timestamp: 3000,
-        } as never),
         send(L2_ADDR, {
           action: PaylinkActionEnum.PAY,
           emailPaymentAction: PaylinkActionEnum.PAY,
@@ -196,12 +184,7 @@ describe("buildActivityRows — row projection", () => {
       ],
       directory([]),
     )
-    expect(rows.map((r) => r.counterparty)).toEqual([
-      "Added to group",
-      "Group payout",
-      "Added to pot",
-      "Pot payout",
-    ])
+    expect(rows.map((r) => r.counterparty)).toEqual(["Added to pot", "Pot payout"])
     // A shared-balance row carries no claim lifecycle of its own; its own screen owns the payout.
     expect(rows.every((r) => r.avatarIcon === "person")).toBe(true)
     expect(rows.every((r) => r.paylinkStatus === undefined)).toBe(true)

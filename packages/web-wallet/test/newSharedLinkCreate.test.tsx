@@ -1,6 +1,6 @@
-/** The shared-balance create surface: one screen, two flavors. The route seeds the choice and the
- *  segmented control can still switch it; the tick box is the whole payout policy, and the
- *  signature stepper it takes over stays put rather than vanishing under the pointer. */
+/** The pot create surface: the tick box is the whole payout policy, and the signature stepper it
+ *  takes over stays put rather than vanishing under the pointer. A pot cannot start until at least
+ *  two members have delivered a signing key, so who is seated and who is left out is checked. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -15,7 +15,6 @@ const created = {
   flavor: "split",
 }
 const createSplitLink = vi.fn(async (..._args: unknown[]) => created)
-const createGroupLink = vi.fn(async (..._args: unknown[]) => created)
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -91,7 +90,6 @@ vi.mock("../src/features/contacts/requestActions", () => ({
 }))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ hasPendingDeposits: () => false }))
 vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink: vi.fn() }))
-vi.mock("../src/features/paylink/groupLink", () => ({ createGroupLink }))
 vi.mock("../src/features/paylink/splitLink", () => ({ createSplitLink }))
 vi.mock("../src/features/paylink/splitShare", () => ({
   sendPotInvites: vi.fn(),
@@ -122,21 +120,14 @@ describe("NewSplitLinkScreen", () => {
   let container: HTMLDivElement
   let root: Root
 
-  const render = async (props: { potKind?: "pot" | "group" } = {}) => {
+  const render = async () => {
     await act(async () => {
       root.render(
         <MemoryRouter>
-          <NewSplitLinkScreen {...props} />
+          <NewSplitLinkScreen />
         </MemoryRouter>,
       )
     })
-  }
-
-  const pick = async (label: string) => {
-    const choice = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === label,
-    )!
-    await act(async () => choice.click())
   }
 
   const button = (label: string) =>
@@ -152,7 +143,6 @@ describe("NewSplitLinkScreen", () => {
     localStorage.clear()
     requestRows.rows = []
     createSplitLink.mockClear()
-    createGroupLink.mockClear()
   })
 
   afterEach(async () => {
@@ -175,7 +165,6 @@ describe("NewSplitLinkScreen", () => {
         threshold: 2,
         seedAmount: "",
         createdAt: 1,
-        potKind: "pot",
         name: "Ski trip",
         ...over,
       }),
@@ -191,27 +180,11 @@ describe("NewSplitLinkScreen", () => {
     ...(joined ? { signingPubkey: `0x${"11".repeat(64)}` } : {}),
   })
 
-  it("opens on a pot by default and explains only the selected type", async () => {
+  it("heads the pot surface, with no flavor to choose", async () => {
     await render()
     expect(container.querySelector("h1")?.textContent).toBe("New pot")
-    expect(container.textContent).toContain("One payout, then it closes")
-    expect(container.textContent).not.toContain("A running balance you pay out any time")
-  })
-
-  it("opens on a group when the route says so", async () => {
-    await render({ potKind: "group" })
-    expect(container.querySelector("h1")?.textContent).toBe("New group")
-    expect(container.textContent).toContain("A shared balance that keeps running")
-  })
-
-  it("follows the segmented control both ways, helper line included", async () => {
-    await render()
-    await pick("Group")
-    expect(container.querySelector("h1")?.textContent).toBe("New group")
-    expect(container.textContent).toContain("A running balance you pay out any time")
-    await pick("Pot")
-    expect(container.querySelector("h1")?.textContent).toBe("New pot")
-    expect(container.textContent).toContain("One payout, then it closes")
+    expect(container.textContent).toContain("Split the bill, shared gifts, poker games")
+    expect(container.textContent).not.toContain("Group")
   })
 
   it("offers one tick box for the payout policy, unticked on a fresh draft", async () => {

@@ -11,9 +11,9 @@ import { useBack } from "../../ui/hooks"
 import { parsePotInviteFragment, splitModeInviteLine } from "./potDraft"
 
 /**
- * `/join#<draftId>.<creatorTag>.<mode>[.group]`: an invite link to a pot or group still being
- * drafted. Joining sends the creator the same accept signal a contact invite would (with this
- * account's pot-signing pubkey); the link itself lands in chat once the creator creates it.
+ * `/join#<draftId>.<creatorTag>.<mode>[.pot[.<name>]]`: an invite link to a pot still being drafted.
+ * Joining sends the creator the same accept signal a contact invite would (with this account's
+ * pot-signing pubkey); the link itself lands in chat once the creator creates it.
  */
 export function PotJoinScreen() {
   const navigate = useNavigate()
@@ -23,7 +23,6 @@ export function PotJoinScreen() {
   const [busy, setBusy] = useState(false)
   const [joined, setJoined] = useState(false)
   const me = loadWalletIdentity()?.handle
-  const noun = invite?.potKind === "group" ? "group" : "pot"
   // Straight off the invite link, so it is what the creator typed, not something proven.
   const named = invite?.name
 
@@ -55,22 +54,20 @@ export function PotJoinScreen() {
             <>
               <PayModalChrome title="Invite" subtitle="" onClose={back} avatar={avatar} />
               <span className="ww-pot-hint">
-                {invite
-                  ? `${noun === "group" ? "Groups" : "Pots"} aren't enabled in this build.`
-                  : "This invite couldn't be read."}
+                {invite ? "Pots aren't enabled in this build." : "This invite couldn't be read."}
               </span>
             </>
           ) : joined ? (
             <>
               <PayModalChrome
                 title="You're in"
-                subtitle={`@${invite.creatorTag} sees you on ${named ?? `the ${noun}`} now.`}
+                subtitle={`@${invite.creatorTag} sees you on ${named ?? "the pot"} now.`}
                 onClose={back}
                 avatar={<DoubleCheckIcon size={40} />}
               />
               <div className="ww-pay__form">
                 <span className="ww-pot-hint">
-                  {named ?? `The ${noun}`} lands in your chat with @{invite.creatorTag} once it's
+                  {named ?? "The pot"} lands in your chat with @{invite.creatorTag} once it's
                   created.
                 </span>
                 <PrimaryGradientButton
@@ -82,8 +79,8 @@ export function PotJoinScreen() {
           ) : (
             <>
               <PayModalChrome
-                title={named ?? `Join a ${noun}`}
-                subtitle={`@${invite.creatorTag} invited you${named ? ` to their ${noun}` : ""}`}
+                title={named ?? "Join a pot"}
+                subtitle={`@${invite.creatorTag} invited you${named ? " to their pot" : ""}`}
                 onClose={back}
                 avatar={avatar}
               />
@@ -101,9 +98,7 @@ export function PotJoinScreen() {
                   </div>
                 </div>
                 <span className="ww-pot-hint">
-                  {noun === "group"
-                    ? "Members add funds any time and pay out whenever they agree."
-                    : "Members add funds any time. One payout, then the link closes."}
+                  Members add funds any time. One payout, then the link closes.
                 </span>
                 <PrimaryGradientButton
                   title={busy ? "Joining…" : "Join"}

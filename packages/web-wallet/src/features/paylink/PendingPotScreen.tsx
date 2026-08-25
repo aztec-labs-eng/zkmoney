@@ -12,10 +12,10 @@ import { splitModeInviteLine } from "./potDraft"
 import { pendingPotRows, pendingPotTitle, type PendingPotRow } from "./pendingPots"
 
 /**
- * `/pots/invite#<requestId>`: a pot or group someone has invited this wallet to, before it exists
- * on chain. Everything shown comes off the invite that arrived in chat, so Join is the same
- * tx-free accept signal the chat bubble sends. The row disappears from Groups & Links the moment
- * the creator's link arrives, or the invite is declined.
+ * `/pots/invite#<requestId>`: an invitation this wallet has not answered. Everything shown comes
+ * off the invite that arrived in chat, so Join is the same tx-free accept signal the chat bubble
+ * sends. A pot's row disappears from Groups & Links the moment the creator's link arrives; a
+ * group's the moment it is joined, because a group needs nothing created.
  */
 export function PendingPotScreen() {
   const navigate = useNavigate()
@@ -67,7 +67,7 @@ export function PendingPotScreen() {
               <span className="ww-pot-hint">
                 {getConfig().splitLinksEnabled
                   ? "This invite is no longer open."
-                  : "Pots aren't enabled in this build."}
+                  : "Pots and groups aren't enabled in this build."}
               </span>
               <div className="ww-pay__form">
                 <PrimaryGradientButton
@@ -93,12 +93,14 @@ export function PendingPotScreen() {
                       {pending.kind === "group" ? "Group" : "Pot"}
                     </span>
                   </div>
-                  <div className="ww-pot-row">
-                    <span className="ww-pot-row__who">Payout</span>
-                    <span className="ww-pot-row__status">
-                      {splitModeInviteLine(pending.mode, `@${pending.creatorTag}`)}
-                    </span>
-                  </div>
+                  {pending.kind === "pot" && (
+                    <div className="ww-pot-row">
+                      <span className="ww-pot-row__who">Payout</span>
+                      <span className="ww-pot-row__status">
+                        {splitModeInviteLine(pending.mode, `@${pending.creatorTag}`)}
+                      </span>
+                    </div>
+                  )}
                   <div className="ww-pot-row">
                     <span className="ww-pot-row__who">You</span>
                     <span className="ww-pot-row__status">
@@ -109,7 +111,9 @@ export function PendingPotScreen() {
                   </div>
                 </div>
                 <span className="ww-pot-hint">
-                  It starts once @{pending.creatorTag} creates it. Nothing moves until then.
+                  {pending.kind === "group"
+                    ? "Everyone records what they paid for. No money moves until you settle up."
+                    : `It starts once @${pending.creatorTag} creates it. Nothing moves until then.`}
                 </span>
                 {pending.state === "invited" ? (
                   <>

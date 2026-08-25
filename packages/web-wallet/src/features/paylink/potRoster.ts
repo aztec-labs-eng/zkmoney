@@ -1,8 +1,8 @@
 /**
- * What the pot-signature receiver needs from this browser: which pots and groups it holds (the
- * local link index), each roster + signer pubkeys (from the fragment), the chain binding for the
- * signed message (from the live node), and each member's tag for routing (fragment tags, else the
- * contact book).
+ * What the pot-signature receiver needs from this browser: which pots it holds (the local link
+ * index), each roster + signer pubkeys (from the fragment), the chain binding for the signed
+ * message (from the live node), and each member's tag for routing (fragment tags, else the contact
+ * book).
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -10,12 +10,9 @@ import { computeContractAddressFromInstance, type ContractInstance } from "@azte
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
 import {
-  computeGroupProposalHash,
   computeSplitProposalHash,
   encodePotPubkey,
-  groupPayoutFromRosterAmounts,
   reconstructPaylinkPublicKeys,
-  verifyGroupSignature,
   verifyPotSignature,
   type ObsidionWallet,
   type PaylinkParams,
@@ -29,7 +26,6 @@ import {
   type PotSignatureVerifier,
 } from "@obsidion/front-core"
 import { verifyTag } from "../contacts/registryResolution"
-import { decodeGroupFragment } from "./groupLink"
 import { listLinkRecords, type DraftStorage } from "./linkRecords"
 import { resolveMemberLabels, type MemberContactLike } from "./memberLabels"
 import { decodeSplitFragment } from "./splitLink"
@@ -71,18 +67,15 @@ export function rosterFromParams(params: PaylinkParams): PotRoster {
   }
 }
 
-/** Finds the pot or group among the links this browser created or opened. */
+/** Finds the pot among the links this browser created or opened. */
 export function createPotRosterResolver(storage: DraftStorage): PotRosterResolver {
   return {
     async resolvePotRoster(potAddress: string): Promise<PotRoster | null> {
       const needle = potAddress.toLowerCase()
       for (const record of listLinkRecords(storage)) {
-        if (record.flavor !== "split" && record.flavor !== "group") continue
+        if (record.flavor !== "split") continue
         try {
-          const params =
-            record.flavor === "group"
-              ? decodeGroupFragment(record.fragment)
-              : decodeSplitFragment(record.fragment)
+          const params = decodeSplitFragment(record.fragment)
           const address = await paylinkEscrowAddress(record.fragment, params)
           if (address.toString().toLowerCase() === needle) return rosterFromParams(params)
         } catch {
@@ -99,11 +92,7 @@ export async function chainBinding(wallet: ObsidionWallet): Promise<{ chainId: F
   return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
 }
 
-/**
- * Schnorr check over the escrow-bound message; throws (→ receiver defers) until the wallet is up.
- * Pots and groups sign under separate domains, so the flavor picks the message; a group's hash
- * additionally covers the salt and the close flag the wire carries.
- */
+/** Schnorr check over the escrow-bound message; throws (→ receiver defers) until the wallet is up. */
 export function createPotSignatureVerifier(
   getWallet: () => ObsidionWallet | undefined,
 ): PotSignatureVerifier {
@@ -113,17 +102,6 @@ export function createPotSignatureVerifier(
       if (!wallet) throw new Error("wallet not ready")
       const amounts = input.amountsAtomic.map((a) => BigInt(a))
       const binding = await chainBinding(wallet)
-      if (input.potKind === "group") {
-        const payout = groupPayoutFromRosterAmounts(amounts, input.salt ?? "", input.closesGroup)
-        const valid = await verifyGroupSignature({
-          pubkey: input.pubkey,
-          groupAddress: AztecAddress.fromStringUnsafe(input.potAddress),
-          ...binding,
-          payout,
-          signature: input.signature,
-        })
-        return { valid, proposalHash: computeGroupProposalHash(payout) }
-      }
       const valid = await verifyPotSignature({
         pubkey: input.pubkey,
         potAddress: AztecAddress.fromStringUnsafe(input.potAddress),

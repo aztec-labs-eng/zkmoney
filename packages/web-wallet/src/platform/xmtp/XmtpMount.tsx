@@ -13,6 +13,7 @@ import { useEffect, useRef } from "react"
 import {
   ConnectBackReceiver,
   ContactStorage,
+  GroupLedgerStore,
   IssuedConnectStorage,
   PendingConnectBackStorage,
   PotSignatureStore,
@@ -35,6 +36,7 @@ import { getAuthService } from "../auth/useAuthenticator"
 import { webStorage, type WebStorageAdapter } from "../storage/WebStorageAdapter"
 import {
   createContactsByL2,
+  createGroupLedgerIngest,
   createNodeAdapter,
   createPotSignatureIngest,
   createRequestBindingResolver,
@@ -133,7 +135,8 @@ async function mountReceivePipeline(
   )
 
   // Binding- and verification-gated — see RequestReceiver. Pot signatures are verified against
-  // the pot's roster before they are stored — see PotSignatureIngest.
+  // the pot's roster before they are stored — see PotSignatureIngest; group-ledger entries against
+  // the group's roster — see GroupLedgerIngest.
   const requestReceiver = new RequestReceiver(
     createRequestStoreWrites(RequestStorage.get()),
     receiverLogger,
@@ -145,6 +148,7 @@ async function mountReceivePipeline(
       () => services().wallet,
       receiverLogger,
     ),
+    createGroupLedgerIngest(GroupLedgerStore.get(storage), localStorage, receiverLogger),
   )
 
   // Flip pending request rows whose claimed fulfilment tx verifies later.

@@ -15,7 +15,7 @@ export const LINK_RECORDS_KEY = "obsidion.link-records"
 /** Oldest records fall off past this; a browser-local convenience list, not an archive. */
 const MAX_RECORDS = 200
 
-export type LinkRecordFlavor = "direct" | "email" | "split" | "group"
+export type LinkRecordFlavor = "direct" | "email" | "split"
 
 export interface LinkRecord {
   /** The self-contained reconstruction payload (rides `/link#…`); also the record's identity. */
@@ -25,7 +25,7 @@ export interface LinkRecord {
   role: "created" | "opened"
   /** Display hint: "$12.50" for direct/email, "4 members" for split. */
   detail: string
-  /** Pots and groups: the name their members gave it. Display only, and often absent. */
+  /** Pots: the name their members gave it. Display only, and often absent. */
   name?: string
   createdAt: number
 }
@@ -36,10 +36,7 @@ function isRecord(value: unknown): value is LinkRecord {
   return (
     typeof r.fragment === "string" &&
     r.fragment !== "" &&
-    (r.flavor === "direct" ||
-      r.flavor === "email" ||
-      r.flavor === "split" ||
-      r.flavor === "group") &&
+    (r.flavor === "direct" || r.flavor === "email" || r.flavor === "split") &&
     (r.role === "created" || r.role === "opened") &&
     typeof r.detail === "string" &&
     (r.name === undefined || typeof r.name === "string") &&

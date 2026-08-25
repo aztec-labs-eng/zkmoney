@@ -196,10 +196,9 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-/** A pot or group row names its shared balance; every other paylink row reads as a paylink. */
-function paylinkLabel(action: string, shared: "split" | "group" | undefined): string {
+/** A pot row names its shared balance; every other paylink row reads as a paylink. */
+function paylinkLabel(action: string, shared: "split" | undefined): string {
   const paid = action === PaylinkActionEnum.PAY
-  if (shared === "group") return paid ? "Added to group" : "Group payout"
   if (shared === "split") return paid ? "Added to pot" : "Pot payout"
   return paid ? "Sent via paylink" : "Received via paylink"
 }
@@ -240,9 +239,8 @@ export function buildActivityRows(
       const isPaylink = tx.action === PaylinkActionEnum.PAY || tx.action === PaylinkActionEnum.CLAIM
       const flavor: string | undefined =
         "flavor" in tx && typeof tx.flavor === "string" ? tx.flavor : undefined
-      const shared = flavor === "split" || flavor === "group" ? flavor : undefined
-      // A pot or group contribution has no claim lifecycle of its own; its own screen owns the
-      // payout.
+      const shared = flavor === "split" ? flavor : undefined
+      // A pot contribution has no claim lifecycle of its own; its own screen owns the payout.
       const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY && !shared
       const paylink =
         isPaylinkCreate && "paylink" in tx && typeof tx.paylink === "string"

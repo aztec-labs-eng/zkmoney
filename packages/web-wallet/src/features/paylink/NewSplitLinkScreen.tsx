@@ -13,7 +13,6 @@ import {
   useContactsDirectory,
   type ContactRow,
   type PaymentRequest,
-  type PotKind,
 } from "@obsidion/front-core"
 import { decodePotPubkey } from "@obsidion/sdk"
 import {
@@ -36,7 +35,6 @@ import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActi
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
-import { createGroupLink } from "./groupLink"
 import { createSplitLink } from "./splitLink"
 import {
   clampPotName,
@@ -46,7 +44,6 @@ import {
   newPotDraftId,
   potInviteLink,
   potInviteRequestId,
-  potKindOfDraft,
   potNameBytes,
   savePotDraft,
   SPLIT_MODE_LABEL,
@@ -63,30 +60,17 @@ import { usd } from "../../ui/format"
 
 type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
-/** Every place the surface names what is being created. */
-const NOUN: Record<PotKind, string> = { pot: "pot", group: "group" }
-
-const KIND_TITLE: Record<PotKind, string> = { pot: "Pot", group: "Group" }
-
-const KIND_HINT: Record<PotKind, string> = {
-  pot: "One payout, then it closes",
-  group: "A running balance you pay out any time",
-}
-
-const stages = (kind: PotKind): { key: CreateStage; label: string }[] => [
-  { key: "building", label: `Building the ${NOUN[kind]}` },
+const stages: { key: CreateStage; label: string }[] = [
+  { key: "building", label: "Building the pot" },
   { key: "proving", label: "Proving. This can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const phaseSubtitle = (phase: Exclude<Phase, "success">, kind: PotKind): string => {
-  if (phase === "details")
-    return kind === "group"
-      ? "A shared balance that keeps running"
-      : "Split the bill, shared gifts, poker games"
-  if (phase === "waiting") return `The ${NOUN[kind]} is created when everyone joins`
+const phaseSubtitle = (phase: Exclude<Phase, "success">): string => {
+  if (phase === "details") return "Split the bill, shared gifts, poker games"
+  if (phase === "waiting") return "The pot is created when everyone joins"
   if (phase === "confirm") return "Review and create"
-  return `Creating the ${NOUN[kind]}`
+  return "Creating the pot"
 }
 
 const MAX_MEMBERS = 10
@@ -111,15 +95,13 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
- * Create a pot or a group as a modal over the Groups & Links page: name it, pick the type and the
- * payout policy, invite contacts (each gets an XMTP invitation) or share an invite link, and start
- * it once at least two members are seatable. A member is seatable only once their join has
- * delivered their pot-signing key, since the roster commits to that key; anyone still outstanding
- * is named before the creator confirms, because the roster cannot be changed afterwards.
- *
- * `potKind` seeds the choice from the route; the details step can still switch it.
+ * Create a pot as a modal over the Groups & Links page: name it, pick the payout policy, invite
+ * contacts (each gets an XMTP invitation) or share an invite link, and start it once at least two
+ * members are seatable. A member is seatable only once their join has delivered their pot-signing
+ * key, since the roster commits to that key; anyone still outstanding is named before the creator
+ * confirms, because the roster cannot be changed afterwards.
  */
-export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = {}) {
+export function NewSplitLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/pots")
   const deps = usePaylinkDeps()
@@ -128,7 +110,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
   const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(localStorage))
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
-  const [kind, setKind] = useState<PotKind>(draft ? potKindOfDraft(draft) : potKind)
   const [name, setName] = useState(draft?.name ?? "")
   const [mode, setMode] = useState<SplitPayoutMode>(draft?.mode ?? "multisig")
   const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
@@ -186,8 +167,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     return RequestStorage.get().subscribe(() => void refreshJoins())
   }, [refreshJoins])
 
-  const draftKind = draft ? potKindOfDraft(draft) : kind
-  const noun = NOUN[draftKind]
   const memberCount = selected.length + 1
   const clampedThreshold = Math.min(threshold, memberCount)
   const seedParsed = Number.parseFloat(seedAmount)
@@ -220,7 +199,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
           draftId: draft.draftId,
           creatorTag,
           mode: draft.mode,
-          potKind: draftKind,
           name: draftName,
         })
       : undefined
@@ -266,7 +244,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       threshold: mode === "creator-only" ? 1 : clampedThreshold,
       seedAmount,
       createdAt: Date.now(),
-      potKind: kind,
       name: sanitizePotName(name),
     }
     persistDraft(next)
@@ -277,7 +254,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         next.members.length + 1,
         { ...xmtp, store: RequestStorage.get() },
         next.mode,
-        kind,
         next.name,
       )
       setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
@@ -295,7 +271,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       draftNow.members.length + linkJoiners.length + 1,
       { ...xmtp, store: RequestStorage.get() },
       draftNow.mode,
-      potKindOfDraft(draftNow),
       sanitizePotName(draftNow.name),
     )
     if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
@@ -346,7 +321,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     clearPotDraft(localStorage)
     setDraft(null)
     setSelected([])
-    setKind(potKind)
     setName("")
     setMode("multisig")
     setThreshold(2)
@@ -366,12 +340,19 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       const memberTags: string[] = [creatorTag]
       const targets: PotDraftMember[] = []
       for (const m of draft.members) {
-        const pk = joins[m.tag]?.signingPubkey
-        if (!pk) continue
-        members.push(AztecAddress.fromStringUnsafe(m.address))
-        signerPubkeys.push(decodePotPubkey(pk))
+        const join = joins[m.tag]
+        if (!join?.signingPubkey) continue
+        // Seat the address the member actually holds, not the one cached in this device's contact
+        // entry: a stale contact seats them under an address they cannot prove, and every roster
+        // check on their side then fails. Their own join signal is authoritative, the registry is
+        // next, and the contact row is only a last resort.
+        // The cast drops once front-core's row type carries the field.
+        const joined = (join as { joinerL2Address?: string }).joinerL2Address
+        const seated = joined ?? (await verifyTag(m.tag))?.l2Address ?? m.address
+        members.push(AztecAddress.fromStringUnsafe(seated))
+        signerPubkeys.push(decodePotPubkey(join.signingPubkey))
         memberTags.push(m.tag)
-        targets.push(m)
+        targets.push({ ...m, address: seated })
       }
       for (const row of linkJoiners) {
         if (!row.signingPubkey) continue
@@ -386,14 +367,19 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       const roster = { members, signerPubkeys, memberTags, name: draftName }
       const threshold = Math.min(draft.threshold, members.length)
       const seed = draft.seedAmount.trim() === "" ? undefined : draft.seedAmount
-      const created =
-        draftKind === "group"
-          ? await createGroupLink(deps!, roster, draft.mode, threshold, seed, setStage)
-          : await createSplitLink(deps!, roster, draft.mode, threshold, EXPIRY_DAYS, seed, setStage)
+      const created = await createSplitLink(
+        deps!,
+        roster,
+        draft.mode,
+        threshold,
+        EXPIRY_DAYS,
+        seed,
+        setStage,
+      )
       setLink(created)
       rememberLink(localStorage, {
         fragment: created.fragment,
-        flavor: draftKind === "group" ? "group" : "split",
+        flavor: "split",
         role: "created",
         detail: `${members.length} members`,
         name: draftName,
@@ -411,15 +397,14 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
           created.url,
           members.length,
           xmtp,
-          draftKind,
           draftName,
         ).then(setShareOutcomes)
       } else {
         setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
       }
     } catch (e) {
-      showReportableError(e, `paylink:${draftKind}-create`)
-      fireEvent("action_failed", { action: `paylink:${draftKind}-create`, code: failureCode(e) })
+      showReportableError(e, "paylink:pot-create")
+      fireEvent("action_failed", { action: "paylink:pot-create", code: failureCode(e) })
       setPhase("waiting")
     }
   }
@@ -453,31 +438,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         ) : undefined
       }
     />
-  )
-
-  const kindChoice = (
-    <div>
-      <div className="ww-pot-label">
-        <span className="zkm-field__label">Type</span>
-      </div>
-      <div className="ww-seg" role="group" aria-label="Type">
-        {(["pot", "group"] as PotKind[]).map((k) => (
-          <button
-            key={k}
-            type="button"
-            className="zkm-btn-reset ww-seg__option"
-            data-selected={kind === k || undefined}
-            aria-pressed={kind === k}
-            onClick={() => setKind(k)}
-          >
-            {KIND_TITLE[k]}
-          </button>
-        ))}
-      </div>
-      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
-        {KIND_HINT[kind]}
-      </span>
-    </div>
   )
 
   /** Who may pay out. The tick box is the decision; the signature count is the detail it takes
@@ -559,20 +519,13 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {!getConfig().splitLinksEnabled ? (
             <>
-              <PayModalChrome
-                title={KIND_TITLE[draftKind]}
-                subtitle=""
-                onClose={back}
-                avatar={potAvatar}
-              />
-              <span className="ww-pot-hint">
-                {KIND_TITLE[draftKind]}s aren't enabled in this build.
-              </span>
+              <PayModalChrome title="Pot" subtitle="" onClose={back} avatar={potAvatar} />
+              <span className="ww-pot-hint">Pots aren't enabled in this build.</span>
             </>
           ) : phase === "success" && link ? (
             <>
               <PayModalChrome
-                title={draftName ?? `${KIND_TITLE[draftKind]} created`}
+                title={draftName ?? "Pot created"}
                 subtitle={
                   Number(link.amount) > 0
                     ? `Your $${link.amount} started it. It's on its way to each member's chat.`
@@ -605,20 +558,16 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                 )}
                 <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
                 <PrimaryGradientButton
-                  title={`View ${noun}`}
-                  onClick={() =>
-                    navigate(`/pots/${draftKind === "group" ? "group" : "pot"}#${link.fragment}`, {
-                      replace: true,
-                    })
-                  }
+                  title="View pot"
+                  onClick={() => navigate(`/pots/pot#${link.fragment}`, { replace: true })}
                 />
               </div>
             </>
           ) : (
             <>
               <PayModalChrome
-                title={`New ${noun}`}
-                subtitle={phaseSubtitle(phase as Exclude<Phase, "success">, draftKind)}
+                title="New pot"
+                subtitle={phaseSubtitle(phase as Exclude<Phase, "success">)}
                 onClose={back}
                 avatar={potAvatar}
               />
@@ -626,7 +575,6 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
               {phase === "details" && (
                 <div className="ww-pay__form">
                   {nameField(name, setName)}
-                  {kindChoice}
                   <div>
                     <div className="ww-pot-label">
                       <span className="zkm-field__label">Members</span>
@@ -812,7 +760,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                       : "You can still edit members while invites are out."}
                   </span>
                   <PrimaryGradientButton
-                    title={canCreate ? `Create the ${noun}` : "Waiting for someone to join…"}
+                    title={canCreate ? "Create the pot" : "Waiting for someone to join…"}
                     isDisabled={!canCreate || !ready}
                     onClick={() => setPhase("confirm")}
                   />
@@ -866,9 +814,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                       />
                     )}
                     <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
-                    {draftKind === "pot" && (
-                      <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
-                    )}
+                    <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
                     <hr className="ww-divider" />
                     <ConfirmationSheetDetailRow
                       label="Network fee"
@@ -883,16 +829,15 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                     </span>
                   )}
                   <span className="ww-pot-hint">
-                    {draftKind === "group"
-                      ? "Creating sends the group to each member's chat. Members add funds any time and pay out whenever they agree."
-                      : "Creating sends the pot to each member's chat. Members add funds any time. One payout, then it closes."}
+                    Creating sends the pot to each member's chat. Members add funds any time. One
+                    payout, then it closes.
                   </span>
                   <PrimaryGradientButton
                     title={
                       ready
                         ? draft.seedAmount.trim() !== ""
                           ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
-                          : `Create ${noun}`
+                          : "Create pot"
                         : "Connecting…"
                     }
                     isDisabled={!ready}
@@ -903,9 +848,9 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
 
               {phase === "proving" && (
                 <div className="ww-pay__form">
-                  <StageProgress stages={stages(draftKind)} activeKey={stage} />
+                  <StageProgress stages={stages} activeKey={stage} />
                   <span className="ww-pay__warn" style={{ textAlign: "center" }}>
-                    Don't close this page until the {noun} is created
+                    Don't close this page until the pot is created
                   </span>
                 </div>
               )}

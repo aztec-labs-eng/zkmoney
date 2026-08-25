@@ -9,14 +9,14 @@ import {
   RequestStorage,
   resolveAssetConstants,
 } from "@obsidion/front-core"
-import { derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
+import { buildPaymentRequestAccepted, derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import type { PotInvite } from "../paylink/potDraft"
 import { potInviteRequestId } from "../paylink/potDraft"
 import { isDemoMode } from "../../dev/demoFlag"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
+import { getRequestBroadcaster, getXmtpSender } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
 import {
@@ -56,29 +56,43 @@ export async function ownPotSigningPubkey(): Promise<string> {
 }
 
 /**
+ * The accept signal, sent directly rather than through the broadcaster so it can carry the
+ * joiner's own account address. Only the joiner knows which account they joined with, and the
+ * creator seats that address rather than whatever their contact entry holds.
+ */
+async function sendAccepted(
+  recipientXmtpAddress: string,
+  args: Parameters<typeof buildPaymentRequestAccepted>[0],
+): Promise<void> {
+  const sender = getXmtpSender()
+  if (!sender) throw new Error("messaging is not ready. Try again in a moment")
+  const reachable = await sender.canMessage([recipientXmtpAddress])
+  const key = recipientXmtpAddress.toLowerCase()
+  if (!(reachable[key] === true || reachable[recipientXmtpAddress] === true)) {
+    throw new Error("join could not be delivered (recipient-not-reachable)")
+  }
+  await sender.sendRequest(recipientXmtpAddress, buildPaymentRequestAccepted(args))
+}
+
+/**
  * Join a pot or group invite: flip the local row and signal the creator with this account's
- * pot-signing pubkey. Without the signal landing, the creator cannot seat this member — so a
- * failed send is an error here, not a warning.
+ * pot-signing pubkey and address. Without the signal landing, the creator cannot seat this
+ * member — so a failed send is an error here, not a warning.
  */
 export async function acceptRequestById(id: string): Promise<boolean> {
   const store = RequestStorage.get()
   const target = await store.findById(id)
   if (!target?.contactTag) return false
   const signingPubkey = await ownPotSigningPubkey()
-  const broadcaster = getRequestBroadcaster()
-  if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
   const xmtpAddress = await resolveXmtpAddress(target.contactTag)
   if (!xmtpAddress) throw new Error(`@${target.contactTag} has no messaging address`)
-  const result = await broadcaster.signalAccepted({
-    recipientXmtpAddress: xmtpAddress,
+  await sendAccepted(xmtpAddress, {
     requestId: id,
     networkId: target.networkId ?? getActiveNetworkId()!,
     signingPubkey,
     potKind: potKindOf(target),
+    ...(loadWalletIdentity()?.address ? { joinerL2Address: loadWalletIdentity()!.address } : {}),
   })
-  if (result.status !== "sent") {
-    throw new Error(`join could not be delivered (${result.reason})`)
-  }
   const { applied } = await store.applyStatus(id, "accepted")
   return applied
 }
@@ -92,21 +106,16 @@ export async function joinPotByInviteLink(invite: PotInvite): Promise<void> {
   if (!myTag) throw new Error("wallet identity not ready")
   if (myTag.toLowerCase() === invite.creatorTag) throw new Error("this is your own invite")
   const signingPubkey = await ownPotSigningPubkey()
-  const broadcaster = getRequestBroadcaster()
-  if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
   const xmtpAddress = await resolveXmtpAddress(invite.creatorTag)
   if (!xmtpAddress) throw new Error(`@${invite.creatorTag} has no messaging address`)
-  const result = await broadcaster.signalAccepted({
-    recipientXmtpAddress: xmtpAddress,
+  await sendAccepted(xmtpAddress, {
     requestId: potInviteRequestId(invite.draftId, myTag),
     networkId: getActiveNetworkId()!,
     signingPubkey,
     joinerTag: myTag,
-    potKind: invite.potKind,
+    potKind: "pot",
+    ...(loadWalletIdentity()?.address ? { joinerL2Address: loadWalletIdentity()!.address } : {}),
   })
-  if (result.status !== "sent") {
-    throw new Error(`join could not be delivered (${result.reason})`)
-  }
 }
 
 export async function cancelRequestById(id: string): Promise<boolean> {

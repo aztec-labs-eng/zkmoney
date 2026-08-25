@@ -37,7 +37,9 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
-import { GroupHostScreen } from "./features/paylink/GroupScreen"
+import { GroupScreen } from "./features/group/GroupScreen"
+import { GroupSyncMount } from "./features/group/GroupSyncMount"
+import { NewGroupScreen } from "./features/group/NewGroupScreen"
 import { PendingPotScreen } from "./features/paylink/PendingPotScreen"
 import { PotJoinScreen } from "./features/paylink/PotJoinScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
@@ -225,6 +227,8 @@ function WalletGate() {
       {!isDemoMode() && <XmtpMount />}
       <NotificationsMount />
       {!isDemoMode() && <PaylinkClaimMount />}
+      {/* Group rosters ride the invite rail; this keeps the local group index in step with it. */}
+      {!isDemoMode() && <GroupSyncMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />
@@ -322,15 +326,14 @@ export function App() {
                               <Route path="pots" element={<PotsScreen />} />
                               <Route path="pots/new-link" element={<NewLinkScreen />} />
                               <Route path="pots/new-pot" element={<NewSplitLinkScreen />} />
-                              <Route
-                                path="pots/new-group"
-                                element={<NewSplitLinkScreen potKind="group" />}
-                              />
-                              {/* In-app pot and group views; the shared /link#… URL serves the
-                                  same components in the onboarding card. */}
+                              <Route path="pots/new-group" element={<NewGroupScreen />} />
+                              {/* In-app pot view; the shared /link#… URL serves the same
+                                  component in the onboarding card. */}
                               <Route path="pots/pot" element={<SplitPotScreen />} />
-                              <Route path="pots/group" element={<GroupHostScreen />} />
-                              {/* A pot or group that has been invited but not yet created. */}
+                              {/* A group is a shared ledger, not a link: the fragment is its id
+                                  (or the roster announcement that materialises it). */}
+                              <Route path="groups" element={<GroupScreen />} />
+                              {/* A pot that has been invited but not yet created. */}
                               <Route path="pots/invite" element={<PendingPotScreen />} />
                               <Route path="join" element={<PotJoinScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />

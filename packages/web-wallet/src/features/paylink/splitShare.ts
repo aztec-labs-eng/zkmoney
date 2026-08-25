@@ -1,5 +1,5 @@
 /**
- * XMTP legs of the pot and group lifecycle, creator side. Two moments:
+ * XMTP legs of the pot lifecycle, creator side. Two moments:
  *
  *  - `sendPotInvites` — before anything exists on-chain, each picked contact gets an invitation
  *    (a payment-request message marked `invite: "split-pot"`). The creator persists one outgoing
@@ -13,12 +13,7 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SplitPayoutMode } from "@obsidion/core/types"
-import type {
-  PaymentRequest,
-  PotKind,
-  RequestBroadcaster,
-  RequestStorage,
-} from "@obsidion/front-core"
+import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
 import { potInviteRequestId, potLinkRequestId, type PotDraftMember } from "./potDraft"
 
 export interface PotShareOutcome {
@@ -46,7 +41,6 @@ export function newPotInviteRow(
   networkId: string,
   decimals: number,
   mode: SplitPayoutMode = "multisig",
-  potKind: PotKind = "pot",
   potName?: string,
 ): PaymentRequest {
   return {
@@ -62,36 +56,32 @@ export function newPotInviteRow(
     tokenDecimals: decimals,
     invite: "split-pot",
     potMode: mode,
-    potKind,
+    potKind: "pot",
     potName,
     networkId,
   }
 }
-
-/** What an invite and a share call the thing, per flavor. */
-const KIND_NOUN: Record<PotKind, string> = { pot: "Pot", group: "Group" }
 
 /** A name follows a colon, the same shape the chat bubble reads. */
 function named(label: string, name: string | undefined): string {
   return name ? `${label}: ${name}` : label
 }
 
-function inviteNote(potKind: PotKind, memberCount: number, name?: string): string {
-  return `${named(`${KIND_NOUN[potKind]} invite`, name)} (${memberCount} members)`
+function inviteNote(memberCount: number, name?: string): string {
+  return `${named("Pot invite", name)} (${memberCount} members)`
 }
 
-function sharedNote(potKind: PotKind, memberCount: number, name?: string): string {
-  return `${named(`Shared ${KIND_NOUN[potKind].toLowerCase()}`, name)} (${memberCount} members)`
+function sharedNote(memberCount: number, name?: string): string {
+  return `${named("Shared pot", name)} (${memberCount} members)`
 }
 
-/** Invite members to a drafted pot or group: persist one outgoing row each, then announce. */
+/** Invite members to a drafted pot: persist one outgoing row each, then announce. */
 export async function sendPotInvites(
   draftId: string,
   members: PotDraftMember[],
   memberCount: number,
   deps: PotInviteDeps,
   mode: SplitPayoutMode = "multisig",
-  potKind: PotKind = "pot",
   potName?: string,
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
@@ -99,15 +89,7 @@ export async function sendPotInvites(
       // A duplicate row (re-invite) is fine — the announce below is the point.
       await deps.store
         .addIfAbsent(
-          newPotInviteRow(
-            draftId,
-            member,
-            deps.networkId,
-            deps.token.decimals,
-            mode,
-            potKind,
-            potName,
-          ),
+          newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode, potName),
         )
         .catch(() => {})
       if (!deps.broadcaster) return { tag: member.tag, name: member.name, delivered: false }
@@ -120,10 +102,10 @@ export async function sendPotInvites(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: inviteNote(potKind, memberCount, potName),
+          note: inviteNote(memberCount, potName),
           invite: "split-pot",
           potMode: mode,
-          potKind,
+          potKind: "pot",
           potName,
         })
         return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
@@ -135,8 +117,8 @@ export async function sendPotInvites(
 }
 
 /**
- * Deliver the created pot or group to every member; amount `"0"`, `link` carries its URL. The row
- * id names the draft it fulfils, so a member's pending row is replaced rather than doubled.
+ * Deliver the created pot to every member; amount `"0"`, `link` carries its URL. The row id names
+ * the draft it fulfils, so a member's pending row is replaced rather than doubled.
  */
 export async function sharePotWithMembers(
   draftId: string,
@@ -144,7 +126,6 @@ export async function sharePotWithMembers(
   potUrl: string,
   memberCount: number,
   deps: PotXmtpDeps,
-  potKind: PotKind = "pot",
   potName?: string,
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
@@ -159,9 +140,9 @@ export async function sharePotWithMembers(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: sharedNote(potKind, memberCount, potName),
+          note: sharedNote(memberCount, potName),
           link: potUrl,
-          potKind,
+          potKind: "pot",
           potName,
         })
         return { tag: target.tag, name: target.name, delivered: result.status === "sent" }

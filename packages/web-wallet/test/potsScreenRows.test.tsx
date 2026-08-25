@@ -1,18 +1,19 @@
-/** The Groups & Links page: where each flavor reopens, and the live pot/group totals that make two
- *  shared balances tellable apart. A row that cannot be read keeps what the record stored. */
+/** The Groups & Links page: where each row reopens, the live pot totals that make two escrows
+ *  tellable apart, and the balance line a group shows instead — a group holds no money, so its row
+ *  says where the viewer stands in it. A row that cannot be read keeps what the record stored. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { GroupStatus, SplitLinkStatus } from "@obsidion/core/types"
+import type { SplitLinkStatus } from "@obsidion/core/types"
 
 const DECIMALS = 6
 const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
 const navigate = vi.fn()
 const records: { rows: unknown[] } = { rows: [] }
 const requests: { rows: unknown[] } = { rows: [] }
-const groupStatus = vi.fn()
 const splitStatus = vi.fn()
+const ledgers: { byGroup: Record<string, unknown> } = { byGroup: {} }
 
 const record = (fragment: string, flavor: string, detail: string) => ({
   fragment,
@@ -20,18 +21,6 @@ const record = (fragment: string, flavor: string, detail: string) => ({
   role: "opened",
   detail,
   createdAt: 1,
-})
-
-const group = (over: Partial<GroupStatus> = {}): GroupStatus => ({
-  memberCount: 6,
-  mode: "multisig",
-  threshold: 3,
-  tokenAddress: "0xtoken",
-  closed: false,
-  balance: usd(340),
-  contributions: [{ memberIndex: 0, amount: usd(340) }],
-  payouts: [],
-  ...over,
 })
 
 const pot = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
@@ -47,6 +36,8 @@ const pot = (over: Partial<SplitLinkStatus> = {}): SplitLinkStatus => ({
   ...over,
 })
 
+const emptyLedger = { expenses: [], voided: [], voids: [], rounds: [], settled: [], malformed: 0 }
+
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -54,6 +45,20 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => DECIMALS }))
 vi.mock("@obsidion/front-core", () => ({
   RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
+  GroupLedgerStore: {
+    get: () => ({
+      list: async (groupId: string) => ledgers.byGroup[groupId] ?? emptyLedger,
+      subscribe: () => () => {},
+    }),
+  },
+  // The real arithmetic is front-core's; the rows only have to read it back.
+  groupNets: (expenses: { payerTag: string; amount: bigint }[], roster: string[]) =>
+    roster.map((tag) => {
+      const paid = expenses.filter((e) => e.payerTag === tag).reduce((sum, e) => sum + e.amount, 0n)
+      const owed =
+        expenses.reduce((sum, e) => sum + e.amount, 0n) / BigInt(Math.max(roster.length, 1))
+      return { tag, paid, owed, settled: 0n, net: paid - owed }
+    }),
   potKindOf: (v: { potKind?: string } | null) => (v?.potKind === "group" ? "group" : "pot"),
   sanitizePotName: (v: unknown) =>
     typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
@@ -61,15 +66,16 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadWalletIdentity: () => ({ handle: "me" }),
+}))
+vi.mock("../src/platform/storage/WebStorageAdapter", () => ({ webStorage: {} }))
 vi.mock("../src/features/paylink/linkRecords", () => ({
   listLinkRecords: () => records.rows,
   forgetLink: vi.fn(),
 }))
 const paylinkDeps = {}
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => paylinkDeps }))
-vi.mock("../src/features/paylink/groupLink", () => ({
-  groupLinkStatus: (...args: unknown[]) => groupStatus(...(args as [])),
-}))
 vi.mock("../src/features/paylink/splitLink", () => ({
   splitLinkStatus: (...args: unknown[]) => splitStatus(...(args as [])),
 }))
@@ -92,6 +98,9 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { PotsScreen } = await import("../src/ui/screens/PotsScreen")
 const { resetLinkTotalsForTests } = await import("../src/features/paylink/linkTotals")
+const { rememberGroup } = await import("../src/features/group/groupStore")
+
+const GROUP_ID = "1700000000-ab12cd"
 
 describe("PotsScreen", () => {
   let container: HTMLDivElement
@@ -114,6 +123,14 @@ describe("PotsScreen", () => {
     await act(async () => row.click())
   }
 
+  const seedGroup = (name?: string) =>
+    rememberGroup(localStorage, {
+      groupId: GROUP_ID,
+      ...(name ? { name } : {}),
+      members: [{ tag: "me" }, { tag: "alice" }],
+      role: "joined",
+    })
+
   beforeEach(() => {
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -121,10 +138,10 @@ describe("PotsScreen", () => {
     navigate.mockClear()
     resetLinkTotalsForTests()
     localStorage.clear()
-    groupStatus.mockResolvedValue({ status: group() })
     splitStatus.mockResolvedValue({ status: pot() })
     records.rows = []
     requests.rows = []
+    ledgers.byGroup = {}
   })
 
   afterEach(async () => {
@@ -132,70 +149,70 @@ describe("PotsScreen", () => {
     container.remove()
   })
 
-  it("reopens each flavor on its own surface", async () => {
-    records.rows = [
-      record("g1", "group", "6 members"),
-      record("p1", "split", "4 members"),
-      record("d1", "direct", "$12.50"),
-    ]
+  it("reopens each row on its own surface", async () => {
+    seedGroup("Ski trip")
+    records.rows = [record("p1", "split", "4 members"), record("d1", "direct", "$12.50")]
     await render()
-    await openRow("Group ·")
-    expect(navigate).toHaveBeenCalledWith("/pots/group#g1")
+    await openRow("Ski trip ·")
+    expect(navigate).toHaveBeenCalledWith(`/groups#${GROUP_ID}`)
     await openRow("Pot ·")
     expect(navigate).toHaveBeenCalledWith("/pots/pot#p1")
     await openRow("Payment link ·")
     expect(navigate).toHaveBeenCalledWith("/link#d1")
   })
 
-  it("shows each shared balance's live total next to its member count", async () => {
-    records.rows = [record("g1", "group", "6 members"), record("p1", "split", "4 members")]
+  it("shows a pot's live total next to its member count", async () => {
+    records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Group · $340 · 6 members")
     expect(container.textContent).toContain("Pot · $120 · 4 members")
   })
 
-  it("keeps the stored detail when a row cannot be read", async () => {
-    groupStatus.mockRejectedValue(new Error("node down"))
-    records.rows = [record("g1", "group", "6 members")]
+  it("keeps the stored detail when a pot cannot be read", async () => {
+    splitStatus.mockRejectedValue(new Error("node down"))
+    records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Group · 6 members")
+    expect(container.textContent).toContain("Pot · 4 members")
     expect(container.textContent).not.toContain("$")
   })
 
-  it("does not claim $0.00 for a group this device has not synced", async () => {
-    groupStatus.mockResolvedValue({
-      status: group({ balance: 0n, contributions: [], payouts: [] }),
+  it("does not claim $0.00 for a pot this device has not synced", async () => {
+    splitStatus.mockResolvedValue({
+      status: pot({ potTotal: 0n, contributions: [], pendingPayouts: [] }),
     })
-    records.rows = [record("g1", "group", "6 members")]
+    records.rows = [record("p1", "split", "4 members")]
     await render()
-    expect(container.textContent).toContain("Group · 6 members")
+    expect(container.textContent).toContain("Pot · 4 members")
     expect(container.textContent).not.toContain("$0")
   })
 
-  it("says a closed group is closed instead of showing its balance", async () => {
-    groupStatus.mockResolvedValue({ status: group({ closed: true }) })
-    records.rows = [record("g1", "group", "6 members")]
+  it("says a group with nothing in it has nothing added yet, never a total", async () => {
+    seedGroup("Ski trip")
     await render()
-    expect(container.textContent).toContain("Group · Closed · 6 members")
+    expect(container.textContent).toContain("Ski trip · nothing added yet")
+    expect(container.textContent).not.toContain("$")
   })
 
-  it("leads a named row with its name and keeps the total and the member count", async () => {
-    records.rows = [{ ...record("g1", "group", "6 members"), name: "Ski trip" }]
+  it("leads a group row with the viewer's own balance", async () => {
+    seedGroup("Ski trip")
+    ledgers.byGroup[GROUP_ID] = {
+      ...emptyLedger,
+      expenses: [{ id: "e1", payerTag: "alice", amount: usd(60) }],
+    }
     await render()
-    expect(container.textContent).toContain("Ski trip · $340 · 6 members")
-    expect(container.textContent).not.toContain("Group · $340")
+    expect(container.textContent).toContain("Ski trip · you owe $30")
   })
 
-  it("reads an unnamed row exactly as it did before names existed", async () => {
-    records.rows = [record("g1", "group", "6 members")]
+  it("names an unnamed group rather than leaving the row blank", async () => {
+    seedGroup()
     await render()
-    expect(container.textContent).toContain("Group · $340 · 6 members")
+    expect(container.textContent).toContain("Group · nothing added yet")
   })
 
-  it("shows a pot invited but not yet created, with this member's own state", async () => {
+  it("shows an unanswered group invite as the invite, not as a group", async () => {
+    seedGroup("Ski trip")
     requests.rows = [
       {
-        id: "pot-invite-1700000000-ab12cd-me",
+        id: `pot-invite-${GROUP_ID}-me`,
         contactTag: "alice",
         direction: "incoming",
         status: "pending",
@@ -207,13 +224,15 @@ describe("PotsScreen", () => {
     ]
     await render()
     expect(container.textContent).toContain("Ski trip · Invited")
-    expect(container.textContent).toContain("@alice invited you. Starts when they create it")
+    expect(container.textContent).toContain("@alice added you to a group")
+    expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
-  it("replaces the pending row with the pot itself, never both", async () => {
+  it("replaces the invite with the group itself once it is joined", async () => {
+    seedGroup("Ski trip")
     requests.rows = [
       {
-        id: "pot-invite-1700000000-ab12cd-me",
+        id: `pot-invite-${GROUP_ID}-me`,
         contactTag: "alice",
         direction: "incoming",
         status: "accepted",
@@ -222,37 +241,69 @@ describe("PotsScreen", () => {
         potKind: "group",
         potName: "Ski trip",
       },
+    ]
+    await render()
+    expect(container.textContent).toContain("Ski trip · nothing added yet")
+    expect(container.textContent).not.toContain("Invited")
+    expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
+  })
+
+  it("shows a pot invited but not yet created, with this member's own state", async () => {
+    requests.rows = [
       {
-        id: "pot-link-1700000000-ab12cd",
+        id: "pot-invite-1700000000-ab12ce-me",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "pending",
+        createdAt: 5,
+        invite: "split-pot",
+        potName: "Poker night",
+      },
+    ]
+    await render()
+    expect(container.textContent).toContain("Poker night · Invited")
+    expect(container.textContent).toContain("@alice invited you. Starts when they create it")
+  })
+
+  it("replaces the pending row with the pot itself, never both", async () => {
+    requests.rows = [
+      {
+        id: "pot-invite-1700000000-ab12ce-me",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "accepted",
+        createdAt: 5,
+        invite: "split-pot",
+        potName: "Poker night",
+      },
+      {
+        id: "pot-link-1700000000-ab12ce",
         contactTag: "alice",
         direction: "incoming",
         status: "pending",
         createdAt: 9,
-        link: "https://w/link#g1",
-        potKind: "group",
-        potName: "Ski trip",
+        link: "https://w/link#p1",
+        potName: "Poker night",
       },
     ]
     await render()
     expect(container.textContent).not.toContain("Invited")
     expect(container.textContent).not.toContain("Starts when")
-    // One row, and it is the real group: the live balance is readable now.
-    expect(container.textContent).toContain("Ski trip · $340 · 6 members")
+    expect(container.textContent).toContain("Poker night · $120 · 4 members")
     expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
   it("does not double a delivered pot this browser has also opened", async () => {
-    records.rows = [{ ...record("g1", "group", "6 members"), name: "Ski trip" }]
+    records.rows = [{ ...record("p1", "split", "4 members"), name: "Poker night" }]
     requests.rows = [
       {
-        id: "pot-link-1700000000-ab12cd",
+        id: "pot-link-1700000000-ab12ce",
         contactTag: "alice",
         direction: "incoming",
         status: "pending",
         createdAt: 9,
-        link: "https://w/link#g1",
-        potKind: "group",
-        potName: "Ski trip",
+        link: "https://w/link#p1",
+        potName: "Poker night",
       },
     ]
     await render()

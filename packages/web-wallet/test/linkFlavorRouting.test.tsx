@@ -50,9 +50,6 @@ vi.mock("../src/features/paylink/emailClaim", () => ({
 vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink: vi.fn() }))
 vi.mock("../src/features/paylink/claimStash", () => ({ stashClaimLink: vi.fn() }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({ usePaylinkDeps: () => undefined }))
-vi.mock("../src/features/paylink/GroupScreen", () => ({
-  GroupScreen: ({ fragment }: { fragment: string }) => <div>group screen {fragment}</div>,
-}))
 vi.mock("../src/features/paylink/SplitLinkScreen", () => ({
   SplitLinkScreen: ({ fragment }: { fragment: string }) => <div>pot screen {fragment}</div>,
 }))
@@ -90,12 +87,6 @@ describe("LinkViewScreen flavor routing", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-  })
-
-  it("routes a group fragment to the group screen", async () => {
-    decoded.link = { ...decoded.link, flavor: "group" }
-    await render("groupfrag")
-    expect(container.textContent).toContain("group screen groupfrag")
   })
 
   it("routes a split fragment to the pot screen", async () => {

@@ -48,12 +48,11 @@ describe("PotJoinScreen", () => {
     })
   }
 
-  const fragmentFor = (over: { potKind?: "pot" | "group"; name?: string } = {}) =>
+  const fragmentFor = (over: { name?: string } = {}) =>
     potInviteLink("https://w", {
       draftId: "1700000000-ab12cd",
       creatorTag: "alice",
       mode: "multisig",
-      potKind: over.potKind ?? "pot",
       name: over.name,
     }).split("#")[1]!
 
@@ -69,20 +68,26 @@ describe("PotJoinScreen", () => {
   })
 
   it("leads with the name the creator gave it", async () => {
-    await open(fragmentFor({ potKind: "group", name: "Ski trip" }))
+    await open(fragmentFor({ name: "Ski trip" }))
     expect(container.querySelector("h1")?.textContent).toBe("Ski trip")
-    expect(container.textContent).toContain("@alice invited you to their group")
+    expect(container.textContent).toContain("@alice invited you to their pot")
   })
 
   it("falls back to what it is when there is no name", async () => {
-    await open(fragmentFor({ potKind: "group" }))
-    expect(container.querySelector("h1")?.textContent).toBe("Join a group")
+    await open(fragmentFor())
+    expect(container.querySelector("h1")?.textContent).toBe("Join a pot")
     expect(container.textContent).toContain("@alice invited you")
     expect(container.textContent).not.toContain("undefined")
   })
 
   it("says the invite is unreadable rather than guessing", async () => {
     await open("nonsense")
+    expect(container.textContent).toContain("This invite couldn't be read")
+  })
+
+  // A group has no escrow to join, so an invite-link fragment claiming one is refused outright.
+  it("refuses a fragment that names a group", async () => {
+    await open("1700000000-ab12cd.alice.multisig.group")
     expect(container.textContent).toContain("This invite couldn't be read")
   })
 })

@@ -1,7 +1,8 @@
 /**
- * A pot or group that has been invited but not yet created, seen from a member's side. The creator
- * has a local draft; everyone else has only the invite that arrived in chat, so that row IS their
- * pending pot. Both render in Groups & Links above the live ones.
+ * An invitation a member has not answered yet, seen from their side: a pot that has yet to be
+ * created, or a group they have yet to join. Either way the invite row in chat is the whole of
+ * what they hold, so that row IS the pending entry, and it renders in Groups & Links above the
+ * live ones.
  *
  * Pairing is by draft id: the invite row id carries it, and the created pot's own message lands
  * under `potLinkRequestId(draftId)`, which is what lets the real row replace the pending one
@@ -91,6 +92,9 @@ export function pendingPotRows(rows: PaymentRequest[]): PendingPotRow[] {
 /** What the row says under its title: who is putting it together and where this member stands. */
 export function pendingPotSubtitle(row: PendingPotRow): string {
   const who = `@${row.creatorTag}`
+  if (row.kind === "group") {
+    return row.state === "joined" ? `Joined ${who}'s group` : `${who} added you to a group`
+  }
   return row.state === "joined"
     ? `Joined. Starts when ${who} creates it`
     : `${who} invited you. Starts when they create it`
