@@ -1433,6 +1433,9 @@ export class PaylinkService extends ServiceBase {
     return params.members
   }
 
+  /** (wallet → escrow|member keys already registered) — dedupes the per-open tag registrations. */
+  private static readonly registeredSplitTagSecrets = new WeakMap<object, Set<string>>()
+
   private async reconstructSplitContract(params: PaylinkParams) {
     const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
     const { contract, instance } = await this.reconstructPaylinkContract(
@@ -1441,7 +1444,35 @@ export class PaylinkService extends ServiceBase {
       params.initHash,
       publicKeys,
     )
-    return { contract, instance, paylinkKeys: { secretKey: params.secret, publicKeys } }
+    const paylinkKeys = { secretKey: params.secret, publicKeys }
+
+    // A sponsored `fund` tags the escrow's token note (funder → escrow) — the batch sends
+    // messages as the funder, and the oxide token doesn't override the note's sender. Other
+    // members' PXEs scan the escrow's tags only for senders they know, so without these
+    // registrations a member never discovers contributions they didn't make and `claim_payout`
+    // can't spend them. The link carries everything needed: the escrow's viewing key plus the
+    // roster. (Escrow → escrow self-tags are handshake-covered and need no registration.)
+    let done = PaylinkService.registeredSplitTagSecrets.get(this.wallet)
+    if (!done) {
+      done = new Set()
+      PaylinkService.registeredSplitTagSecrets.set(this.wallet, done)
+    }
+    for (const member of this.splitMembersOf(params)) {
+      const key = `${instance.address.toString()}|${member.toString()}`
+      if (done.has(key)) continue
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: await computeEscrowTagSecret({
+          instance,
+          keyMaterial: paylinkKeys,
+          creator: member,
+        }),
+      })
+      done.add(key)
+    }
+
+    return { contract, instance, paylinkKeys }
   }
 
   /**
@@ -1556,12 +1587,23 @@ export class PaylinkService extends ServiceBase {
     const padded = padSplitMembers(members)
     const { contract, instance } = await this.reconstructSplitContract(params)
 
+    // Fresh pull nonce per contribution — "any amount, any number of times" includes repeating the
+    // same amount, and the pull authwit hash must differ each time. `authwit_nonce` stays 0: the
+    // member's own account is the caller.
+    const transferNonce = Fr.random()
     const authwit = await this.tokenService.constructTransferCallAuthwit(
       amount,
       this.sender.getAddress(),
       instance.address,
+      transferNonce,
     )
-    const fundInteraction = contract.methods.fund!(padded, this.sender.getAddress(), amount, 0)
+    const fundInteraction = contract.methods.fund!(
+      padded,
+      this.sender.getAddress(),
+      amount,
+      0,
+      transferNonce,
+    )
 
     const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
@@ -1740,10 +1782,13 @@ export class PaylinkService extends ServiceBase {
   }
 
   // ── ClaimFPC-sponsored split legs ────────────────────────────────────────────
-  // Same NO_FROM batch shape as the direct/email sponsored legs. Every split entrypoint
-  // except `setup` is `#[authorize_once]`, so the member authorizes the escrow call itself
-  // via an FPC-caller authwit; `fund` additionally carries the escrow-caller authwit for the
-  // token pull, exactly like a sponsored deposit.
+  // Same NO_FROM batch shape as the direct/email sponsored legs. Every leg carries the member's
+  // FPC-caller authwit over the escrow call: the `#[authorize_once]` entrypoints consume it, and
+  // `setup` (no authwit check) carries it anyway because the account's `authorize_intents`
+  // initializes an immutable note per intent-set hash — an empty set hashes the same every time,
+  // so a second empty-intent batch from one account collides on that note's initialization
+  // nullifier. The escrow address makes the setup intent unique. `fund` additionally carries the
+  // escrow-caller authwit for the token pull, exactly like a sponsored deposit.
 
   /** Sponsored `setup` — creates the escrow gaslessly and returns the share-link params. */
   public async createSponsoredSplitLink(
@@ -1794,7 +1839,6 @@ export class PaylinkService extends ServiceBase {
         args.expiresAt,
         args.token,
       ),
-      callNeedsAuthwit: false,
       kind: "paylink-create",
       operationId: options?.operationId,
     })
@@ -1822,12 +1866,19 @@ export class PaylinkService extends ServiceBase {
     const members = this.splitMembersOf(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
+    const transferNonce = Fr.random()
     return this.sendSponsoredSplitBatch({
       sponsor,
       instance,
-      interaction: contract.methods.fund!(padSplitMembers(members), user, amount, Fr.random()),
-      callNeedsAuthwit: true,
+      interaction: contract.methods.fund!(
+        padSplitMembers(members),
+        user,
+        amount,
+        Fr.random(),
+        transferNonce,
+      ),
       pullAmount: amount,
+      pullNonce: transferNonce,
       kind: "paylink-create",
       operationId: options?.operationId,
     })
@@ -1852,7 +1903,6 @@ export class PaylinkService extends ServiceBase {
         this.padSplitAmounts(members, amounts),
         Fr.random(),
       ),
-      callNeedsAuthwit: true,
       kind: "send",
       operationId: options?.operationId,
     })
@@ -1877,7 +1927,6 @@ export class PaylinkService extends ServiceBase {
         this.padSplitAmounts(members, amounts),
         Fr.random(),
       ),
-      callNeedsAuthwit: true,
       kind: "send",
       operationId: options?.operationId,
     })
@@ -1896,7 +1945,6 @@ export class PaylinkService extends ServiceBase {
       sponsor,
       instance,
       interaction: contract.methods.claim_payout!(padSplitMembers(members), user, Fr.random()),
-      callNeedsAuthwit: true,
       escrowSpendTxHash: TxHash.fromString(params.txHash),
       escrowSpendKeys: paylinkKeys,
       kind: "paylink-claim",
@@ -1917,7 +1965,6 @@ export class PaylinkService extends ServiceBase {
       sponsor,
       instance,
       interaction: contract.methods.refund!(padSplitMembers(members), user, Fr.random()),
-      callNeedsAuthwit: true,
       escrowSpendTxHash: TxHash.fromString(params.txHash),
       escrowSpendKeys: paylinkKeys,
       kind: "paylink-refund",
@@ -1926,8 +1973,9 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The shared NO_FROM ClaimFPC batch for one split escrow call. Intent set: the member's
-   * authwit over the call itself when the entrypoint is `#[authorize_once]` (caller = the FPC),
+   * The shared NO_FROM ClaimFPC batch for one split escrow call. Intent set: always the member's
+   * authwit over the call itself (caller = the FPC; the `#[authorize_once]` entrypoints consume
+   * it, `setup` carries it purely to keep the intent-set hash unique — see the section comment),
    * plus the escrow-caller token-pull authwit for `fund`. Token-moving legs are TEE-attested,
    * with spend metadata routed by leg: the account's own resolvers for a funding pull, the
    * paylink-flavored resolver for an escrow-outward spend. Note-only legs are a plain batch.
@@ -1936,8 +1984,9 @@ export class PaylinkService extends ServiceBase {
     sponsor: PaylinkSponsorContext
     instance: ContractInstanceWithAddress
     interaction: ContractFunctionInteraction
-    callNeedsAuthwit: boolean
     pullAmount?: bigint
+    /** The `transfer_nonce` the fund interaction carries; the pull intent must hash over it. */
+    pullNonce?: Fr
     escrowSpendTxHash?: TxHash
     escrowSpendKeys?: PaylinkKeyMaterial
     kind: "paylink-create" | "paylink-claim" | "paylink-refund" | "send"
@@ -1949,22 +1998,20 @@ export class PaylinkService extends ServiceBase {
     const token = await this.tokenService.getTokenContract()
     const fpcArtifact = await registerSponsorFpc(this.wallet, args.sponsor)
 
-    const intentHashes: Fr[] = []
-    if (args.callNeedsAuthwit) {
-      intentHashes.push(
-        await computeAuthWitMessageHash(
-          { caller: args.sponsor.fpcAddress, action: args.interaction },
-          { chainId, version },
-        ),
-      )
-    }
+    const intentHashes: Fr[] = [
+      await computeAuthWitMessageHash(
+        { caller: args.sponsor.fpcAddress, action: args.interaction },
+        { chainId, version },
+      ),
+    ]
     if (args.pullAmount !== undefined) {
+      assert(args.pullNonce !== undefined, "pullAmount requires pullNonce")
       const pull = token.methods.transfer!(
         user,
         args.instance.address,
         args.pullAmount,
         emptyTransferMeta(),
-        0,
+        args.pullNonce,
       )
       intentHashes.push(
         await computeAuthWitMessageHash(

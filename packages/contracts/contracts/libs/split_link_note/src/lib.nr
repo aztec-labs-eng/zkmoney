@@ -2,7 +2,7 @@ use aztec::{
     macros::notes::note,
     protocol::{
         address::AztecAddress,
-        traits::{Deserialize, Packable, Serialize, ToField},
+        traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
 };
 use poseidon::poseidon2::Poseidon2;
@@ -148,4 +148,36 @@ fn test_pack_unpack_config_data_bounds() {
     assert_eq(threshold, 255);
     assert_eq(member_count, 255);
     assert_eq(expires_at, 0xffffffffffffffff);
+}
+
+fn five_member_roster() -> [AztecAddress; MAX_MEMBERS] {
+    let mut members: [AztecAddress; MAX_MEMBERS] = [AztecAddress::zero(); MAX_MEMBERS];
+    for i in 0..5 {
+        members[i] = AztecAddress::from_field((i as Field) + 100);
+    }
+    members
+}
+
+#[test]
+fn test_checked_member_index_five_members() {
+    let members = five_member_roster();
+    let config = SplitConfigNote {
+        members_hash: compute_members_hash(members),
+        data: pack_config_data(5, 5, 1787200000),
+        token_address: AztecAddress::from_field(7),
+    };
+    for i in 0..5 {
+        assert_eq(checked_member_index(config, members, members[i], 5), i);
+    }
+}
+
+#[test(should_fail_with = "not a member")]
+fn test_checked_member_index_rejects_non_member() {
+    let members = five_member_roster();
+    let config = SplitConfigNote {
+        members_hash: compute_members_hash(members),
+        data: pack_config_data(5, 5, 1787200000),
+        token_address: AztecAddress::from_field(7),
+    };
+    let _ = checked_member_index(config, members, AztecAddress::from_field(999), 5);
 }

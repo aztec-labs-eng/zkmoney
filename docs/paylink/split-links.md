@@ -30,9 +30,13 @@ nonce). The state generalizes from one note to four:
 
 The config note commits to the roster with `members_hash = Poseidon2([SEP, ...members[10]])`; the
 addresses themselves ride the **link fragment** (`members` codec field, type int 2) and every call's
-private calldata — on-chain they never appear. All notes deliver
+private calldata — on-chain they never appear. All escrow-contract notes deliver
 `MessageDelivery::onchain_constrained().with_sender(self.address)`, so anyone holding the link syncs
-the full state without registering any member as a PXE sender.
+the full pot/approval/payout state without registering any member as a PXE sender. The escrow's
+**token** notes are not self-tagged: a sponsored `fund` mints them tagged `(funder → escrow)`, so
+opening a split link additionally registers one escrow tag secret per roster member
+(`computeEscrowTagSecret` from the link's viewing key + the member address) — without those, another
+member's PXE never discovers contributions it didn't make and `claim_payout` cannot spend them.
 
 ## 2. Lifecycle
 
@@ -40,12 +44,14 @@ the full state without registering any member as a PXE sender.
    (2–10, distinct, zero-padded), initializes config + pot(0), and manually emits the one-time
    private initialization nullifier. Moves no funds; the creator's seed contribution is a separate
    `fund` tx.
-2. **`fund(members, funder, amount, authwit_nonce)`** — member-gated
+2. **`fund(members, funder, amount, authwit_nonce, transfer_nonce)`** — member-gated
    (`#[authorize_once("funder", ...)]`), any amount, repeatable. Replaces the pot note with
    `total + amount`, inserts a `ContributionNote`, and pulls the tokens (`transfer(funder → escrow)`
-   behind the standard token authwit, same staging as a deposit). Two concurrent contributions race
-   the pot-note nullifier; the loser retries. Pure private — no public checks, so contributions stay
-   cheap.
+   behind the standard token authwit, same staging as a deposit). The pull's authwit hashes over
+   `transfer_nonce` — fresh per contribution, since `authwit_nonce` must be zero on a self-call and
+   a fixed nonce would make two identical `(funder, amount)` pulls collide on the consumed-authwit
+   nullifier. Two concurrent contributions race the pot-note nullifier; the loser retries. Pure
+   private — no public checks, so contributions stay cheap.
 3. **`approve(members, approver, amounts[10], authwit_nonce)`** — signs
    `proposal_hash = Poseidon2([SEP, ...amounts])`. The nullifier is per `(member, proposal)`: a
    member can sign a _different_ proposal later (e.g. the pot moved), but never the same one twice.
@@ -101,8 +107,12 @@ per-flavor policy entries or budgets, no redeploy. The web UI uses the sponsored
 `distributeSponsoredSplit`, `claimSponsoredSplitPayout`, `refundSponsoredSplitLink`); the
 token-moving legs (`fund`, `claim_payout`, `refund`) are TEE-attested like every asserted-token
 spend, while the note-only legs (`setup`, `approve`, `distribute`) ride a plain ClaimFPC batch — no
-token accounting exists for the TEE to sign. The self-paid twins remain for integration tests and
-non-sponsored callers.
+token accounting exists for the TEE to sign. Every sponsored leg carries the member's FPC-caller
+authwit intent over the escrow call, `setup` included even though `setup` has no authwit check: the
+account's `authorize_intents` initializes an immutable note per intent-set hash, an empty intent set
+hashes identically every time, and one account gets that slot exactly once — the escrow address in
+the setup intent is what keeps a creator's second pot from colliding. The self-paid twins remain for
+integration tests and non-sponsored callers.
 
 ## 7. Draft, join, deploy — how a pot reaches its members
 

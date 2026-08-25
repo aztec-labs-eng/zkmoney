@@ -101,8 +101,8 @@ payouts: {
     /** distribute(members: array, executor: struct, amounts: array, authwit_nonce: field) */
     distribute: ((members: AztecAddressLike[], executor: AztecAddressLike, amounts: (bigint | number)[], authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fund(members: array, funder: struct, amount: integer, authwit_nonce: field) */
-    fund: ((members: AztecAddressLike[], funder: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fund(members: array, funder: struct, amount: integer, authwit_nonce: field, transfer_nonce: field) */
+    fund: ((members: AztecAddressLike[], funder: AztecAddressLike, amount: (bigint | number), authwit_nonce: FieldLike, transfer_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

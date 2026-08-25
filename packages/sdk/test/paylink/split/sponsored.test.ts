@@ -1,0 +1,283 @@
+/**
+ * PaylinkSplit on the ClaimFPC-sponsored rail — the shape the web wallet runs. One flow, four
+ * regressions baked in:
+ *   - back-to-back sponsored pot creates by ONE creator (the second used to duplicate the
+ *     account's empty-intent-set initialization nullifier)
+ *   - two sponsored contributions of the SAME amount by the same member (a fixed pull nonce
+ *     used to duplicate the consumed-authwit nullifier)
+ *   - a member who contributed nothing claims a payout on a separate PXE (their PXE only
+ *     discovers other members' sponsored contributions via the per-member escrow tag secrets)
+ *   - the creator pulls their own share through the sponsored escrow-spend leg
+ *
+ * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
+ */
+import { beforeAll, describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { keccak256, toBytes, type Hex } from "viem"
+import { DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
+import { NO_FROM } from "@aztec/aztec.js/account"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { TxHash } from "@aztec/stdlib/tx"
+import { MerkleTreeId } from "@aztec/stdlib/trees"
+import { DomainSeparator } from "@aztec/constants"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { deriveStorageSlotInMap, siloNullifier } from "@aztec/stdlib/hash"
+import {
+  computeAppNullifierHidingKey,
+  deriveMasterNullifierHidingSecretKey,
+} from "@aztec/stdlib/keys"
+import {
+  buildClaimSponsorPayload,
+  computeIntentsOnlySignatureHash,
+  padIntentHashes,
+} from "../../../src/feePaymentMethod/index.js"
+import { claimFpcSponsoredFee } from "../../../src/feePaymentMethod/claimFpcBatchGas.js"
+import { classWitnessFor } from "../../utils/claimFpcFixture"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { readFileSync } from "fs"
+import { resolve } from "path"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { ObsidionAccount } from "../../../src/obsidion/alpha/account/ObsidionAccount.js"
+import { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
+import { PaylinkService, type PaylinkSponsorContext } from "../../../src/services/PaylinkService.js"
+import { TokenService } from "../../../src/services/TokenService.js"
+import { ContractService } from "../../../src"
+import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
+import { RECEIVER_ACCOUNT_INDEX, TIMEOUT, getChainTimestamp, setupAdditionalPXE } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import {
+  type ClaimFPCFixture,
+  byAnyEntry,
+  makeNameClaimWitness,
+  makeTestClaimFpcConfig,
+  setupClaimFPC,
+} from "../../utils/claimFpcFixture"
+
+const BOOTSTRAP_PK = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as Hex
+const NAME_HASH = toBytes(keccak256(toBytes("split-sponsored")))
+
+describe("PaylinkSplit: ClaimFPC-sponsored rail", () => {
+  let sandbox: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>
+  let fpc: ClaimFPCFixture
+  let node: AztecNode
+  let token: AztecAddress
+  let contractService: ContractService
+  let user: ObsidionAccount
+  let userSecret: Fr
+  let userAuthProvider: EcdsaK256AlphaAuthProvider
+  let userService: PaylinkService
+  let userTokenService: TokenService
+  let bAccount: BaseAccount
+  let bWallet: ObsidionWalletTest
+  let bTokenService: TokenService
+  let bService: PaylinkService
+
+  const FUND_AMOUNT = 250000n
+
+  beforeAll(async () => {
+    sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "1000" })
+    const { wallet } = sandbox
+    node = sandbox.node
+    token = sandbox.tokenContract.address
+    contractService = sandbox.contractService
+
+    const artifactJsonPath = resolve(
+      __dirname,
+      "../../../../contracts/src/artifacts/target/paylink_split/paylink_split-PaylinkSplit.json",
+    )
+    const freshArtifact = loadContractArtifact(
+      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
+    )
+    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkSplit, freshArtifact)
+
+    const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    userAuthProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+    userSecret = Fr.random()
+    user = await wallet.createObsidionAccount(userSecret, userAuthProvider)
+
+    // Fund the creator's private balance from the holder account.
+    const funding = await sandbox.tokenService.sendToken(
+      user.getAddress(),
+      (FUND_AMOUNT * 10n).toString(),
+      {
+        userAccount: sandbox.accounts[0]!,
+        useRawAmount: true,
+        resolveSpendMetadata: sandbox.resolveSpendMetadata,
+        resolveDepositSpendMetadata: sandbox.resolveDepositSpendMetadata,
+      },
+    )
+    await funding.txPromise
+
+    userTokenService = await TokenService.create(wallet, user, token, sandbox.teeSigner)
+    userService = new PaylinkService(
+      wallet,
+      user,
+      userTokenService,
+      contractService,
+      undefined,
+      sandbox.teeSigner,
+    )
+
+    const config = await makeTestClaimFpcConfig([byAnyEntry()], { maxDailyTx: 12 })
+    fpc = await setupClaimFPC(
+      wallet,
+      sandbox.accounts[0]!,
+      sandbox.sponsoredFeePaymentMethod,
+      config,
+    )
+
+    // Member B on its own PXE — a link holder who never contributed.
+    const bSetup = await setupAdditionalPXE(node)
+    bAccount = bSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
+    bWallet = bSetup.wallet
+    const tokenArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
+    )
+    const tokenInstance = (await node.getContract(token))!
+    await bWallet.pxe.registerContractClass(tokenArtifact)
+    await bWallet.pxe.registerContract(tokenInstance)
+    await bWallet.setAccounts([bAccount])
+    bTokenService = await TokenService.create(bWallet, bAccount, token, sandbox.teeSigner)
+    bService = new PaylinkService(
+      bWallet,
+      bAccount,
+      bTokenService,
+      contractService,
+      undefined,
+      sandbox.teeSigner,
+    )
+  }, TIMEOUT)
+
+  it("two pots, repeated same-amount funds, distribute, cross-PXE claim by a non-contributor", async () => {
+    const userAddr = user.getAddress()
+    const members = [userAddr, bAccount.getAddress()]
+    const masterSecret = Fr.random()
+    const expiresAt = BigInt((await getChainTimestamp(node)) + 86400)
+    const sponsor: PaylinkSponsorContext = {
+      fpcAddress: fpc.fpcAddress,
+      fpcArtifact: fpc.fpcArtifact,
+      policy: fpc.policy,
+    }
+
+    // Pot #1: the creator's first-ever sponsored batch — subscribe + account setup fold in.
+    const { witness } = await makeNameClaimWitness(userAddr, NAME_HASH, BOOTSTRAP_PK)
+    const [pubKeyX, pubKeyY] = await userAuthProvider.getPubkeys()
+    const p1 = await userService.createSponsoredSplitLink(
+      { members, threshold: 1, expiresAt, token, masterSecret },
+      {
+        ...sponsor,
+        subscribe: {
+          claim: witness,
+          setupPubkey: { x: Array.from(pubKeyX), y: Array.from(pubKeyY) },
+        },
+      },
+    )
+    expect(p1.members).toHaveLength(2)
+
+    // Pot #2, same creator, same master secret, straight after — must land on a fresh slot
+    // and mine without touching pot #1's nullifiers.
+    const p2 = await userService.createSponsoredSplitLink(
+      { members, threshold: 1, expiresAt, token, masterSecret },
+      sponsor,
+    )
+    expect(p2.secret.toBigInt()).not.toBe(p1.secret.toBigInt())
+
+    // Two sponsored contributions of the SAME amount by the same member.
+    await userService.fundSponsoredSplitLink(p1, FUND_AMOUNT, sponsor)
+    await userService.fundSponsoredSplitLink(p1, FUND_AMOUNT, sponsor)
+    const funded = await userService.getSplitLinkStatus(p1)
+    expect(funded.potTotal).toBe(FUND_AMOUNT * 2n)
+    expect(funded.contributions).toHaveLength(2)
+
+    // Most of the pot goes to B, who put in nothing.
+    const amounts = [100000n, 400000n]
+    await userService.approveSponsoredSplit(p1, amounts, sponsor)
+    await userService.distributeSponsoredSplit(p1, amounts, sponsor)
+    const settled = await userService.getSplitLinkStatus(p1)
+    expect(settled.settled).toBe(true)
+    expect(settled.pendingPayouts).toHaveLength(2)
+
+    // B claims from a PXE that never saw the funding txs first-hand.
+    const bBefore = await bTokenService.getBalance(bAccount)
+    const bClaim = await bService.claimSplitPayout(p1)
+    await bClaim.txPromise
+    expect((await bTokenService.getBalance(bAccount)) - bBefore).toBe(400000n)
+
+    // The creator pulls their own share through the sponsored escrow-spend leg.
+    await userService.claimSponsoredSplitPayout(p1, sponsor)
+    const drained = await userService.getSplitLinkStatus(p1)
+    expect(drained.pendingPayouts).toHaveLength(0)
+  }, 1_800_000)
+
+  it("an empty-intent sponsored batch is once-per-account (the invariant every split leg must respect)", async () => {
+    // `authorize_intents` initializes an immutable note in `intents_hashes[H(intent set)]`.
+    // The empty set hashes the same every time, so its slot's initialization nullifier can be
+    // emitted exactly once per account — the old empty-intent `setup` leg tripped this on the
+    // second pot. Pin the invariant and the exact nullifier.
+    const { wallet } = sandbox
+    const userAddr = user.getAddress()
+    const accountArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionAccountAlphaTest)
+    const accountContract = Contract.at(userAddr, accountArtifact, wallet)
+    const accountWitness = await classWitnessFor(await user.getContractInstance())
+
+    const sendBareBatch = async () => {
+      const authCall = (
+        await accountContract.methods.authorize_intents!(padIntentHashes([])).request()
+      ).calls[0]!
+      const payload = await buildClaimSponsorPayload({
+        fpcAddress: fpc.fpcAddress,
+        fpcArtifact: fpc.fpcArtifact,
+        policy: fpc.policy,
+        user: userAddr,
+        innerCalls: [authCall],
+        classWitnesses: [accountWitness],
+        combinedAuthWitness: await userAuthProvider.createAuthWit(
+          await computeIntentsOnlySignatureHash([]),
+        ),
+      })
+      return wallet.sendTx(payload, {
+        from: NO_FROM,
+        sendMessagesAs: userAddr,
+        additionalScopes: [userAddr],
+        fee: claimFpcSponsoredFee(fpc.policy, [authCall]),
+      })
+    }
+
+    const first = (await sendBareBatch()) as { receipt?: { txHash?: TxHash } }
+    const firstTxHash = first.receipt?.txHash
+    expect(firstTxHash).toBeDefined()
+
+    // The exact nullifier: silo(account, H_init([map_slot(intents_hashes, H_intents([0;4])),
+    // nhk_app(account)])).
+    const intentsHash = await poseidon2HashWithSeparator(padIntentHashes([]), 1235)
+    const layout = (
+      accountArtifact as unknown as {
+        storageLayout: Record<string, { slot: Fr }>
+      }
+    ).storageLayout
+    const slot = await deriveStorageSlotInMap(layout["intents_hashes"]!.slot, intentsHash)
+    const secret = await computeAppNullifierHidingKey(
+      deriveMasterNullifierHidingSecretKey(userSecret),
+      userAddr,
+    )
+    const inner = await poseidon2HashWithSeparator(
+      [slot, secret],
+      DomainSeparator.INITIALIZATION_NULLIFIER,
+    )
+    const expected = await siloNullifier(userAddr, inner)
+    const [leaf] = await node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [expected])
+    expect(leaf?.data).toBeDefined()
+
+    let failure: unknown
+    try {
+      await sendBareBatch()
+    } catch (e) {
+      failure = e
+    }
+    expect(failure, "second empty-intent batch must be rejected").toBeTruthy()
+    console.log("second empty-intent batch rejected with:", String(failure))
+  }, 600_000)
+})

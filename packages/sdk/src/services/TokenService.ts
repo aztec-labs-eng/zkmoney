@@ -1172,6 +1172,9 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
+    // Escrows pulled more than once per (sender, amount) must vary this, or the consumed-authwit
+    // nullifier repeats. Single-shot escrows (direct/email deposit) keep the zero default.
+    authwitNonce: Fr | number = 0,
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
@@ -1180,7 +1183,7 @@ export class TokenService extends ServiceContractBase {
       contractAddress,
       amount,
       emptyTransferMeta(),
-      0,
+      authwitNonce,
     )
 
     const authwit = await this.wallet.createAuthWit(sender, {

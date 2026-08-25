@@ -488,7 +488,7 @@ export const SERVICE_PORTS = {
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
   paylinkDirect: "0x244c09a8568624f478cb43a580d70c0890416630be6e6f749c41216c3b488e27",
   paylinkEmail: "0x0aefad6304b091f9502634264d6d60638b5ab9ee8aae80f7e8ce9a134c2f2167",
-  paylinkSplit: "0x06e932335f75b8d2a85c8780133b92550592bb87ebbf91b5b43db0fb397143eb",
+  paylinkSplit: "0x2cc7b68dbe07b66f53a3e03575dba9848c0fee705667d9abe04a105a4f6a8add",
 }
 // ── END AUTO-GEN: contract class ids ──
 

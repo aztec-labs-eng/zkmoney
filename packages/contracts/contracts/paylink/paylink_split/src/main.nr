@@ -29,6 +29,7 @@ pub contract PaylinkSplit {
     };
 
     use aztec::public_checks::privately_check_timestamp;
+    use oxide_token_contract::OxideToken;
     use paylink_note::transfer;
     use poseidon::poseidon2::Poseidon2;
     use split_link_note::{
@@ -55,7 +56,7 @@ pub contract PaylinkSplit {
 
     /// Initializerless init (initHash = 0): the escrow address is a pure function of the link's
     /// key material, so the member set binds via the config note, not the address. The creator's
-    /// own seed contribution is a separate `fund` call batched into the same tx.
+    /// own seed contribution is a separate follow-up `fund` tx.
     #[external("private")]
     fn setup(
         members: [AztecAddress; MAX_MEMBERS],
@@ -112,6 +113,7 @@ pub contract PaylinkSplit {
         funder: AztecAddress,
         amount: u128,
         authwit_nonce: Field,
+        transfer_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
         assert(amount > 0, "amount required");
@@ -128,7 +130,19 @@ pub contract PaylinkSplit {
             .insert(ContributionNote { member_index: idx as Field, amount })
             .deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
 
-        transfer(funder, self.address, amount, config.token_address, self.context);
+        // `transfer_nonce` is separate from `authwit_nonce` because the latter must be zero when a
+        // member calls fund from their own account, while the pull's authwit hash must still vary —
+        // the same (funder, amount) repeated with a fixed nonce would re-emit the consumed-authwit
+        // nullifier and collide.
+        OxideToken::at(config.token_address)
+            .transfer(
+                funder,
+                self.address,
+                amount,
+                [0; OxideToken::TRANSFER_META_LEN],
+                transfer_nonce,
+            )
+            .call(self.context);
     }
 
     // =============================================
@@ -172,8 +186,8 @@ pub contract PaylinkSplit {
     /// Executes the payout: pops `threshold` matching approvals from distinct members, consumes
     /// the pot note terminally (the guard against a second payout and against post-payout
     /// refunds), and mints one PayoutNote per member for them to pull via `claim_payout`.
-    /// The executor's own signature must already be in the set — the UI batches
-    /// [approve, distribute] in one tx for the last signer (in-tx pending notes make that work).
+    /// The executor's own signature must already be in the set — the last signer sends `approve`
+    /// first and `distribute` once it has mined.
     #[authorize_once("executor", "authwit_nonce")]
     #[external("private")]
     fn distribute(
