@@ -144,6 +144,18 @@ describe("SharePaylinkModal", () => {
     expect(container.textContent).not.toContain("Type")
     expect(container.textContent).not.toContain("Requested amount")
     expect(container.textContent).not.toContain("Date created")
+    // Who bears the deposit fee, and what the requester nets if the sender covers it.
+    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).toContain("Received")
+    expect(container.textContent).toContain("You receive $1,250.00.")
+  })
+
+  it("promises no figure on an any-amount link", async () => {
+    // "You receive Any amount" says nothing; only who pays the fee survives.
+    await render({ amount: 0, amountAtomic: "0" })
+    expect(container.textContent).toContain("Paid by sender")
+    expect(container.textContent).not.toContain("Received")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
@@ -167,6 +179,9 @@ describe("SharePaylinkModal", () => {
     expect(container.textContent).not.toContain("Copy link")
     expect(container.textContent).not.toContain("cannot be shared")
     expect(container.textContent).not.toContain("Paid by")
+    // The fee block is forward-looking: a settled link states what happened, not what will.
+    expect(container.textContent).not.toContain("Paid by sender")
+    expect(container.textContent).not.toContain("You receive")
   })
 
   it("shows who paid a fulfilled link when a payer is supplied", async () => {

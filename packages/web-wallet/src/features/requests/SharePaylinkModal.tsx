@@ -33,6 +33,9 @@ export function SharePaylinkModal({
   const { copied, copy, share } = useRequestLinkSharing(url)
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
+  const amountLabel = requestAmountLabel(request.amount)
+  // An any-amount link has no figure to promise, so it states who bears the fee and stops there.
+  const quotable = request.amount > 0
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
@@ -43,7 +46,7 @@ export function SharePaylinkModal({
           </span>
           <div className="ww-share-modal__hero">
             <GradientText size={50} weight={700}>
-              {requestAmountLabel(request.amount)}
+              {amountLabel}
             </GradientText>
             <div className="ww-share-modal__meta">
               {url && (
@@ -90,7 +93,28 @@ export function SharePaylinkModal({
           {payer && request.status === "fulfilled" && (
             <ConfirmationSheetDetailRow label="Paid by" value={payer.displayName} />
           )}
+          {status.active && (
+            <>
+              <ConfirmationSheetDetailRow label="Fee" value="Paid by sender" />
+              {quotable && (
+                <>
+                  <div className="ww-review-card__divider" />
+                  <ConfirmationSheetDetailRow label="Received" value={amountLabel} />
+                </>
+              )}
+            </>
+          )}
         </div>
+
+        {status.active && quotable && (
+          <p className="ww-fee-note">
+            <Icon name="info-circle" size={16} />
+            <span>
+              You receive {amountLabel}. The fee is added to the sender's total if they pay from an
+              external wallet.
+            </span>
+          </p>
+        )}
 
         {status.active && (
           <div className="ww-info-section">

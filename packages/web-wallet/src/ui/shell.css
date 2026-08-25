@@ -1586,6 +1586,20 @@
   font-size: 14px;
   color: var(--text-secondary);
 }
+/* Fee explainer under the request sheet's detail card: who bears the deposit fee. */
+.ww-fee-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-fee-note svg {
+  flex: none;
+  margin-top: 1px;
+}
 .ww-request-contact__handle {
   font-size: 12px;
   color: var(--text-secondary);
