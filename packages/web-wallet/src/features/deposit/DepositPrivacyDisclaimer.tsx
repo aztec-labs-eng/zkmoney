@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { Modal } from "../../ui/Modal"
 
 const HIDE_KEY = "webwallet.hide-deposit-privacy-disclaimer"
 
@@ -18,24 +18,25 @@ export function DepositPrivacyDisclaimer({
   const [dontShowAgain, setDontShowAgain] = useState(true)
 
   return (
-    <div className="ww-modal-overlay" onClick={onClose}>
-      <div
-        className="ww-modal ww-deposit-warning ww-deposit-disclaimer"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ww-deposit-warning__close">
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+    <Modal
+      variant="create"
+      className="ww-deposit-disclaimer"
+      label="Deposits are private by default"
+      onClose={onClose}
+    >
+      <div className="ww-create-modal__body">
+        <div className="ww-invite-modal-head">
+          <span className="ww-invite-modal-badge">?</span>
+          <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
+            Deposits
+            <br />
+            private by default
+          </h2>
+          <p className="ww-deposit-disclaimer__body">
+            You get a <b>fresh address</b> each deposit. Nothing links it to{" "}
+            {handle ? `@${handle}.zk.money` : "your @tag"}, or to your other deposits.
+          </p>
         </div>
-        <span className="ww-deposit__connect-icon ww-deposit-disclaimer__icon">?</span>
-        <GradientText size={24} weight={700}>
-          Deposits
-          <br />
-          private by default
-        </GradientText>
-        <p className="ww-deposit-disclaimer__body">
-          You get a <b>fresh address</b> each deposit. Nothing links it to{" "}
-          {handle ? `@${handle}.zk.money` : "your @tag"}, or to your other deposits.
-        </p>
         <label className="ww-deposit-warning__again">
           <input
             type="checkbox"
@@ -55,6 +56,6 @@ export function DepositPrivacyDisclaimer({
           Got it!
         </button>
       </div>
-    </div>
+    </Modal>
   )
 }

@@ -2340,29 +2340,25 @@
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
-.ww-deposit-disclaimer {
-  gap: 12px;
-}
-.ww-deposit-disclaimer__icon {
-  width: 64px;
-  height: 64px;
+.ww-deposit-disclaimer .ww-invite-modal-badge {
   color: #fff;
   font-family: var(--font-display);
   font-size: 32px;
   font-weight: 700;
 }
 .ww-deposit-disclaimer__body {
-  width: 306px;
-  margin: 0 0 12px;
+  max-width: 306px;
+  margin: 0;
   font-size: 14px;
   line-height: 1.3;
   color: var(--text-secondary);
 }
 .ww-deposit-disclaimer .ww-deposit-warning__again {
-  margin-bottom: 12px;
+  align-self: center;
   color: #fff;
 }
 .ww-deposit-disclaimer .ww-deposit__btn {
+  align-self: center;
   flex: 0 0 auto;
   padding: 12px 58px;
   font-size: 16px;
