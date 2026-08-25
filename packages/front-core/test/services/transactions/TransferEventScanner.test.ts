@@ -39,15 +39,19 @@ function event(overrides: Partial<ScannedTransferEvent> = {}): ScannedTransferEv
 
 function harness(opts: {
   events?: ScannedTransferEvent[]
-  head?: number
+  head?: number | (() => number)
   resolve?: (tag: string) => Promise<{ l2Address: string } | null>
+  /** Hashes already held by a row of some OTHER action (a paylink claim/refund). */
+  otherRowHashes?: string[]
+  /** Throw from the store write, to exercise a poison event. */
+  addThrows?: () => boolean
 }) {
   const rows = new Map<string, TokenTransaction>()
   const adds: NewIncomingTokenTx[] = []
   const registered: { tag: string; l2Address: string }[] = []
   const listIncoming = vi.fn(async () => opts.events ?? [])
   const source: TransferEventSource = {
-    headBlock: async () => opts.head ?? 100,
+    headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
     blockTimestampMs: async (b) => b * 1000,
   }
@@ -56,8 +60,10 @@ function harness(opts: {
     source,
     storage: memStorage(),
     transactionStore: {
-      findByTxHash: async (h) => rows.get(h.toLowerCase()) ?? null,
+      hasTxHash: async (h) =>
+        (opts.otherRowHashes ?? []).includes(h.toLowerCase()) || rows.has(h.toLowerCase()),
       addIncomingTokenTransaction: async (input) => {
+        if (opts.addThrows?.()) throw new Error("store write failed")
         adds.push(input)
         const tx = fakeIncomingTokenTx(input)
         rows.set(input.txHash.toLowerCase(), tx)
@@ -139,6 +145,61 @@ describe("TransferEventScanner", () => {
     expect(h.adds).toHaveLength(1)
     await h.scanner.tickNow()
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("skips a Transfer whose hash a paylink row already holds", async () => {
+    // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
+    // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.
+    const claimHash = "0x" + "01".repeat(32)
+    const h = harness({ events: [event({ txHash: claimHash })], otherRowHashes: [claimHash] })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    h.scanner.stop()
+  })
+
+  it("gives up on a permanently failing event so the cursor can advance past it", async () => {
+    const h = harness({ events: [event()], addThrows: () => true })
+    await h.scanner.start(h.ctx)
+    expect(h.adds).toHaveLength(0)
+    // Retried while it might still be transient, then abandoned rather than pinning the cursor.
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    const callsBefore = h.listIncoming.mock.calls.length
+    await h.scanner.tickNow()
+    // The chunk now completes, so the cursor moved on: the next range starts past the poison block.
+    expect(h.listIncoming.mock.calls.length).toBe(callsBefore + 1)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
+    h.scanner.stop()
+  })
+
+  it("rewinds the cursor when head regresses below it", async () => {
+    let head = 5000
+    const h = harness({ events: [], head: () => head })
+    await h.scanner.start(h.ctx)
+    expect(h.listIncoming).toHaveBeenLastCalledWith(1, 5001)
+
+    // A rebuild deeper than the reorg margin: without the rewind, `from` would stay at
+    // 5000 - margin and the surviving blocks below it would never be rescanned.
+    head = 4800
+    await h.scanner.tickNow()
+    await h.scanner.tickNow()
+    expect(h.listIncoming).toHaveBeenLastCalledWith(4800 - TRANSFER_SCAN_REORG_MARGIN, 4801)
+    h.scanner.stop()
+  })
+
+  it("skips the sync-triggering scan while head is static, but never on an explicit tick", async () => {
+    const h = harness({ events: [] })
+    await h.scanner.start(h.ctx)
+    const afterStart = h.listIncoming.mock.calls.length
+
+    // Background timer with an unchanged head: no PXE sync.
+    await h.scheduler.advance(5_000)
+    expect(h.listIncoming.mock.calls.length).toBe(afterStart)
+
+    // Pull-to-refresh must still rescan the reorg margin.
+    await h.scanner.tickNow()
+    expect(h.listIncoming.mock.calls.length).toBe(afterStart + 1)
     h.scanner.stop()
   })
 

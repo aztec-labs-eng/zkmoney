@@ -1,3 +1,5 @@
+import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
+
 /**
  * Normalizes a tag input to bare lowercase form.
  * Strips "@" prefix, ".zk.money" suffix, lowercases, trims.
@@ -17,9 +19,6 @@ export function normalizeTag(input: string): string {
  * trail: a tag is rendered as the `<tag>.zk.money` subdomain label in QR and handshake links.
  */
 const TAG_REGEX = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/
-
-/** X caps handles at 15 chars; the headroom is for tags claimed off the X rail. */
-const MAX_TAG_LENGTH = 32
 
 export const TAG_FORMAT_HINT = "Letters, digits, underscores or hyphens"
 

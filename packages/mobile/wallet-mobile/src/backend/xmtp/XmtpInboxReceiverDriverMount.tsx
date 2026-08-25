@@ -295,7 +295,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         // effect as a foreground transition), so a just-received transfer is
         // ingested without waiting for the 5s poll or an app restart. `pollNow`
         // (not `pollOnce`) so a cycle already mid-flight doesn't make the
-        // gesture a no-op. order 0: runs before the hint poller in a pass.
+        // gesture a no-op. order 0: runs before TransferScannerMount's catch-up in a pass.
         unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
 
         // Pause polling + stream while backgrounded; resume on foreground. Ignore

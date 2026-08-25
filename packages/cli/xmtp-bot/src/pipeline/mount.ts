@@ -133,7 +133,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
     }),
     storage,
     transactionStore: {
-      findByTxHash: (txHash) => transactions.findByTxHash(txHash),
+      hasTxHash: (txHash) => transactions.hasTxHash(txHash),
       addIncomingTokenTransaction: async (input) => {
         const row = await transactions.addIncomingTokenTransaction(input)
         hooks?.onTransferStored?.(input)

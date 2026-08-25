@@ -21,6 +21,8 @@ type RequestStore = Pick<RequestStorage, "list" | "applyStatus"> &
 /** Receives lookup for the reverse join. */
 export type ReceivesByRequestId = {
   findReceivesByRequestId(requestId: string): Promise<TokenTransaction[]>
+  /** Batched form; the sweep prefers it so one pass over the history serves every pending row. */
+  findReceivesByRequestIds?(requestIds: readonly string[]): Promise<Map<string, TokenTransaction[]>>
 }
 
 export async function reconcileRequestFulfillments(
@@ -45,9 +47,14 @@ async function sweepPendingRequests(
   receives: ReceivesByRequestId,
 ): Promise<void> {
   const all = await store.list()
-  for (const row of all) {
-    if (row.direction !== "outgoing" || row.status !== "pending") continue
-    const candidates = await receives.findReceivesByRequestId(row.id)
+  const pending = all.filter((row) => row.direction === "outgoing" && row.status === "pending")
+  if (pending.length === 0) return
+
+  const batched = await receives.findReceivesByRequestIds?.(pending.map((row) => row.id))
+  for (const row of pending) {
+    const candidates =
+      batched?.get(row.id.toLowerCase()) ??
+      (batched ? [] : await receives.findReceivesByRequestId(row.id))
     for (const tx of candidates) {
       if (!tx.txHash) continue
       if (row.contactTag && row.contactTag.toLowerCase() !== (tx.from ?? "").toLowerCase()) continue

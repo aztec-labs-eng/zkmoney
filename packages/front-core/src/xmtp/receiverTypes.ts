@@ -28,7 +28,8 @@ export type ContactsByL2 = {
 
 /** TransactionStorage writes the ingest needs. */
 export type TransactionStoreWrites = {
-  findByTxHash(txHash: string): Promise<TokenTransaction | null>
+  /** Whether ANY stored row already carries this hash, whatever its action. */
+  hasTxHash(txHash: string): Promise<boolean>
   addIncomingTokenTransaction(
     input: NewIncomingTokenTx,
   ): Promise<{ tx: TokenTransaction; inserted: boolean }>
@@ -51,6 +52,6 @@ export type NewIncomingTokenTx = {
   requestId?: string
   /** Network the event was scanned on; defaults to the active network at write time. */
   networkId?: string
-  /** Verifier-attested raw amount in base units. */
+  /** Raw amount in base units, from the decoded on-chain `Transfer` event. */
   amountAtomic?: string
 }

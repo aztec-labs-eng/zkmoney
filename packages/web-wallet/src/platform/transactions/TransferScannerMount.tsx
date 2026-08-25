@@ -45,16 +45,18 @@ export function TransferScannerMount(): null {
     const stopReconciler = startRequestFulfillmentReconciler(RequestStorage.get(), transactionStore)
 
     let disposed = false
-    let scanner: TransferEventScanner | undefined
-    let startIfVisible = () => {}
-    let releaseLock = () => {}
-    const onVisibility = () => startIfVisible()
+    let building = false
+    let built:
+      | { scanner: TransferEventScanner; acquire: () => void; release: () => void }
+      | undefined
 
-    void tokenService
-      .fetchTokenInformation()
-      .then((token) => {
+    const build = async (): Promise<void> => {
+      if (disposed || built || building) return
+      building = true
+      try {
+        const token = await tokenService.fetchTokenInformation()
         if (disposed) return
-        scanner = new TransferEventScanner({
+        const scanner = new TransferEventScanner({
           source: createTransferEventSource({
             wallet: obsidionWallet,
             tokenAddress: token.address,
@@ -80,7 +82,7 @@ export function TransferScannerMount(): null {
           if (abort || disposed) return
           if (typeof navigator.locks?.request !== "function") {
             // No Web Locks: single-tab semantics, scan directly.
-            void scanner!.start(context)
+            void scanner.start(context)
             return
           }
           abort = new AbortController()
@@ -89,9 +91,9 @@ export function TransferScannerMount(): null {
           })
           navigator.locks
             .request(TRANSFER_SCAN_LOCK, { signal: abort.signal }, async () => {
-              await scanner!.start(context)
+              await scanner.start(context)
               await held
-              scanner!.stop()
+              scanner.stop()
             })
             .catch(() => {}) // withdrawn while waiting (hidden / unmounted)
         }
@@ -100,25 +102,38 @@ export function TransferScannerMount(): null {
           releaseHold = null
           abort?.abort()
           abort = null
-          scanner?.stop()
+          scanner.stop()
         }
-        releaseLock = release
-        startIfVisible = () => {
-          if (disposed) return
-          if (document.visibilityState === "visible") acquire()
-          else release()
-        }
-        startIfVisible()
-        document.addEventListener("visibilitychange", onVisibility)
-      })
-      .catch((err) => console.warn("[TransferScannerMount] token info unavailable", err))
+        built = { scanner, acquire, release }
+        if (!disposed && document.visibilityState === "visible") acquire()
+      } catch (err) {
+        // Leave `built` unset so returning to the tab retries instead of never scanning again.
+        console.warn("[TransferScannerMount] token info unavailable", err)
+      } finally {
+        building = false
+      }
+    }
+
+    // Subscribed before the token fetch: it is also the retry trigger for a build that threw, so
+    // one failed fetch must not leave the tab permanently blind to incoming transfers.
+    const onVisibility = () => {
+      if (disposed) return
+      if (document.visibilityState !== "visible") {
+        built?.release()
+      } else if (built) {
+        built.acquire()
+      } else {
+        void build()
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+
+    void build()
 
     return () => {
       disposed = true
       document.removeEventListener("visibilitychange", onVisibility)
-      startIfVisible = () => {}
-      releaseLock()
-      scanner?.stop()
+      built?.release()
       stopReconciler()
     }
   }, [tokenService, obsidionWallet])

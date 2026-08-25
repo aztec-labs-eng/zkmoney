@@ -594,11 +594,31 @@ export class TransactionStorage {
   }
 
   /**
+   * Whether any stored row already carries this `txHash`, whatever its action.
+   *
+   * Broader than {@link findByTxHash} on purpose: the paylink escrow pays its claimant with the
+   * same token `transfer`, so a claim or refund reaches the chain-native scanner as an ordinary
+   * incoming `Transfer`. Matching only send/receive rows would let the scanner file that a second
+   * time as a stranger receive, double-counting it in the feed and firing a notification for it.
+   */
+  public async hasTxHash(txHash: string): Promise<boolean> {
+    const target = normalizeTxHash(txHash)
+    return this.withSerializedTransactions(
+      (transactions) =>
+        transactions.some(
+          (tx) =>
+            normalizeTxHash(tx.txHash ?? "") === target ||
+            normalizeTxHash((tx as { refundTxHash?: string }).refundTxHash ?? "") === target,
+        ),
+      () => false,
+    )
+  }
+
+  /**
    * Look up a token-action transaction (`send` or `receive`) by `txHash`. The
-   * XMTP receive pipeline calls this for a pre-lock dedup check before
-   * invoking the verifier; the in-lock check inside
-   * `addIncomingTokenTransaction` catches any cross-writer race that slips
-   * past this read.
+   * chain-native transfer scanner calls this for a pre-lock dedup check; the
+   * in-lock check inside `addIncomingTokenTransaction` catches any cross-writer
+   * race that slips past this read.
    *
    * Returns `null` when nothing matches. Runs through the writer mutex chain
    * so the snapshot is consistent with any in-flight write in the same
@@ -638,11 +658,38 @@ export class TransactionStorage {
   }
 
   /**
+   * Batched {@link findReceivesByRequestId}: one pass over the history for many ids, keyed by
+   * lowercased request id. The reverse-join sweep runs on every request-store change and would
+   * otherwise re-read and re-parse the whole transaction blob once per pending row.
+   */
+  public async findReceivesByRequestIds(
+    requestIds: readonly string[],
+  ): Promise<Map<string, TokenTransaction[]>> {
+    const wanted = new Set(requestIds.map((id) => id.toLowerCase()))
+    if (wanted.size === 0) return new Map()
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const out = new Map<string, TokenTransaction[]>()
+        for (const tx of transactions) {
+          if (tx.action !== TokenActionEnum.RECEIVE) continue
+          const id = (tx.requestId ?? "").toLowerCase()
+          if (!id || !wanted.has(id)) continue
+          const bucket = out.get(id)
+          if (bucket) bucket.push(tx as TokenTransaction)
+          else out.set(id, [tx as TokenTransaction])
+        }
+        return out
+      },
+      () => false,
+    )
+  }
+
+  /**
    * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
    * chain-native transfer scanner. `from` is the sender's tag or raw L2 address
    * (display value); `senderL2Address` is the proven on-chain sender; `to`
    * is the current account. The row carries `status: "success"` because the
-   * verifier confirmed on-chain inclusion before this is called.
+   * scan read the event from an already-included block before this is called.
    *
    * Idempotent by `txHash`. A concurrent or repeat call for the same hash
    * short-circuits to the existing row and returns `{ tx, inserted: false }`.

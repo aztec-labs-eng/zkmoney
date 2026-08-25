@@ -17,7 +17,7 @@
 
 import { Fr } from "@aztec/aztec.js/fields"
 import type { FieldLike } from "@aztec/aztec.js/abi"
-import { TRANSFER_META_LEN } from "@obsidion/core/constants"
+import { MAX_TAG_LENGTH, TRANSFER_META_LEN } from "@obsidion/core/constants"
 
 const BYTES_PER_FIELD = 31
 const META_CAPACITY = TRANSFER_META_LEN * BYTES_PER_FIELD
@@ -29,8 +29,8 @@ const TYPE_REFERENCE = 0x02
 const TYPE_SENDER_TAG = 0x03
 
 const REFERENCE_LEN = Fr.SIZE_IN_BYTES
-// Must track front-core's MAX_TAG_LENGTH (utils/normalizeTag.ts) — the sdk cannot import it.
-const MAX_TAG_BYTES = 32
+// Tags are ASCII (TAG_RE), so the claim-time character cap is also the byte cap.
+const MAX_TAG_BYTES = MAX_TAG_LENGTH
 const TAG_RE = /^[a-z0-9_-]+$/
 
 /** Memo bytes guaranteed to fit even beside a maximum-length tag and a reference. */
@@ -117,9 +117,11 @@ export function decodeTransferMeta(meta: readonly FieldLike[] | undefined): Tran
   let buf: Buffer
   try {
     buf = Buffer.concat(
-      meta
-        .slice(0, TRANSFER_META_LEN)
-        .map((f) => toFr(f).toBuffer().subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD)),
+      meta.slice(0, TRANSFER_META_LEN).map((f) =>
+        toFr(f)
+          .toBuffer()
+          .subarray(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD),
+      ),
     )
   } catch {
     return {}
@@ -158,7 +160,9 @@ function packBuffer(buf: Buffer): Fr[] {
   const meta: Fr[] = []
   for (let i = 0; i < TRANSFER_META_LEN; i++) {
     const chunk = buf.subarray(i * BYTES_PER_FIELD, (i + 1) * BYTES_PER_FIELD)
-    meta.push(Fr.fromBuffer(Buffer.concat([Buffer.alloc(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD), chunk])))
+    meta.push(
+      Fr.fromBuffer(Buffer.concat([Buffer.alloc(Fr.SIZE_IN_BYTES - BYTES_PER_FIELD), chunk])),
+    )
   }
   return meta
 }

@@ -10,9 +10,16 @@
  *
  * Scans run in chunks of at most `MAX_BLOCKS_PER_TICK`; the cursor advances per completed chunk,
  * so a failure retries only its own chunk, never the whole history. A registry outage holds the
- * chunk's cursor so the range is retried. Each tick rescans `REORG_MARGIN` blocks behind the
- * cursor — the store's txHash dedup makes that free. Every source call is bounded by a timeout so
- * a hung RPC cannot wedge the tick latch, and consecutive failed ticks back off exponentially.
+ * chunk's cursor so the range is retried — but only `MAX_INGEST_ATTEMPTS` times, after which that
+ * one event is skipped, because a permanently unattributable event must not block every later
+ * block. Each tick rescans `REORG_MARGIN` blocks behind the cursor (the store's txHash dedup makes
+ * that free), and a head that regressed below the cursor rewinds it, so a rebuild deeper than the
+ * margin is still rescanned rather than skipped over.
+ *
+ * Every await that leaves the device is bounded by a timeout, so no hung RPC or registry fetch can
+ * wedge the tick latch; consecutive failed ticks back off exponentially. While head is static the
+ * tick skips the scan entirely — `headBlock` is a plain node read but `listIncoming` drags a full
+ * PXE sync behind it — with a periodic full pass so a static-head rebuild is still caught.
  */
 
 import type { IStorageAdapter } from "../../storages/adapter"
@@ -34,6 +41,10 @@ export const TRANSFER_SCAN_MAX_BLOCKS_PER_TICK = 10_000
 export const TRANSFER_SCAN_SOURCE_TIMEOUT_MS = 30_000
 const MAX_BACKOFF_MS = 60_000
 const CURSOR_STORAGE_KEY = "@obsidion/transfer-scan/cursor/v1"
+/** Ingest attempts for one txHash before the event is skipped so the cursor can advance past it. */
+const MAX_INGEST_ATTEMPTS = 3
+/** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
+const IDLE_TICKS_PER_FULL_PASS = 12
 
 export interface TransferScanContext {
   accountAddress: string
@@ -69,6 +80,10 @@ export class TransferEventScanner {
   private tickInFlight = false
   private consecutiveFailures = 0
   private timer: unknown
+  /** Failed ingest attempts per txHash. An entry survives the give-up so the skip is stable. */
+  private readonly ingestAttempts = new Map<string, number>()
+  private lastScannedHead: number | undefined
+  private idleTicks = 0
 
   constructor(options: TransferEventScannerOptions) {
     this.opts = options
@@ -94,8 +109,17 @@ export class TransferEventScanner {
     this.clearTimer()
   }
 
-  /** Scan once now; coalesces with an in-flight tick. */
+  /**
+   * Scan once now; coalesces with an in-flight tick. Always a full pass — an explicit tick is a
+   * foreground resume or a pull-to-refresh, where skipping the reorg-margin rescan is exactly the
+   * wrong call. Only the background timer idles down.
+   */
   async tickNow(): Promise<void> {
+    this.idleTicks = IDLE_TICKS_PER_FULL_PASS
+    return this.runTick()
+  }
+
+  private async runTick(): Promise<void> {
     if (!this.running || !this.context || this.tickInFlight) return
     this.tickInFlight = true
     this.clearTimer()
@@ -111,7 +135,7 @@ export class TransferEventScanner {
       // Reschedule off CURRENT state, not the captured ctx: a restart mid-tick (new context
       // object) must still get its next tick, else the scanner silently stops.
       if (this.running && this.context !== undefined) {
-        this.timer = this.scheduler.setTimeout(() => void this.tickNow(), this.nextDelayMs())
+        this.timer = this.scheduler.setTimeout(() => void this.runTick(), this.nextDelayMs())
       }
     }
   }
@@ -125,8 +149,25 @@ export class TransferEventScanner {
   private async scan(ctx: TransferScanContext): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock")
     const cursor = await this.loadCursor(ctx)
-    let from = Math.max(1, (cursor ?? 1) - TRANSFER_SCAN_REORG_MARGIN)
+
+    // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
+    // the cursor back to the surviving head, else the blocks between them are never rescanned and
+    // a transfer re-included on the new chain is lost for good.
+    if (cursor !== undefined && head < cursor) {
+      logger.warn(`${LOG_PREFIX} head ${head} regressed below cursor ${cursor}; rewinding`)
+      await this.saveCursor(ctx, head)
+    }
+
+    let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
     if (head < from) return true
+
+    // `headBlock` is a plain node read; `listIncoming` drags a full PXE sync behind it. While head
+    // is static there is nothing new to decrypt, so skip the sync and let the tick idle.
+    if (head === this.lastScannedHead && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
+      this.idleTicks++
+      return true
+    }
+    this.idleTicks = 0
 
     while (from <= head) {
       // A stale ctx (stop/restart mid-tick) aborts without counting as a failure.
@@ -138,6 +179,7 @@ export class TransferEventScanner {
       await this.saveCursor(ctx, chunkEnd)
       from = chunkEnd + 1
     }
+    this.lastScannedHead = head
     return true
   }
 
@@ -147,9 +189,19 @@ export class TransferEventScanner {
     for (const event of events) {
       if (!this.running || this.context !== ctx) return false
       if (!this.isIncoming(event, ctx)) continue
+      if ((this.ingestAttempts.get(event.txHash) ?? 0) >= MAX_INGEST_ATTEMPTS) continue
       try {
         await this.ingest(event, ctx)
+        this.ingestAttempts.delete(event.txHash)
       } catch (err) {
+        const attempts = (this.ingestAttempts.get(event.txHash) ?? 0) + 1
+        this.ingestAttempts.set(event.txHash, attempts)
+        if (attempts >= MAX_INGEST_ATTEMPTS) {
+          // Deterministic failure, not a blip. Holding the cursor for it would block every later
+          // block forever, so drop this one event and let the scan move on.
+          logger.error(`${LOG_PREFIX} giving up on ${event.txHash} after ${attempts}:`, err)
+          continue
+        }
         // Transient (registry / store); hold the cursor so the chunk is retried.
         complete = false
         logger.warn(`${LOG_PREFIX} ingest deferred for ${event.txHash}:`, err)
@@ -183,9 +235,12 @@ export class TransferEventScanner {
   }
 
   private async ingest(event: ScannedTransferEvent, ctx: TransferScanContext): Promise<void> {
-    if (await this.opts.transactionStore.findByTxHash(event.txHash)) return
+    // Any row already carrying this hash, not just a send/receive: the paylink escrow pays the
+    // claimant with the same token `transfer`, so a claim or refund arrives here as a `Transfer`
+    // to us. Matching only send/receive would file it a second time as a stranger receive.
+    if (await this.opts.transactionStore.hasTxHash(event.txHash)) return
 
-    const displayFrom = await this.attributeSender(event, ctx)
+    const displayFrom = await this.bounded(this.attributeSender(event, ctx), "attributeSender")
     const timestamp =
       (await this.bounded(
         Promise.resolve(this.opts.source.blockTimestampMs?.(event.blockNumber)),

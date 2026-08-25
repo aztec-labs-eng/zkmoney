@@ -634,8 +634,7 @@ function TxLifecycleBoot() {
         // takes a `TxHash`. Convert the string to a `TxHash` before the call —
         // the node client rejects a raw string, and a plain cast lets the
         // throw slip past the poll loop's swallowed catch, stranding every
-        // poll-tracked row at PENDING. Mirrors the same probe in
-        // pendingHintPollerWiring + XmtpInboxReceiverDriverMount.
+        // poll-tracked row at PENDING.
         //
         // Note: TxLifecycleService is a singleton; on a wallet identity
         // change the second `.get(...)` call returns the existing instance

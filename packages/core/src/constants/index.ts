@@ -188,6 +188,16 @@ export const SECONDS_IN_A_DAY = 86400n
  */
 export const TRANSFER_META_LEN = 7
 
+/**
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
+ * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
+ * be silently dropped from the wire.
+ *
+ * X caps handles at 15 chars; the headroom is for tags claimed off the X rail.
+ */
+export const MAX_TAG_LENGTH = 32
+
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
 

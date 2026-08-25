@@ -14,6 +14,7 @@ import {
   createTagForwardResolver,
   createTransferEventSource,
   type IStorageAdapter,
+  type TransferScanContext,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -40,13 +41,20 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
     if (!tokenService || !obsidionAccount || !rollupAddress || !obsidionWallet) return
 
     let cancelled = false
-    let appStateSub: { remove: () => void } | null = null
     let unregisterCatchUp: (() => void) | null = null
+    let started: { scanner: TransferEventScanner; context: TransferScanContext } | null = null
+    let building = false
 
     const accountAddress = obsidionAccount.getAddress()?.toString()
     if (!accountAddress) return
 
-    void (async () => {
+    // Tracked from the first synchronous line so the build below can honour a backgrounding that
+    // happened while it was still awaiting.
+    let appState: AppStateStatus = AppState.currentState
+
+    const build = async (): Promise<void> => {
+      if (cancelled || started || building) return
+      building = true
       try {
         const [token, identity] = await Promise.all([
           tokenService.fetchTokenInformation(),
@@ -69,37 +77,48 @@ export function TransferScannerMount({ asyncStorage }: Props): null {
           contacts,
           token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
         })
+        const context = { accountAddress, accountTag: identity.tag, networkId: rollupAddress }
+        started = { scanner, context }
         scannerRef.current = scanner
 
-        const context = { accountAddress, accountTag: identity.tag, networkId: rollupAddress }
-        await scanner.start(context)
-        if (cancelled) {
-          scanner.stop()
-          return
-        }
-
-        // Pull-to-refresh: one scan pass. order 1 mirrors the old hint poller slot.
+        // Pull-to-refresh: one scan pass. order 1 runs after the driver's order-0 catch-up.
         unregisterCatchUp = registerReceiveCatchUp(() => scanner.tickNow(), 1)
 
-        // Ignore `inactive` (Control Center, call banners — transient).
-        appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-          if (cancelled) return
-          if (status === "background") {
-            scanner.stop()
-          } else if (status === "active") {
-            void scanner
-              .start(context)
-              .catch((err) => logger.warn("[TransferScannerMount] resume failed:", err))
-          }
-        })
+        if (cancelled || appState === "background") return
+        await scanner.start(context)
+        if (cancelled) scanner.stop()
       } catch (err) {
+        // Leave `started` null so the next foreground retries instead of going quiet for the session.
         logger.warn("[TransferScannerMount] start failed:", err)
+      } finally {
+        building = false
       }
-    })()
+    }
+
+    // Subscribed before the build's awaits: a flip during that window would otherwise be invisible,
+    // leaving the scanner polling in the background or never started at all.
+    // Ignore `inactive` (Control Center, call banners — transient).
+    const appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
+      if (cancelled) return
+      appState = status
+      if (status === "background") {
+        started?.scanner.stop()
+      } else if (status === "active") {
+        if (started) {
+          void started.scanner
+            .start(started.context)
+            .catch((err) => logger.warn("[TransferScannerMount] resume failed:", err))
+        } else {
+          void build()
+        }
+      }
+    })
+
+    void build()
 
     return () => {
       cancelled = true
-      appStateSub?.remove()
+      appStateSub.remove()
       unregisterCatchUp?.()
       scannerRef.current?.stop()
       scannerRef.current = null
