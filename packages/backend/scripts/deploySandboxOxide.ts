@@ -36,6 +36,7 @@ import {
   TestERC20Bytecode,
   PoolContract,
   AccountRegistryAbi,
+  RegistrationControllerAbi,
   EntryPointAbi,
   deployDepositFeeStore,
   deployEntryPoint,
@@ -47,6 +48,7 @@ import {
   deployOxidePortal,
   deployPool,
   deployAccountRegistryAndSIPAFactory,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
@@ -160,6 +162,14 @@ const REQUIRED: RequiredSpec[] = [
     field: "current.operationExecutor",
     pattern: L1_ADDRESS,
   },
+  // Required: registration sweeps resolve the payment policy via registry.registrationController(),
+  // so a sandbox without a blessed controller cannot register at all. An env set that predates the
+  // controller fails the adoption gate and falls back to a fresh deploy.
+  {
+    env: "OXIDE_SANDBOX_REGISTRATION_CONTROLLER",
+    field: "shared.registrationController",
+    pattern: L1_ADDRESS,
+  },
 ]
 
 type OxideSandboxOutputs = {
@@ -182,6 +192,8 @@ type OxideSandboxOutputs = {
   withdrawalSubsidyManager: string
   operationExecutor: string
   fpcFunder: string
+  /** Absent only on a v4 adopt-shared band (deployed pre-controller). */
+  registrationController?: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -335,6 +347,7 @@ function envOutputs(): OxideSandboxOutputs {
     l2Token: required(REQUIRED[11]),
     l2SipaBroadcaster: required(REQUIRED[12]),
     operationExecutor: required(REQUIRED[14]),
+    registrationController: requiredNonZero(REQUIRED[15]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
@@ -652,12 +665,34 @@ async function deploySharedContracts(c: {
     verifier,
     domainOwnerAddress,
     accountFactory,
-    domainOwnerAddress,
+  )
+  // Payment policy lives in the RegistrationController; the registry is payment-agnostic until the
+  // domain owner blesses one via setRegistrationController. Registration sweeps resolve it live
+  // (registry.registrationController()), so an unblessed registry cannot register.
+  const registrationController = await deployRegistrationController(
+    walletClient,
+    publicClient,
+    registry,
     token,
     registrationMin,
     registrationFee,
+    domainOwnerAddress,
   )
-  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registry)
+  const domainOwnerClient = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
+  const blessHash = await domainOwnerClient.writeContract({
+    account: domainOwner,
+    chain: foundry,
+    address: registry,
+    abi: AccountRegistryAbi,
+    functionName: "setRegistrationController",
+    args: [registrationController],
+  })
+  await publicClient.waitForTransactionReceipt({ hash: blessHash })
+  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
   const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
@@ -670,6 +705,7 @@ async function deploySharedContracts(c: {
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
+    registrationController,
   }
 }
 
@@ -683,7 +719,7 @@ async function seedFeeBeneficiary(
   publicClient: ReturnType<typeof createPublicClient>,
   l1RpcUrl: string,
   domainOwner: ReturnType<typeof privateKeyToAccount>,
-  registry: Address,
+  registrationController: Address,
 ): Promise<void> {
   const beneficiary = env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
   const domainOwnerClient = createWalletClient({
@@ -693,8 +729,8 @@ async function seedFeeBeneficiary(
   })
   const { request, result } = await publicClient.simulateContract({
     account: domainOwner,
-    address: registry,
-    abi: AccountRegistryAbi,
+    address: registrationController,
+    abi: RegistrationControllerAbi,
     functionName: "addBeneficiary",
     args: [beneficiary],
   } as any)
@@ -895,6 +931,7 @@ async function deployLocalOxideSandbox(params: {
     depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
+    registrationController: shared.registrationController,
     certManager: certManager.toString(),
     nitroValidator: shared.nitroValidator,
     frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
@@ -1064,6 +1101,11 @@ deployment and only writes config from those supplied addresses.`)
       ensNode: env("OXIDE_SANDBOX_ENS_NODE"),
       resolverGatewayUrl,
       accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
+      // Omitted (not zero-filled) on a v4 adopt-shared band: clients treat absence as
+      // "no controller" and fall back to their mirrored schedule constants.
+      ...(outputs.registrationController
+        ? { registrationController: outputs.registrationController }
+        : {}),
     },
     versions: {
       [version]: {
@@ -1114,26 +1156,26 @@ deployment and only writes config from those supplied addresses.`)
     atomicWrite(
       resolve("account-service/.env.sandbox"),
       envFile({
+        // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
         ENABLED_SERVICES: "domain",
         IS_TEST_MODE: "true",
         PORT: port(5060),
         OXIDE_ACCOUNT_CHAIN_ID: chainId,
         OXIDE_ACCOUNT_L1_RPC_URL: l1RpcUrl,
         OXIDE_ACCOUNT_REGISTRY: outputs.registry,
-        OXIDE_ACCOUNT_FACTORY: outputs.accountFactory,
-        OXIDE_ACCOUNT_PAYMASTER: outputs.paymaster,
         OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: env(
           "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
           DEFAULT_DOMAIN_OWNER_KEY,
         ),
-        OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-          DEFAULT_PAYMASTER_SIGNER_KEY,
-        ),
-        OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: env(
-          "OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY",
-          DEFAULT_BUNDLER_KEY,
-        ),
+        // With a controller set, the standard SignedTerms schedule is required (no silent-free
+        // fallback) — quote the same min/fee the controller was deployed with.
+        ...(outputs.registrationController
+          ? {
+              OXIDE_REGISTRATION_CONTROLLER: outputs.registrationController,
+              ACCOUNT_REGISTRATION_MIN: env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"),
+              ACCOUNT_REGISTRATION_FEE: env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"),
+            }
+          : {}),
       }),
     )
     atomicWrite(

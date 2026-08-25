@@ -4,12 +4,14 @@ import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 import {
+  AccountRegistryAbi,
   deployAccountRegistryAndSIPAFactory,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOxidePortal,
   deployPool,
+  deployRegistrationController,
   deployUnprocessedDepositRefundVerifier,
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
@@ -84,10 +86,10 @@ export interface TEEDraftKeys {
 }
 
 /**
- * Real `AccountRegistry` register() args (registration-by-deposit). Given, the harness deploys a
- * fresh `OxideAccountFactory` and a registry bound to it + these args (feeToken = the test token),
- * so `register()` actually runs; omitted, the registry keeps the zero/placeholder args that only the
- * plain deposit + broadcast paths need.
+ * Registration payment policy (registration-by-deposit). Given, the harness deploys a fresh
+ * `OxideAccountFactory` plus a RegistrationController with these args (feeToken = the test token,
+ * `feeBeneficiary` = beneficiary id 0) and blesses it on the registry, so registration sweeps run;
+ * omitted, no controller exists and only the plain deposit + broadcast paths work.
  */
 export type RegistrationDeployOpts = {
   domainOwner: Address
@@ -173,9 +175,13 @@ export async function deploySandboxOxidePortalStack(
   // The Pool binds an AccountRegistry immutably — sole issuer of the SIPAs it admits deposits from —
   // and reads `sipaImplementation()` off it in its constructor, so a real registry has to exist
   // first. Without `registration` opts nothing here resolves or REGISTERS a name, so the verifier /
-  // factory / beneficiary / fee-token slots all take the owner address (the constructor only rejects
-  // a zero factory or fee token) and the min/fee are zero. With them, deploy a real register()-capable
-  // registry over a fresh OxideAccountFactory, with the test token as the fee token.
+  // factory slots take the owner address (the constructor only rejects a zero factory) and no
+  // payment policy exists. With them, deploy a real register()-capable stack over a fresh
+  // OxideAccountFactory: registration sweeps resolve the payment policy live via
+  // `registry.registrationController()`, so a RegistrationController (test token as fee token,
+  // `feeBeneficiary` seeded as beneficiary id 0) is deployed and blessed. The registry is deployed
+  // with the DEPLOYER as domain owner so the bless needs no extra key, then ownership is handed to
+  // `reg.domainOwner` before any claim is signed.
   // Deploy through `extendedClient`, the same relayer-key client the surrounding stack deploys use;
   // a `walletClient` tx here would advance the relayer nonce out from under it (later txs revert
   // "nonce too low").
@@ -197,13 +203,34 @@ export async function deploySandboxOxidePortalStack(
     walletClient,
     publicClient,
     account.address,
-    reg?.domainOwner ?? account.address,
+    account.address,
     accountFactory ?? account.address,
-    reg?.feeBeneficiary ?? account.address,
-    reg ? testToken : account.address,
-    reg?.registrationMin ?? 0n,
-    reg?.registrationFee ?? 0n,
   )
+  if (reg) {
+    const registrationController = await deployRegistrationController(
+      walletClient,
+      publicClient,
+      accountRegistry,
+      testToken,
+      reg.registrationMin,
+      reg.registrationFee,
+      reg.feeBeneficiary,
+    )
+    for (const [functionName, args] of [
+      ["setRegistrationController", [registrationController]],
+      ["transferDomainOwnership", [reg.domainOwner]],
+    ] as const) {
+      const hash = await walletClient.writeContract({
+        account,
+        chain: walletClient.chain!,
+        address: accountRegistry,
+        abi: AccountRegistryAbi,
+        functionName,
+        args,
+      } as never)
+      await publicClient.waitForTransactionReceipt({ hash })
+    }
+  }
   const poolEth = await deployPool(
     extendedClient,
     aztec.rollup,
