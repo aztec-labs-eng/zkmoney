@@ -165,7 +165,6 @@ describe("SharePaylinkModal", () => {
     expect(container.textContent).toContain("Paid")
     expect(container.textContent).not.toContain("Unpaid")
     expect(container.textContent).not.toContain("Copy link")
-    expect(container.textContent).not.toContain("Cancel paylink")
     expect(container.textContent).not.toContain("cannot be shared")
     expect(container.textContent).not.toContain("Paid by")
   })
@@ -196,42 +195,6 @@ describe("SharePaylinkModal", () => {
 
     expect(writeText).toHaveBeenCalledOnce()
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
-  })
-
-  const clickButton = (label: string) =>
-    act(async () =>
-      [...container.querySelectorAll("button")]
-        .find((button) => button.textContent === label)
-        ?.click(),
-    )
-
-  it("cancels the paylink through the confirm sheet", async () => {
-    const onClose = vi.fn()
-    await render({}, onClose)
-
-    await clickButton("Cancel paylink")
-    // Nothing cancelled yet — the confirm sheet gates it.
-    expect(cancelRequestById).not.toHaveBeenCalled()
-    expect(container.textContent).toContain("Cancel request?")
-
-    await clickButton("Cancel request")
-    expect(cancelRequestById).toHaveBeenCalledWith(request.id)
-    expect(container.textContent).toContain("Request cancelled")
-    expect(showErrorModal).not.toHaveBeenCalled()
-  })
-
-  it("explains a refused cancel instead of pretending it worked", async () => {
-    cancelRequestById.mockResolvedValueOnce(false)
-    const onClose = vi.fn()
-    await render({}, onClose)
-
-    await clickButton("Cancel paylink")
-    await clickButton("Cancel request")
-
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Paylink not cancelled" }),
-    )
-    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("opens link-request details from the activity row, with Share reusing the open path", async () => {
@@ -274,11 +237,11 @@ describe("SharePaylinkModal", () => {
     })
     expect(onOpen).toHaveBeenCalledTimes(2)
 
-    await act(async () => {
-      ;[...container.querySelectorAll("button")]
-        .find((button) => button.textContent === "Cancel")
-        ?.click()
-    })
-    expect(onCancel).toHaveBeenCalledOnce()
+    // No cancel: the SIPA behind a minted link is already broadcast, so offering to cancel it
+    // would promise a revocation nothing can perform.
+    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
+      "Cancel",
+    )
+    expect(onCancel).not.toHaveBeenCalled()
   })
 })

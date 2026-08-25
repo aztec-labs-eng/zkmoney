@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -7,18 +6,17 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
-import { CancelRequestConfirmModal, RequestCancelledModal } from "../contacts/RequestDetailModal"
-import { cancelRequestById } from "../contacts/requestActions"
 import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
 import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
- * link row: share/copy the link while it's unpaid, see who paid once it's fulfilled, cancel it
- * (through the shared confirm sheet).
+ * link row: share/copy the link while it's unpaid, and see who paid once it's fulfilled.
+ *
+ * The sheet offers no cancel. A minted request link is a bearer document whose SIPA is already
+ * broadcast, so nothing local can revoke it — the feed row owns removing the row.
  */
 export function SharePaylinkModal({
   request,
@@ -35,45 +33,6 @@ export function SharePaylinkModal({
   const { copied, copy, share } = useRequestLinkSharing(url)
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
-  const [phase, setPhase] = useState<"view" | "confirm" | "cancelled">("view")
-  const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    if (phase !== "cancelled") return
-    const t = setTimeout(onClose, 1600)
-    return () => clearTimeout(t)
-  }, [phase, onClose])
-
-  // `request` is a snapshot; a cancel refused by storage means the row settled meanwhile, and the
-  // live feed behind this sheet already shows how.
-  const cancel = () => {
-    if (busy) return
-    setBusy(true)
-    void cancelRequestById(request.id)
-      .then((applied) => {
-        if (applied) {
-          setPhase("cancelled")
-          return
-        }
-        showErrorModal({
-          title: "Paylink not cancelled",
-          message: "This paylink was already paid or closed, so there is nothing to cancel.",
-          context: "request-link:cancel",
-        })
-        onClose()
-      })
-      .catch((cause) =>
-        showReportableError(cause, "request-link:cancel", {
-          message: "The paylink wasn't cancelled — try again.",
-        }),
-      )
-      .finally(() => setBusy(false))
-  }
-
-  if (phase === "cancelled") return <RequestCancelledModal />
-  if (phase === "confirm") {
-    return <CancelRequestConfirmModal busy={busy} onConfirm={cancel} onClose={onClose} />
-  }
 
   return (
     <Modal variant="create" label="Request via paylink" onClose={onClose}>
@@ -134,32 +93,23 @@ export function SharePaylinkModal({
         </div>
 
         {status.active && (
-          <>
-            <div className="ww-info-section">
-              <GradientText size={16} weight={700}>
-                Additional information
-              </GradientText>
-              <div className="ww-info-card">
-                <span className="ww-info-card__icon">
-                  <Icon name="calendar-x" size={24} />
+          <div className="ww-info-section">
+            <GradientText size={16} weight={700}>
+              Additional information
+            </GradientText>
+            <div className="ww-info-card">
+              <span className="ww-info-card__icon">
+                <Icon name="calendar-x" size={24} />
+              </span>
+              <span className="ww-info-card__text">
+                <span className="ww-info-card__title">Link expiry</span>
+                <span className="ww-info-card__body">
+                  After expiry, this paylink can no longer be used. To request again, generate a new
+                  paylink.
                 </span>
-                <span className="ww-info-card__text">
-                  <span className="ww-info-card__title">Link expiry</span>
-                  <span className="ww-info-card__body">
-                    After expiry, this paylink can no longer be used. To request again, generate a
-                    new paylink.
-                  </span>
-                </span>
-              </div>
+              </span>
             </div>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-cancel-paylink"
-              onClick={() => setPhase("confirm")}
-            >
-              Cancel paylink
-            </button>
-          </>
+          </div>
         )}
       </div>
     </Modal>
