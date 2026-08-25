@@ -14,7 +14,7 @@ import { getConfig } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useCopy } from "../../ui/hooks"
-import { shortAddr } from "../../ui/format"
+import { shortAddr, usdFigure } from "../../ui/format"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { useRegistrationEscalated, useTagPresentationPending } from "../onboarding/webRegistration"
 import { buildErc20TransferUriWithoutAmount } from "../requests/eip681"
@@ -31,6 +31,10 @@ import { useL1Wallet } from "./l1Wallet"
 import { readL1TokenBalance } from "./l1DepositTokenBalance"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { isOneTimeAddressWarningHidden, OneTimeAddressWarning } from "./OneTimeAddressWarning"
+import {
+  DepositPrivacyDisclaimer,
+  isDepositPrivacyDisclaimerHidden,
+} from "./DepositPrivacyDisclaimer"
 import { getSipaDepositGateway, type DepositAddress, type DepositStage } from "./sipaGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -116,6 +120,7 @@ export function DepositScreen() {
   const [token, setToken] = useState<DepositTokenOption>(tokens[0])
   const [manifestToken, setManifestToken] = useState<Address>()
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [disclaimer, setDisclaimer] = useState(() => !isDepositPrivacyDisclaimerHidden())
   const [fee, setFee] = useState<string>()
   const { copied, copy } = useCopy()
 
@@ -259,29 +264,6 @@ export function DepositScreen() {
         ) : (
           <>
             <div className="ww-deposit__fields">
-              <div className="ww-deposit__input">
-                <span>Address</span>
-                {deposit ? (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset ww-deposit__addr"
-                    onClick={copyAddress}
-                    title={deposit.address}
-                  >
-                    {shortAddr(deposit.address)}
-                    <Icon name={copied ? "check" : "copy"} size={16} />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
-                    disabled={generating}
-                    onClick={resolveAddress}
-                  >
-                    {generating ? <Spinner size={12} /> : "Generate"}
-                  </button>
-                )}
-              </div>
               <div className="ww-deposit__facts">
                 <div className="ww-deposit__fact">
                   <span>Token</span>
@@ -328,8 +310,31 @@ export function DepositScreen() {
                 <hr className="ww-divider" />
                 <div className="ww-deposit__fact">
                   <span>Fee</span>
-                  <b>{fee ? `${fee} ${token.symbol}` : "—"}</b>
+                  <b>{fee ? usdFigure(fee) : "—"}</b>
                 </div>
+              </div>
+              <div className="ww-deposit__input">
+                <span>Deposit address</span>
+                {deposit ? (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-deposit__addr"
+                    onClick={copyAddress}
+                    title={deposit.address}
+                  >
+                    {shortAddr(deposit.address)}
+                    <Icon name={copied ? "check" : "copy"} size={16} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-deposit__generate"
+                    disabled={generating}
+                    onClick={resolveAddress}
+                  >
+                    {generating ? <Spinner size={12} /> : "Generate"}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -359,7 +364,7 @@ export function DepositScreen() {
             <p className="ww-deposit__note">
               {generating
                 ? STAGE_LABEL[stage ?? "resolving"] ?? "Publishing it to the network"
-                : "Each time you open this screen, a new address is created. Please use it only once."}
+                : "Each time you open this screen, a new address is created. Use it only once for higher privacy."}
             </p>
           </>
         )}
@@ -432,6 +437,10 @@ export function DepositScreen() {
       )}
 
       {sentRecord && <DepositDetailModal record={sentRecord} onClose={() => setSent(undefined)} />}
+
+      {disclaimer && (
+        <DepositPrivacyDisclaimer handle={handle} onClose={() => setDisclaimer(false)} />
+      )}
 
       {warning && (
         <OneTimeAddressWarning
