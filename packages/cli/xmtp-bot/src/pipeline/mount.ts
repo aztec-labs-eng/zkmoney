@@ -171,14 +171,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const connectBackReceiver = new ConnectBackReceiver(
     issuedConnects,
-    // Reverse XMTP→tag is impossible. The scanner claims their tag on the
-    // connect-back; we accept it only when a registry forward-resolve
-    // publishes this sender's XMTP address.
-    {
-      resolveByXmtp: async () => null,
-      verifyClaimedTag: createClaimedTagVerifier(resolveTag),
-    },
     { addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) },
+    createClaimedTagVerifier(resolveTag),
     receiverLogger,
   )
 
