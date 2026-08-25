@@ -31,7 +31,7 @@ import {
 import {
   buildRegistrationSweepCall,
   buildSipaSweepCall,
-  EMPTY_FEE_WAIVER,
+  EMPTY_SIGNED_TERMS,
   encodeRecoverErc20Call,
   fetchSipaNotes,
   MULTICALL3_ADDRESS,
@@ -367,18 +367,18 @@ describe("buildRegistrationSweepCall", () => {
     registrationData,
     consentSig,
     domainAuth,
-    feeWaiver: EMPTY_FEE_WAIVER,
+    signedTerms: EMPTY_SIGNED_TERMS,
     token,
     relayer,
     subsidyManager,
   }
-  // The registration record is the revealed intentData; the consent/domain/waiver pack as proofs.
+  // The registration record is the revealed intentData; the consent/domain/terms pack as proofs.
   const expectedSweep = (): SweepArgs => ({
     token,
     relayer,
     subsidyManager,
     intentData: registrationData,
-    proofs: encodeRegistrationProofs({ consentSig, domainAuth, feeWaiver: EMPTY_FEE_WAIVER }),
+    proofs: encodeRegistrationProofs({ consentSig, domainAuth, signedTerms: EMPTY_SIGNED_TERMS }),
   })
 
   it("sweeps a deployed registration SIPA directly, revealing the record and its proofs", () => {

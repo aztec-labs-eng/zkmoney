@@ -6,10 +6,10 @@ import { readDepositFee } from "@obsidion/sdk"
 import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 
 /**
- * What a fresh NameClaim told the user about their reservation: the deadline and whether the
- * campaign waived the fee. The claim itself is never persisted (it is re-requestable), but these
- * two facts drive copy after a reload — the pending step's deadline and the in-wallet reminder —
- * so they live under their own key, one per registration account.
+ * What a fresh NameClaim told the user about their reservation: the deadline and the signed
+ * schedule. The claim itself is never persisted (it is re-requestable), but these facts drive copy
+ * and the floor after a reload — the pending step's deadline, the deposit rows, the in-wallet
+ * reminder — so they live under their own key, one per registration account.
  */
 export interface RegistrationTerms {
   /** The registration's L1 account (the pending-record key). */
@@ -17,6 +17,11 @@ export interface RegistrationTerms {
   tag: string
   /** NameClaim deadline, unix seconds. */
   deadline: number
+  /** Signed-terms amounts (decimal wei); absent when the claim carried none and the contract's
+   *  immutable schedule prices the floor. */
+  fee?: string
+  minDeposit?: string
+  /** The signed fee is zero — kept stored (not derived) so pre-terms records stay readable. */
   feeWaived: boolean
   /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
    *  so the feed keeps the number from here. */

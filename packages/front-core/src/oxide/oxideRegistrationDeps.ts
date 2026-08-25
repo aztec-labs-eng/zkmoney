@@ -255,7 +255,7 @@ const REGISTRATION_IMMUTABLES_ABI = [
 
 /**
  * L1 deposit/sweep reads for the detection tick. The `floor` prices the registry's own requirement
- * (`REGISTRATION_MIN` + `REGISTRATION_FEE` unless the account's claim carries a waiver), never below
+ * (the signed terms when held, else `REGISTRATION_MIN` + `REGISTRATION_FEE`), never below
  * the token's bridge skim so a fee-less deployment's dust deposit still doesn't read funded. The
  * immutables come from the chain (read once, cached); the mirrored constants only answer a failed
  * read. The floor is a progress signal — the Registry read is the authoritative confirmation.
@@ -263,10 +263,11 @@ const REGISTRATION_IMMUTABLES_ABI = [
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
   depositFeeStore: Address
-  /** AccountRegistry whose immutables price the floor. */
+  /** AccountRegistry whose immutables price the default floor. */
   registry: Address
-  /** Whether this account's claim waives the fee (the record holds no bearer material). */
-  isFeeWaived?: (account: string) => boolean
+  /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
+   *  material); undefined prices the floor off the immutable schedule. */
+  termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
 }): RegistrationDepositReader {
   let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
   const registrationImmutables = () =>
@@ -300,11 +301,14 @@ export function createRegistrationDepositReader(deps: {
     readSweeps: async (sipa) =>
       (await readSweepEvents(deps.publicClient, sipa)).map((s) => ({ txHash: s.txHash })),
     floor: async (token, account) => {
-      const [{ min, fee }, skim] = await Promise.all([
-        registrationImmutables(),
+      const terms = deps.termsFor?.(account)
+      const [schedule, skim] = await Promise.all([
+        terms
+          ? Promise.resolve({ min: terms.minDeposit, fee: terms.fee })
+          : registrationImmutables(),
         readDepositFee(deps.publicClient, deps.depositFeeStore, token),
       ])
-      const owed = min + (deps.isFeeWaived?.(account) ? 0n : fee)
+      const owed = schedule.min + schedule.fee
       return owed > skim ? owed : skim
     },
   }

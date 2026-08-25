@@ -50,7 +50,7 @@ import {
 } from "@oxide/l1-contracts"
 import { L1_RPC_URL } from "@obsidion/core/constants"
 import {
-  EMPTY_FEE_WAIVER,
+  EMPTY_SIGNED_TERMS,
   SipaSelfResolver,
   encodeRegistrationSweep,
   epochDay,
@@ -303,7 +303,7 @@ describe("registration by deposit (e2e)", () => {
           registrationData,
           consentSig,
           domainAuth,
-          feeWaiver: EMPTY_FEE_WAIVER,
+          signedTerms: EMPTY_SIGNED_TERMS,
         }),
       })
       const sweepReceipt = await publicClient.waitForTransactionReceipt({ hash: sweepHash })

@@ -7,7 +7,7 @@
  * bootstrap-key gated, and custody is "the L1 deposit landed and was swept."
  *
  * One machine, two entry points. `startOxideRegistrationSession` prechecks the name, derives the
- * registration SIPA, obtains the NameClaim (+ optional fee waiver) and the consent signature,
+ * registration SIPA, obtains the NameClaim (+ signed terms) and the consent signature,
  * persists an `awaiting_deposit` record, and broadcasts the SIPA to relayers — returning the deposit
  * address for the UI to fund. `resumeOxideRegistration` ticks the pending record from ANY point to
  * on-chain confirmation: it reads the Registry (authoritative), observes the deposit and sweep for
@@ -22,10 +22,10 @@
 import { type Address, type Hex, zeroAddress } from "viem"
 import type { AuthKeyEntry, PackedUserOperation, R1PublicKeyArg } from "@oxide/l1-contracts"
 import {
-  EMPTY_FEE_WAIVER,
+  EMPTY_SIGNED_TERMS,
   type DomainAuthArg,
+  type SignedTermsArg,
   type SipaDeployArgs,
-  type SweepSigStruct,
 } from "@obsidion/sdk"
 
 import { composeWireNameHash } from "../core/services/wireDomain"
@@ -36,8 +36,8 @@ import type {
 } from "../core/services/registration"
 import type {
   AccountServiceClient,
-  FeeWaiverResponse,
   NameClaimResponse,
+  SignedTermsResponse,
 } from "./accountServiceClient"
 import {
   AccountServiceError,
@@ -155,8 +155,8 @@ export interface RegistrationBroadcastPayload {
   registrationData: Hex
   consentSig: Hex
   domainAuth: DomainAuthArg
-  /** {@link EMPTY_FEE_WAIVER} for a paid registration. */
-  feeWaiver: SweepSigStruct
+  /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
+  signedTerms: SignedTermsArg
   /** The L2 recipient the broadcast SIPANote is delivered to; the contract commits it into the hash. */
   recipient: Hex
   /** The SIPANote `shared_secret_salt` the recipient commitment binds to. */
@@ -166,7 +166,7 @@ export interface RegistrationBroadcastPayload {
 /**
  * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the one
  * generic `SIPABroadcaster.broadcast_sipa` — it is just one more intent, the registration record plus
- * its consent/domain/waiver proofs packed as the intent payload. Platform-specific (the send rides a
+ * its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send rides a
  * sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast` in the sdk.
  */
 export type RegistrationBroadcaster = (payload: RegistrationBroadcastPayload) => Promise<void>
@@ -190,14 +190,16 @@ const RESUME_DETECT_POLL_MS = 5_000
 /** After the deposit is funded, how long to wait for the sweep before re-broadcasting. */
 export const AWAITING_SWEEP_WINDOW_MS = 3 * 60_000
 
-const feeWaiverStruct = (waiver?: FeeWaiverResponse): SweepSigStruct =>
-  waiver
+export const signedTermsStruct = (terms?: SignedTermsResponse): SignedTermsArg =>
+  terms
     ? {
-        nonce: BigInt(waiver.nonce),
-        deadline: BigInt(waiver.deadline),
-        signature: waiver.signature,
+        fee: BigInt(terms.fee),
+        minDeposit: BigInt(terms.minDeposit),
+        nonce: BigInt(terms.nonce),
+        deadline: BigInt(terms.deadline),
+        signature: terms.signature,
       }
-    : EMPTY_FEE_WAIVER
+    : EMPTY_SIGNED_TERMS
 
 function assemblePayload(
   derivation: RegistrationDerivation,
@@ -214,7 +216,7 @@ function assemblePayload(
       deadline: BigInt(claim.deadline),
       signature: claim.signature,
     },
-    feeWaiver: feeWaiverStruct(claim.waiver),
+    signedTerms: signedTermsStruct(claim.terms),
     recipient: derivation.recipient,
     sharedSecretSalt: derivation.sharedSecretSalt,
   }
@@ -255,8 +257,9 @@ export interface RegistrationDepositReader {
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
-  /** The floor `account`'s deposit must clear in `token` base units: the registry's min (+ fee
-   *  unless the claim is waived), never below the bridge skim. */
+  /** The floor `account`'s deposit must clear in `token` base units: the signed terms' min + fee
+   *  when the claim carries terms, else the contract's immutable schedule; never below the bridge
+   *  skim. */
   floor(token: Address, account: string): Promise<bigint>
 }
 
@@ -322,7 +325,7 @@ export interface OxideResumeDeps {
 }
 
 /**
- * `claim`/`waiver`/`payload` are handed to the caller in memory (persisted nowhere): the deposit
+ * `claim`/`terms`/`payload` are handed to the caller in memory (persisted nowhere): the deposit
  * screen shows the address and, once oxide's relayer rail carries the payload (D3a), the sweep
  * consumes it. `awaiting_deposit` is the normal terminal state of the session — the record is
  * durable and the resume tick carries it to confirmation.
@@ -336,7 +339,7 @@ export type OxideSessionResult =
       sipaAddress: Address
       depositToken: Address
       claim: NameClaimResponse
-      waiver?: FeeWaiverResponse
+      terms?: SignedTermsResponse
       payload: RegistrationBroadcastPayload
       /** Deferred-broadcast sessions only: resolves true when the broadcast lands, false if it failed. */
       broadcastDone?: Promise<boolean>
@@ -513,7 +516,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     sipaAddress: derivation.sipaAddress,
     depositToken: env.feeToken,
     claim,
-    waiver: claim.waiver,
+    terms: claim.terms,
     payload,
     broadcastDone,
   }

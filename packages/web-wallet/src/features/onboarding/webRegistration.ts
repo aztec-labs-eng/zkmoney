@@ -100,8 +100,13 @@ export async function buildWebDetectionDeps(
       publicClient,
       depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      // The record holds no waiver; the saved terms are where this wallet keeps it.
-      isFeeWaived: (account) => loadRegistrationTerms(account)?.feeWaived === true,
+      // The record holds no bearer material; the saved terms carry the signed amounts.
+      termsFor: (account: string) => {
+        const terms = loadRegistrationTerms(account)
+        return terms?.fee !== undefined && terms.minDeposit !== undefined
+          ? { fee: BigInt(terms.fee), minDeposit: BigInt(terms.minDeposit) }
+          : undefined
+      },
     }),
     pendingStore: getPendingStore(),
     resolveLocalTag: (nameHash) => resolveLocalTag(nameHash, config),

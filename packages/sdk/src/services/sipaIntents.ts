@@ -20,6 +20,7 @@ import {
   encodeRegistrationRecord,
   type DomainAuthArg,
   type RegistrationRecord,
+  type SignedTermsArg,
 } from "@oxide/l1-contracts"
 import { packIntentPayload } from "@oxide/oxide-lib/intent_payload.js"
 import { keccak256, toHex, type Abi, type Address, type Hex, type PublicClient } from "viem"
@@ -79,13 +80,13 @@ export function buildRegistrationIntent(params: {
   record: RegistrationRecord
   consentSig: Hex
   domainAuth: DomainAuthArg
-  feeWaiver: DomainAuthArg
+  signedTerms: SignedTermsArg
 }): SipaIntent {
   const intentData = encodeRegistrationRecord(params.record)
   const proofs = encodeRegistrationProofs({
     consentSig: params.consentSig,
     domainAuth: params.domainAuth,
-    feeWaiver: params.feeWaiver,
+    signedTerms: params.signedTerms,
   })
   return { implementation: params.implementation, intentHash: keccak256(intentData), intentData, proofs }
 }

@@ -11,7 +11,7 @@
  */
 
 import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
-import { EMPTY_FEE_WAIVER, type SweepSigStruct } from "@obsidion/sdk"
+import { EMPTY_SIGNED_TERMS, type SignedTermsArg } from "@obsidion/sdk"
 import {
   buildRegistrationSelfSweepCall,
   createRegistrationSipaDeriver,
@@ -32,12 +32,6 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
 import type { OnboardingKeys } from "./oxideOnboarding"
 
-/** Waiver fields ride the claim record as plain JSON; typed here until the store interface grows them. */
-type ClaimWithWaiver = NonNullable<Awaited<ReturnType<NameClaimStore["get"]>>> & {
-  waiverSignature?: string
-  waiverNonce?: string
-  waiverDeadline?: string
-}
 
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
@@ -91,7 +85,7 @@ export async function manualRegistrationSweep(
     )
   }
 
-  const claim = (await NameClaimStore.get().get(record.l2Address)) as ClaimWithWaiver | null
+  const claim = await NameClaimStore.get().get(record.l2Address)
   if (!claim || claim.nameHash?.toLowerCase() !== record.nameHash.toLowerCase()) {
     throw new Error(
       "This device doesn't hold the reservation for this name. Open the registration screen and register again.",
@@ -127,13 +121,15 @@ export async function manualRegistrationSweep(
     env.l1ChainId,
     env.registry,
   )
-  const feeWaiver: SweepSigStruct = claim.waiverSignature
+  const signedTerms: SignedTermsArg = claim.terms
     ? {
-        nonce: BigInt(claim.waiverNonce ?? "0"),
-        deadline: BigInt(claim.waiverDeadline ?? "0"),
-        signature: claim.waiverSignature as Hex,
+        fee: BigInt(claim.terms.fee),
+        minDeposit: BigInt(claim.terms.minDeposit),
+        nonce: BigInt(claim.terms.nonce),
+        deadline: BigInt(claim.terms.deadline),
+        signature: claim.terms.signature as Hex,
       }
-    : EMPTY_FEE_WAIVER
+    : EMPTY_SIGNED_TERMS
 
   const l1Client: PublicClient = createPublicClient({ transport: l1Transport(config) })
   const channel = await registrationSweepChannel(record, l1Client, opts)
@@ -150,7 +146,7 @@ export async function manualRegistrationSweep(
         deadline: BigInt(claim.deadline),
         signature: claim.signature as Hex,
       },
-      feeWaiver,
+      signedTerms,
     },
     {
       deployed,

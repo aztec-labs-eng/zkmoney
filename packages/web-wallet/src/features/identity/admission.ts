@@ -59,7 +59,7 @@ export function clearAdmission(): void {
 
 /** The admission gate is on only where a campaign exists to answer it. */
 export function admissionGateEnabled(): boolean {
-  return getConfig().campaignUrl !== ""
+  return Boolean(getConfig().campaignUrl)
 }
 
 /**

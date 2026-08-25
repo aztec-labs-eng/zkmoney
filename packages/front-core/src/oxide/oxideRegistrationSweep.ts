@@ -3,7 +3,7 @@
  * registration deposit offers — the registration counterpart of a plain deposit's self-sweep.
  *
  * It builds the SAME deploy-and-sweep a relayer runs for the RegistrationSIPA, from the broadcast
- * payload the wallet already assembled (`registrationData` + consent/domain/waiver proofs), naming
+ * payload the wallet already assembled (`registrationData` + consent/domain/terms proofs), naming
  * the user's own L1 address as the relayer so the pool tip returns to them. The returned call is
  * submitted over the same L1 channel a plain deposit self-sweep uses; the on-chain registration fee
  * still comes out of the deposit — bypassing the relayer changes who submits, not what is charged.
@@ -29,7 +29,7 @@ export interface RegistrationSweepManifest {
 export function buildRegistrationSelfSweepCall(
   payload: Pick<
     RegistrationBroadcastPayload,
-    "sipaAddress" | "sipaArgs" | "registrationData" | "consentSig" | "domainAuth" | "feeWaiver"
+    "sipaAddress" | "sipaArgs" | "registrationData" | "consentSig" | "domainAuth" | "signedTerms"
   >,
   params: { deployed: boolean; relayer: Address; manifest: RegistrationSweepManifest },
 ): SipaSweepCall {
@@ -41,7 +41,7 @@ export function buildRegistrationSelfSweepCall(
     registrationData: payload.registrationData,
     consentSig: payload.consentSig,
     domainAuth: payload.domainAuth,
-    feeWaiver: payload.feeWaiver,
+    signedTerms: payload.signedTerms,
     token: params.manifest.token,
     relayer: params.relayer,
     subsidyManager: params.manifest.subsidyManager,

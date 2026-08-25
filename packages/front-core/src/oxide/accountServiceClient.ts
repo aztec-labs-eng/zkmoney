@@ -43,11 +43,14 @@ export interface UserOpJson {
   signature: Hex
 }
 
-/** An operator campaign fee waiver — the `FeeWaiver` calldata struct `register()` reads, or absent. */
-export interface FeeWaiverResponse {
-  signature: Hex
+/** Operator-signed registration terms — the `SignedTerms` calldata struct `register()` reads. */
+export interface SignedTermsResponse {
+  /** Decimal-string wei amounts the signature DEFINES for this name. */
+  fee: string
+  minDeposit: string
   nonce: string
   deadline: string
+  signature: Hex
 }
 
 export interface NameClaimResponse {
@@ -55,11 +58,12 @@ export interface NameClaimResponse {
   nonce: string
   deadline: string
   /**
-   * Present when this name is fee-free under the campaign waiver policy (registration-fee.md
-   * Campaign; backend `SignNameOutput.waiver`). The three fields are exactly the `FeeWaiver` struct
-   * the registration sweep forwards — passed straight through, never re-derived on the client.
+   * Present whenever the claim server signs terms (backend `SignNameOutput.terms`): the reduced
+   * schedule under the campaign policy, the standard one otherwise. The fields are exactly the
+   * `SignedTerms` struct the registration sweep forwards — passed straight through, never
+   * re-derived on the client. Absent, the contract's immutable schedule applies.
    */
-  waiver?: FeeWaiverResponse
+  terms?: SignedTermsResponse
 }
 
 /**
@@ -269,7 +273,7 @@ export class AccountServiceClient {
   }
 
   /**
-   * POST /domain/sign — gated; returns the EIP-712 NameClaim plus an optional campaign fee waiver.
+   * POST /domain/sign — gated; returns the EIP-712 NameClaim plus the operator-signed terms when configured.
    *
    * Bootstrap-key gated (PR #1174): the bootstrap provider signs the request's `clientDataHash` and
    * the recovered address is both the header signer and the `keyId` the server binds the claim to,

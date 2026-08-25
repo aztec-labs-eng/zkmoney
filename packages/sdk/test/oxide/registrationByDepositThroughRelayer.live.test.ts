@@ -48,7 +48,7 @@ import {
   readUserAddress,
 } from "@oxide/l1-contracts"
 import {
-  EMPTY_FEE_WAIVER,
+  EMPTY_SIGNED_TERMS,
   SipaSelfResolver,
   encodeRegistrationBroadcast,
   epochDay,
@@ -244,7 +244,7 @@ describe.skipIf(!LIVE)("registration by deposit through a running relayer (live)
           registrationData,
           consentSig,
           domainAuth,
-          feeWaiver: EMPTY_FEE_WAIVER,
+          signedTerms: EMPTY_SIGNED_TERMS,
         })
         await broadcaster.methods
           .broadcast_registration_sipa(

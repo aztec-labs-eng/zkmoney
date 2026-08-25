@@ -586,11 +586,14 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       account: outcome.oxideAccount,
       tag: handle,
       deadline: Number(outcome.claim.deadline),
-      feeWaived: Boolean(outcome.claim.waiver),
+      ...(outcome.claim.terms
+        ? { fee: outcome.claim.terms.fee, minDeposit: outcome.claim.terms.minDeposit }
+        : {}),
+      feeWaived: outcome.claim.terms?.fee === "0",
     })
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone)
-    if (outcome.claim.waiver && !depositIntentRef.current) {
+    if (outcome.claim.terms?.fee === "0" && !depositIntentRef.current) {
       await finishSignup()
       return
     }
@@ -759,7 +762,10 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
                 account: rec.account,
                 tag: rec.tag,
                 deadline: Number(claim.deadline),
-                feeWaived: Boolean(claim.waiver),
+                ...(claim.terms
+                  ? { fee: claim.terms.fee, minDeposit: claim.terms.minDeposit }
+                  : {}),
+                feeWaived: claim.terms?.fee === "0",
                 depositAmount: loadRegistrationTerms(rec.account)?.depositAmount,
               })
               return claim
@@ -941,16 +947,21 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   // gets the status check, not a retry that would visibly do nothing.
   // The deferred broadcast is still working the record; a retry would race it, not help it.
   const showRetry = openPending && retryWarranted(record, nowMs) && !broadcastInFlight
-  // The deadline and waiver outlive the in-memory claim through the persisted terms, so a reload
-  // still shows them. Amounts are the registry's own, read once the step is on screen.
+  // The deadline and signed schedule outlive the in-memory claim through the persisted terms, so a
+  // reload still shows them. Signed amounts win; the chain read prices only a terms-less claim.
   const terms = useRegistrationTerms(record?.account)
-  const feeWaived = Boolean(freshClaim?.waiver) || terms?.feeWaived === true
+  const feeWaived = freshClaim?.terms?.fee === "0" || terms?.feeWaived === true
   const claimDeadline = freshClaim ? Number(freshClaim.deadline) : terms?.deadline
   const chainAmounts = useRegistrationAmounts(
     config,
     (step === "terms" || step === "pending") && !mock,
   )
-  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : chainAmounts
+  const signedAmounts = freshClaim?.terms
+    ? { minimum: BigInt(freshClaim.terms.minDeposit), fee: BigInt(freshClaim.terms.fee) }
+    : terms?.fee !== undefined && terms.minDeposit !== undefined
+      ? { minimum: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }
+      : undefined
+  const amounts = mock ? { minimum: mock.minimum, fee: mock.fee } : (signedAmounts ?? chainAmounts)
   const chainLabel = depositChainLabel(config)
   // Fast L1 feedback: the deposit shows as received the moment it lands, and one forced tick
   // promotes the record right away instead of waiting for the detection cadence.
