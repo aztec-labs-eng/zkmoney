@@ -54,7 +54,8 @@ import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
-import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
+import { AppShell, SidebarLayout } from "./ui/AppShell"
+import { OnboardingLayout } from "./ui/OnboardingLayout"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -322,9 +323,7 @@ export function App() {
                             </Route>
                           </Route>
                           {/* Link view is identity-free but needs the asset layer to claim. */}
-                          <Route element={<OnboardingLayout />}>
-                            <Route path="link" element={<LinkViewScreen />} />
-                          </Route>
+                          <Route path="link" element={<LinkViewScreen />} />
                         </Route>
                       </Route>
                       {/* Unknown routes: branded 404 outside the PXE gate — no boot splash for a dead URL. */}

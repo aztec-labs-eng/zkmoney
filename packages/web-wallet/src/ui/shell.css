@@ -1204,6 +1204,68 @@
   text-align: center;
 }
 
+/* ── Paylink visitor landing (/link with no account) ───────────────────────── */
+
+/* Landing layout of the invitation step: the paylink summary stacked over the tag
+   field, in place of the capsule input row. */
+.ww-invite__content--landing {
+  gap: 24px;
+  width: min(402px, 100%);
+  padding: 24px;
+  box-sizing: border-box;
+}
+.ww-invite__content--landing > * {
+  width: 100%;
+}
+.ww-invite__content--landing .ww-invite-modal-badge {
+  width: 64px;
+  align-self: center;
+}
+.ww-invite__content--landing .ww-invite-field {
+  margin: 0;
+  text-align: left;
+}
+
+.ww-paylink-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 32px 24px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ww-paylink-summary__label {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.ww-paylink-summary__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.44px;
+}
+.ww-paylink-summary__note {
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ww-paylink-summary__caption {
+  width: 283px;
+  max-width: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
 /* ── Onboarding carousel ───────────────────────────────────────────────────── */
 
 .ww-carousel {

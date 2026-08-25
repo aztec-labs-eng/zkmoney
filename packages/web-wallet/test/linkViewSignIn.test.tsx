@@ -26,6 +26,10 @@ const viewLinkMock = vi.fn(
 
 /** Per-test account state: no `obsidionAccount` = locked or never entered on this browser. */
 const accountState: { obsidionAccount?: unknown; accountExists?: boolean } = {}
+/** This browser's onboarded identity — null is a visitor, who gets the signup page instead. */
+let identity: { handle: string; address: string } | null = null
+/** The creator's own row for this link; without one an onboarded visitor is handed to Home. */
+let creatorRow: unknown = null
 /** Decode flavor — email claim path needs this to hit obtainEmailClaimProof. */
 let linkFlavor: "direct" | "email" = "direct"
 
@@ -49,6 +53,12 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 vi.mock("../src/platform/auth/useAuthenticator", () => ({ getAuthService: () => ({ unlock }) }))
+vi.mock("../src/features/identity/walletIdentity", () => ({
+  loadOnboardedIdentity: () => identity,
+}))
+vi.mock("../src/features/paylink/PaylinkVisitorScreen", () => ({
+  PaylinkVisitorScreen: () => <div data-testid="visitor" />,
+}))
 vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   decodeLink: (fragment: string) => ({
     id: fragment,
@@ -61,7 +71,7 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   }),
   viewLink: (...args: unknown[]) => viewLinkMock(...args),
   claimSponsoredLink: (...args: unknown[]) => claimSponsoredLink(...args),
-  creatorRowFor: vi.fn(async () => null),
+  creatorRowFor: vi.fn(async () => creatorRow),
   emitLinkOpened: (...args: unknown[]) => emitLinkOpened(...args),
   refundSponsoredLink: vi.fn(),
 }))
@@ -84,6 +94,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 // The DS drags in liquid-glass optics jsdom can't render; the test is about which CTA appears.
 vi.mock("@obsidion/web-ds", () => ({
+  AuroraBackground: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   CopyableLinkRow: ({ url }: { url: string }) => <div>{url}</div>,
   DoubleCheckIcon: () => null,
@@ -142,6 +154,8 @@ describe("LinkViewScreen sign-in", () => {
     vi.clearAllMocks()
     resolveViewLink = undefined
     linkFlavor = "direct"
+    identity = { handle: "creator", address: "0xself" }
+    creatorRow = { obsidionAccountAddress: "0xself" }
     aztec.rollupAddress = ROLLUP_ADDRESS
     delete accountState.obsidionAccount
     delete accountState.accountExists
@@ -253,6 +267,15 @@ describe("LinkViewScreen sign-in", () => {
     await act(async () => cta()!.click())
     expect(unlock).not.toHaveBeenCalled()
     expect(navigate).toHaveBeenCalledWith("/enter", { state: { next: `/link#${FRAGMENT}` } })
+  })
+
+  // A browser with no identity can't claim; the amount leads into signup instead.
+  it("hands a visitor with no account to the signup page", async () => {
+    identity = null
+    creatorRow = null
+    await render()
+    expect(container.querySelector("[data-testid=visitor]")).not.toBeNull()
+    expect(cta()).toBeNull()
   })
 
   it("surfaces an email mismatch as a notify modal — no stack, no Report", async () => {

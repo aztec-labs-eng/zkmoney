@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   isRegistrationEscalated,
@@ -101,7 +101,14 @@ const passkeyErrorMessage = (err: unknown): string => {
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
  */
-export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
+export function OnboardingScreen({
+  embedded = false,
+  inviteHeader,
+}: {
+  embedded?: boolean
+  /** Landing-layout content above the invitation step (the /link paylink summary). */
+  inviteHeader?: ReactNode
+}) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -766,6 +773,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <InvitationStep
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
         busy={inviteBusy}
+        header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
