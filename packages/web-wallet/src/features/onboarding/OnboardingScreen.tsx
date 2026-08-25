@@ -385,13 +385,28 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
-  /** "Create account": mint a fresh passkey — same front-core path as mobile — then claim. */
+  /**
+   * "Create account": mint a fresh passkey — same front-core path as mobile — then claim. A
+   * nameless identity already owns the root passkey: assert it, pinned to the identity's account,
+   * instead of minting a second one — the claimed name must land on the account that entered.
+   */
   const createAccountStep = () => {
     if (mock) {
       setCreateBusyPhase("claim")
       return mockAdvance("allset")
     }
+    const identity = loadWalletIdentity()
+    const namelessAddress = identity && !identity.handle ? identity.address : undefined
     return acquireAndClaim(async () => {
+      if (namelessAddress) {
+        if (!obsidionWallet) throw new Error("wallet is still starting, try again in a moment")
+        const root = await getAuthService()?.rootCredentialId?.()
+        const keys = await reusePasskeyAccount(obsidionWallet, namelessAddress, {
+          credentialId: root,
+        })
+        setObsidionAccount(keys.account)
+        return keys
+      }
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
       return collectOnboardingKeys(account)
     }, "create")

@@ -13,6 +13,7 @@
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256, concatHex, toBytes, toHex, type Hex } from "viem"
+import type { PrivateKeyAccount } from "viem/accounts"
 import { L2_BINDING_MESSAGE_PREFIX } from "@obsidion/core/constants"
 import {
   AccountServiceClient,
@@ -58,8 +59,10 @@ export type ClaimStatus = "reserved" | "claimed"
 
 export type EnterResult =
   | { entered: true; handle: string; address: string; account: ObsidionAccount }
-  /** The passkey's predicted account has no Registry record — claim first. */
-  | { entered: false; reason: "unclaimed" }
+  /** The passkey's predicted account has no Registry record: a nameless account, or onboarding
+   *  died before the claim. The caller decides — nameless re-entry needs the recovered account
+   *  and the bootstrap key for the admission check. */
+  | { entered: false; reason: "unclaimed"; account: ObsidionAccount; bootstrap: PrivateKeyAccount }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | { entered: false; reason: "confirm"; claim: EnteredClaim; account: ObsidionAccount }
 
@@ -478,7 +481,15 @@ export async function enterWithPasskey(
   // ownership is by construction (only this passkey derives that account).
   const predicted = await l1.predictAccountAddress(accountFactory, deriveBootstrapKey(msk).address)
   const user = await l1.getUser(registry, predicted)
-  if (/^0x0+$/.test(user.nameHash)) return { entered: false, reason: "unclaimed" }
+  if (/^0x0+$/.test(user.nameHash)) {
+    const unclaimed = await adoptRecoveredAccount(wallet, recovered, msk)
+    return {
+      entered: false,
+      reason: "unclaimed",
+      account: unclaimed,
+      bootstrap: deriveBootstrapKey(msk),
+    }
+  }
 
   const account = await adoptRecoveredAccount(wallet, recovered, msk)
   const claim: EnteredClaim = {
