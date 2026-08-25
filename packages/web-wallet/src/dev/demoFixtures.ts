@@ -331,8 +331,18 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
 export function demoTransactions(now: number): Transaction[] {
   const [ada, bo, cleo] = CONTACT_ADDRESSES as [string, string, string]
   return [
-    // Web's send path persists a row only once the send succeeds, so this and the `failed` row
-    // below model states only mobile writes today. Kept for the statuses the feed must draw.
+    // The two pending sends are the chat's delivery marks: no hash yet means the proof is still
+    // running (spinner), a hash means it is in the mempool (one tick).
+    {
+      action: "send",
+      token: daiToken(18),
+      to: ada,
+      timestamp: now - 2 * MINUTE,
+      status: "pending",
+      // Pre-submit rows persist with an empty hash until the wallet mints the real one.
+      txHash: "",
+      queueId: "demo-send-proving",
+    },
     {
       action: "send",
       token: daiToken(42),
@@ -576,6 +586,26 @@ export function demoRequests(now: number, networkId: string): PaymentRequest[] {
     },
     {
       ...token,
+      // Paid but not yet credited: its SIPA (seed "ea" below) is funded, so the row reads
+      // "Payment detected" and the deposit itself collapses into this row.
+      id: hash("0e"),
+      tokenAddress: hash("1b"),
+      contactTag: "",
+      amount: 25,
+      amountAtomic: atomic("25"),
+      asset: WALLET_TOKEN_SYMBOL,
+      direction: "outgoing",
+      status: "pending",
+      createdAt: now - 4 * MINUTE,
+      kind: "link",
+      note: "Concert ticket",
+      expiresAt: now + 6 * DAY,
+      requesterTag: "demo",
+      requesterAddress: hash("2c"),
+      sipaAddress: address("ea"),
+    },
+    {
+      ...token,
       id: "req_demo_in",
       contactTag: "bo",
       amount: 24,
@@ -674,6 +704,8 @@ export function activityDeposits(now: number): SIPADepositRecord[] {
       claimTxHash: hash("e8"),
     },
     { seed: "e2", phase: "sweeping" as const, amount: "95", ageMs: 3 * MINUTE, fee: DEMO_FEE },
+    // Funds for the "Concert ticket" request link: hidden as a deposit row, shown on that row.
+    { seed: "ea", phase: "sweeping" as const, amount: "25", ageMs: 2 * MINUTE, fee: DEMO_FEE },
     // Sweep log read, L1->L2 message not yet settled. The claim scan writes the net into both
     // `amount` and `netAmount` here, so the gross 75 the row shows is the net plus the stamped fee.
     {

@@ -23,9 +23,9 @@ const request = (overrides: Partial<PaymentRequest> = {}): PaymentRequest => ({
 })
 
 describe("requestShareStatus", () => {
-  it("is Unclaimed and active while pending and unexpired", () => {
+  it("is Unpaid and active while pending and unexpired", () => {
     expect(requestShareStatus(request(), NOW)).toEqual({
-      label: "Unclaimed",
+      label: "Unpaid",
       badgeStyle: "awaitingClaim",
       active: true,
     })
@@ -52,13 +52,13 @@ describe("requestShareStatus", () => {
 
 describe("linkExpiryLabel", () => {
   it("rounds days up so a fresh 7-day link reads 7 days", () => {
-    expect(linkExpiryLabel(NOW + 7 * DAY, NOW)).toBe("7 days remaining")
-    expect(linkExpiryLabel(NOW + 7 * DAY - 1, NOW)).toBe("7 days remaining")
-    expect(linkExpiryLabel(NOW + DAY, NOW)).toBe("1 day remaining")
+    expect(linkExpiryLabel(NOW + 7 * DAY, NOW)).toBe("7 days")
+    expect(linkExpiryLabel(NOW + 7 * DAY - 1, NOW)).toBe("7 days")
+    expect(linkExpiryLabel(NOW + DAY, NOW)).toBe("1 day")
   })
 
   it("handles the last-day and expired edges", () => {
-    expect(linkExpiryLabel(NOW + DAY - 1, NOW)).toBe("1 day remaining")
+    expect(linkExpiryLabel(NOW + DAY - 1, NOW)).toBe("1 day")
     expect(linkExpiryLabel(NOW - 1, NOW)).toBe("Expired")
   })
 

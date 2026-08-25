@@ -1,12 +1,30 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon, Spinner } from "@obsidion/web-ds"
+import { useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAppNotifications, type AppNotificationEntry } from "@obsidion/front-core"
+import { createExternalState } from "../lib/externalState"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
 import { rowTimestamp } from "./format"
+
+const panelOpen = createExternalState(false)
+
+/**
+ * Pop the panel from outside the shell. A flow that hands work off mid-flight (send, withdraw)
+ * calls this as it closes, so the live row it just minted is the next thing the user sees.
+ */
+export function openNotificationsPanel(): void {
+  panelOpen.set(true)
+}
+
+/** Panel visibility, shared so any flow can open what the bell owns. */
+export function useNotificationsPanelOpen(): [boolean, (open: boolean) => void] {
+  return [useSyncExternalStore(panelOpen.subscribe, panelOpen.get), panelOpen.set]
+}
 
 /** SF Symbol names the producers emit → web-ds glyphs. */
 const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
+  "arrow.up.right": "send",
   "checkmark.circle": "check-circle",
   "checkmark.circle.fill": "check-circle",
   "exclamationmark.triangle": "alert-triangle",
@@ -47,12 +65,33 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
   return t.txHash ? { to: "/activity", state: { openTxHash: t.txHash, notice } } : null
 }
 
+/**
+ * Toast identity. A live row and its settled outcome are the same entry id, so the key carries the
+ * state too — otherwise a row seen in flight would count as already toasted once it settles.
+ */
+export function toastKey(entry: AppNotificationEntry): string {
+  return entry.pending ? `${entry.id}:pending` : entry.id
+}
+
+/**
+ * Entries the bell should toast: unread, not yet shown, and settled. A live row is status rather
+ * than news, and the flow that starts one pops the panel itself once the user has signed — a toast
+ * would otherwise land over the passkey sheet, before they have committed to anything.
+ */
+export function freshToasts(
+  entries: AppNotificationEntry[],
+  seen: Set<string>,
+): AppNotificationEntry[] {
+  return entries.filter((e) => !e.read && !e.pending && !seen.has(toastKey(e)))
+}
+
 export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications(webStorage)
 
   const open = (entry: AppNotificationEntry) => {
-    void dismiss(entry.id)
+    // A live row is not the user's to clear — its producer retires it when the work settles.
+    if (!entry.pending) void dismiss(entry.id)
     onClose()
     const route = notificationRoute(entry)
     if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
@@ -91,17 +130,22 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
                 <span className="ww-notifications__title">{entry.title}</span>
                 <span className="ww-notifications__desc">{entry.description}</span>
               </span>
-              <span className="ww-notifications__time">{rowTimestamp(entry.timestampMs)}</span>
+              <span className="ww-notifications__time">
+                {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
+              </span>
               {!entry.read && <span className="ww-notifications__dot" aria-label="Unread" />}
             </button>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              className="zkm-btn-reset ww-notifications__dismiss"
-              onClick={() => void dismiss(entry.id)}
-            >
-              <Icon name="x" size={14} strokeWidth={2.5} />
-            </button>
+            {/* Live rows have no dismiss: their producer retires them when the work settles. */}
+            {!entry.pending && (
+              <button
+                type="button"
+                aria-label="Dismiss"
+                className="zkm-btn-reset ww-notifications__dismiss"
+                onClick={() => void dismiss(entry.id)}
+              >
+                <Icon name="x" size={14} strokeWidth={2.5} />
+              </button>
+            )}
           </div>
         ))}
       </div>

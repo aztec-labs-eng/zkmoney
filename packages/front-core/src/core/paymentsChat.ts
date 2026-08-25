@@ -14,14 +14,17 @@ export interface SelectedContact {
   provenance?: "deposit-attested" | "saved-recipient"
 }
 
-type ChatTransferStatus = "pending" | "confirmed" | "failed" | "cancelled"
+/** `proving` is a send with no txHash yet — nothing is on-chain, so it is not even in a mempool. */
+type ChatTransferStatus = "proving" | "pending" | "confirmed" | "failed" | "cancelled"
 
 export type ChatMessageRole =
   | "received-confirmed"
+  | "received-proving"
   | "received-pending"
   | "received-failed"
   | "received-cancelled"
   | "sent-confirmed"
+  | "sent-proving"
   | "sent-pending"
   | "sent-failed"
   | "sent-cancelled"
@@ -299,7 +302,9 @@ function transactionStatus(tx: Transaction): ChatTransferStatus {
     return "failed"
   }
   if (tx.status === "pending" || tx.detailedStatus === QueueStatus.PENDING) {
-    return "pending"
+    // The hash is minted from the proven tx just before submission, so a pending row without one
+    // has not reached a mempool yet — the difference the chat draws as a spinner vs a single tick.
+    return tx.txHash ? "pending" : "proving"
   }
   return "confirmed"
 }
@@ -309,7 +314,7 @@ function transferRole(direction: "sent" | "received", status: ChatTransferStatus
 }
 
 function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
-  if (status === "pending") return "Pending"
+  if (status === "proving" || status === "pending") return "Pending"
   if (status === "failed") return "Failed"
   if (status === "cancelled") return "Cancelled"
   return formatTimeLabel(timestamp)

@@ -212,6 +212,27 @@ describe("AppNotificationStore", () => {
     expect(toNativeNotificationDTO(entry)).not.toHaveProperty("target")
   })
 
+  it("upserts a live entry in place, keeping read state", async () => {
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    await store.markRead(BASE_NOTIFICATION.id)
+    await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+
+    expect(store.list()).toMatchObject([
+      { description: "Crediting your balance", pending: true, read: true },
+    ])
+  })
+
+  it("leaves a dismissed entry hidden until its text changes", async () => {
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    await store.dismiss(BASE_NOTIFICATION.id)
+
+    await store.upsert(notification({ description: "Sweeping", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeDefined()
+
+    await store.upsert(notification({ description: "Crediting your balance", pending: true }))
+    expect(store.list()[0].dismissedAt).toBeUndefined()
+  })
+
   it("loads corrupted storage as an empty list", async () => {
     await storage.setItem(APP_NOTIFICATION_STORAGE_KEY, "{not-json")
 

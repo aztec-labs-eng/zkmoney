@@ -11,6 +11,7 @@ import {
   canSelfFinalizeWithdrawal,
   globalEventEmitter,
   isSettledSipaPhase,
+  isUnfundedSipaDeposit,
   isWithdrawalDelayed,
   payerForPaidLink,
   requestLinkedSipaAddresses,
@@ -46,7 +47,6 @@ import {
   buildActivityRows,
   depositRowAmount,
   depositRowStatusLabel,
-  isUnfundedSipaDeposit,
   linkFragmentOf,
   txNoteFor,
   type ActivityRowView,
@@ -199,7 +199,8 @@ type BridgeExit =
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel/Share action sets. */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
+ *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
 export function RequestRow({
   row,
   reminded,
@@ -233,19 +234,18 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [
-          { title: "Cancel", onClick: () => onCancel(row.id) },
-          ...(onOpen
-            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
-            : []),
-        ]
+      : // A minted link is a bearer document whose SIPA is already broadcast, so there is nothing
+      // local to cancel — the row offers sharing only, and expiry closes it.
+      onOpen
+      ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+      : []
   const content = (
     <ActivityListRow
       counterparty={isLink ? "Requested via paylink" : row.counterparty}
       counterpartyBadge={isLink ? undefined : "Requested"}
       timestamp={rowTimestamp(row.timestampMs)}
       amount={row.amount}
-      statusLabel={isLink ? "Unpaid" : row.statusLabel}
+      statusLabel={isLink && row.statusLabel === "Pending" ? "Unpaid" : row.statusLabel}
       avatarIcon={row.kind === "outgoingLink" ? "link" : undefined}
       avatar={
         row.contactTag ? (
@@ -445,10 +445,13 @@ export function useActivityEntries(): ActivityEntriesState {
     setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
   }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
-  const requestRows = useMemo(() => buildRequestRows(requests, Date.now()), [requests])
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
+  )
+  const requestRows = useMemo(
+    () => buildRequestRows(requests, Date.now(), sipaRecords),
+    [requests, sipaRecords],
   )
   const paidLinkRows = useMemo(
     () => buildPaidLinkRows(requests, sipaRecords, transactions),

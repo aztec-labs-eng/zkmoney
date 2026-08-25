@@ -97,21 +97,6 @@ export function mergePaylinkLiveStatus(
   return rowStatus === "expired" ? "expired" : "awaitingClaim"
 }
 
-/**
- * A deposit address that was derived and broadcast but never paid. Opening Add funds publishes one
- * whether or not the visitor goes on to send anything, and discovery records it at `amount: "0"` —
- * publishing an address is not an incoming payment, so it must not sit in the feed as "Pending".
- * Any evidence that funds arrived (a nonzero amount, a sweep, an advanced phase) shows the row.
- */
-export function isUnfundedSipaDeposit(record: SIPADepositRecord): boolean {
-  return (
-    (record.phase === "broadcast" || record.phase === "resolved") &&
-    Number(record.amount) === 0 &&
-    !record.sweepTxHash &&
-    !record.inboxIndex
-  )
-}
-
 /** On-chain funder + funding tx for the deposit detail sheet. Prefers the Transfer sender. */
 export function depositAttribution(record: SIPADepositRecord): {
   funder?: string

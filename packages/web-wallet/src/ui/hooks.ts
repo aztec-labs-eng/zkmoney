@@ -82,11 +82,19 @@ export function useCopy() {
 
   useEffect(() => () => clearTimeout(timer.current), [])
 
+  // A refused clipboard (permission denied, no gesture, insecure context) is ordinary and
+  // recoverable: swallow it so it cannot reach the global unhandled-rejection handler and
+  // surface as a crash dialog. The unchanged label is the signal nothing was copied.
   const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text)
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      return false
+    }
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), 2000)
+    return true
   }, [])
 
   return { copied, copy }

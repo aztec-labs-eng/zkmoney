@@ -1,25 +1,27 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { IssuedConnectStorage, qrPayloadDisplayLabel } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
-import { showReportableError } from "../../errors/errorModal"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { GradientQrCard } from "../../ui/GradientQrCard"
 import { Modal } from "../../ui/Modal"
-import { useLinkSharing } from "../../ui/hooks"
+import { useCopy, useLinkSharing } from "../../ui/hooks"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { mintMyConnectLink } from "./myCode"
 
 /** "Share @tag": a fresh single-use connect QR. One mint per open; retry on failure.
  *
- *  The link's host is this deploy's own and carries no identity — the tag rides inside the packet
- *  — so the card's band shows the sharer's handle rather than the link, which would read as the
- *  same wallet origin for everyone. Share / Copy hand out the link itself. */
+ *  Every affordance carries the connect link — the QR, Share, and both copy controls. Only the
+ *  link reaches the scanner with the handshake packet in it; the sharer's handle alone would
+ *  identify them but leave nothing to connect back to. The band shows the scheme-stripped link
+ *  (CSS-truncated) so the sharer can see what they're handing out. */
 export function ShareTagModal({ onClose }: { onClose: () => void }) {
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState(false)
-  const ownTag = loadWalletIdentity()?.handle
-  const { copied, copy, share } = useLinkSharing(payload ?? undefined, "My zk.money tag")
+  // Two copy states, not one: Share falls back to the clipboard where the Web Share API is
+  // missing, and its confirmation belongs on its own button.
+  const { copied: shareCopied, share } = useLinkSharing(payload ?? undefined, "My zk.money tag")
+  const { copied: linkCopied, copy: copyLink } = useCopy()
 
   const mint = useCallback(async () => {
     setPayload(null)
@@ -38,14 +40,19 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
         }),
       )
     } catch (e) {
-      showReportableError(e, "contacts:my-code", {
-        message: "Couldn't generate code — try again in a moment",
-      })
+      // Owned here rather than raised to the global error modal: a failed mint is recoverable in
+      // place, and stacking a report dialog over this sheet buries the Retry behind it.
+      console.warn("[ShareTagModal] mint failed", e)
       setError(true)
     }
   }, [])
 
+  // The mint writes a handshake uuid to the ledger, so StrictMode's dev double-effect must not
+  // run it twice and strand one nobody can connect back to.
+  const minted = useRef(false)
   useEffect(() => {
+    if (minted.current) return
+    minted.current = true
     void mint()
   }, [mint])
 
@@ -63,27 +70,32 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
           <>
             <GradientQrCard
               payload={payload}
-              label={ownTag ? `${ownTag}.zk.money` : qrPayloadDisplayLabel(payload)}
+              label={qrPayloadDisplayLabel(payload)}
               ariaLabel="My connect QR code"
-              copied={copied}
-              onCopy={() => void copy()}
+              copied={linkCopied}
+              onCopy={() => void copyLink(payload)}
             />
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title="Share"
+                title={shareCopied ? "Link copied!" : "Share"}
                 buttonStyle="dark"
                 leadingIcon="share-forward"
                 onClick={() => void share()}
               />
               <PrimaryGradientButton
-                title={copied ? "Copied!" : "Copy @tag"}
+                title={linkCopied ? "Copied!" : "Copy link"}
                 buttonStyle="dark"
-                onClick={() => void copy()}
+                onClick={() => void copyLink(payload)}
               />
             </div>
           </>
         ) : error ? (
-          <PrimaryGradientButton title="Retry" onClick={() => void mint()} />
+          <>
+            <span className="ww-share-tag__pending">
+              Couldn't generate your code. Check your connection and try again.
+            </span>
+            <PrimaryGradientButton title="Retry" onClick={() => void mint()} />
+          </>
         ) : (
           <span className="ww-share-tag__pending">Generating code…</span>
         )}
