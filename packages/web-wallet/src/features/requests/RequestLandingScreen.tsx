@@ -1,38 +1,32 @@
 /**
  * `/request#<fragment>` — the payer's entry to a payment-request link.
- * The page sits outside AccountGate so the SIPA QR paints before PXE is up;
- * the accountless right pane nests the existing claim wizard behind that gate.
  *
- * With a local identity the packet validates (legacy links tolerated) and the
- * flow hands off to the existing contact send screen with the request in
- * router state. Without one it renders the accountless surface: a SIPA
- * deposit-QR payment panel (left) beside the existing claim wizard (right).
- * An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves to one.
- * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to
- * the minted row by address instead.
+ * With a local identity the packet validates (legacy links tolerated) and the flow hands off to the
+ * existing contact send screen with the request in router state. Without one it renders the
+ * invitation landing: the requested amount over a choice of how to pay — signing up, or an external
+ * L1 wallet paying the requester's SIPA deposit address.
+ *
+ * The SIPA resolve runs on mount, outside AccountGate, so it overlaps the PXE boot the signup route
+ * needs. An embedded `sipaAddress` is the payee directly; without one the tag CCIP-resolves to one.
+ * No XMTP signal is sent (no account) — the requester's wallet joins the claimed deposit to the
+ * minted row by address instead.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
-import { createPublicClient, formatUnits, type Address, type PublicClient } from "viem"
+import { createPublicClient, formatUnits, type PublicClient } from "viem"
 import { createNode } from "@obsidion/sdk"
 import { decodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import {
-  AuroraBackground,
-  Card,
-  PrimaryGradientButton,
-  ScreenNavBar,
-  Spinner,
-} from "@obsidion/web-ds"
-import { renderSVG } from "uqr"
+import { Card, Icon, PrimaryGradientButton, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { getConfig, l1Transport } from "../../config/env"
 import { getOxideTuple } from "../../config/oxideTuple"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
-import { useCopy } from "../../ui/hooks"
+import { usdBalance, usdFigure } from "../../ui/format"
 import { loadOnboardedIdentity } from "../identity/walletIdentity"
 import { resolveTagForCommit } from "../contacts/registryResolution"
+import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { resolveAccountlessRequest, type AccountlessResolveResult } from "./accountlessRequest"
+import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
-import { buildErc20TransferUriWithoutAmount } from "./eip681"
 
 const PROBLEM_COPY: Record<RequestLinkProblem, string> = {
   expired: "This payment request has expired.",
@@ -150,18 +144,18 @@ type PanelState =
   | { kind: "resolved"; result: AccountlessResolveResult }
   | { kind: "error"; message: string; retryable: boolean }
 
-/** No-account surface: SIPA deposit QR panel (left) + the /claim wizard (right). */
+/** No-account surface: the requested amount over the two ways to pay it. */
 function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
-  const { copied, copy } = useCopy()
-  const embeddedSipa = packet.sipaAddress
+  const navigate = useNavigate()
+  const { hash } = useLocation()
+  const [signup, setSignup] = useState(false)
+  const [payOpen, setPayOpen] = useState(false)
   const [state, setState] = useState<PanelState>({ kind: "loading" })
-  const [l1, setL1] = useState<{ token: Address; chainId: number }>()
   const [attempt, setAttempt] = useState(0)
   // Single-flight: racing two CCIP resolves would fork the flow across two addresses.
   const inFlight = useRef(false)
 
   const decimals = packet.tokenDecimals ?? 6
-  const symbol = packet.tokenSymbol ?? "zkUSD"
   const amountDisplay = requestAmountDisplay(packet)
 
   // The signed-in path reports its open from the contact send screen; this covers the
@@ -173,20 +167,6 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only funnel entry
   }, [])
-  const sipaAddress = state.kind === "resolved" ? state.result.sipaAddress : embeddedSipa
-  const tagWarning = state.kind === "resolved" ? state.result.tagWarning : undefined
-  // An any-amount link is fully payable from the fragment once the token is known. A fixed-amount
-  // one is not: its URI must carry amount + deposit fee, so it waits for the fee read. Either way
-  // the QR only ever encodes a token/chain-scoped EIP-681 URI, never a bare address.
-  const earlyUri =
-    embeddedSipa && l1 && packet.amountAtomic === 0n
-      ? buildErc20TransferUriWithoutAmount({
-          token: l1.token,
-          chainId: l1.chainId,
-          to: embeddedSipa as Address,
-        })
-      : undefined
-  const paymentUri = state.kind === "resolved" ? state.result.paymentUri : earlyUri
 
   useEffect(() => {
     if (inFlight.current) return
@@ -209,7 +189,6 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
           setState({ kind: "problem", problem })
           return
         }
-        setL1({ token: tuple.token as Address, chainId: config.l1ChainId })
         const publicClient = createPublicClient({
           chain: config.l1Chain,
           transport: l1Transport(config),
@@ -236,145 +215,132 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
     }
   }, [packet, attempt])
 
-  const feeDisplay = (fee: bigint) => `${formatUnits(fee, decimals)} ${symbol}`
-  const showQr = !!paymentUri && state.kind !== "problem"
-  const preparing = state.kind === "loading" && !showQr
+  const result = state.kind === "resolved" ? state.result : undefined
+  // Signup returns here, where the identity branch hands the request to the send flow.
+  const startSignup = () => {
+    setSignup(true)
+    navigate({ pathname: "/request", hash }, { replace: true, state: { next: `/request${hash}` } })
+  }
+
+  if (signup) {
+    return (
+      <InvitationChrome>
+        <Outlet />
+      </InvitationChrome>
+    )
+  }
+
+  const externalCaption = () => {
+    if (state.kind === "error") return "Couldn't prepare a payment address."
+    if (!result) return "Preparing a payment address…"
+    return packet.amountAtomic > 0n
+      ? `Pay ${usdFigure(
+          formatUnits(result.grossAtomic, decimals),
+        )} with fee. Public onchain payment.`
+      : "Public onchain payment."
+  }
 
   return (
-    <div className="ww-onboard ww-onboard--request">
-      <div className="ww-onboard__brand">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard__brand-inner">
-          <div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14, marginBottom: 4 }}>
-              Payment request from
-            </div>
-            <div style={{ fontSize: 24, fontWeight: 700 }}>@{packet.requesterTag}.zk.money</div>
-            <div style={{ fontSize: 40, fontWeight: 700, marginTop: 12 }}>
-              {amountDisplay ? `${amountDisplay} ${symbol}` : "Any amount"}
-            </div>
-            {packet.note && (
-              <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-                “{packet.note}”
-              </div>
+    <InvitationChrome>
+      <div className="ww-invite__content ww-invite__content--landing">
+        <span className="ww-invite-modal-badge">
+          <Icon name="link" size={32} color="#fff" />
+        </span>
+        <div className="ww-paylink-summary">
+          <span className="ww-paylink-summary__label">Someone requested</span>
+          <span className="ww-paylink-summary__amount">
+            {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
+          </span>
+          {packet.note && <span className="ww-paylink-summary__note">{packet.note}</span>}
+        </div>
+
+        {state.kind === "problem" ? (
+          <p className="ww-paylink-summary__caption">{PROBLEM_COPY[state.problem]}</p>
+        ) : (
+          <>
+            {/* The @tag is the identity on screen but the link supplies the address — a mismatch
+                has to outrank the pay buttons, not sit under them. */}
+            {result?.tagWarning && (
+              <p className="ww-invite-modal-error" role="alert">
+                {result.tagWarning} — check with them before sending.
+              </p>
             )}
-            {packet.expiresAt && (
-              <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 4 }}>
-                Expires {new Date(packet.expiresAt).toLocaleDateString()}
-              </div>
-            )}
-          </div>
-
-          {preparing && (
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <Spinner />
-              <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-                {embeddedSipa
-                  ? "Preparing a one-time payment address"
-                  : "Preparing a one-time payment address — this can take up to a minute"}
-              </div>
-            </div>
-          )}
-
-          {state.kind === "problem" && (
-            <div style={{ color: "var(--text-secondary)", fontSize: 15 }}>
-              {PROBLEM_COPY[state.problem]}
-            </div>
-          )}
-
-          {state.kind === "error" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 360 }}>
-              <div style={{ color: "var(--accent-pink)", fontSize: 14 }}>{state.message}</div>
-              {state.retryable && (
-                <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
-              )}
-            </div>
-          )}
-
-          {/* The @tag is the identity on screen but the link supplies the address — a mismatch has
-              to outrank the QR, not sit under it. */}
-          {tagWarning && (
-            <div
-              role="alert"
-              style={{
-                border: "1px solid var(--accent-pink)",
-                borderRadius: 10,
-                color: "var(--accent-pink)",
-                fontSize: 14,
-                maxWidth: 400,
-                padding: "10px 12px",
-              }}
-            >
-              {tagWarning} — check with them before sending.
-            </div>
-          )}
-
-          {showQr && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 400 }}>
-              <div
-                aria-label="Payment QR code"
-                style={{
-                  width: 240,
-                  height: 240,
-                  borderRadius: 12,
-                  overflow: "hidden",
-                  background: "#fff",
-                }}
-                dangerouslySetInnerHTML={{ __html: renderSVG(paymentUri) }}
-              />
+            <p className="ww-paylink-summary__caption">Choose a method to pay</p>
+            <div className="ww-paymethods">
               <button
-                onClick={() => sipaAddress && void copy(sipaAddress)}
-                style={{
-                  background: "none",
-                  border: "1px solid var(--border-hairline)",
-                  borderRadius: 10,
-                  color: "var(--text-primary)",
-                  cursor: "pointer",
-                  fontFamily: "monospace",
-                  fontSize: 12,
-                  padding: "10px 12px",
-                  textAlign: "left",
-                  wordBreak: "break-all",
-                }}
-                title="Copy address"
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod ww-paymethod--best"
+                onClick={startSignup}
               >
-                {copied ? "Copied" : sipaAddress}
+                <span className="ww-paymethod__flag">
+                  <span>Free</span>
+                </span>
+                <span className="ww-deposit__connect-icon">
+                  <Icon name="lock-shield" size={24} color="#fff" />
+                </span>
+                <span className="ww-deposit__connect-text">
+                  <b>Pay with zk.money</b>
+                  <span>No fee and your balance stays private.</span>
+                </span>
+                <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
               </button>
-              {state.kind === "resolved" && (
-                <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                  {amountDisplay
-                    ? `Send ${formatUnits(
-                        state.result.grossAtomic,
-                        decimals,
-                      )} ${symbol} — the requested ${amountDisplay} plus the ${feeDisplay(
-                        state.result.feeAtomic,
-                      )} network deposit fee.`
-                    : `Send any amount above ${feeDisplay(
-                        state.result.feeAtomic,
-                      )} — that much is kept as the deposit fee, and anything at or below it is lost.`}
-                  {amountDisplay && state.result.feeAtomic >= packet.amountAtomic && (
-                    <> Note: the deposit fee exceeds the requested amount.</>
-                  )}
-                </div>
-              )}
-              <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-                One-time address — send once, from any Ethereum wallet. This leg is public on
-                Ethereum
-                {embeddedSipa
-                  ? ", and the requester sees the request marked paid once their wallet picks up the deposit."
-                  : ", and the requester won't see this request marked as paid automatically."}
-              </div>
+
+              <button
+                type="button"
+                className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
+                disabled={!result}
+                onClick={() => setPayOpen(true)}
+              >
+                <span className="ww-deposit__connect-icon">
+                  <Icon name="wallet" size={24} color="#fff" />
+                </span>
+                <span className="ww-deposit__connect-text">
+                  <b>Pay with an external wallet</b>
+                  <span>{externalCaption()}</span>
+                </span>
+                {result ? (
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                ) : (
+                  <Spinner size={16} />
+                )}
+              </button>
             </div>
-          )}
-        </div>
+
+            {state.kind === "error" && (
+              <>
+                <p className="ww-invite-modal-error" role="alert">
+                  {state.message}
+                </p>
+                {state.retryable && (
+                  <PrimaryGradientButton
+                    title="Try again"
+                    onClick={() => setAttempt((n) => n + 1)}
+                  />
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        <p className="ww-invite-modal-foot">
+          Already have an account?{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            onClick={() => navigate("/enter")}
+          >
+            Show passkeys
+          </button>
+        </p>
       </div>
 
-      <div className="ww-onboard__pane">
-        <AuroraBackground style={{ position: "absolute", inset: 0 }} />
-        <div className="ww-onboard-card">
-          <Outlet />
-        </div>
-      </div>
-    </div>
+      {payOpen && result && (
+        <ExternalWalletPayModal
+          packet={packet}
+          result={result}
+          onClose={() => setPayOpen(false)}
+        />
+      )}
+    </InvitationChrome>
   )
 }
