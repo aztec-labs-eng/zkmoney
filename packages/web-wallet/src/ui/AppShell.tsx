@@ -8,6 +8,7 @@ import {
 } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Outlet, useLocation, useNavigate } from "react-router-dom"
+import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
@@ -115,6 +116,7 @@ export function SidebarLayout() {
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const [logoutPrompt, setLogoutPrompt] = useState(false)
+  const [shareTag, setShareTag] = useState(false)
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked = !!useAccountContext().obsidionAccount || isDemoMode()
@@ -162,8 +164,8 @@ export function SidebarLayout() {
             <button
               type="button"
               className="zkm-btn-reset ww-iconbtn ww-iconbtn--brand"
-              aria-label="My code"
-              onClick={() => navigate("/contacts/my-code")}
+              aria-label="Share @tag"
+              onClick={() => setShareTag(true)}
             >
               <Icon name="qr-code" size={24} color="#fff" />
             </button>
@@ -201,8 +203,8 @@ export function SidebarLayout() {
               <button
                 type="button"
                 className="zkm-btn-reset ww-iconbtn ww-iconbtn--lg"
-                aria-label="My code"
-                onClick={() => navigate("/contacts/my-code")}
+                aria-label="Share @tag"
+                onClick={() => setShareTag(true)}
               >
                 <Icon name="qr-code" size={24} />
               </button>
@@ -225,6 +227,7 @@ export function SidebarLayout() {
         </div>
       </main>
       {logoutPrompt && <LogoutModal onClose={() => setLogoutPrompt(false)} onConfirm={logout} />}
+      {shareTag && <ShareTagModal onClose={() => setShareTag(false)} />}
     </div>
   )
 }

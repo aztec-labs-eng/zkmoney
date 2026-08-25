@@ -33,7 +33,9 @@ export const DEMO_SIGNING_KEY_HEX = "11".repeat(32)
 export const DEMO_HANDLE = "demo"
 export const DEMO_CREDENTIAL_ID = "demo-credential"
 export const DEMO_PASSKEY_PUBKEY_HEX = "c1".repeat(64)
-export const DEMO_L2_ADDRESS = `0x${"3f".repeat(32)}`
+// Must stay below the BN254 field modulus — a real AztecAddress is a field element, and the
+// handshake codec rejects anything that is not.
+export const DEMO_L2_ADDRESS = `0x${"1f".repeat(32)}`
 export const DEMO_COMPLETE_ADDRESS = `0x${"ab".repeat(288)}`
 
 /** L2 asserted token — the address TokenStorage and BalanceStorage agree on. */

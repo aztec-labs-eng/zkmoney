@@ -9,11 +9,11 @@ import {
 } from "@obsidion/web-ds"
 import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { requestAmountLabel, rowTimestamp } from "../../ui/format"
+import { useLinkSharing } from "../../ui/hooks"
 import { Modal } from "../../ui/Modal"
 import { CancelRequestConfirmModal, RequestCancelledModal } from "../contacts/RequestDetailModal"
 import { cancelRequestById } from "../contacts/requestActions"
 import { linkExpiryLabel, requestShareStatus, shareDisplayUrl } from "./shareView"
-import { useRequestLinkSharing } from "./useRequestLinkSharing"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
@@ -32,7 +32,7 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const url = buildRequestShareUrl(request, requesterTag, location.origin) ?? undefined
-  const { copied, copy, share } = useRequestLinkSharing(url)
+  const { copied, copy, share } = useLinkSharing(url)
   const status = requestShareStatus(request, Date.now())
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const [phase, setPhase] = useState<"view" | "confirm" | "cancelled">("view")
