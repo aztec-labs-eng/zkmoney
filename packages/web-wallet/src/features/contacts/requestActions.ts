@@ -6,6 +6,7 @@
 import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
 import { getConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
+import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { verifyTag } from "./registryResolution"
@@ -21,13 +22,21 @@ export async function resolveXmtpAddress(tag: string): Promise<string | null> {
 }
 
 export async function declineRequestById(id: string): Promise<boolean> {
-  return declineIncomingRequest(id, {
+  const row = await RequestStorage.get().findById(id)
+  const declined = await declineIncomingRequest(id, {
     store: RequestStorage.get(),
     broadcaster: getRequestBroadcaster(),
     resolveXmtpAddress,
     // The rollup address published at boot — the wire value peers compare on receive.
     networkId: getActiveNetworkId()!,
   })
+  if (declined) {
+    fireEvent("request_declined", {
+      source: "contact",
+      amount_bucket: requestAmountBucket(row?.amount ?? 0),
+    })
+  }
+  return declined
 }
 
 export async function cancelRequestById(id: string): Promise<boolean> {

@@ -254,7 +254,15 @@ deployed contracts, `/svc` proxy and basic-auth gate (`ci-web-wallet-preview.yml
 `deploy-web-wallet-preview.yml` publishes over `workflow_run`, `cleanup-web-wallet-preview.yml`
 deletes the prefix on close or `ui` removal). The RP ID is the preview host, so each preview onboards fresh
 passkeys; X/Google sign-in stay bound to the canonical origin and won't complete on a preview; a
-PR that changes Noir contracts or the backend API previews against staging's deployed ones.
+PR that changes Noir contracts or the backend API previews against staging's deployed ones. The
+label is an explicit UI-only contract: previews restore cached compiled dependencies instead of
+compiling Noir, then run the real PXE with browser proving enabled. A labelled non-UI change may
+therefore produce a broken preview by design.
+
+Preview entrypoints and the unhashed SQLite runtime pair publish with `Cache-Control: no-store`;
+content-hashed assets remain immutable. Publishing does not invalidate the shared distribution —
+doing so would flush every PR preview. A `next`-branch cache warmer rebuilds compiled dependencies
+only when their source hash changes; UI PRs restore them and proceed directly to the Vite build.
 
 One-time setup, two halves:
 

@@ -455,8 +455,12 @@ describe("pending step — the whole surface pins the record's tag", () => {
     expect(h.signInWithX.mock.calls[0][0]).toBe("taga")
     expect(h.fireEvent).toHaveBeenCalledWith(
       "onboarding_signin_completed",
-      expect.objectContaining({ retry: true, tag: "taga" }),
+      expect.objectContaining({ retry: true }),
     )
+    // The tag itself never rides an analytics event — it would pair with the persistent device id.
+    for (const call of h.fireEvent.mock.calls) {
+      expect(JSON.stringify(call[1] ?? {})).not.toContain("taga")
+    }
   })
 })
 

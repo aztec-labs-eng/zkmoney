@@ -181,6 +181,28 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
+ * Fee juice the wallet funds for the L2 claim, in {@link DEFAULT_DECIMALS} base units. The other
+ * half of a deposit's cost — the relayer's L1 fee — is oxide's on-chain `DepositFeeStore` and is
+ * read from there; this half has no on-chain counterpart, so it is set here.
+ */
+export const FEE_JUICE_FUNDING_FEE = 250000000000000000n
+
+/**
+ * What a depositor is quoted: both halves of the cost as one number. Every fee the user sees or is
+ * gated against goes through here, so the two are never shown apart.
+ *
+ * Sandbox pays the relayer half only. Its FPC is funded by the local deploy and nothing reimburses
+ * it, so adding the fee-juice half there would quote a charge that never lands and put the gate
+ * above what the pool actually takes.
+ *
+ * Not for sweepability (`readSipaFundingStatus`) or the `fee` persisted on `SIPADepositRecord`:
+ * the pool's revert floor is the relayer half alone, and the record's fee is settlement data
+ * feeding `gross = netAmount + fee`, which the pool only ever took that half of.
+ */
+export const quotedDepositFee = (relayerFee: bigint, network: Network): bigint =>
+  network === Network.SANDBOX ? relayerFee : relayerFee + FEE_JUICE_FUNDING_FEE
+
+/**
  * Length of the `meta` passthrough on the asserted token's `transfer` (aztec-nr's
  * `MAX_EVENT_SERIALIZED_LEN - 3`, mirrored by `TestToken` so both tokens share one selector). The
  * wallet attaches no metadata, so every call site sends {@link EMPTY_TRANSFER_META}. The sdk's

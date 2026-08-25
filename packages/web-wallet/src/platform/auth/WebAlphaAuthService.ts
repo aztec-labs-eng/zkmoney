@@ -1,6 +1,12 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { DOMAIN_SEPARATORS, deriveKeyFromSecret, type IStorageAdapter } from "@obsidion/front-core"
 import {
+  getActiveCredentialId,
+  setActiveCredentialId,
+  setActiveStorageId,
+  storageIdFromSecret,
+} from "../storage/activeStorage"
+import {
   type AlphaAuthProvider,
   type AlphaAuthService,
   type CommitSecretInput,
@@ -54,9 +60,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.rpName = options.rpName ?? "zk.money"
   }
 
+  /** Credential behind each provider, persisted as the session's passkey only once its MSK commits. */
+  private readonly providerCredential = new WeakMap<AlphaAuthProvider, string>()
+
   private buildProvider(pubkey: Uint8Array, credentialId: string): WebAuthnAlphaAuthProvider {
     const buf = Buffer.from(pubkey)
-    return new WebAuthnAlphaAuthProvider(
+    const provider = new WebAuthnAlphaAuthProvider(
       buf.subarray(0, 32),
       buf.subarray(32, 64),
       makeWebauthnSignFn(this.ceremony, this.rpId, credentialId, {
@@ -64,6 +73,8 @@ export class WebAlphaAuthService implements AlphaAuthService {
         onPrf: (prfFirst) => this.absorbPrf(prfFirst),
       }),
     )
+    this.providerCredential.set(provider, credentialId)
+    return provider
   }
 
   /**
@@ -171,6 +182,9 @@ export class WebAlphaAuthService implements AlphaAuthService {
     this.msk = input.secretKey
     this.authProvider = input.authProvider
     this.derivedKeys.clear()
+    setActiveStorageId(await storageIdFromSecret(new Uint8Array(input.secretKey.toBuffer())))
+    const credentialId = this.providerCredential.get(input.authProvider)
+    if (credentialId) setActiveCredentialId(credentialId)
   }
 
   isUnlocked(): boolean {
@@ -197,9 +211,12 @@ export class WebAlphaAuthService implements AlphaAuthService {
   }
 
   private async runUnlock(): Promise<void> {
-    const root = await this.identityMap.getMskRoot()
-    if (!root) throw new Error("no passkey on this device — enter with your passkey first")
-    const recovered = await this.recoverPasskey(root.credentialId)
+    // The session's own passkey first: `getMskRoot()` is the newest root on the device, which is
+    // another account's when several share this browser.
+    const credentialId =
+      getActiveCredentialId() ?? (await this.identityMap.getMskRoot())?.credentialId
+    if (!credentialId) throw new Error("no passkey on this device — enter with your passkey first")
+    const recovered = await this.recoverPasskey(credentialId)
     const msk = recovered.candidates.first
     if (!msk) throw new Error("the passkey returned no key material — cannot unlock")
     await this.commitSecret({ secretKey: msk, authProvider: recovered.authProvider })

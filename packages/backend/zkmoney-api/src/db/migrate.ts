@@ -16,9 +16,14 @@ async function migrate() {
     .filter((f) => f.endsWith(".sql"))
     .sort()
 
+  // One dedicated client: deploy-time DDL (index builds, constraint validation) scans live tables
+  // and must not die at the request pool's 5s statement_timeout; the session-level SET covers
+  // every file.
+  const client = await pool.connect()
   try {
+    await client.query("SET statement_timeout = 0")
     for (const file of files) {
-      await pool.query(readFileSync(resolve(migrationsDir, file), "utf-8"))
+      await client.query(readFileSync(resolve(migrationsDir, file), "utf-8"))
       console.log(`Migration ${file} applied`)
     }
     console.log("All migrations complete")
@@ -26,6 +31,7 @@ async function migrate() {
     console.error("Migration failed:", error)
     process.exit(1)
   } finally {
+    client.release()
     await pool.end()
   }
 }
