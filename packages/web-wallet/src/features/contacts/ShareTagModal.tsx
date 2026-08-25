@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { IssuedConnectStorage } from "@obsidion/front-core"
+import { IssuedConnectStorage, qrPayloadDisplayLabel } from "@obsidion/front-core"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -11,17 +11,19 @@ import { mintMyConnectLink } from "./myCode"
 
 /** "Share @tag": a fresh single-use connect QR. One mint per open; retry on failure.
  *
- *  The link's host is this deploy's own and carries no identity — the tag rides inside the packet
- *  — so the two affordances split by what each is good for: Share hands out the link, and the
- *  handle the card's band displays is also what Copy @tag puts on the clipboard, ready to paste
- *  into someone else's tag search. */
+ *  Every affordance carries the connect link — the QR, Share, and both copy controls. Only the
+ *  link reaches the scanner with the handshake packet in it; the sharer's handle alone would
+ *  identify them but leave nothing to connect back to. The band shows the handle because the
+ *  link's host is this deploy's own and reads identically for everyone. */
 export function ShareTagModal({ onClose }: { onClose: () => void }) {
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState(false)
   const ownTag = loadWalletIdentity()?.handle
   const handle = ownTag ? `${ownTag}.zk.money` : undefined
-  const { copied: linkCopied, share } = useLinkSharing(payload ?? undefined, "My zk.money tag")
-  const { copied: tagCopied, copy: copyTag } = useCopy()
+  // Two copy states, not one: Share falls back to the clipboard where the Web Share API is
+  // missing, and its confirmation belongs on its own button.
+  const { copied: shareCopied, share } = useLinkSharing(payload ?? undefined, "My zk.money tag")
+  const { copied: linkCopied, copy: copyLink } = useCopy()
 
   const mint = useCallback(async () => {
     setPayload(null)
@@ -70,22 +72,22 @@ export function ShareTagModal({ onClose }: { onClose: () => void }) {
           <>
             <GradientQrCard
               payload={payload}
-              label={handle ?? payload}
+              label={handle ?? qrPayloadDisplayLabel(payload)}
               ariaLabel="My connect QR code"
-              copied={tagCopied}
-              onCopy={() => void copyTag(handle ?? payload)}
+              copied={linkCopied}
+              onCopy={() => void copyLink(payload)}
             />
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
-                title={linkCopied ? "Link copied!" : "Share"}
+                title={shareCopied ? "Link copied!" : "Share"}
                 buttonStyle="dark"
                 leadingIcon="share-forward"
                 onClick={() => void share()}
               />
               <PrimaryGradientButton
-                title={tagCopied ? "Copied!" : "Copy @tag"}
+                title={linkCopied ? "Copied!" : "Copy @tag"}
                 buttonStyle="dark"
-                onClick={() => void copyTag(handle ?? payload)}
+                onClick={() => void copyLink(payload)}
               />
             </div>
           </>
