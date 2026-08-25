@@ -34,6 +34,7 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
+import { createClaimedTagVerifier } from "@obsidion/front-core/dist/xmtp/tagForwardResolver.js"
 import type { Network } from "@obsidion/sdk"
 import type { AztecWallet } from "../aztec.ts"
 import type { ResolvedConfig } from "../config.ts"
@@ -170,9 +171,13 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const connectBackReceiver = new ConnectBackReceiver(
     issuedConnects,
-    // Reverse resolution is retired network-wide: connect-back senders are added
-    // handle-only as pending-handshake rows (same as web).
-    { resolveByXmtp: async () => null },
+    // Reverse XMTP→tag is impossible. The scanner claims their tag on the
+    // connect-back; we accept it only when a registry forward-resolve
+    // publishes this sender's XMTP address.
+    {
+      resolveByXmtp: async () => null,
+      verifyClaimedTag: createClaimedTagVerifier(resolveTag),
+    },
     { addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) },
     receiverLogger,
   )
