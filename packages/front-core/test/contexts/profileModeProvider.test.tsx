@@ -134,7 +134,7 @@ const {
         if (profile) {
           throw new Error(
             "removeContract is unavailable in profile mode — addresses come from the config " +
-              "snapshot, which only applyConfig replaces.",
+              "snapshot, which is fixed at construction.",
           )
         }
         await removeContractMock(contract)

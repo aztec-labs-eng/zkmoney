@@ -427,7 +427,7 @@ through `getOxideClient()`). Because that config is immutable on-chain and every
 deployment-coupled, address-based idempotency alone cannot tell a still-correct
 ClaimFPC from one bound to a retired oxide deployment — the address does not move when the token,
 broadcaster or registry domain does, so a skip leaves it sponsoring nothing and every sponsored call
-is simply rejected. The deploy therefore fingerprints the root-bearing config (`hashClaimFpcConfig`) and publishes it as the profile's claimFpc `meta.configHash` beside the deployed address. With the deterministic address, a config change cannot silently land a new instance at the same coordinates: `deployClaimFPC` finds the live, already-configured instance, compares its on-chain config field-by-field against the intended one, and THROWS with bump-`CLAIM_FPC_SALT` guidance — applying a config change is an explicit salt-version (or password) bump, which is what moves the address and lets the fresh instance deploy + configure. The envelope's claimFpc meta also carries the `policyManifest`; the profile serves both in the version's flat `meta`, `ContractService` serves it from the config snapshot, and `loadClaimFpcPolicy` validates the manifest's version/depth, recomputes its declared root before sponsored-call construction, and returns the FPC address out of that same record. "That same record" is `ContractService.getContractRecord`, which returns the address and metadata together so a consumer cannot compose them itself and pair a policy that parses cleanly with a different deployment's FPC — every sponsored call would then fail simulation. It holds both reads to one config generation (§5.3), so a read cannot straddle an `applyConfig`. The on-chain root check is still decisive if both served fields are tampered with. The
+is simply rejected. The deploy therefore fingerprints the root-bearing config (`hashClaimFpcConfig`) and publishes it as the profile's claimFpc `meta.configHash` beside the deployed address. With the deterministic address, a config change cannot silently land a new instance at the same coordinates: `deployClaimFPC` finds the live, already-configured instance, compares its on-chain config field-by-field against the intended one, and THROWS with bump-`CLAIM_FPC_SALT` guidance — applying a config change is an explicit salt-version (or password) bump, which is what moves the address and lets the fresh instance deploy + configure. The envelope's claimFpc meta also carries the `policyManifest`; the profile serves both in the version's flat `meta`, `ContractService` serves it from the config snapshot, and `loadClaimFpcPolicy` validates the manifest's version/depth, recomputes its declared root before sponsored-call construction, and returns the FPC address out of that same record. "That same record" is `ContractService.getContractRecord`, which returns the address and metadata together so a consumer cannot compose them itself and pair a policy that parses cleanly with a different deployment's FPC — every sponsored call would then fail simulation. The on-chain root check is still decisive if both served fields are tampered with. The
 fingerprint is structural, so a new config member is covered when it is added; both directions are
 tested, since a hash that flapped would redeploy on every run and a user's `SubscriptionNote` is
 held against one FPC address. The domain-owner PUBLIC key resolves in precedence order: a
@@ -3900,30 +3900,18 @@ exactly two values (a JS caller omitting it hits a runtime guard naming both).
 `source: "local-ledger"` answers from storage alone — the deploy scripts and the sandbox test
 harnesses own their addresses and write them in; a miss is `undefined`, with nothing to refetch.
 `source: "profile"` answers from a `ContractServiceConfig` snapshot the composition root
-supplies at construction, with `applyConfig` to replace it. Applications are serialized, and every
-reader-visible piece — the snapshot, its derived address map, the oxide pointer, and the artifact-cache
-evictions — changes in one synchronous step after the last `await`. That alone is not enough, because
-reads span awaits of their own: anything that touches config-derived state, yields, then touches it
-again can resume holding one piece from each side of the swap — the address map with an outgoing oxide
-tuple, a policy manifest with another config's
-contract address. Each applied config therefore bumps a generation counter, and every such read runs
-inside a helper that redoes it when the generation moved under it. The rule is the unit of correctness,
-not the individual call site: a read that touches config-derived state more than once needs the helper,
-and `getContractRecord` exists so that consumers needing an address and its metadata together get one
-read rather than composing two. Artifact resolution holds the pairing by threading rather than by the
-helper: a caller that resolved an address hands it to the fetch, and an anchored fetch resolves the
-INSTANCE's artifact — the PXE probe at that address outranks the bundled artifact, because
-mid-transition the bundle is already the incoming class while the instance still runs the outgoing
-one; the bundle answers on a PXE miss, which our own register paths keep equivalent to "instance
+supplies at construction. The snapshot is immutable for the life of the instance — a wallet fetches
+its profile at every boot and caches it nowhere, so replacing addresses in place would only race the
+next boot. Noticing that a contract moved between boots is the provider's job, not the service's
+(below). Artifact resolution pairs an address with its
+artifact by threading rather than by re-reading: a caller that resolved an address hands it to the
+fetch, and an anchored fetch resolves the INSTANCE's artifact — the PXE probe at that address
+outranks the bundled artifact, because a redeployed class reaches the bundle before it reaches the
+chain; the bundle answers on a PXE miss, which our own register paths keep equivalent to "instance
 unknown" by always writing class and instance together. An explicit overrideArtifact substitution
 outranks every source — the override check sits inside the one fetch every path funnels through —
-and an anchored fetch bypasses the shared artifact cache in both directions: the cache holds only
-name-derived artifacts of the current generation (applyConfig synchronously evicts every name whose
-class or address moved, and a name it leaves cached has the same class, whose artifact is the same
-bytes), while a caller holding a pre-commit address must neither read a successor generation's
-artifact nor write its own stale one where successor readers would share it. A failure before the commit leaves the previous addresses and caches
-untouched; what it can leave is a contract already re-registered in PXE, which is additive and does not
-disturb what the previous config resolves. In profile mode the snapshot
+and an anchored fetch bypasses the shared artifact cache in both directions, which holds only
+name-derived artifacts. In profile mode the snapshot
 is the only address writer, so the address mutators throw, and the registry-shaped accessors degrade
 honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, and the L1 read
 carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own).

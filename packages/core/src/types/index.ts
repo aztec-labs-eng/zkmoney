@@ -41,7 +41,7 @@ export interface ContractServiceOptions {
   fetchFunction?: FetchFunction
   /**
    * Where contract addresses come from.
-   * `"profile"` → the `config` snapshot below, whose one writer is `applyConfig`, so the
+   * `"profile"` → the `config` snapshot below, which is fixed at construction, so the
    * address mutators throw. `"local-ledger"` → storage alone, written by the caller (the deploy
    * tooling's mode: the run records its own deployments).
    */

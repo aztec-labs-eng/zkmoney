@@ -74,12 +74,10 @@ export class ContractService {
   private fetch: FetchFunction
   /** Where addresses come from: a config snapshot, or the caller's ledger. */
   private readonly source: "profile" | "local-ledger"
-  // Profile mode's truth. `config` and its derived address map swap together, last, in
-  // applyConfig — a reader between them would see a snapshot that disagrees with its own map.
+  // Profile mode's truth, fixed at construction. `config` and its derived address map are set
+  // together and never replaced, so a read that awaits cannot observe them disagreeing.
   private config: ContractServiceConfig | null = null
-  private configAddresses: ReadonlyMap<ContractName, AztecAddress> = new Map()
-  /** Bumped by every applied config. Reads that span an await use it to detect a swap under them. */
-  private configGeneration = 0
+  private readonly configAddresses: ReadonlyMap<ContractName, AztecAddress> = new Map()
   // Oxide env-registry overlay: profile resolved at construction; client is
   // lazy (construction never fetches) and owns the applied tuple. Reads
   // overlay oxide-owned values at READ TIME — storage always keeps raw
@@ -245,127 +243,38 @@ export class ContractService {
     return addresses
   }
 
-  /**
-   * Redo a read that touched config-derived state more than once if a config was applied while
-   * it was suspended; any read that awaits between two touches needs this. Settles once applies
-   * stop — an applier that never pauses could starve a reader.
-   */
-  private async sameGeneration<T>(read: () => Promise<T>): Promise<T> {
-    for (;;) {
-      const generation = this.configGeneration
-      const value = await read()
-      if (!this.config || generation === this.configGeneration) return value
-    }
-  }
-
-  /** Snapshot ∪ oxide overlay; name lookup, enumeration and reverse lookup all read this one map. */
+  /** Snapshot ∪ oxide overlay; every address read goes through this one map. */
   private async configAddressMap(): Promise<ReadonlyMap<ContractName, AztecAddress>> {
-    return this.sameGeneration(async () => {
-      const addresses = this.configAddresses
-      const tuple = await this.resolveOxideTuple()
-      if (!tuple) return addresses
-      const overlaid = new Map(addresses)
-      overlaid.set(DEFAULT_CONTRACTS.assertedToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
-      return overlaid
-    })
+    const addresses = this.configAddresses
+    const tuple = await this.resolveOxideTuple()
+    if (!tuple) return addresses
+    const overlaid = new Map(addresses)
+    overlaid.set(DEFAULT_CONTRACTS.assertedToken, AztecAddress.fromStringUnsafe(tuple.l2Token))
+    return overlaid
   }
 
-  /** Address + metadata from ONE config generation — read separately they can straddle an applyConfig. */
+  /**
+   * Address and metadata as one record, so a consumer cannot compose them itself and pair a
+   * policy with another deployment's address. The snapshot is immutable, so both reads observe
+   * the same one however long the await between them takes.
+   */
   public async getContractRecord(contract: ContractName): Promise<{
     address: AztecAddress | undefined
     meta: Record<string, unknown> | undefined
   }> {
-    return this.sameGeneration(async () => {
-      const meta = await this.getRegistryContractMetadata(contract)
-      const address = await this.getContractAddress(contract)
-      return { address, meta }
-    })
+    const meta = await this.getRegistryContractMetadata(contract)
+    const address = await this.getContractAddress(contract)
+    return { address, meta }
   }
 
   /** Addresses in profile mode have one writer; anything else is a caller bug worth surfacing. */
   private requireMutableAddresses(operation: string): void {
     if (this.config) {
       throw new Error(
-        `${operation} is unavailable in profile mode — addresses come from the config snapshot, ` +
-          "which only applyConfig replaces.",
+        `${operation} is unavailable in profile mode — addresses come from the config ` +
+          "snapshot, which is fixed at construction.",
       )
     }
-  }
-
-  private applyQueue: Promise<void> = Promise.resolve()
-
-  /**
-   * Serialized, and everything observable changes in one synchronous step at the end — no read
-   * sees half of each config. A failure before that step leaves the previous config in force
-   * (a PXE re-registration is additive).
-   */
-  public async applyConfig(config: ContractServiceConfig): Promise<void> {
-    const applied = this.applyQueue.then(() => this.apply(config))
-    // The queue must not carry a rejection into the next caller; it still reaches this one.
-    this.applyQueue = applied.catch(() => {})
-    return applied
-  }
-
-  private async apply(incoming: ContractServiceConfig): Promise<void> {
-    const previous = this.config
-    if (!previous) {
-      throw new Error('applyConfig requires source: "profile"')
-    }
-    this.requireMatchingNetwork(incoming)
-
-    const config = ContractService.snapshotOf(incoming)
-    const nextAddresses = ContractService.addressesOf(config)
-    const nextProfile = this.oxideOverride(config) ?? null
-    const oxideMoved = !sameOxideProfile(this.oxideProfile, nextProfile)
-
-    const stale: ContractName[] = []
-    const toRegister: [ContractName, AztecAddress][] = []
-
-    const touched = new Set<ContractName>([
-      ...(Object.keys(previous.contracts) as ContractName[]),
-      ...(Object.keys(config.contracts) as ContractName[]),
-    ])
-    // A moved pointer changes the overlaid address even though neither snapshot carries the row.
-    if (oxideMoved) touched.add(DEFAULT_CONTRACTS.assertedToken)
-
-    for (const name of touched) {
-      const before = previous.contracts[name]
-      const after = config.contracts[name]
-      // Which source governs an address is itself config, so the comparison follows the source.
-      const wasOverlaid = this.oxideProfile !== null && name === DEFAULT_CONTRACTS.assertedToken
-      const isOverlaid = nextProfile !== null && name === DEFAULT_CONTRACTS.assertedToken
-      const addressChanged =
-        wasOverlaid !== isOverlaid
-          ? true
-          : isOverlaid
-            ? oxideMoved
-            : before?.address !== after?.address
-      if (!addressChanged && before?.classId === after?.classId) continue
-
-      // A new class means the bundled artifact no longer describes what is deployed.
-      stale.push(name)
-      // Pre-warm PXE; a manifest-governed address is left to whoever registers the contract later.
-      const nextAddress = nextAddresses.get(name)
-      if (addressChanged && nextAddress && !isOverlaid) {
-        toRegister.push([name, nextAddress])
-      }
-    }
-
-    for (const [name, address] of toRegister) {
-      await this.registerContractWithAddress(address, name)
-    }
-
-    // Commit: no await below this line.
-    if (oxideMoved) {
-      this.oxideClient?.dispose()
-      this.oxideClient = null
-      this.oxideProfile = nextProfile
-    }
-    const artifactCache = this.storage.getArtifactCache()
-    for (const name of stale) artifactCache.delete(name)
-    this.config = config
-    this.configAddresses = nextAddresses
-    this.configGeneration += 1
   }
 
   /**
@@ -444,10 +353,8 @@ export class ContractService {
     portal: string
     resolver: string
   }> {
-    const { l1, tuple } = await this.sameGeneration(async () => ({
-      l1: await this.getRegistryL1Addresses(),
-      tuple: await this.resolveOxideTuple(),
-    }))
+    const l1 = await this.getRegistryL1Addresses()
+    const tuple = await this.resolveOxideTuple()
     if (!tuple) {
       if (this.network === Network.MAINNET) {
         // No oxide tuple and the raw values are the empty/zero placeholders →
