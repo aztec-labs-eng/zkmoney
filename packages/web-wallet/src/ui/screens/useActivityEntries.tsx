@@ -199,7 +199,8 @@ type BridgeExit =
     }
   | { kind: "withdrawal"; record: WithdrawalRecord }
 
-/** Actionable pending-request row — mobile's Decline/Send, Cancel/Remind, Cancel/Share action sets. */
+/** Actionable pending-request row — Decline/Send incoming, Cancel/Remind to a contact, Share on a
+ *  link (mobile still offers Cancel there; web does not, since nothing can revoke a minted link). */
 export function RequestRow({
   row,
   reminded,
@@ -233,12 +234,11 @@ export function RequestRow({
             onClick: () => !reminded && onRemind(row.id),
           },
         ]
-      : [
-          { title: "Cancel", onClick: () => onCancel(row.id) },
-          ...(onOpen
-            ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
-            : []),
-        ]
+      : // A minted link is a bearer document whose SIPA is already broadcast, so there is nothing
+      // local to cancel — the row offers sharing only, and expiry closes it.
+      onOpen
+      ? [{ title: "Share", actionStyle: "gradient" as const, onClick: onOpen }]
+      : []
   const content = (
     <ActivityListRow
       counterparty={isLink ? "Requested via paylink" : row.counterparty}
