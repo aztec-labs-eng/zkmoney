@@ -37,7 +37,7 @@ describe("legacy pot routes", () => {
     return landed
   }
 
-  it("forwards every old in-app path to its Pots & Groups address", async () => {
+  it("forwards every old in-app path to its Groups & Links address", async () => {
     expect(await visit("/links")).toBe("/pots")
     expect(await visit("/links/new")).toBe("/pots/new-link")
     expect(await visit("/links/new-split")).toBe("/pots/new-pot")

@@ -1,5 +1,5 @@
 /**
- * Web glue for split links (shared-pot paylinks): the same ClaimFPC-sponsored (gasless) rail
+ * Web glue for pots (shared-balance paylinks that pay out once): the same ClaimFPC-sponsored rail
  * as the direct/email flavors — every on-chain split leg rides a NO_FROM FPC batch via the
  * sponsored split methods on `PaylinkService`. Payout approval is off-chain: a member signs the
  * proposal with their pot-signing key and gossips it over XMTP; whoever holds enough signatures
@@ -70,7 +70,7 @@ export function decodeSplitFragment(fragment: string): PaylinkParams {
     !params.members?.length ||
     params.signerPubkeys?.length !== params.members.length
   ) {
-    throw new Error("not a split link")
+    throw new Error("not a pot link")
   }
   return params
 }
@@ -83,7 +83,7 @@ export function splitMemberIndex(params: PaylinkParams, account: { toString(): s
 
 async function requireMasterSecret() {
   const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked. Unlock to use this split link")
+  if (!masterSecret) throw new Error("wallet is locked. Unlock to use this pot")
   return masterSecret
 }
 
@@ -92,10 +92,12 @@ export interface SplitRosterInput {
   members: AztecAddress[]
   signerPubkeys: Point[]
   memberTags: string[]
+  /** What the members call it. Rides the fragment, never the chain. */
+  name?: string
 }
 
 /**
- * Create a split link (setup tx), then seed the pot with the creator's first contribution
+ * Create a pot (setup tx), then seed it with the creator's first contribution
  * when `seedAmountDisplay` is set (a second, separate tx — the pot works fine without it).
  */
 export async function createSplitLink(
@@ -130,6 +132,7 @@ export async function createSplitLink(
     { operationId: nextOperationId("paylink-create") },
   )
   params.memberTags = roster.memberTags
+  params.name = roster.name
   if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
   maybeRefuelFpc(deps)
 
@@ -202,7 +205,7 @@ export async function signSplitPayout(
 ): Promise<{ proposalHash: string; signature: string; deliveries: PotSignatureDelivery[] }> {
   const params = decodeSplitFragment(fragment)
   const meIdx = splitMemberIndex(params, deps.account.getAddress())
-  if (meIdx < 0) throw new Error("not a member of this split link")
+  if (meIdx < 0) throw new Error("not a member of this pot")
   const masterSecret = await requireMasterSecret()
   const potAddress = await paylinkEscrowAddress(fragment, params)
   const { signature, proposalHash } = await signPotProposal({

@@ -25,6 +25,8 @@ export interface LinkRecord {
   role: "created" | "opened"
   /** Display hint: "$12.50" for direct/email, "4 members" for split. */
   detail: string
+  /** Pots and groups: the name their members gave it. Display only, and often absent. */
+  name?: string
   createdAt: number
 }
 
@@ -40,6 +42,7 @@ function isRecord(value: unknown): value is LinkRecord {
       r.flavor === "group") &&
     (r.role === "created" || r.role === "opened") &&
     typeof r.detail === "string" &&
+    (r.name === undefined || typeof r.name === "string") &&
     typeof r.createdAt === "number" &&
     Number.isFinite(r.createdAt)
   )

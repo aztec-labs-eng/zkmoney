@@ -11,6 +11,7 @@ import type { SplitLinkStatus } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
   PotSignatureStore,
+  sanitizePotName,
   useContactsDirectory,
   type PotSignatureRow,
 } from "@obsidion/front-core"
@@ -71,6 +72,8 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       return null
     }
   }, [fragment])
+  // Peer-supplied and unauthenticated, so it names the screen but proves nothing.
+  const title = sanitizePotName(params?.name) ?? "Pot"
 
   // Members only: a link someone else's URL happens to reach is not "yours" to index.
   useEffect(() => {
@@ -81,6 +84,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       flavor: "split",
       role: "opened",
       detail: `${params.members?.length ?? 0} members`,
+      name: sanitizePotName(params.name),
     })
   }, [fragment, params, deps])
 
@@ -127,29 +131,29 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
 
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell host={host} title="Split link" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          Split links aren't enabled in this build.
+          Pots aren't enabled in this build.
         </span>
       </Shell>
     )
   }
   if (!params) {
     return (
-      <Shell host={host} title="Split link" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
         </span>
       </Shell>
     )
   }
-  // Split links reach members through their contact chat, so the only pre-auth state is a locked
+  // A pot reaches its members through their contact chat, so the only pre-auth state is a locked
   // wallet: hand off to /enter and return here through `state.next`. The in-app host sits behind
   // the unlock gate already — there, missing deps just means the asset layer is still connecting.
   if (!deps) {
     if (host === "app") {
       return (
-        <Shell host={host} title="Split link" onBack={back}>
+        <Shell host={host} title={title} onBack={back}>
           <span className="ww-pot-hint" style={{ marginTop: 24 }}>
             Loading…
           </span>
@@ -157,9 +161,9 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
       )
     }
     return (
-      <Shell host={host} title="Split link" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <div className="ww-pot-hero">
-          <span className="ww-pot-hero__label">Open your wallet to see this split link.</span>
+          <span className="ww-pot-hero__label">Open your wallet to see this pot.</span>
         </div>
         <div style={{ marginTop: 24 }}>
           <PrimaryGradientButton
@@ -172,7 +176,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   }
   if (!status) {
     return (
-      <Shell host={host} title="Split link" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           {loadError ? `Couldn't load this link: ${loadError}` : "Loading…"}
         </span>
@@ -187,9 +191,9 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   // gets a closed door, not a view of the pot.
   if (meIdx < 0) {
     return (
-      <Shell host={host} title="Split link" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
-          This split link isn't shared with your wallet.
+          This pot isn't shared with your wallet.
         </span>
       </Shell>
     )
@@ -279,7 +283,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
   return (
     <Shell
       host={host}
-      title="Split link"
+      title={title}
       subtitle={status.settled ? "paid out" : expired ? "expired" : payoutRule}
       onBack={back}
     >
@@ -290,9 +294,7 @@ export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string;
             <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
               Paid out
             </span>
-            <span className="ww-pot-hero__sub">
-              A split link pays out once. This one is closed.
-            </span>
+            <span className="ww-pot-hero__sub">A pot pays out once. This one is closed.</span>
           </div>
           {status.pendingPayouts.length > 0 && (
             <Card radius={16} padding={16}>

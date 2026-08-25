@@ -98,6 +98,8 @@ export interface GroupRosterInput {
   members: AztecAddress[]
   signerPubkeys: Point[]
   memberTags: string[]
+  /** What the members call it. Rides the fragment, never the chain. */
+  name?: string
 }
 
 /**
@@ -123,6 +125,7 @@ export async function createGroupLink(
       members: roster.members,
       signerPubkeys: roster.signerPubkeys,
       memberTags: roster.memberTags,
+      name: roster.name,
       mode,
       threshold: mode === "creator-only" ? 1 : threshold,
       token: deps.tokenService.tokenAddress,

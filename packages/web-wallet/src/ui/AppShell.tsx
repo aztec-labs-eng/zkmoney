@@ -91,7 +91,7 @@ const NAV_MAIN: NavItem[] = [
   { label: "Receive", icon: "arrow-down", path: "/receive" },
   { label: "Withdraw", icon: "tray-withdraw", path: "/withdraw" },
   { label: "Activity", icon: "history-clock", path: "/activity" },
-  { label: "Pots & Groups", icon: "link", path: "/pots" },
+  { label: "Groups & Links", icon: "link", path: "/pots" },
 ]
 const NAV_SETTINGS: NavItem = { label: "Settings", icon: "settings", path: "/settings" }
 

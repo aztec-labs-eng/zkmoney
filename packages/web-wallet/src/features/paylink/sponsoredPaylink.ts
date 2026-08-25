@@ -423,7 +423,7 @@ export async function claimSponsoredLink(
   const sponsor = await claimSponsorContext(deps)
   const params = decodePaylinkInline(fragment)
   if (params.paylinkType === DEFAULT_CONTRACTS.paylinkSplit) {
-    throw new Error("split links are not claimable — use the split link view")
+    throw new Error("a pot is not claimable — open the pot instead")
   }
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {

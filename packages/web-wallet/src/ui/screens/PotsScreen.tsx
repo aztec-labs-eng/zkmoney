@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { RequestStorage, type PaymentRequest } from "@obsidion/front-core"
 import {
   GlassCircleButton,
   GradientText,
@@ -16,6 +17,12 @@ import {
   type LinkRecordFlavor,
 } from "../../features/paylink/linkRecords"
 import { isSharedLink, linkRowDetail, useLinkTotals } from "../../features/paylink/linkTotals"
+import {
+  pendingPotRows,
+  pendingPotSubtitle,
+  pendingPotTitle,
+  sharedPotLinks,
+} from "../../features/paylink/pendingPots"
 import { loadPotDraft, potKindOfDraft } from "../../features/paylink/potDraft"
 
 const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
@@ -39,22 +46,58 @@ function recordPath(r: LinkRecord): string {
   return `/link#${r.fragment}`
 }
 
-/** Pots & Groups: every shared balance and payment link this browser created or opened, newest
+/** Groups & Links: every shared balance and payment link this browser created or opened, newest
  *  first, tap to reopen. Pots and groups additionally carry their live balance, read in the
  *  background. */
 export function PotsScreen() {
   const navigate = useNavigate()
-  const [records, setRecords] = useState<LinkRecord[]>(() => listLinkRecords(localStorage))
+  const [stored, setStored] = useState<LinkRecord[]>(() => listLinkRecords(localStorage))
+  const [requests, setRequests] = useState<PaymentRequest[]>([])
   const draft = loadPotDraft(localStorage)
   const draftKind = potKindOfDraft(draft)
-  const totals = useLinkTotals(records)
   const decimals = tokenDecimalsForNetwork(getConfig().network)
+
+  // An invite, and later the created pot's own message, are the only trace a member has before
+  // they open the link, so the list reads them alongside this browser's own index.
+  useEffect(() => {
+    const read = () =>
+      void RequestStorage.get()
+        .list()
+        .then(setRequests)
+        .catch(() => setRequests([]))
+    read()
+    return RequestStorage.get().subscribe(read)
+  }, [])
+
+  const pending = pendingPotRows(requests)
+  // A pot delivered in chat is real before this device has opened it. Opening records it locally,
+  // and the two dedupe by fragment, so it never shows twice.
+  const known = new Set(stored.map((r) => r.fragment))
+  const delivered: LinkRecord[] = sharedPotLinks(requests)
+    .filter((l) => !known.has(l.fragment))
+    .map((l) => ({
+      fragment: l.fragment,
+      flavor: l.kind === "group" ? ("group" as const) : ("split" as const),
+      role: "opened" as const,
+      detail: "",
+      name: l.name,
+      createdAt: l.createdAt,
+    }))
+  const records = [...stored, ...delivered].sort((a, b) => b.createdAt - a.createdAt)
+  const totals = useLinkTotals(records)
   const shared = records.filter(isSharedLink)
   const plain = records.filter((r) => !isSharedLink(r))
 
   const remove = (fragment: string) => {
     forgetLink(localStorage, fragment)
-    setRecords(listLinkRecords(localStorage))
+    setStored(listLinkRecords(localStorage))
+  }
+
+  /** A row leads with what its members call it, and falls back to what kind of thing it is. */
+  const rowTitle = (r: LinkRecord) => {
+    const head = r.name ?? FLAVOR_LABELS[r.flavor]
+    const detail = linkRowDetail(r, totals.get(r.fragment), decimals)
+    return detail ? `${head} · ${detail}` : head
   }
 
   const row = (r: LinkRecord) => (
@@ -66,9 +109,7 @@ export function PotsScreen() {
       >
         <IconCircle name={FLAVOR_ICONS[r.flavor]} />
         <span className="ww-links__text">
-          <span className="ww-links__title">
-            {FLAVOR_LABELS[r.flavor]} · {linkRowDetail(r, totals.get(r.fragment), decimals)}
-          </span>
+          <span className="ww-links__title">{rowTitle(r)}</span>
           <span className="ww-links__sub">
             {r.role === "created" ? "Created" : "Opened"}{" "}
             {new Date(r.createdAt).toLocaleDateString()}
@@ -85,7 +126,7 @@ export function PotsScreen() {
     <div className="ww-panel">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
-          Pots &amp; Groups
+          Groups &amp; Links
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
@@ -102,7 +143,7 @@ export function PotsScreen() {
           <PrimaryGradientButton title="New link" onClick={() => navigate("/pots/new-link")} />
         </div>
 
-        {records.length === 0 && !draft ? (
+        {records.length === 0 && !draft && pending.length === 0 ? (
           <div className="ww-empty">
             <span>
               Pots, groups and payment links you create or open show up here. The link is the only
@@ -111,10 +152,27 @@ export function PotsScreen() {
           </div>
         ) : (
           <>
-            {(shared.length > 0 || draft) && (
+            {(shared.length > 0 || draft || pending.length > 0) && (
               <div className="ww-contacts__section">
                 <span className="ww-contacts__label">Pots &amp; groups</span>
                 <div className="ww-contacts__group">
+                  {pending.map((row) => (
+                    <div key={row.requestId} className="ww-links__row">
+                      <button
+                        type="button"
+                        className="zkm-btn-reset zkm-pressable ww-links__main"
+                        onClick={() => navigate(`/pots/invite#${row.requestId}`)}
+                      >
+                        <IconCircle name="person" />
+                        <span className="ww-links__text">
+                          <span className="ww-links__title">
+                            {pendingPotTitle(row)} · {row.state === "joined" ? "Joined" : "Invited"}
+                          </span>
+                          <span className="ww-links__sub">{pendingPotSubtitle(row)}</span>
+                        </span>
+                      </button>
+                    </div>
+                  ))}
                   {draft && (
                     <div className="ww-links__row">
                       <button
@@ -127,10 +185,10 @@ export function PotsScreen() {
                         <IconCircle name="person" />
                         <span className="ww-links__text">
                           <span className="ww-links__title">
-                            {draftKind === "group" ? "Group" : "Pot"} draft ·{" "}
+                            {draft.name ?? (draftKind === "group" ? "Group" : "Pot")} ·{" "}
                             {draft.members.length + 1} members
                           </span>
-                          <span className="ww-links__sub">Waiting for members to join</span>
+                          <span className="ww-links__sub">Yours to start once members join</span>
                         </span>
                       </button>
                     </div>

@@ -38,6 +38,7 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
 import { GroupHostScreen } from "./features/paylink/GroupScreen"
+import { PendingPotScreen } from "./features/paylink/PendingPotScreen"
 import { PotJoinScreen } from "./features/paylink/PotJoinScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
@@ -282,7 +283,7 @@ export function App() {
                     {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
-                      {/* `/links…` URLs forward to the Pots & Groups surface with their fragment
+                      {/* `/links…` URLs forward to the Groups & Links surface with their fragment
                           intact. Outside every gate: forwarding a URL needs no PXE. */}
                       {Object.entries(LEGACY_POT_PATHS).map(([from, to]) => (
                         <Route key={from} path={from} element={<LegacyRedirect to={to} />} />
@@ -329,6 +330,8 @@ export function App() {
                                   same components in the onboarding card. */}
                               <Route path="pots/pot" element={<SplitPotScreen />} />
                               <Route path="pots/group" element={<GroupHostScreen />} />
+                              {/* A pot or group that has been invited but not yet created. */}
+                              <Route path="pots/invite" element={<PendingPotScreen />} />
                               <Route path="join" element={<PotJoinScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />
                               <Route path="deposit" element={<DepositScreen />} />

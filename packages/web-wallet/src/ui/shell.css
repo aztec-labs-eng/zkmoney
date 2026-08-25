@@ -3243,6 +3243,40 @@
   color: var(--text-secondary);
   white-space: nowrap;
 }
+/* Two-option segmented control (pot vs group): one row, the height of a field control. */
+.ww-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-12);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.zkm-btn-reset.ww-seg__option {
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.zkm-btn-reset.ww-seg__option[data-selected] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+.ww-pot-hint[data-tone="pink"] {
+  color: var(--accent-pink);
+}
+/* A row whose control the row above it has taken over. */
+.ww-pot-row[data-disabled] {
+  opacity: 0.45;
+}
+.zkm-btn-reset.ww-pot-step__btn:disabled {
+  cursor: default;
+}
+
 /* Payout-mode choice (split-link create). */
 .ww-pot-modes {
   display: grid;

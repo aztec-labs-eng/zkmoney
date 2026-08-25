@@ -76,16 +76,21 @@ describe("sharePotWithMembers", () => {
   it("announces the pot URL as the request link to each member", async () => {
     const { deps, announceMock } = makeDeps()
     const xmtp: PotXmtpDeps = deps
-    const outcomes = await sharePotWithMembers(members, "https://w/link#frag", 3, xmtp)
+    const outcomes = await sharePotWithMembers("d1", members, "https://w/link#frag", 3, xmtp)
     expect(outcomes.every((o) => o.delivered)).toBe(true)
     expect(announceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ link: "https://w/link#frag", amountAtomic: "0" }),
+      expect.objectContaining({
+        link: "https://w/link#frag",
+        amountAtomic: "0",
+        // Named after the draft, so a member's pending row is replaced rather than doubled.
+        requestId: "pot-link-d1",
+      }),
     )
   })
 
   it("never throws on a broadcaster failure", async () => {
     const { deps } = makeDeps(vi.fn(async () => ({ status: "failed", reason: "x" })))
-    const outcomes = await sharePotWithMembers(members, "u", 3, deps)
+    const outcomes = await sharePotWithMembers("d1", members, "u", 3, deps)
     expect(outcomes.every((o) => !o.delivered)).toBe(true)
   })
 })
@@ -99,9 +104,9 @@ describe("group invites", () => {
       expect.objectContaining({ potKind: "group", note: "Group invite (2 members)" }),
     )
     announceMock.mockClear()
-    await sharePotWithMembers([members[0]!], "https://w/link#frag", 2, deps, "group")
+    await sharePotWithMembers("d1", [members[0]!], "https://w/link#frag", 2, deps, "group")
     expect(announceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ potKind: "group", note: "Group (2 members)" }),
+      expect.objectContaining({ potKind: "group", note: "Shared group (2 members)" }),
     )
   })
 
@@ -109,7 +114,7 @@ describe("group invites", () => {
     const { deps, announceMock } = makeDeps()
     await sendPotInvites("d1", [members[0]!], 2, deps)
     expect(announceMock).toHaveBeenCalledWith(
-      expect.objectContaining({ potKind: "pot", note: "Split link invite (2 members)" }),
+      expect.objectContaining({ potKind: "pot", note: "Pot invite (2 members)" }),
     )
   })
 })

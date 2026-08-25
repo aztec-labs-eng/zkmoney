@@ -1,5 +1,5 @@
 /**
- * The pre-deploy life of a split link. Its roster is fixed on-chain at deploy, so it starts as a
+ * The pre-deploy life of a pot or group. Its roster is fixed on-chain at deploy, so it starts as a
  * local DRAFT: the creator picks a payout mode, invites contacts over XMTP or hands out an invite
  * link, and only when every invited member has joined (each join carries the member's pot-signing
  * pubkey) can the contract deploy. The draft (roster, mode, threshold, seed) lives here in
@@ -7,6 +7,7 @@
  * outgoing RequestStorage rows, flipped by the members' accept/decline signals (or created by an
  * invite-link join).
  */
+import { POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
 import type { ContactRow, PaymentRequest, PotKind } from "@obsidion/front-core"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { DraftStorage } from "./linkRecords"
@@ -29,6 +30,8 @@ export interface PotDraft {
   createdAt: number
   /** Pot (one payout, then settled) or group (long-running). Absent reads as a pot. */
   potKind?: PotKind
+  /** What the members call it ("Ski trip"). Display only, and optional. */
+  name?: string
 }
 
 /** What the create surface, the invite and the join call each flavor. */
@@ -65,6 +68,27 @@ export function potInviteRequestId(draftId: string, tag: string): string {
 }
 
 const INVITE_ROW_PREFIX = "pot-invite-"
+const LINK_ROW_PREFIX = "pot-link-"
+
+/** The row id the created pot's own message lands under, so a member can pair it with the invite
+ *  it fulfils and show one row instead of two. */
+export function potLinkRequestId(draftId: string): string {
+  return `${LINK_ROW_PREFIX}${draftId}`
+}
+
+/** Splits an invite row id back into its parts. A draft id is always `<digits>-<base36>`, so the
+ *  rest is the tag, dashes and all. Fail-closed. */
+export function parsePotInviteRequestId(id: string): { draftId: string; tag: string } | null {
+  if (!id.startsWith(INVITE_ROW_PREFIX)) return null
+  const rest = id.slice(INVITE_ROW_PREFIX.length)
+  const match = /^([0-9]+-[a-z0-9]+)-(.+)$/.exec(rest)
+  return match ? { draftId: match[1]!, tag: match[2]! } : null
+}
+
+/** The draft id a created pot's message belongs to, or null when the row is not one. */
+export function parsePotLinkRequestId(id: string): string | null {
+  return id.startsWith(LINK_ROW_PREFIX) ? id.slice(LINK_ROW_PREFIX.length) || null : null
+}
 
 /** Rows created by invite-link joins for this draft: accepted invite rows whose tag is not one of
  * the contact invites. */
@@ -99,19 +123,47 @@ export interface PotInvite {
   creatorTag: string
   mode: SplitPayoutMode
   potKind: PotKind
+  /** What the creator called it, so the invitee sees it before joining. */
+  name?: string
 }
 
-/** A group carries a fourth part; a pot link keeps the three-part form every wallet already reads. */
+/** Base64url, so a name with a dot or a space survives the dot-separated fragment. */
+function encodeInviteName(name: string): string {
+  const bytes = new TextEncoder().encode(name)
+  let binary = ""
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
+/** Fail-closed: an unreadable or oversized name is dropped, never the whole invite. */
+function decodeInviteName(encoded: string): string | undefined {
+  try {
+    const padded = encoded.replace(/-/g, "+").replace(/_/g, "/")
+    const binary = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4))
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
+    return sanitizePotName(new TextDecoder().decode(bytes))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `<draftId>.<creatorTag>.<mode>[.<kind>[.<name>]]`. A pot with no name keeps the three-part form
+ * every wallet already reads; the later parts only appear when there is something to say.
+ */
 export function potInviteLink(origin: string, invite: PotInvite): string {
-  const base = `${origin}/join#${invite.draftId}.${invite.creatorTag}.${invite.mode}`
-  return invite.potKind === "group" ? `${base}.group` : base
+  const parts = [invite.draftId, invite.creatorTag, invite.mode]
+  const name = sanitizePotName(invite.name)
+  if (invite.potKind === "group" || name) parts.push(invite.potKind)
+  if (name) parts.push(encodeInviteName(name))
+  return `${origin}/join#${parts.join(".")}`
 }
 
 /** Fail-closed: anything malformed reads as null. */
 export function parsePotInviteFragment(fragment: string): PotInvite | null {
   const parts = fragment.replace(/^#/, "").split(".")
-  if (parts.length !== 3 && parts.length !== 4) return null
-  const [draftId, creatorTag, mode, kind] = parts
+  if (parts.length < 3 || parts.length > 5) return null
+  const [draftId, creatorTag, mode, kind, name] = parts
   if (!draftId || !/^[0-9]+-[a-z0-9]+$/.test(draftId)) return null
   if (!creatorTag || !/^[a-z0-9_-]{1,64}$/i.test(creatorTag)) return null
   if (!isSplitPayoutMode(mode)) return null
@@ -121,7 +173,25 @@ export function parsePotInviteFragment(fragment: string): PotInvite | null {
     creatorTag: creatorTag.toLowerCase(),
     mode,
     potKind: kind === "group" ? "group" : "pot",
+    ...(name ? { name: decodeInviteName(name) } : {}),
   }
+}
+
+/** Trims a typed name to the wire's byte cap without splitting a character in half. */
+export function clampPotName(value: string): string {
+  const encoder = new TextEncoder()
+  if (encoder.encode(value).length <= POT_NAME_MAX_BYTES) return value
+  let out = ""
+  for (const char of value) {
+    if (encoder.encode(out + char).length > POT_NAME_MAX_BYTES) break
+    out += char
+  }
+  return out
+}
+
+/** How much of the cap a typed name uses, for the counter that only shows near the limit. */
+export function potNameBytes(value: string): number {
+  return new TextEncoder().encode(value).length
 }
 
 export function savePotDraft(storage: DraftStorage, draft: PotDraft): void {
@@ -153,7 +223,8 @@ export function loadPotDraft(storage: DraftStorage): PotDraft | null {
       typeof parsed.seedAmount !== "string" ||
       typeof parsed.createdAt !== "number" ||
       (parsed.mode !== undefined && !isSplitPayoutMode(parsed.mode)) ||
-      (parsed.potKind !== undefined && !isPotKind(parsed.potKind))
+      (parsed.potKind !== undefined && !isPotKind(parsed.potKind)) ||
+      (parsed.name !== undefined && typeof parsed.name !== "string")
     ) {
       return null
     }

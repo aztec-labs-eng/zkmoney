@@ -7,6 +7,7 @@ import type { GroupPayout, GroupSignature, GroupStatus } from "@obsidion/core/ty
 import {
   groupTotals,
   PotSignatureStore,
+  sanitizePotName,
   proRataCloseProposal,
   randomSalt,
   useContactsDirectory,
@@ -76,6 +77,8 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
       return null
     }
   }, [fragment])
+  // Peer-supplied and unauthenticated, so it names the screen but proves nothing.
+  const title = sanitizePotName(params?.name) ?? "Group"
 
   // The escrow's token notes are tagged per member and the tag secrets are registered by opening
   // the group, so a device's first read can come back short. Captured before this visit's own
@@ -93,6 +96,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
       flavor: "group",
       role: "opened",
       detail: `${params.members?.length ?? 0} members`,
+      name: sanitizePotName(params.name),
     })
   }, [fragment, params, deps])
 
@@ -148,7 +152,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
 
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell host={host} title="Group" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           Groups aren't enabled in this build.
         </span>
@@ -157,7 +161,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
   }
   if (!params) {
     return (
-      <Shell host={host} title="Group" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
         </span>
@@ -170,7 +174,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
   if (!deps) {
     if (host === "app") {
       return (
-        <Shell host={host} title="Group" onBack={back}>
+        <Shell host={host} title={title} onBack={back}>
           <span className="ww-pot-hint" style={{ marginTop: 24 }}>
             Loading…
           </span>
@@ -178,7 +182,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
       )
     }
     return (
-      <Shell host={host} title="Group" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <div className="ww-pot-hero">
           <span className="ww-pot-hero__label">Open your wallet to see this group.</span>
         </div>
@@ -193,7 +197,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
   }
   if (!status) {
     return (
-      <Shell host={host} title="Group" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           {loadError ? `Couldn't load this group: ${loadError}` : "Loading…"}
         </span>
@@ -208,7 +212,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
   // gets a closed door, not a view of the group.
   if (meIdx < 0) {
     return (
-      <Shell host={host} title="Group" onBack={back}>
+      <Shell host={host} title={title} onBack={back}>
         <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           This group isn't shared with your wallet.
         </span>
@@ -336,7 +340,7 @@ export function GroupScreen({ fragment, host = "link" }: { fragment: string; hos
   const actionWord = isClosing ? "Close with" : "Pay out"
 
   return (
-    <Shell host={host} title="Group" subtitle={status.closed ? "closed" : payoutRule} onBack={back}>
+    <Shell host={host} title={title} subtitle={status.closed ? "closed" : payoutRule} onBack={back}>
       {status.closed ? (
         <>
           <div className="ww-pot-hero">

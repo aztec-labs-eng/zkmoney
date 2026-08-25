@@ -24,6 +24,8 @@ export function PotJoinScreen() {
   const [joined, setJoined] = useState(false)
   const me = loadWalletIdentity()?.handle
   const noun = invite?.potKind === "group" ? "group" : "pot"
+  // Straight off the invite link, so it is what the creator typed, not something proven.
+  const named = invite?.name
 
   const join = async () => {
     if (!invite) return
@@ -62,13 +64,14 @@ export function PotJoinScreen() {
             <>
               <PayModalChrome
                 title="You're in"
-                subtitle={`@${invite.creatorTag} sees you on the ${noun} now.`}
+                subtitle={`@${invite.creatorTag} sees you on ${named ?? `the ${noun}`} now.`}
                 onClose={back}
                 avatar={<DoubleCheckIcon size={40} />}
               />
               <div className="ww-pay__form">
                 <span className="ww-pot-hint">
-                  The {noun} lands in your chat with @{invite.creatorTag} once it's created.
+                  {named ?? `The ${noun}`} lands in your chat with @{invite.creatorTag} once it's
+                  created.
                 </span>
                 <PrimaryGradientButton
                   title="Done"
@@ -79,8 +82,8 @@ export function PotJoinScreen() {
           ) : (
             <>
               <PayModalChrome
-                title={`Join a ${noun}`}
-                subtitle={`@${invite.creatorTag} invited you`}
+                title={named ?? `Join a ${noun}`}
+                subtitle={`@${invite.creatorTag} invited you${named ? ` to their ${noun}` : ""}`}
                 onClose={back}
                 avatar={avatar}
               />

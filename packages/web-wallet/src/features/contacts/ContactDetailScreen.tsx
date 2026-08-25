@@ -275,7 +275,7 @@ export function ContactDetailScreen() {
       const group = potKindOf(m) === "group"
       return [
         {
-          label: group ? "Open group" : "Open split link",
+          label: group ? "Open group" : "Open pot",
           onClick: () => navigate(`/pots/${group ? "group" : "pot"}#${fragment}`),
         },
       ]

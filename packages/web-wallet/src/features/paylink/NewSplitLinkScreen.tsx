@@ -5,7 +5,9 @@ import type { Point } from "@aztec/foundation/curves/grumpkin"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import {
   getActiveNetworkId,
+  POT_NAME_MAX_BYTES,
   resolveAssetConstants,
+  sanitizePotName,
   RequestStorage,
   useBalance,
   useContactsDirectory,
@@ -18,6 +20,7 @@ import {
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
   DoubleCheckIcon,
+  GradientToggle,
   Icon,
   PrimaryGradientButton,
   TextField,
@@ -36,6 +39,7 @@ import { rememberLink } from "./linkRecords"
 import { createGroupLink } from "./groupLink"
 import { createSplitLink } from "./splitLink"
 import {
+  clampPotName,
   clearPotDraft,
   linkJoinerRows,
   loadPotDraft,
@@ -43,6 +47,7 @@ import {
   potInviteLink,
   potInviteRequestId,
   potKindOfDraft,
+  potNameBytes,
   savePotDraft,
   SPLIT_MODE_LABEL,
   type PotDraft,
@@ -63,9 +68,9 @@ const NOUN: Record<PotKind, string> = { pot: "pot", group: "group" }
 
 const KIND_TITLE: Record<PotKind, string> = { pot: "Pot", group: "Group" }
 
-const KIND_SUB: Record<PotKind, string> = {
+const KIND_HINT: Record<PotKind, string> = {
   pot: "One payout, then it closes",
-  group: "A running balance, pay out any time",
+  group: "A running balance you pay out any time",
 }
 
 const stages = (kind: PotKind): { key: CreateStage; label: string }[] => [
@@ -87,11 +92,6 @@ const phaseSubtitle = (phase: Exclude<Phase, "success">, kind: PotKind): string 
 const MAX_MEMBERS = 10
 const EXPIRY_DAYS = 7
 
-const MODE_SUB: Record<SplitPayoutMode, string> = {
-  "multisig": "Enough members sign the same amounts",
-  "creator-only": "You alone pick the amounts",
-}
-
 /** XMTP deps for the invite/share legs, or null while the wallet identity isn't ready. */
 function potXmtpDeps(tokenAddress: string | undefined) {
   const requesterTag = loadWalletIdentity()?.handle
@@ -111,11 +111,11 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
- * Create a pot or a group as a modal over the Pots & Groups page. Either deploys only after
- * joins: pick the type and a payout mode, invite contacts (each gets an XMTP invitation) or share
- * an invite link, the draft stays editable while invites are pending, and the deploy unlocks when
- * every invited member has joined with their pot-signing key. Members then receive the link in
- * their chat.
+ * Create a pot or a group as a modal over the Groups & Links page: name it, pick the type and the
+ * payout policy, invite contacts (each gets an XMTP invitation) or share an invite link, and start
+ * it once at least two members are seatable. A member is seatable only once their join has
+ * delivered their pot-signing key, since the roster commits to that key; anyone still outstanding
+ * is named before the creator confirms, because the roster cannot be changed afterwards.
  *
  * `potKind` seeds the choice from the route; the details step can still switch it.
  */
@@ -129,6 +129,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
   const [kind, setKind] = useState<PotKind>(draft ? potKindOfDraft(draft) : potKind)
+  const [name, setName] = useState(draft?.name ?? "")
   const [mode, setMode] = useState<SplitPayoutMode>(draft?.mode ?? "multisig")
   const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
   const [seedAmount, setSeedAmount] = useState(draft?.seedAmount ?? "")
@@ -197,15 +198,22 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     seedAmount.trim() !== "" &&
     seedParsed > (walletAsset?.balance ?? 0) &&
     !hasPendingDeposits()
+  // Seatable, not merely invited: the roster commits to each member's signing pubkey, and that
+  // only arrives with their join. Anyone else is simply not in the roster.
   const joined = (tag: string) => joins[tag]?.status === "accepted" && !!joins[tag]?.signingPubkey
   const rosterSize = (draft?.members.length ?? 0) + linkJoiners.length + 1
-  const allJoined =
-    !!draft &&
-    rosterSize >= 2 &&
-    rosterSize <= MAX_MEMBERS &&
-    draft.members.every((m) => joined(m.tag)) &&
-    linkJoiners.every((r) => !!r.signingPubkey)
+  const seatedMembers = draft?.members.filter((m) => joined(m.tag)) ?? []
+  const seatedJoiners = linkJoiners.filter((r) => !!r.signingPubkey)
+  const seatCount = seatedMembers.length + seatedJoiners.length + 1
+  const leftOut = draft
+    ? [
+        ...draft.members.filter((m) => !joined(m.tag)).map((m) => `@${m.tag}`),
+        ...linkJoiners.filter((r) => !r.signingPubkey).map((r) => `@${r.contactTag}`),
+      ]
+    : []
+  const canCreate = !!draft && seatCount >= 2 && seatCount <= MAX_MEMBERS
   const ready = !!deps
+  const draftName = sanitizePotName(draft?.name)
   const inviteUrl =
     draft && creatorTag
       ? potInviteLink(location.origin, {
@@ -213,6 +221,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
           creatorTag,
           mode: draft.mode,
           potKind: draftKind,
+          name: draftName,
         })
       : undefined
 
@@ -258,6 +267,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       seedAmount,
       createdAt: Date.now(),
       potKind: kind,
+      name: sanitizePotName(name),
     }
     persistDraft(next)
     if (next.members.length > 0) {
@@ -268,6 +278,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         { ...xmtp, store: RequestStorage.get() },
         next.mode,
         kind,
+        next.name,
       )
       setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
     }
@@ -285,6 +296,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       { ...xmtp, store: RequestStorage.get() },
       draftNow.mode,
       potKindOfDraft(draftNow),
+      sanitizePotName(draftNow.name),
     )
     if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
   }
@@ -335,6 +347,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     setDraft(null)
     setSelected([])
     setKind(potKind)
+    setName("")
     setMode("multisig")
     setThreshold(2)
     setSeedAmount("")
@@ -346,21 +359,22 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     setPhase("proving")
     try {
       // Roster: creator first, then contact invitees, then link joiners (address from the
-      // registry, since no contact row carries it). Pubkeys come from the accept signals.
+      // registry, since no contact row carries it). Only members whose join delivered a signing
+      // pubkey can be seated, so anyone still outstanding is left out.
       const members: AztecAddress[] = [creator]
       const signerPubkeys: Point[] = [decodePotPubkey(await ownPotSigningPubkey())]
       const memberTags: string[] = [creatorTag]
       const targets: PotDraftMember[] = []
       for (const m of draft.members) {
         const pk = joins[m.tag]?.signingPubkey
-        if (!pk) throw new Error(`@${m.tag} has not joined yet`)
+        if (!pk) continue
         members.push(AztecAddress.fromStringUnsafe(m.address))
         signerPubkeys.push(decodePotPubkey(pk))
         memberTags.push(m.tag)
         targets.push(m)
       }
       for (const row of linkJoiners) {
-        if (!row.signingPubkey) throw new Error(`@${row.contactTag} has not joined yet`)
+        if (!row.signingPubkey) continue
         const identity = await verifyTag(row.contactTag)
         if (!identity?.l2Address) throw new Error(`@${row.contactTag} could not be resolved`)
         members.push(AztecAddress.fromStringUnsafe(identity.l2Address))
@@ -368,7 +382,8 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         memberTags.push(row.contactTag)
         targets.push({ tag: row.contactTag, name: row.contactTag, address: identity.l2Address })
       }
-      const roster = { members, signerPubkeys, memberTags }
+      if (members.length < 2) throw new Error("two members have to join before you can start")
+      const roster = { members, signerPubkeys, memberTags, name: draftName }
       const threshold = Math.min(draft.threshold, members.length)
       const seed = draft.seedAmount.trim() === "" ? undefined : draft.seedAmount
       const created =
@@ -381,6 +396,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
         flavor: draftKind === "group" ? "group" : "split",
         role: "created",
         detail: `${members.length} members`,
+        name: draftName,
       })
       clearPotDraft(localStorage)
       setSelected(targets)
@@ -389,9 +405,15 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
       // fallback for any member the announce couldn't reach.
       const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
       if (xmtp) {
-        void sharePotWithMembers(targets, created.url, members.length, xmtp, draftKind).then(
-          setShareOutcomes,
-        )
+        void sharePotWithMembers(
+          draft.draftId,
+          targets,
+          created.url,
+          members.length,
+          xmtp,
+          draftKind,
+          draftName,
+        ).then(setShareOutcomes)
       } else {
         setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
       }
@@ -415,77 +437,98 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
     </span>
   )
 
+  /** Optional, and capped in BYTES: the wire measures a name in UTF-8, so a name of emoji runs out
+   *  long before 48 characters. The counter only appears once that matters. */
+  const nameField = (value: string, onChange: (next: string) => void) => (
+    <TextField
+      label="Name (optional)"
+      placeholder="Ski trip"
+      value={value}
+      onChange={(next: string) => onChange(clampPotName(next))}
+      trailing={
+        potNameBytes(value) > POT_NAME_MAX_BYTES - 10 ? (
+          <span className="ww-pot-hint">
+            {potNameBytes(value)}/{POT_NAME_MAX_BYTES}
+          </span>
+        ) : undefined
+      }
+    />
+  )
+
   const kindChoice = (
     <div>
       <div className="ww-pot-label">
         <span className="zkm-field__label">Type</span>
       </div>
-      <div className="ww-pot-modes">
+      <div className="ww-seg" role="group" aria-label="Type">
         {(["pot", "group"] as PotKind[]).map((k) => (
           <button
             key={k}
             type="button"
-            className="zkm-btn-reset zkm-pressable ww-pot-mode"
-            data-selected={kind === k}
+            className="zkm-btn-reset ww-seg__option"
+            data-selected={kind === k || undefined}
+            aria-pressed={kind === k}
             onClick={() => setKind(k)}
           >
-            <span className="ww-pot-mode__title">{KIND_TITLE[k]}</span>
-            <span className="ww-pot-mode__sub">{KIND_SUB[k]}</span>
+            {KIND_TITLE[k]}
           </button>
         ))}
       </div>
+      <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+        {KIND_HINT[kind]}
+      </span>
     </div>
   )
 
-  const modeChoice = (
+  /** Who may pay out. The tick box is the decision; the signature count is the detail it takes
+   *  over, so it stays in place and greys out rather than disappearing under the pointer. */
+  const payoutRules = (
+    creatorOnly: boolean,
+    value: number,
+    of: number,
+    onToggle: (on: boolean) => void,
+    onDec: () => void,
+    onInc: () => void,
+  ) => (
     <div>
       <div className="ww-pot-label">
         <span className="zkm-field__label">Payout</span>
       </div>
-      <div className="ww-pot-modes">
-        {(["multisig", "creator-only"] as SplitPayoutMode[]).map((m) => (
-          <button
-            key={m}
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-pot-mode"
-            data-selected={mode === m}
-            onClick={() => setMode(m)}
-          >
-            <span className="ww-pot-mode__title">{SPLIT_MODE_LABEL[m]}</span>
-            <span className="ww-pot-mode__sub">{MODE_SUB[m]}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-
-  const thresholdStepper = (value: number, of: number, onDec: () => void, onInc: () => void) => (
-    <div className="ww-pay__summary">
-      <div className="ww-pot-row">
-        <span className="ww-pot-row__who">Signatures to pay out</span>
-        <span className="ww-pot-step">
-          <button
-            type="button"
-            className="zkm-btn-reset ww-pot-step__btn"
-            aria-label="Fewer signatures"
-            onClick={onDec}
-          >
-            <Icon name="minus" size={14} color="var(--text-primary)" />
-          </button>
-          <b>
-            {value} of {of}
-          </b>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-pot-step__btn"
-            aria-label="More signatures"
-            onClick={onInc}
-          >
-            <Icon name="plus" size={14} color="var(--text-primary)" />
-          </button>
+      <div className="ww-pay__summary">
+        <div className="ww-pot-row">
+          <span className="ww-pot-row__who">Only I can pay out</span>
+          <GradientToggle isOn={creatorOnly} onChange={onToggle} />
+        </div>
+        <div className="ww-pot-row" data-disabled={creatorOnly || undefined}>
+          <span className="ww-pot-row__who">Signatures to pay out</span>
+          <span className="ww-pot-step">
+            <button
+              type="button"
+              className="zkm-btn-reset ww-pot-step__btn"
+              aria-label="Fewer signatures"
+              disabled={creatorOnly}
+              onClick={onDec}
+            >
+              <Icon name="minus" size={14} color="var(--text-primary)" />
+            </button>
+            <b>
+              {creatorOnly ? 1 : value} of {of}
+            </b>
+            <button
+              type="button"
+              className="zkm-btn-reset ww-pot-step__btn"
+              aria-label="More signatures"
+              disabled={creatorOnly}
+              onClick={onInc}
+            >
+              <Icon name="plus" size={14} color="var(--text-primary)" />
+            </button>
+          </span>
+        </div>
+        <span className="ww-pot-hint">
+          {creatorOnly ? "You alone pick the amounts" : "Members who must sign the same amounts"}
         </span>
       </div>
-      <span className="ww-pot-hint">Members who must sign the same amounts</span>
     </div>
   )
 
@@ -529,7 +572,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
           ) : phase === "success" && link ? (
             <>
               <PayModalChrome
-                title={`${KIND_TITLE[draftKind]} created`}
+                title={draftName ?? `${KIND_TITLE[draftKind]} created`}
                 subtitle={
                   Number(link.amount) > 0
                     ? `Your $${link.amount} started it. It's on its way to each member's chat.`
@@ -582,8 +625,8 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
 
               {phase === "details" && (
                 <div className="ww-pay__form">
+                  {nameField(name, setName)}
                   {kindChoice}
-                  {modeChoice}
                   <div>
                     <div className="ww-pot-label">
                       <span className="zkm-field__label">Members</span>
@@ -625,13 +668,14 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                       </span>
                     </div>
                   </div>
-                  {mode === "multisig" &&
-                    thresholdStepper(
-                      clampedThreshold,
-                      memberCount,
-                      () => setThreshold((t) => Math.max(1, t - 1)),
-                      () => setThreshold((t) => Math.min(memberCount, t + 1)),
-                    )}
+                  {payoutRules(
+                    mode === "creator-only",
+                    clampedThreshold,
+                    memberCount,
+                    (on) => setMode(on ? "creator-only" : "multisig"),
+                    () => setThreshold((t) => Math.max(1, t - 1)),
+                    () => setThreshold((t) => Math.min(memberCount, t + 1)),
+                  )}
                   <div className="ww-pay__field">
                     <span className="ww-pay__available">
                       Available: <b>${walletBalance}</b>
@@ -667,6 +711,10 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
 
               {phase === "waiting" && draft && (
                 <div className="ww-pay__form">
+                  {nameField(name, (next) => {
+                    setName(next)
+                    persistDraft({ ...draft, name: sanitizePotName(next) })
+                  })}
                   <div className="ww-pay__summary">
                     <div className="ww-pot-row">
                       <span className="ww-pot-row__who">You</span>
@@ -736,37 +784,36 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                       </span>
                     </div>
                   )}
-                  <div className="ww-pot-row">
-                    <span className="ww-pot-row__who ww-pot-muted">Payout</span>
-                    <span className="ww-pot-row__status">{SPLIT_MODE_LABEL[draft.mode]}</span>
-                  </div>
-                  {draft.mode === "multisig" &&
-                    thresholdStepper(
-                      Math.min(draft.threshold, rosterSize),
-                      rosterSize,
-                      () => {
-                        const t = Math.max(1, draft.threshold - 1)
-                        persistDraft({ ...draft, threshold: t })
-                        setThreshold(t)
-                      },
-                      () => {
-                        const t = Math.min(rosterSize, draft.threshold + 1)
-                        persistDraft({ ...draft, threshold: t })
-                        setThreshold(t)
-                      },
-                    )}
+                  {payoutRules(
+                    draft.mode === "creator-only",
+                    Math.min(draft.threshold, rosterSize),
+                    rosterSize,
+                    (on) => {
+                      const next: SplitPayoutMode = on ? "creator-only" : "multisig"
+                      persistDraft({ ...draft, mode: next })
+                      setMode(next)
+                    },
+                    () => {
+                      const t = Math.max(1, draft.threshold - 1)
+                      persistDraft({ ...draft, threshold: t })
+                      setThreshold(t)
+                    },
+                    () => {
+                      const t = Math.min(rosterSize, draft.threshold + 1)
+                      persistDraft({ ...draft, threshold: t })
+                      setThreshold(t)
+                    },
+                  )}
                   <span className="ww-pot-hint">
-                    You can still edit members while invites are out.
+                    {leftOut.length > 0 && canCreate
+                      ? `You can start with the ${seatCount} who joined, or wait for ${leftOut.join(
+                          ", ",
+                        )}.`
+                      : "You can still edit members while invites are out."}
                   </span>
                   <PrimaryGradientButton
-                    title={
-                      rosterSize < 2
-                        ? "Waiting for someone to join…"
-                        : allJoined
-                        ? `Create the ${noun}`
-                        : "Waiting for everyone to join…"
-                    }
-                    isDisabled={!allJoined || !ready}
+                    title={canCreate ? `Create the ${noun}` : "Waiting for someone to join…"}
+                    isDisabled={!canCreate || !ready}
                     onClick={() => setPhase("confirm")}
                   />
                   <PrimaryGradientButton
@@ -800,11 +847,12 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                     </span>
                   </div>
                   <div className="ww-pay__summary">
+                    {draftName && <ConfirmationSheetDetailRow label="Name" value={draftName} />}
                     <ConfirmationSheetDetailRow
                       label="Members"
                       value={`You + ${[
-                        ...draft.members.map((o) => o.name),
-                        ...linkJoiners.map((r) => `@${r.contactTag}`),
+                        ...seatedMembers.map((o) => o.name),
+                        ...seatedJoiners.map((r) => `@${r.contactTag}`),
                       ].join(", ")}`}
                     />
                     <ConfirmationSheetDetailRow
@@ -814,7 +862,7 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                     {draft.mode === "multisig" && (
                       <ConfirmationSheetDetailRow
                         label="Signatures to pay out"
-                        value={`${Math.min(draft.threshold, rosterSize)} of ${rosterSize}`}
+                        value={`${Math.min(draft.threshold, seatCount)} of ${seatCount}`}
                       />
                     )}
                     <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
@@ -827,10 +875,17 @@ export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = 
                       value="Paid from your balance"
                     />
                   </div>
+                  {leftOut.length > 0 && (
+                    <span className="ww-pot-hint" data-tone="pink">
+                      {leftOut.join(", ")} {leftOut.length === 1 ? "has" : "have"} not joined.
+                      Starting now leaves them out for good: the roster cannot be changed
+                      afterwards.
+                    </span>
+                  )}
                   <span className="ww-pot-hint">
                     {draftKind === "group"
-                      ? "Everyone joined. Creating sends the group to each member's chat. Members add funds any time and pay out whenever they agree."
-                      : "Everyone joined. Creating sends the split link to each member's chat. Members add funds any time. One payout, then it closes."}
+                      ? "Creating sends the group to each member's chat. Members add funds any time and pay out whenever they agree."
+                      : "Creating sends the pot to each member's chat. Members add funds any time. One payout, then it closes."}
                   </span>
                   <PrimaryGradientButton
                     title={

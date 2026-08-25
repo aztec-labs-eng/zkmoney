@@ -1,7 +1,7 @@
 import { Navigate, useLocation } from "react-router-dom"
 
 /**
- * In-app `/links…` URLs forward to their Pots & Groups address, fragment intact — the fragment IS
+ * In-app `/links…` URLs forward to their Groups & Links address, fragment intact — the fragment IS
  * the link, so dropping it would lose the pot. A bookmark or a tab left open still lands.
  *
  * The shared `/link#…` and `/join#…` URLs are not in here: they are public addresses that live in

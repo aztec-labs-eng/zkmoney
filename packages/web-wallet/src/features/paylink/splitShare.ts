@@ -19,7 +19,7 @@ import type {
   RequestBroadcaster,
   RequestStorage,
 } from "@obsidion/front-core"
-import { potInviteRequestId, type PotDraftMember } from "./potDraft"
+import { potInviteRequestId, potLinkRequestId, type PotDraftMember } from "./potDraft"
 
 export interface PotShareOutcome {
   tag: string
@@ -47,6 +47,7 @@ export function newPotInviteRow(
   decimals: number,
   mode: SplitPayoutMode = "multisig",
   potKind: PotKind = "pot",
+  potName?: string,
 ): PaymentRequest {
   return {
     id: potInviteRequestId(draftId, member.tag),
@@ -62,12 +63,26 @@ export function newPotInviteRow(
     invite: "split-pot",
     potMode: mode,
     potKind,
+    potName,
     networkId,
   }
 }
 
 /** What an invite and a share call the thing, per flavor. */
-const KIND_NOUN: Record<PotKind, string> = { pot: "Split link", group: "Group" }
+const KIND_NOUN: Record<PotKind, string> = { pot: "Pot", group: "Group" }
+
+/** A name follows a colon, the same shape the chat bubble reads. */
+function named(label: string, name: string | undefined): string {
+  return name ? `${label}: ${name}` : label
+}
+
+function inviteNote(potKind: PotKind, memberCount: number, name?: string): string {
+  return `${named(`${KIND_NOUN[potKind]} invite`, name)} (${memberCount} members)`
+}
+
+function sharedNote(potKind: PotKind, memberCount: number, name?: string): string {
+  return `${named(`Shared ${KIND_NOUN[potKind].toLowerCase()}`, name)} (${memberCount} members)`
+}
 
 /** Invite members to a drafted pot or group: persist one outgoing row each, then announce. */
 export async function sendPotInvites(
@@ -77,13 +92,22 @@ export async function sendPotInvites(
   deps: PotInviteDeps,
   mode: SplitPayoutMode = "multisig",
   potKind: PotKind = "pot",
+  potName?: string,
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     members.map(async (member) => {
       // A duplicate row (re-invite) is fine — the announce below is the point.
       await deps.store
         .addIfAbsent(
-          newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode, potKind),
+          newPotInviteRow(
+            draftId,
+            member,
+            deps.networkId,
+            deps.token.decimals,
+            mode,
+            potKind,
+            potName,
+          ),
         )
         .catch(() => {})
       if (!deps.broadcaster) return { tag: member.tag, name: member.name, delivered: false }
@@ -96,10 +120,11 @@ export async function sendPotInvites(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `${KIND_NOUN[potKind]} invite (${memberCount} members)`,
+          note: inviteNote(potKind, memberCount, potName),
           invite: "split-pot",
           potMode: mode,
           potKind,
+          potName,
         })
         return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
       } catch {
@@ -109,13 +134,18 @@ export async function sendPotInvites(
   )
 }
 
-/** Deliver the deployed pot or group to every member; amount `"0"`, `link` carries its URL. */
+/**
+ * Deliver the created pot or group to every member; amount `"0"`, `link` carries its URL. The row
+ * id names the draft it fulfils, so a member's pending row is replaced rather than doubled.
+ */
 export async function sharePotWithMembers(
+  draftId: string,
   targets: PotDraftMember[],
   potUrl: string,
   memberCount: number,
   deps: PotXmtpDeps,
   potKind: PotKind = "pot",
+  potName?: string,
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     targets.map(async (target) => {
@@ -124,14 +154,15 @@ export async function sharePotWithMembers(
         const xmtpAddress = await deps.resolveXmtpAddress(target.tag)
         const result = await deps.broadcaster.announce({
           recipientXmtpAddress: xmtpAddress,
-          requestId: `pot-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          requestId: potLinkRequestId(draftId),
           requesterTag: deps.requesterTag,
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `${KIND_NOUN[potKind]} (${memberCount} members)`,
+          note: sharedNote(potKind, memberCount, potName),
           link: potUrl,
           potKind,
+          potName,
         })
         return { tag: target.tag, name: target.name, delivered: result.status === "sent" }
       } catch {

@@ -3,10 +3,15 @@ import { describe, expect, it } from "vitest"
 import type { ContactRow } from "@obsidion/front-core"
 import type { DraftStorage } from "../src/features/paylink/linkRecords"
 import {
+  clampPotName,
   clearPotDraft,
   loadPotDraft,
+  parsePotInviteRequestId,
+  parsePotLinkRequestId,
   POT_DRAFT_KEY,
   potInviteRequestId,
+  potLinkRequestId,
+  potNameBytes,
   potInviteLink,
   parsePotInviteFragment,
   linkJoinerRows,
@@ -125,6 +130,48 @@ describe("potDraft payout mode and invite link", () => {
       ...invite,
       potKind: "pot",
     })
+  })
+
+  it("carries a name on the invite link and drops one it cannot read", () => {
+    const invite = {
+      draftId: "1700000000-ab12cd",
+      creatorTag: "alice",
+      mode: "multisig" as const,
+      potKind: "pot" as const,
+      name: "Ski trip",
+    }
+    const url = potInviteLink("https://w", invite)
+    // Base64url, so a name with a space or a dot survives the dot-separated fragment.
+    expect(url.split("#")[1]!.split(".")).toHaveLength(5)
+    expect(parsePotInviteFragment(url.split("#")[1]!)).toEqual(invite)
+    expect(potInviteLink("https://w", { ...invite, name: "  " })).toBe(
+      "https://w/join#1700000000-ab12cd.alice.multisig",
+    )
+    const broken = parsePotInviteFragment("1700000000-ab12cd.alice.multisig.pot.!!!!")
+    expect(broken).toMatchObject({ draftId: "1700000000-ab12cd", potKind: "pot" })
+    expect(broken!.name).toBeUndefined()
+  })
+
+  it("caps a typed name at 48 bytes without splitting a character", () => {
+    expect(clampPotName("Ski trip")).toBe("Ski trip")
+    expect(potNameBytes("Ski trip")).toBe(8)
+    // Four bytes each, so twelve fit and the thirteenth is dropped whole.
+    const emoji = "🎿".repeat(20)
+    expect(potNameBytes(emoji)).toBe(80)
+    expect(clampPotName(emoji)).toBe("🎿".repeat(12))
+    expect(potNameBytes(clampPotName(emoji))).toBe(48)
+    expect(clampPotName("a".repeat(60))).toBe("a".repeat(48))
+  })
+
+  it("round-trips the ids that pair an invite with the pot it becomes", () => {
+    const id = potInviteRequestId("1700000000-ab12cd", "some-tag")
+    expect(parsePotInviteRequestId(id)).toEqual({
+      draftId: "1700000000-ab12cd",
+      tag: "some-tag",
+    })
+    expect(parsePotInviteRequestId("nope")).toBeNull()
+    expect(parsePotLinkRequestId(potLinkRequestId("1700000000-ab12cd"))).toBe("1700000000-ab12cd")
+    expect(parsePotLinkRequestId("pot-invite-x")).toBeNull()
   })
 
   it("lists invite-link joiners: accepted invite rows for the draft not covered by a contact invite", () => {

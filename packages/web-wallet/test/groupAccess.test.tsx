@@ -19,6 +19,7 @@ const memberIndex = vi.fn(() => -1)
 const records: { rows: { fragment: string; flavor: string }[] } = { rows: [] }
 const statuses: { queue: GroupStatus[] } = { queue: [] }
 const proRata = vi.fn()
+const named: { value?: string } = {}
 const reportError = vi.fn()
 const executeGroupPayoutWeb = vi.fn(async () => "0xtx")
 const signGroupPayoutWeb = vi.fn(async () => ({
@@ -44,6 +45,8 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("@obsidion/front-core", () => ({
+  sanitizePotName: (v: unknown) =>
+    typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
   parseEscrowAmount: (amount: string, decimals: number) => ({
     atomic: parseUnits(amount.replace(/,/g, "."), decimals),
     human: Number.parseFloat(amount),
@@ -88,6 +91,7 @@ vi.mock("../src/features/paylink/linkRecords", () => ({
 vi.mock("../src/features/paylink/groupLink", () => ({
   decodeGroupFragment: () => ({
     members: [{ toString: () => "0xa" }, { toString: () => "0xb" }],
+    name: named.value,
   }),
   groupMemberIndex: (...args: unknown[]) => memberIndex(...(args as [])),
   groupLinkStatus: vi.fn(async () => ({
@@ -98,7 +102,12 @@ vi.mock("../src/features/paylink/groupLink", () => ({
   executeGroupPayoutWeb,
   signGroupPayoutWeb,
 }))
+const navBar = vi.fn()
 vi.mock("@obsidion/web-ds", () => ({
+  ScreenNavBar: (props: { title: string }) => {
+    navBar(props.title)
+    return null
+  },
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DoubleCheckIcon: () => null,
   PrimaryGradientButton: ({
@@ -114,7 +123,6 @@ vi.mock("@obsidion/web-ds", () => ({
       {title}
     </button>
   ),
-  ScreenNavBar: () => null,
   TextField: ({ value, onChange }: { value?: string; onChange?: (v: string) => void }) => (
     <input value={value ?? ""} onChange={(e) => onChange?.(e.target.value)} />
   ),
@@ -167,6 +175,8 @@ describe("GroupScreen", () => {
     signGroupPayoutWeb.mockClear()
     memberIndex.mockReturnValue(-1)
     records.rows = []
+    navBar.mockClear()
+    delete named.value
     statuses.queue = [status()]
     proRata.mockReturnValue({
       payout: { recipients: [0], amounts: [usd(100)], salt: SALT, close: true },
@@ -178,6 +188,23 @@ describe("GroupScreen", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  it("heads an unnamed group with what it is", async () => {
+    depsState.deps = { account: { getAddress: () => ({ toString: () => "0xa" }) } }
+    memberIndex.mockReturnValue(0)
+    await render()
+    expect(navBar).toHaveBeenCalledWith("Group")
+    expect(navBar).not.toHaveBeenCalledWith("Ski trip")
+  })
+
+  it("heads a named group with its name", async () => {
+    depsState.deps = { account: { getAddress: () => ({ toString: () => "0xa" }) } }
+    memberIndex.mockReturnValue(0)
+    named.value = "Ski trip"
+    await render()
+    expect(navBar).toHaveBeenCalledWith("Ski trip")
+    expect(navBar).not.toHaveBeenCalledWith("Group")
   })
 
   it("routes a locked wallet through /enter and back to the group", async () => {

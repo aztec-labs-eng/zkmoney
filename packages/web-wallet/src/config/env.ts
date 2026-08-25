@@ -52,7 +52,7 @@ export type WebWalletConfig = {
   /** Real WASM proving in the browser (overrides the per-network default). */
   proverEnabled: boolean
   /**
-   * Split links (shared-pot paylinks), default off. Gates the create-flow entry and the
+   * Pots and groups (shared-balance paylinks), default off. Gates the create-flow entry and the
    * /link split view; the codec always decodes split fragments, so a flag-off build shows
    * "not enabled in this build" instead of a decode error.
    */
@@ -138,7 +138,9 @@ function resolveOxideProfile(
   // The mainnet manifest gate is fatal-on-sha (core `extractOxideEnvTuple`); without a sha to
   // compare it silently degrades to schema-only, so the build must carry one.
   if (network === Network.MAINNET && !expectedGitSha) {
-    throw new Error("Mainnet requires VITE_OXIDE_EXPECTED_GIT_SHA — the manifest gitSha gate is fatal there")
+    throw new Error(
+      "Mainnet requires VITE_OXIDE_EXPECTED_GIT_SHA — the manifest gitSha gate is fatal there",
+    )
   }
   return { manifestUrl, version, expectedGitSha }
 }

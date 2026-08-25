@@ -15,6 +15,8 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("@obsidion/front-core", () => ({
+  sanitizePotName: (v: unknown) =>
+    typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
   parseEscrowAmount: vi.fn(),
   PotSignatureStore: { get: () => ({ subscribe: () => () => {} }) },
   useContactsDirectory: () => ({ contacts: [] }),
@@ -113,7 +115,7 @@ describe("SplitLinkScreen access gates", () => {
 
   it("routes a locked wallet through /enter and back to the pot", async () => {
     await render()
-    expect(container.textContent).toContain("Open your wallet to see this split link")
+    expect(container.textContent).toContain("Open your wallet to see this pot")
     const cta = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Open wallet",
     )!
@@ -125,7 +127,7 @@ describe("SplitLinkScreen access gates", () => {
     depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
     memberIndex.mockReturnValue(-1)
     await render()
-    expect(container.textContent).toContain("This split link isn't shared with your wallet")
+    expect(container.textContent).toContain("This pot isn't shared with your wallet")
     expect(container.textContent).not.toContain("Add funds")
     expect(container.textContent).not.toContain("Payout")
     expect(container.textContent).not.toContain("watch")
@@ -142,7 +144,7 @@ describe("SplitLinkScreen access gates", () => {
     depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
     memberIndex.mockReturnValue(-1)
     await renderInApp()
-    expect(container.textContent).toContain("This split link isn't shared with your wallet")
+    expect(container.textContent).toContain("This pot isn't shared with your wallet")
     expect(container.textContent).not.toContain("Add funds")
     expect(container.textContent).not.toContain("Payout")
   })

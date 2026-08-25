@@ -1,4 +1,4 @@
-/** The Pots & Groups page: where each flavor reopens, and the live pot/group totals that make two
+/** The Groups & Links page: where each flavor reopens, and the live pot/group totals that make two
  *  shared balances tellable apart. A row that cannot be read keeps what the record stored. */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -10,6 +10,7 @@ const DECIMALS = 6
 const usd = (n: number) => BigInt(Math.round(n * 10 ** DECIMALS))
 const navigate = vi.fn()
 const records: { rows: unknown[] } = { rows: [] }
+const requests: { rows: unknown[] } = { rows: [] }
 const groupStatus = vi.fn()
 const splitStatus = vi.fn()
 
@@ -51,6 +52,12 @@ vi.mock("react-router-dom", async (importOriginal) => ({
   useNavigate: () => navigate,
 }))
 vi.mock("@obsidion/core/constants", () => ({ tokenDecimalsForNetwork: () => DECIMALS }))
+vi.mock("@obsidion/front-core", () => ({
+  RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
+  potKindOf: (v: { potKind?: string } | null) => (v?.potKind === "group" ? "group" : "pot"),
+  sanitizePotName: (v: unknown) =>
+    typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))
@@ -117,6 +124,7 @@ describe("PotsScreen", () => {
     groupStatus.mockResolvedValue({ status: group() })
     splitStatus.mockResolvedValue({ status: pot() })
     records.rows = []
+    requests.rows = []
   })
 
   afterEach(async () => {
@@ -169,6 +177,86 @@ describe("PotsScreen", () => {
     records.rows = [record("g1", "group", "6 members")]
     await render()
     expect(container.textContent).toContain("Group · Closed · 6 members")
+  })
+
+  it("leads a named row with its name and keeps the total and the member count", async () => {
+    records.rows = [{ ...record("g1", "group", "6 members"), name: "Ski trip" }]
+    await render()
+    expect(container.textContent).toContain("Ski trip · $340 · 6 members")
+    expect(container.textContent).not.toContain("Group · $340")
+  })
+
+  it("reads an unnamed row exactly as it did before names existed", async () => {
+    records.rows = [record("g1", "group", "6 members")]
+    await render()
+    expect(container.textContent).toContain("Group · $340 · 6 members")
+  })
+
+  it("shows a pot invited but not yet created, with this member's own state", async () => {
+    requests.rows = [
+      {
+        id: "pot-invite-1700000000-ab12cd-me",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "pending",
+        createdAt: 5,
+        invite: "split-pot",
+        potKind: "group",
+        potName: "Ski trip",
+      },
+    ]
+    await render()
+    expect(container.textContent).toContain("Ski trip · Invited")
+    expect(container.textContent).toContain("@alice invited you. Starts when they create it")
+  })
+
+  it("replaces the pending row with the pot itself, never both", async () => {
+    requests.rows = [
+      {
+        id: "pot-invite-1700000000-ab12cd-me",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "accepted",
+        createdAt: 5,
+        invite: "split-pot",
+        potKind: "group",
+        potName: "Ski trip",
+      },
+      {
+        id: "pot-link-1700000000-ab12cd",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "pending",
+        createdAt: 9,
+        link: "https://w/link#g1",
+        potKind: "group",
+        potName: "Ski trip",
+      },
+    ]
+    await render()
+    expect(container.textContent).not.toContain("Invited")
+    expect(container.textContent).not.toContain("Starts when")
+    // One row, and it is the real group: the live balance is readable now.
+    expect(container.textContent).toContain("Ski trip · $340 · 6 members")
+    expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
+  })
+
+  it("does not double a delivered pot this browser has also opened", async () => {
+    records.rows = [{ ...record("g1", "group", "6 members"), name: "Ski trip" }]
+    requests.rows = [
+      {
+        id: "pot-link-1700000000-ab12cd",
+        contactTag: "alice",
+        direction: "incoming",
+        status: "pending",
+        createdAt: 9,
+        link: "https://w/link#g1",
+        potKind: "group",
+        potName: "Ski trip",
+      },
+    ]
+    await render()
+    expect(container.querySelectorAll(".ww-links__row")).toHaveLength(1)
   })
 
   it("offers a create path for each shared flavor", async () => {
