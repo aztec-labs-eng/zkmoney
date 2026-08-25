@@ -131,9 +131,11 @@ export interface ConnectConfirmDeps {
   queueConnectBack: (entry: {
     uuid: string
     peerXmtp: string
-    content: { version: number; uuid: string }
+    content: { version: number; uuid: string; tag?: string }
   }) => Promise<void>
   connectBackVersion: number
+  /** Scanner's own tag, stamped onto the queued connect-back when valid. */
+  ownTag?: string
 }
 
 /** Write side, run only on the user's explicit "Add contact". Queue failure never blocks the add. */
@@ -145,6 +147,7 @@ export async function confirmConnect(
   const result = await commitQRHandshake(preview, {
     addOrMergeContact: deps.addOrMergeContact,
     connectBackVersion: deps.connectBackVersion,
+    ownTag: deps.ownTag,
     enqueueFailedConnectBack: (entry) =>
       deps.queueConnectBack({ uuid: entry.content.uuid, ...entry }),
   })

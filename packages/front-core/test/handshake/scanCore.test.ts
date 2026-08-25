@@ -106,6 +106,25 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     }
   })
 
+  it("stamps a valid ownTag onto the connect-back and omits an invalid one", async () => {
+    const { deps, sendConnectBack } = makeDeps({ ownTag: "@Bob" })
+    await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+    expect(sendConnectBack).toHaveBeenCalledWith(SHARER_XMTP, {
+      version: CONNECT_BACK_VERSION,
+      uuid: FIXED_UUID,
+      tag: "bob",
+    })
+
+    const invalid = makeDeps({ ownTag: "-nope" })
+    await runQRHandshakeScan(CONNECT_LINK, invalid.deps)
+    await flush()
+    expect(invalid.sendConnectBack).toHaveBeenCalledWith(SHARER_XMTP, {
+      version: CONNECT_BACK_VERSION,
+      uuid: FIXED_UUID,
+    })
+  })
+
   it("logs the added contact's info on a successful scan", async () => {
     const log = vi.fn()
     const { deps } = makeDeps({ log })

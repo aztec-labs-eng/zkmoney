@@ -12,7 +12,7 @@ vi.mock("@obsidion/web-ds", () => ({
   avatarColors: () => ["#000", "#fff"],
 }))
 
-const { activityStateFor } = await import("../src/ui/NotificationsPanel")
+const { notificationRoute } = await import("../src/ui/NotificationsPanel")
 const { findBridgeItem } = await import("../src/ui/screens/useActivityEntries")
 
 const SIPA = "0xAbCdEf0000000000000000000000000000000001"
@@ -41,18 +41,26 @@ const items = [
 describe("notification target -> activity detail", () => {
   it("routes bridge targets by kind and tx targets by hash", () => {
     expect(
-      activityStateFor(
+      notificationRoute(
         entry({ type: "bridge.txDetail", bridgeKind: "withdrawal", sourceId: "w1" }),
       ),
-    ).toMatchObject({ openWithdrawalId: "w1" })
+    ).toMatchObject({ to: "/activity", state: { openWithdrawalId: "w1" } })
     expect(
-      activityStateFor(
+      notificationRoute(
         entry({ type: "bridge.txDetail", bridgeKind: "deposit", sourceId: SIPA.toLowerCase() }),
       ),
-    ).toMatchObject({ openDepositAddress: SIPA.toLowerCase() })
-    expect(activityStateFor(entry({ type: "transfer.txDetail", txHash: "0xt" }))).toMatchObject({
-      openTxHash: "0xt",
+    ).toMatchObject({ to: "/activity", state: { openDepositAddress: SIPA.toLowerCase() } })
+    expect(notificationRoute(entry({ type: "transfer.txDetail", txHash: "0xt" }))).toMatchObject({
+      to: "/activity",
+      state: { openTxHash: "0xt" },
     })
+  })
+
+  it("opens a mutual-add notice on the contact page", () => {
+    expect(notificationRoute(entry({ type: "contact.added", contactId: "bob" }))).toEqual({
+      to: "/contacts/bob",
+    })
+    expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
   it("finds the bridge row, matching SIPA addresses case-insensitively", () => {

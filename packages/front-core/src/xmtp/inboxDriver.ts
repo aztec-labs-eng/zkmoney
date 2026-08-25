@@ -70,6 +70,7 @@ export interface ConnectBackReceiverLike {
     uuid: string
     senderXmtpAddress: string | null
     ownXmtpAddress?: string | null
+    claimedTag?: string | null
   }): Promise<ConnectBackStatus>
 }
 
@@ -89,7 +90,7 @@ const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
 // Separate, smaller per-cycle cap for connect-back handshakes so a burst of
 // them can never starve the transfer verifier budget (and vice versa).
-// Connect-backs are cheap (a local lookup + at most one gateway call + one
+// Connect-backs are cheap (a local lookup + at most one registry read + one
 // connect delete) and rare, so a small cap is plenty.
 const CONNECT_BACK_BUDGET_PER_CYCLE = 10
 const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
@@ -940,8 +941,9 @@ export class XmtpInboxReceiverDriver {
         }
 
         let uuid: string
+        let claimedTag: string | undefined
         try {
-          const content = msg.content() as { uuid?: unknown }
+          const content = msg.content() as { uuid?: unknown; tag?: unknown }
           if (typeof content?.uuid !== "string" || content.uuid.length === 0) {
             // Malformed / un-decodable connect-back — skip it (advance).
             this.warn("malformed connect-back skipped", {
@@ -953,6 +955,9 @@ export class XmtpInboxReceiverDriver {
             continue
           }
           uuid = content.uuid
+          if (typeof content.tag === "string" && content.tag.length > 0) {
+            claimedTag = content.tag
+          }
         } catch (err) {
           this.warn("decoding connect-back failed", { convId, msgId: msg.id, err })
           advancedTo = sentNs
@@ -985,6 +990,7 @@ export class XmtpInboxReceiverDriver {
             uuid,
             senderXmtpAddress,
             ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+            claimedTag,
           })
         } catch (err) {
           // The receiver is designed never to throw; a throw here is treated

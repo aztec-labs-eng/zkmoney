@@ -17,8 +17,8 @@ import glow from "../assets/home/glow.svg"
 import { LogoutModal } from "./LogoutModal"
 import {
   NotificationsPanel,
-  activityStateFor,
   freshToasts,
+  notificationRoute,
   toastKey,
   useNotificationsPanelOpen,
 } from "./NotificationsPanel"
@@ -281,8 +281,8 @@ function NotificationsBell() {
     if (!toast) return
     void dismiss(toast.id)
     dropToast()
-    const state = activityStateFor(toast)
-    if (state) navigate("/activity", { state })
+    const route = notificationRoute(toast)
+    if (route) navigate(route.to, route.state ? { state: route.state } : undefined)
   }
 
   useEffect(() => {
@@ -317,7 +317,7 @@ function NotificationsBell() {
           className="ww-notifications__toast"
           kind={toast.severity === "error" ? "error" : "success"}
           message={`${toast.title} — ${toast.description}`}
-          actionLabel={activityStateFor(toast) ? "Open" : undefined}
+          actionLabel={notificationRoute(toast) ? "Open" : undefined}
           onAction={openToast}
           onDismiss={dropToast}
         />

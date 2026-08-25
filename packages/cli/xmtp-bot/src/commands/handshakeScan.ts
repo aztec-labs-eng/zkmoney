@@ -90,6 +90,7 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     const messageId = await sendConnectBack(client, payload.xmtpHandle, {
       version: CONNECT_BACK_VERSION,
       uuid: payload.uuid,
+      tag: opts.tag,
     })
     log.info("connect-back sent — the sharer should add this bot and revoke its connect", {
       to: payload.xmtpHandle,
