@@ -53,6 +53,13 @@ const balance = {
 }
 let assetsLoaded = true
 let pendingDeposits = false
+const l1Wallet = {
+  account: null as string | null,
+  walletName: null as string | null,
+  connecting: false,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
@@ -67,7 +74,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useBalance: () => ({ ...balance, assetsLoaded }),
   ContactStorage: {
     get: () => ({
-      getEntries: async () => [{ tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` }],
+      getEntries: async () => [
+        { tag: "alice", name: "Alice", address: `0x${"11".repeat(32)}` },
+        {
+          name: "Rainbow",
+          address: "0x1111111111111111111111111111111111111111",
+          addressKind: "ethereum-l1",
+          l1Wallet: { provider: "rainbow", lastUsedAt: 1 },
+        },
+      ],
     }),
   },
 }))
@@ -77,6 +92,9 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({
   hasPendingDeposits: () => pendingDeposits,
 }))
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: vi.fn() }))
+vi.mock("../src/features/withdraw/useWithdrawals", () => ({
+  useWithdrawals: () => ({ records: [], hydrated: true, checkAgain: vi.fn() }),
+}))
 vi.mock("../src/features/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
 }))
@@ -85,7 +103,7 @@ vi.mock("../src/features/identity/walletIdentity", () => ({
   loadOnboardedIdentity: () => ({ handle: "me" }),
 }))
 vi.mock("../src/features/deposit/l1Wallet", () => ({
-  useL1Wallet: () => ({ account: null, connecting: false, connect: vi.fn() }),
+  useL1Wallet: () => l1Wallet,
 }))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ l1ChainId: 11155111, l1RpcUrl: "http://localhost:8545" }),
@@ -107,12 +125,24 @@ vi.mock("@obsidion/web-ds", () => ({
   DoubleCheckIcon: () => null,
   GradientInitialAvatar: () => null,
   GradientSpinner: () => null,
+  GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
+  Toast: ({ message }: { message: string }) => <span>{message}</span>,
   TopNavIconButton: () => null,
   avatarColors: () => ["#000", "#fff"],
   GlassRowCard: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Icon: () => null,
-  PrimaryGradientButton: ({ title, isDisabled }: { title: string; isDisabled?: boolean }) => (
-    <button disabled={isDisabled}>{title}</button>
+  PrimaryGradientButton: ({
+    title,
+    isDisabled,
+    onClick,
+  }: {
+    title: string
+    isDisabled?: boolean
+    onClick?: () => void
+  }) => (
+    <button disabled={isDisabled} onClick={onClick}>
+      {title}
+    </button>
   ),
   ScreenNavBar: () => null,
   TextField: ({
@@ -167,6 +197,8 @@ describe.each([
   },
   {
     name: "WithdrawScreen",
+    // The processor tip is charged on top of the typed amount, so the ceiling is balance - tip.
+    feeOnTop: 0.1,
     render: () => (
       <MemoryRouter>
         <ScreeningProvider screener={passThroughScreener}>
@@ -174,18 +206,27 @@ describe.each([
         </ScreeningProvider>
       </MemoryRouter>
     ),
-    // Recipient first, amount second.
-    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[1] as HTMLInputElement,
+    // Wallet name, recipient, then the amount inside the modal Continue opens.
+    amountInput: (c: HTMLDivElement) => c.querySelectorAll("input")[2] as HTMLInputElement,
     cta: (c: HTMLDivElement) =>
-      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Continue")!,
+      Array.from(c.querySelectorAll("button")).find((b) => b.textContent === "Withdraw money")!,
     prep: async (c: HTMLDivElement) => {
       await act(async () => {
         typeInto(
-          c.querySelectorAll("input")[0] as HTMLInputElement,
+          c.querySelectorAll("input")[1] as HTMLInputElement,
           "0x1111111111111111111111111111111111111111",
         )
       })
-      // Continue also gates on recipient screening; let the debounced pass-through verdict land.
+      // Continue gates on recipient screening; let the debounced pass-through verdict land.
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 350))
+      })
+      await act(async () => {
+        Array.from(c.querySelectorAll("button"))
+          .find((b) => b.textContent === "Continue")!
+          .click()
+      })
+      // The modal screens the recipient again before its CTA can enable.
       await act(async () => {
         await new Promise((r) => setTimeout(r, 350))
       })
@@ -211,7 +252,7 @@ describe.each([
       expect(c.querySelector("input")).toBeTruthy()
     },
   },
-])("$name — overspend gate", ({ render, amountInput, cta, prep }) => {
+])("$name — overspend gate", ({ render, amountInput, cta, prep, feeOnTop = 0 }) => {
   let container: HTMLDivElement
   let root: Root
 
@@ -248,7 +289,7 @@ describe.each([
     balance.walletBalance = "10.00"
     await type("25")
     expect(cta(container).disabled).toBe(true)
-    await type("10")
+    await type(String(10 - feeOnTop))
     expect(cta(container).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
   })
@@ -336,5 +377,78 @@ describe("NewLinkScreen — parked deposits", () => {
     })
     expect((container.querySelector("button") as HTMLButtonElement).disabled).toBe(false)
     expect(container.textContent).not.toMatch(/Not enough funds|Balance not enough/)
+  })
+})
+
+describe("WithdrawScreen — saved wallets", () => {
+  let container: HTMLDivElement
+  let root: Root
+
+  beforeEach(async () => {
+    ;({ container, root } = mountHarness(<div />))
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+      await Promise.resolve()
+    })
+  })
+
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+    l1Wallet.account = null
+    l1Wallet.walletName = null
+    l1Wallet.disconnect.mockClear()
+  })
+
+  it("shows saved wallets directly beneath the address input", () => {
+    const fields = container.querySelector(".ww-deposit__fields")!
+    const addressField = Array.from(fields.querySelectorAll(".ww-withdraw__field")).find(
+      (field) =>
+        field.querySelector("input")?.getAttribute("placeholder") === "Enter or paste address",
+    )!
+    const savedWallets = container.querySelector(".ww-withdraw__saved")!
+    const connectWallet = container.querySelector(".ww-deposit__connect")!
+
+    expect(fields.contains(savedWallets)).toBe(true)
+    expect(
+      addressField.compareDocumentPosition(savedWallets) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      savedWallets.compareDocumentPosition(connectWallet) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it("offers disconnect below the connected-wallet button", async () => {
+    l1Wallet.account = "0x1111111111111111111111111111111111111111"
+    l1Wallet.walletName = "Rainbow"
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <ScreeningProvider screener={passThroughScreener}>
+            <WithdrawScreen />
+          </ScreeningProvider>
+        </MemoryRouter>,
+      )
+    })
+
+    const connectWallet = container.querySelector(".ww-deposit__connect")!
+    const disconnect = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Disconnect",
+    )!
+
+    expect(disconnect).toBeDefined()
+    expect(
+      connectWallet.compareDocumentPosition(disconnect) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+
+    await act(async () => disconnect.click())
+    expect(l1Wallet.disconnect).toHaveBeenCalledOnce()
   })
 })

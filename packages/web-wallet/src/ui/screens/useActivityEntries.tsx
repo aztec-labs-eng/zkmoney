@@ -53,7 +53,17 @@ import {
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+
+/** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+  submitting: "Pending",
+  l2_mined: "Mined",
+  awaiting_proven: "Proving",
+  finalizing_l1: "Finalizing",
+  done: undefined,
+  failed: "Failed",
+}
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
