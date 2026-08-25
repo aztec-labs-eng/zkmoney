@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { GasSettings } from "@aztec/stdlib/gas"
 import {
   bootstrapFingerprint,
   planBootstrap,
@@ -16,6 +17,7 @@ import {
   type BootstrapParams,
 } from "../src/fpc/bootstrapPasswordFpc.js"
 import { fileBootstrapClaimStore, type StagedClaim } from "../src/fpc/bootstrapClaimStore.js"
+import { assertWithinFpcMaxFee } from "../src/fpc/bootstrapPasswordFpcForDeploy.js"
 
 const whole: BootstrapInventory = {
   classPublished: true,
@@ -97,6 +99,37 @@ describe("bootstrapFingerprint", () => {
     const address = await AztecAddress.random()
     const args = [instance(address, new Fr(1n)), params(10n, new Fr(7n))] as const
     expect(bootstrapFingerprint(...args)).toBe(bootstrapFingerprint(...args))
+  })
+})
+
+describe("assertWithinFpcMaxFee", () => {
+  // One da-gas and one l2-gas unit each priced at 1, split across execution and teardown, so the
+  // worst case is exactly 4 and the boundary is unambiguous.
+  const settings = (gas: number, teardown: number) =>
+    GasSettings.from({
+      gasLimits: { daGas: gas, l2Gas: gas },
+      teardownGasLimits: { daGas: teardown, l2Gas: teardown },
+      maxFeesPerGas: { feePerDaGas: 1n, feePerL2Gas: 1n },
+      maxPriorityFeesPerGas: { feePerDaGas: 0n, feePerL2Gas: 0n },
+    })
+
+  it("accepts settings exactly at the ceiling", () => {
+    expect(() => assertWithinFpcMaxFee(settings(1, 1), 4n)).not.toThrow()
+  })
+
+  it("rejects settings one unit past the ceiling", () => {
+    expect(() => assertWithinFpcMaxFee(settings(1, 1), 3n)).toThrow(/exceeds max_fee/)
+  })
+
+  it("counts teardown gas, which getFeeLimit() alone would miss", () => {
+    // The contract asserts over gasLimits + teardownGasLimits. A check that ignored teardown would
+    // pass this at a ceiling of 2 and the FPC would then reject the tx in private, killing the
+    // deploy with no in-place remedy.
+    expect(() => assertWithinFpcMaxFee(settings(1, 1), 2n)).toThrow(/exceeds max_fee/)
+  })
+
+  it("says raising the ceiling is not the fix, because it moves the address", () => {
+    expect(() => assertWithinFpcMaxFee(settings(1, 1), 1n)).toThrow(/moves the FPC's address/)
   })
 })
 

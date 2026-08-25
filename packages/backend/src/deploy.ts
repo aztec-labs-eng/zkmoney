@@ -51,7 +51,6 @@ import {
   createNode,
   getHardcodedArtifact,
   SponsorFPCContract,
-  PasswordFPCContract,
   ClaimFPCContract,
   OidcKeyRegistryContract,
   PublicKeyRegistry,
@@ -96,6 +95,7 @@ import {
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
+import { bootstrapPasswordFpcForDeploy } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -130,11 +130,6 @@ const NETWORK_DEFAULTS = {
 // inflated gas limits of the wallet's fee-estimation pass, so it is a sanity ceiling rather than a
 // tight drain bound. Drain protection rests on each FPC's own gate (App Attest, password).
 const FPC_MAX_FEE = 1000000000000000000000n // 1e21
-
-// Admin fee-juice posture on testnet+: bridge `fundAmount` from L1 when the balance drops below
-// `threshold`. Must cover the full graph's txs on a fresh slot.
-const ADMIN_FEE_JUICE_FUND = 1000n * 10n ** 18n
-const ADMIN_FEE_JUICE_THRESHOLD = 100n * 10n ** 18n
 
 // FPC float: bridged into each FPC when its public balance drops below the threshold.
 const FPC_FEE_JUICE_AMOUNT = process.env.FPC_FEE_JUICE_AMOUNT
@@ -596,48 +591,41 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           } satisfies StepSpec,
         }
       : {}),
-    // The relayer + JWK cron consumers are sandbox-exempt, and sandbox deploys carry no
-    // FPC_PASSWORD.
-    ...(!isSandbox
-      ? {
-          "passwordFPC": {
-            kind: "contract",
-            mode: "publish",
-            contract: generated(passwordFpcArtifact, PasswordFPCContract.at),
-            deployer: (r) => r.account("admin"),
-            initializerArgs: () => [assertFpcPassword(), FPC_MAX_FEE],
-          } satisfies StepSpec,
-          "fund:passwordFPC": {
-            kind: "fund",
-            recipient: (r) => r.contract("passwordFPC"),
-            threshold: FPC_MIN_BALANCE,
-            amount: FPC_FEE_JUICE_AMOUNT,
-            from: (r) => r.account("admin"),
-            ...l1,
-          } satisfies StepSpec,
-        }
-      : {}),
+    // PasswordFPC is not in the graph: it pays for this deploy, so it has to exist before the
+    // framework resolves fees. It is bootstrapped (and topped up) above instead.
   }
 
   // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───
 
+  // PasswordFPC's address comes from the bootstrap, not from `ctx.contract(alias)`.
   const catalog: { alias: string }[] = [
     { alias: DEFAULT_CONTRACTS.sponsorFPC },
     { alias: DEFAULT_CONTRACTS.oidcKeyRegistry },
     { alias: DEFAULT_CONTRACTS.claimFpc },
-    ...(!isSandbox ? [{ alias: DEFAULT_CONTRACTS.passwordFPC }] : []),
   ]
 
-  const fees: FeePolicy = isSandbox
-    ? { kind: "sponsored" }
-    : {
-        kind: "fee-juice",
-        threshold: ADMIN_FEE_JUICE_THRESHOLD,
-        fundAmount: ADMIN_FEE_JUICE_FUND,
+  // The admin is a governance key and must never hold fee juice, so the graph pays through a
+  // PasswordFPC that funded its own deployment. It has to be live before `fees` is built, not
+  // merely before `runDeployment` — the framework resolves the whole fee session up front.
+  const passwordFpc = isSandbox
+    ? undefined
+    : await bootstrapPasswordFpcForDeploy({
+        nodeUrl: env.nodeUrl,
+        nodeApiKey: AZTEC_NODE_API_KEY,
+        adminSecretKey: env.adminSecretKey,
         l1FunderKey: env.l1FunderKey,
         l1RpcUrl: env.l1RpcUrl,
         l1ChainId: env.l1ChainId,
-      }
+        salt: slotSalt(version),
+        password: assertFpcPassword(),
+        maxFee: FPC_MAX_FEE,
+        threshold: FPC_MIN_BALANCE,
+        bridgeAmount: FPC_FEE_JUICE_AMOUNT,
+        artifact: passwordFpcArtifact,
+        stateDir: resolveDeployStateDir(network),
+      })
+
+  const fees: FeePolicy = passwordFpc ? passwordFpc.fees : { kind: "sponsored" }
 
   const spec: DeploymentSpec<Steps> = {
     // Sandbox passes the URL so the framework can reach the debug API for time-warping while
@@ -666,6 +654,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       const addresses: Record<string, string> = { adminAccount: ctx.account("admin").toString() }
       for (const entry of catalog) {
         addresses[entry.alias] = ctx.contract(entry.alias).toString()
+      }
+      if (passwordFpc) {
+        addresses[DEFAULT_CONTRACTS.passwordFPC] = passwordFpc.result.instance.address.toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
       writeManifestEnvelope(manifestHandoff.slicePath, {
