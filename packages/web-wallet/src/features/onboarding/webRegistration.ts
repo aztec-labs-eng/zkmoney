@@ -209,7 +209,9 @@ export function cacheConfirmedNameClaim(
 
 export function applyIdentityOutcome(outcome: OxideResumeOutcome): void {
   const identity = loadWalletIdentity()
-  if (outcome === "needs_recovery" && identity?.pending) markRecoveryNotice(identity.handle)
+  if (outcome === "needs_recovery" && identity?.pending && identity.handle) {
+    markRecoveryNotice(identity.handle)
+  }
   if (outcome === "taken" || outcome === "failed" || outcome === "needs_recovery") {
     retractPendingWalletIdentity()
   }

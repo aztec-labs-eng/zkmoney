@@ -37,6 +37,12 @@ export type WebWalletConfig = {
   fpcRefuelThreshold: bigint
   accountServiceUrl: string
   /**
+   * Launch-campaign API base for the admission check at wallet entry
+   * (/api/admission/verify, bootstrap-key signed). Empty disables the gate —
+   * every passkey enters, for sandbox and self-hosted setups with no campaign.
+   */
+  campaignUrl: string
+  /**
    * Skip the account-service attestation gate. Only valid against an
    * `IS_TEST_MODE=true` instance: the browser has no App Attest, so a client
    * without it cannot satisfy a live gate. Defaults ON only for sandbox; any
@@ -296,6 +302,7 @@ export function loadConfig(
     // Same-origin dev-server proxy (vite.config.ts) — browsers refuse the raw
     // 5060 port (SIP, restricted).
     accountServiceUrl: env.VITE_ACCOUNT_SERVICE_URL ?? "/svc/account",
+    campaignUrl: env.VITE_CAMPAIGN_URL ?? "",
     accountServiceTestMode: resolveAccountServiceTestMode(env, network),
     enclaveUrl: resolveEnclaveUrl(env, network, runtime),
     proverEnabled: env.VITE_PROVER_ENABLED !== "false",

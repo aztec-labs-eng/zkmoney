@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
+  deriveBootstrapKey,
   isRegistrationEscalated,
   useAccountContext,
   useAztecContext,
@@ -17,6 +18,7 @@ import { getConfig } from "../../config/env"
 import { mockOnboarding } from "../../dev/mockOnboarding"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { useAsyncAction, useNextRoute } from "../../ui/hooks"
+import { checkAdmission, registrationAdmits } from "../identity/admission"
 import {
   clearWalletIdentity,
   loadWalletIdentity,
@@ -192,6 +194,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   const [modalError, setModalError] = useState<string>()
   const [busyStage, setBusyStage] = useState<keyof typeof BUSY_LABELS>()
   const [inlineNotice, setInlineNotice] = useState<string>()
+  const [queuedNote, setQueuedNote] = useState<string>()
   const [lastCheckedAt, setLastCheckedAt] = useState<number>()
   const [broadcastInFlight, setBroadcastInFlight] = useState(false)
   const autoRebroadcastRef = useRef(false)
@@ -360,7 +363,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       if (gen !== opGen.current) return
       fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode })
       setCreateBusyPhase("claim")
-      applyClaimOutcome(await claimWithAnalytics(keys))
+      await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       if (gen !== opGen.current) return
       if (keysRef.current) {
@@ -392,6 +395,41 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, handle)
       return collectOnboardingKeys(account)
     }, "create")
+  }
+
+  /**
+   * "Enter without a name": the wallet runs nameless and Home prompts for the registration later.
+   * Same ceremony, no claim; admission still gates, so only an off-waitlist passkey enters.
+   */
+  const enterNameless = async () => {
+    if (mock) return mockAdvance("allset")
+    setHandle("")
+    setModalError(undefined)
+    const gen = ++opGen.current
+    setCreateBusyPhase("passkey")
+    setModalBusy(true)
+    setStep("create")
+    try {
+      if (!keysRef.current) {
+        const elapsed = lapTimer()
+        const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "zk.money")
+        const keys = await collectOnboardingKeys(account)
+        if (gen !== opGen.current) return
+        keysRef.current = keys
+        addressRef.current = keys.account.getAddress().toString()
+        fireEvent("onboarding_account_created", { duration_ms: elapsed(), mode: "create" })
+      }
+      await finishSignup()
+    } catch (err) {
+      if (gen !== opGen.current) return
+      fireEvent("action_failed", { action: "create_account", code: failureCode(err) })
+      setModalError(passkeyErrorMessage(err))
+    } finally {
+      if (gen === opGen.current) {
+        setModalBusy(false)
+        setCreateBusyPhase("passkey")
+      }
+    }
   }
 
   /**
@@ -449,12 +487,44 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       total_duration_ms: Math.round(performance.now() - startedAtRef.current),
     })
     saveWalletIdentity({
-      handle,
+      ...(handle ? { handle } : {}),
       address: addressRef.current!,
       claimedAt: Date.now(),
       ...(stillPending ? { pending: true } : {}),
     })
     setStep("allset")
+  }
+
+  const waitlistNote = (position?: number | null) =>
+    position != null
+      ? `You're #${position.toLocaleString("en-US")} in line. Deposit the minimum to enter now.`
+      : "You're still in line. Deposit the minimum to enter now."
+
+  /**
+   * Entry decision at completion: no wallet entry while waitlisted. A funded or confirmed
+   * registration admits by itself (the paid queue-skip); otherwise the campaign is asked with a
+   * bootstrap-key signature. Queued, unknown, or unreachable fails closed: the deposit panel
+   * stays up with the line note (WalletGate would bounce the identity anyway), and a nameless
+   * attempt steers back to the name step, since skipping the line needs a name to deposit for.
+   */
+  const finishSignup = async () => {
+    const rec = oxideAccountRef.current ? getPendingStore().get(oxideAccountRef.current) : null
+    if (registrationAdmits(rec?.phase ?? "")) return completeSignup()
+    let position: number | null | undefined
+    if (keysRef.current) {
+      const check = await checkAdmission(deriveBootstrapKey(keysRef.current.secretKey))
+      if (check.status === "granted") return completeSignup()
+      if (check.status === "queued") position = check.queuePosition
+    }
+    if (rec) {
+      setQueuedNote(waitlistNote(position))
+      setStep("pending")
+    } else {
+      steerToInvite({
+        kind: "error",
+        message: "You're still in line. Register a name with a deposit to enter now.",
+      })
+    }
   }
 
   // Whether the user asked for the deposit address on the terms step. A waived claim skips the
@@ -506,7 +576,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
    * A waived fee with no deposit intent has no gate: the wallet opens now and reminds the user to
    * deposit the minimum before the claim deadline.
    */
-  const applyClaimOutcome = (outcome: ClaimTagOutcome) => {
+  const applyClaimOutcome = async (outcome: ClaimTagOutcome) => {
     oxideAccountRef.current = outcome.oxideAccount
     if (outcome.kind === "custody") {
       completeSignup()
@@ -521,7 +591,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     setFreshClaim(outcome.claim)
     watchDeferredBroadcast(outcome.broadcastDone)
     if (outcome.claim.waiver && !depositIntentRef.current) {
-      completeSignup()
+      await finishSignup()
       return
     }
     setStep("pending")
@@ -559,7 +629,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
     const gen = ++opGen.current
     setModalBusy(true)
     try {
-      applyClaimOutcome(await claimWithAnalytics(keys))
+      await applyClaimOutcome(await claimWithAnalytics(keys))
     } catch (err) {
       fireEvent("action_failed", { action: "claim_tag", code: failureCode(err) })
       if (gen !== opGen.current) return
@@ -976,8 +1046,11 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
   })()
   const enterDepositLater = () => {
     if (!record) return
-    if (keysRef.current) completeSignup()
-    else enterWithRecordIdentity(record)
+    if (keysRef.current) return void finishSignup()
+    // Record-only session (reloaded tab): no key to sign an admission check with, so entry
+    // rides the cached grant or the paid skip; otherwise the line note explains the wait.
+    if (registrationAdmits(record.phase)) return enterWithRecordIdentity(record)
+    setQueuedNote(waitlistNote())
   }
   /**
    * The way out of the deposit screen that abandons nothing: keys and identity leave this session
@@ -1073,6 +1146,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
               />
             )}
             {inlineNotice && <span className="ww-deposit-feedback">{inlineNotice}</span>}
+            {queuedNote && <span className="ww-deposit-feedback">{queuedNote}</span>}
             {openPending && !wrongChain && (
               <div className="ww-deposit-actions">
                 {reservationExpired && (
@@ -1143,6 +1217,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={cancelUnlock}
+        onSkipName={openRecord ? undefined : () => void enterNameless()}
       />
     </>
   )

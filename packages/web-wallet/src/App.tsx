@@ -25,6 +25,7 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
+import { hasWalletEntry } from "./features/identity/admission"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
@@ -197,13 +198,16 @@ function SipaDepositsMount() {
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require an entered identity (a name is NOT required — nameless
+ * accounts are prompted to register from Home), waitlist admission (granted, or
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
+ * refresh the key is memory-lost, so UnlockGate holds the surface behind a
+ * passkey re-assert. Visitors failing the first two go to /claim, whose steps
+ * (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {

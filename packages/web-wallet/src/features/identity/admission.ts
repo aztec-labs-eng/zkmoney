@@ -1,0 +1,128 @@
+// Waitlist admission at wallet entry. The campaign stamps `access_granted_at` on its user row
+// (keyed by the SIWE wallet address, which IS this wallet's bootstrap EOA — identical PRF salt and
+// derivation label, see launch-campaign-web/src/registration/campaignKeys.ts). The wallet proves
+// key possession with a personal-sign over a timestamped preimage and asks the campaign directly;
+// no session cookie crosses origins. A granted verdict is durable (grants are add-only), so it is
+// cached and never re-asked. Entry is allowed on granted OR a confirmed name registration — paying
+// the registration deposit is the documented queue-skip, so a registered name admits by itself.
+
+import type { PrivateKeyAccount } from "viem/accounts"
+import { getConfig } from "../../config/env"
+import { getPendingStore } from "../onboarding/webRegistration"
+import { loadWalletIdentity } from "./walletIdentity"
+
+/** Replicates launch-campaign-web/src/api/admissionVerify.ts byte-for-byte. */
+export function admissionVerifyPreimage(address: string, timestamp: number): string {
+  return `OBSIDION_CAMPAIGN_AUTH_V1:ADMISSION:${address.toLowerCase()}:${timestamp}`
+}
+
+const STORAGE_KEY = "webwallet.admission"
+
+type AdmissionCache = { address: string; grantedAt: number }
+
+export type AdmissionCheck =
+  | { status: "granted" }
+  | { status: "queued"; queuePosition: number | null }
+  /** The campaign has never seen this key: it must join the waitlist there first. */
+  | { status: "unknown" }
+  /** Campaign unreachable or answering garbage — the caller decides how hard to fail. */
+  | { status: "unavailable" }
+
+function loadCache(): AdmissionCache | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as AdmissionCache
+    return typeof parsed.address === "string" ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** True when this device already proved a grant for `address` (any address when omitted). */
+export function hasCachedAdmission(address?: string): boolean {
+  const cache = loadCache()
+  if (!cache) return false
+  return address === undefined || cache.address === address.toLowerCase()
+}
+
+export function cacheAdmission(address: string): void {
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({ address: address.toLowerCase(), grantedAt: Date.now() } as AdmissionCache),
+  )
+}
+
+export function clearAdmission(): void {
+  localStorage.removeItem(STORAGE_KEY)
+}
+
+/** The admission gate is on only where a campaign exists to answer it. */
+export function admissionGateEnabled(): boolean {
+  return getConfig().campaignUrl !== ""
+}
+
+/**
+ * The synchronous entry decision (WalletGate renders on it): a cached grant, a confirmed name
+ * registration, a funded one (the paid queue-skip admits the moment the deposit is seen, not
+ * after the relayer sweep), or no gate configured. Queued users still reach onboarding — the
+ * claim + deposit flow lives outside the wallet routes on purpose.
+ */
+export function hasWalletEntry(): boolean {
+  if (!admissionGateEnabled()) return true
+  const identity = loadWalletIdentity()
+  if (identity === null) return false
+  if (identity.handle && identity.pending !== true) return true
+  if (hasCachedAdmission()) return true
+  const rec = getPendingStore().current()
+  return (
+    rec !== null &&
+    rec.l2Address === identity.address &&
+    (rec.phase === "funded" || rec.phase === "confirmed")
+  )
+}
+
+/** The record-only variant of the entry decision, for completion paths that run before the
+ * identity record exists (a reloaded tab entering from its pending registration). */
+export function registrationAdmits(phase: string): boolean {
+  return (
+    !admissionGateEnabled() || hasCachedAdmission() || phase === "funded" || phase === "confirmed"
+  )
+}
+
+/**
+ * Asks the campaign for this key's admission and caches a grant. Call with the unlocked bootstrap
+ * account wherever entry is about to be decided (onboarding completion, /enter).
+ */
+export async function checkAdmission(bootstrap: PrivateKeyAccount): Promise<AdmissionCheck> {
+  if (!admissionGateEnabled()) return { status: "granted" }
+  if (hasCachedAdmission(bootstrap.address)) return { status: "granted" }
+
+  const timestamp = Math.floor(Date.now() / 1000)
+  const signature = await bootstrap.signMessage({
+    message: admissionVerifyPreimage(bootstrap.address, timestamp),
+  })
+  try {
+    const res = await fetch(`${getConfig().campaignUrl.replace(/\/$/, "")}/api/admission/verify`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: bootstrap.address, timestamp, signature }),
+    })
+    if (res.status === 404) return { status: "unknown" }
+    if (!res.ok) return { status: "unavailable" }
+    const state = (await res.json()) as { status?: unknown; queuePosition?: unknown }
+    if (state.status === "granted") {
+      cacheAdmission(bootstrap.address)
+      return { status: "granted" }
+    }
+    if (state.status === "queued") {
+      return {
+        status: "queued",
+        queuePosition: typeof state.queuePosition === "number" ? state.queuePosition : null,
+      }
+    }
+    return { status: "unavailable" }
+  } catch {
+    return { status: "unavailable" }
+  }
+}

@@ -16,6 +16,7 @@ export function InvitationStep({
   onUnlock,
   onLogIn,
   onCancelSignIn,
+  onSkipName,
 }: {
   initialHandle?: string
   busy: boolean
@@ -26,6 +27,8 @@ export function InvitationStep({
   onLogIn?: () => void
   /** Abandons whatever made this step busy. */
   onCancelSignIn: () => void
+  /** Nameless entry: create the account with no name and register one later from Home. */
+  onSkipName?: () => void
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
   const valid = isValidTag(typed)
@@ -99,6 +102,19 @@ export function InvitationStep({
           I already have an account{" "}
           <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
             Log in
+          </button>
+        </p>
+      )}
+      {onSkipName && (
+        <p className="ww-invite__footer">
+          Not ready to pick a name?{" "}
+          <button
+            type="button"
+            className="zkm-btn-reset ww-invite__link"
+            onClick={onSkipName}
+            disabled={busy}
+          >
+            Enter without one
           </button>
         </p>
       )}
