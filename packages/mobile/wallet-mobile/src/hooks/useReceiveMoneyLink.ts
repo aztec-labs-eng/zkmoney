@@ -58,6 +58,7 @@ export function useReceiveMoneyLink({
   useEffect(() => {
     onCloseRef.current = onClose
   }, [onClose])
+  const creatingRef = useRef(false)
 
   const [step, setStep] = useState<ReceiveLinkStep>("form")
   const [linkUrl, setLinkUrl] = useState("")
@@ -100,77 +101,84 @@ export function useReceiveMoneyLink({
         return
       }
 
-      let tokenAddress: string | undefined
+      // The form stays mounted until `step` flips, which is after the manifest fetch.
+      if (creatingRef.current) return
+      creatingRef.current = true
       try {
-        tokenAddress = (await loadOxideManifestTuple()).l2Token
-      } catch (err) {
-        logger.warn("[ReceiveMoneyLink] token address lookup failed:", err)
-      }
-      if (!tokenAddress) {
-        Alert.alert("Network not ready", "Couldn't prepare the link — try again in a moment.")
-        return
-      }
-
-      // 0 days is the bridge sentinel for the dev-only ~5-min test expiry.
-      const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
-      const durationMs = isTestExpiry
-        ? PAYLINK_TEST_EXPIRY_SECONDS * 1000
-        : expirationDays * MS_PER_DAY
-
-      const baseUrl = paylinkLandingBaseUrl(currentNetwork?.type ?? Network.TESTNET)
-
-      let minted
-      try {
-        minted = mintRequestLink({
-          requestId: Fr.random().toString(),
-          requesterTag: userTag,
-          requesterAddress,
-          tokenAddress,
-          tokenDecimals: TOKEN_DECIMALS,
-          tokenSymbol: WALLET_TOKEN_SYMBOL,
-          networkId: rollupAddress,
-          baseUrl,
-          amountInput: amount,
-          noteInput: noteValue,
-          durationMs,
-          now: Date.now(),
-        })
-      } catch (err) {
-        if (err instanceof RequestLinkMintError) {
-          Alert.alert(
-            "Invalid amount",
-            "Enter a valid amount, or leave it blank for an any-amount link.",
-          )
-        } else {
-          logger.warn("[ReceiveMoneyLink] mint failed:", err)
-          Alert.alert("Couldn't create the link", "Something went wrong — try again.")
+        let tokenAddress: string | undefined
+        try {
+          tokenAddress = (await loadOxideManifestTuple()).l2Token
+        } catch (err) {
+          logger.warn("[ReceiveMoneyLink] token address lookup failed:", err)
         }
-        return
-      }
+        if (!tokenAddress) {
+          Alert.alert("Network not ready", "Couldn't prepare the link — try again in a moment.")
+          return
+        }
 
-      // The row is the fulfilled-signal join key — a link without it can never
-      // flip to paid, so persist BEFORE revealing the link.
-      try {
-        await RequestStorage.add(minted.row)
-      } catch (err) {
-        logger.warn("[ReceiveMoneyLink] persist link request failed:", err)
-        Alert.alert("Couldn't save the request", "The link wasn't created — try again.")
-        return
-      }
+        // 0 days is the bridge sentinel for the dev-only ~5-min test expiry.
+        const isTestExpiry = (__DEV__ || FORCE_TEST_EXPIRY_OPTION) && expirationDays === 0
+        const durationMs = isTestExpiry
+          ? PAYLINK_TEST_EXPIRY_SECONDS * 1000
+          : expirationDays * MS_PER_DAY
 
-      setLinkUrl(minted.url)
-      setLinkDisplay(`${new URL(baseUrl).host}/request`)
-      setAmountLabel(
-        minted.row.amount > 0
-          ? `$${minted.row.amount.toLocaleString("en-US", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}`
-          : "Any amount",
-      )
-      setNote(minted.note ?? "")
-      setExpiryLabel(formatExpiryDuration(durationMs))
-      setStep("result")
+        const baseUrl = paylinkLandingBaseUrl(currentNetwork?.type ?? Network.TESTNET)
+
+        let minted
+        try {
+          minted = mintRequestLink({
+            requestId: Fr.random().toString(),
+            requesterTag: userTag,
+            requesterAddress,
+            tokenAddress,
+            tokenDecimals: TOKEN_DECIMALS,
+            tokenSymbol: WALLET_TOKEN_SYMBOL,
+            networkId: rollupAddress,
+            baseUrl,
+            amountInput: amount,
+            noteInput: noteValue,
+            durationMs,
+            now: Date.now(),
+          })
+        } catch (err) {
+          if (err instanceof RequestLinkMintError) {
+            Alert.alert(
+              "Invalid amount",
+              "Enter a valid amount, or leave it blank for an any-amount link.",
+            )
+          } else {
+            logger.warn("[ReceiveMoneyLink] mint failed:", err)
+            Alert.alert("Couldn't create the link", "Something went wrong — try again.")
+          }
+          return
+        }
+
+        // The row is the fulfilled-signal join key — a link without it can never
+        // flip to paid, so persist BEFORE revealing the link.
+        try {
+          await RequestStorage.add(minted.row)
+        } catch (err) {
+          logger.warn("[ReceiveMoneyLink] persist link request failed:", err)
+          Alert.alert("Couldn't save the request", "The link wasn't created — try again.")
+          return
+        }
+
+        setLinkUrl(minted.url)
+        setLinkDisplay(`${new URL(baseUrl).host}/request`)
+        setAmountLabel(
+          minted.row.amount > 0
+            ? `$${minted.row.amount.toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}`
+            : "Any amount",
+        )
+        setNote(minted.note ?? "")
+        setExpiryLabel(formatExpiryDuration(durationMs))
+        setStep("result")
+      } finally {
+        creatingRef.current = false
+      }
     },
     [userTag, requesterAddress, rollupAddress, currentNetwork?.type],
   )
