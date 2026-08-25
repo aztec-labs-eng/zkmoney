@@ -105,7 +105,7 @@ jobs:
 
   # ── Job 2: Paylink Freshness Guard ──────────────────────────────────────────
   paylink-drift:
-    name: Source / vkey / artifacts / constants freshness (Checks A + D + C)
+    name: Vkey / constants freshness (Check D)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: |
@@ -140,7 +140,7 @@ jobs:
       - name: Run checker unit tests
         run: pnpm --dir packages/backend exec vitest run src/checkPaylinkFreshness.test.ts
 
-      - name: Check source address + vkey hash + artifact class ids (A + D + C)
+      - name: Check vkey hash vs committed zkJWT vk (D)
         # grep guards the one silent failure mode: if the script's CLI entry
         # guard ever stops firing, exit 0 with no output must NOT read as green.
         run: |
@@ -148,9 +148,9 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "paylink freshness checks passed"
 
-  # ── Job 3: Oxide manifest drift (Check B — scheduled only) ─────────────────
+  # ── Job 3: Oxide manifest drift (Check E — scheduled only) ─────────────────
   oxide-manifest-drift:
-    name: Oxide manifest drift (Check B)
+    name: Oxide manifest drift (Check E)
     # Schedule/dispatch only. A red here means oxide redeployed, which should
     # alert — not block a PR, and not red the push gate on `next` either, which
     # a bare `!= 'pull_request'` would do now that ci.yml calls this on push.
@@ -182,7 +182,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prod=false
 
-      - name: Check registry vs live oxide manifest (B)
+      - name: Check the pinned entry timestamp (E) vs the live oxide manifest
+        # The staging document is per-rollup: a migration publishes staging-v6.json and this
+        # follows the id the deployed wallets are built against, so the guard moves with them.
+        # Unset is a loud failure, not a fallback — see the script's own refusal.
+        env:
+          STAGING_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
         run: |
           out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
           echo "$out"

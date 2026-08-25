@@ -59,7 +59,8 @@ jobs:
         env:
           PRESENT: |
             var WEB_WALLET_NETWORK ${{ vars.WEB_WALLET_NETWORK != '' }}
-            var WEB_WALLET_REGISTRY_URL ${{ vars.WEB_WALLET_REGISTRY_URL != '' }}
+            var WEB_WALLET_CONFIG_PROFILE_URL ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL != '' }}
+            var WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID != '' }}
             var WEB_WALLET_ACCOUNT_SERVICE_URL ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL != '' }}
             var WEB_WALLET_PASSKEY_RP_ID ${{ vars.WEB_WALLET_PASSKEY_RP_ID != '' }}
             secret WEB_WALLET_NODE_URL ${{ secrets.WEB_WALLET_NODE_URL != '' }}
@@ -184,20 +185,21 @@ jobs:
           # `x-api-key` for a gateway-fronted node; unset targets an open node.
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
+          VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_CONFIG_PROFILE_URL }}
+          VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_ACCOUNT_SERVICE_URL: ${{ vars.WEB_WALLET_ACCOUNT_SERVICE_URL }}
           VITE_PASSKEY_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
           VITE_ZKMONEY_API_URL: ${{ vars.WEB_WALLET_ZKMONEY_API_URL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
         run: ./packages/web-wallet-desktop/scripts/build-web.sh
 
-      - name: Upload wallet bundle + registry snapshot
+      - name: Upload wallet bundle
         uses: actions/upload-artifact@v4
         with:
           name: desktop-web-bundle
           path: |
             packages/web-wallet-desktop/web
-            packages/web-wallet-desktop/registry-snapshot
+            packages/web-wallet-desktop/build-meta.json
           retention-days: 7
           if-no-files-found: error
 
@@ -243,7 +245,7 @@ jobs:
       - name: Check + smoke test
         run: npm run check && npm test
 
-      - name: Download wallet bundle + registry snapshot
+      - name: Download wallet bundle
         uses: actions/download-artifact@v4
         with:
           name: desktop-web-bundle
@@ -252,7 +254,6 @@ jobs:
       - name: Compose launcher config for the tier
         env:
           WW_RP_ID: ${{ vars.WEB_WALLET_PASSKEY_RP_ID }}
-          WW_REGISTRY_URL: ${{ vars.WEB_WALLET_REGISTRY_URL }}
         run: |
           cat > "$RUNNER_TEMP/compose-config.cjs" <<'EOF'
           const fs = require("fs")
@@ -261,10 +262,8 @@ jobs:
           config.hostname = process.env.WW_RP_ID
           config.localPort = 0
           config.proxies = {
-            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly.
-            // Registry reads route through the local proxy so the bundled
-            // snapshot can take over when the live registry is unreachable.
-            "/svc/registry": new URL(process.env.WW_REGISTRY_URL).origin,
+            // No /svc/enclave: the wallet dials the manifest's enclaveUrl directly. Config
+            // comes from the profile document, so no registry proxy exists either.
           }
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n")
           console.log("composed launcher config:", JSON.stringify(config))

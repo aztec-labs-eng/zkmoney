@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Gate phase of the parallel all-layer deploy (deploy-new-version.yml): refuse unsupported input
-# combinations, prove the publish env, sync the oxide pins, and validate the tier's secret
-# surface — the same refusals `deployctl all deploy` makes before its first mutation, minus the
-# artifact assertions the job graph itself guarantees.
+# combinations, prove the publish env, and validate the tier's secret surface — the same refusals
+# `deployctl all deploy` makes before its first mutation, minus the artifact assertions the job
+# graph itself guarantees.
 #
 # Usage: DEPLOY_INFRA=<bool> DEPLOY_CONTRACTS=<bool> DEPLOY_BACKEND=<bool> DEPLOY_WEB=<bool>
 #        deploy-gates.sh <target>
@@ -26,5 +26,4 @@ layers=()
 [ "${DEPLOY_CONTRACTS}" != true ] || layers+=(contracts)
 [ "${#layers[@]}" -eq 0 ] || "${HERE}/publish-manifest.sh" preflight "${TARGET}" "${layers[@]}"
 
-"${HERE}/sync-oxide-pins.sh" "${TARGET}"
 TIER="${TARGET}" iac/scripts/validate-secrets.sh

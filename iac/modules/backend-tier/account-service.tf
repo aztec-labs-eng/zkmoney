@@ -73,6 +73,17 @@ module "account_service" {
       # key, so the tier's floor stays a reviewable diff rather than a parameter value.
       OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = var.account_service_x_min_account_age_days
     } : {},
+    # Profile mode. The OXIDE_ACCOUNT_* values above and the three SSM addresses are KEPT alongside
+    # these: this file applies on merge to next while whatever image is deployed keeps running, so an
+    # image that predates the profile must still find what it reads. Retire them once none can be
+    # live. NETWORK is new to this service — the resolver compares it against the document's own
+    # network, and it comes from l2_network so the cron and this service cannot disagree about the
+    # tier's chain.
+    var.enable_account_service_profile ? {
+      NETWORK                    = var.l2_network
+      CONFIG_PROFILE_URL         = local.config_profile_url
+      CONFIG_EXPECTED_PROFILE_ID = var.config_expected_profile_id
+    } : {},
     # Sandbox-parity onboarding: any tag, no X / App Attest, rate limits off. ALLOW_TEST_MODE is
     # the deliberate override for config.ts's fail-closed refusal of IS_TEST_MODE on a deployed
     # tier. Always declared (not merged conditionally): the task def outranks the SSM bundle, so
@@ -173,5 +184,24 @@ resource "aws_route53_record" "account_service" {
     name                   = module.account_service_cloudfront.distribution_domain
     zone_id                = module.account_service_cloudfront.hosted_zone_id
     evaluate_target_health = false
+  }
+}
+
+# Profile mode needs the store that serves the document. account-service itself is unconditional and
+# prod runs it with the store off, so the dependency cannot be asserted on the service — it hangs off
+# the switch instead. A `check` block would only warn, and a warning still applies a task that cannot
+# boot.
+resource "terraform_data" "account_service_profile_contract" {
+  # Counted so a tier with the switch off gets no state addition either — the precondition still
+  # runs wherever the resource exists, which is exactly where the dependency applies.
+  count = var.enable_account_service_profile ? 1 : 0
+
+  input = var.enable_account_service_profile
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_account_service_profile || var.enable_config_service
+      error_message = "enable_account_service_profile requires enable_config_service: account-service reads its chain id, L1 RPC, Registry, factory and ENS domain from a config profile served by that store."
+    }
   }
 }

@@ -66,16 +66,23 @@ module "backend_tier" {
   account_service_chain_id     = var.environment == "prod" ? "1" : "11155111"
   address_registry_bucket_name = var.environment == "prod" ? "obsidion-prod-address-registry" : "obsidion-address-registry-staging"
 
-  # The application shape is the same in both tiers. Tier differences above tune capacity,
-  # credentials, networking, and existing-resource adoption rather than removing services.
-  enable_oidc_jwk_cron  = true
-  enable_zkmoney_api    = true
+  # zkmoney-api and paylink run the same in both tiers. The profile-dependent services do not:
+  # jwk-cron boots from a profile document and account-service profile mode reads one, so both stay
+  # off on prod until a mainnet profile is authored and a config-service store serves it — which is
+  # also why config-service itself is staging-only for now.
+  enable_oidc_jwk_cron = var.environment == "prod" ? false : true
+  enable_zkmoney_api   = true
+  # The store stands up on every tier, including prod: creating the bucket and its distribution is
+  # what a first publish needs, and nothing reads prod's until the consumer gate below flips.
   enable_config_service = true
   # Flip per tier when the wallet host stands up (staging rehearsal first) — see
   # docs/deploy-runbook.md Part 3.
   enable_web_wallet = true
   # Preview hosts serve unreviewed PR bundles — never on prod.
   enable_web_wallet_previews = var.environment != "prod"
+
+  # Turning this on is what moves the three hand-seeded OXIDE_ACCOUNT_* addresses onto the document.
+  enable_account_service_profile = var.environment == "prod" ? false : true
 
   oidc_jwk_cron_image_tag = var.oidc_jwk_cron_image_tag
   # This family is new wherever the moved blocks did not adopt one. Pin the bootstrap image in both
@@ -121,6 +128,11 @@ module "backend_tier" {
   web_wallet_proxy_lambda_zip_path = var.web_wallet_proxy_lambda_zip_path
 
   config_service_bucket_name = var.config_service_bucket_name
+  # Which document to fetch is an operator knob; which identity the tier accepts is a property of
+  # the tier, alongside l2_network above. Keeping them apart is what makes the boot-time comparison
+  # able to catch a tier pointed at the wrong profile. The id names the tier and its rollup
+  # generation, so a rollup migration bumps it here — which is the deliberate redeploy.
+  config_expected_profile_id = var.environment == "prod" ? "mainnet-v5" : "staging-v5"
 }
 
 # One-shot forgetting of the retired REPLACE shells (staging; prod never created any). The
