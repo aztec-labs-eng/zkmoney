@@ -9,6 +9,7 @@ import {
   useContractServiceContext,
   type Contact,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import {
@@ -22,6 +23,7 @@ import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../ui/hooks"
+import { trackSendProgress } from "../notifications/txProgress"
 import { runContactPay, type PayStage } from "./contactPay"
 import { findContactEntry } from "./contactsView"
 import { PayAmountForm } from "./PayAmountForm"
@@ -113,6 +115,16 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
   }, [navigate, routerState, entry, idOrTag])
 
+  // The passkey ceremony is the last beat the send needs the user for, so the success card takes
+  // over the moment it ends: the proof finishes with no UI attached and the notification row
+  // carries the progress. Requests never sign, and finish on their own.
+  useEffect(() => {
+    if (phase !== "working") return
+    const onSigned = () => setPhase("sent")
+    provingProgress.on("signing-end", onSigned)
+    return () => void provingProgress.off("signing-end", onSigned)
+  }, [phase])
+
   // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
   useEffect(() => {
     if (phase !== "sent") return
@@ -133,6 +145,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
     setStage("resolving")
     cancelled.current = false
     const elapsed = lapTimer()
+    // Detaching at signing-end means the rest of the send can outlive this screen; every branch
+    // below has to reach the user through the notification row, not component state.
+    const progress = isSend ? trackSendProgress(`$${parsed} to @${targetTag ?? ""}`) : undefined
     try {
       const tag = targetTag
       // Behind WalletGate, which already applied the stricter onboarded-identity read.
@@ -167,11 +182,13 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
         (s) => {
           if (s === "proving" && cancelled.current) throw new Error("Cancelled")
           setStage(s)
+          progress?.stage(s)
         },
       )
       // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
       // split rides tx_timing (flow "send"). Range only — never the exact amount or tag.
       if (result.txHash) {
+        progress?.done(result.txHash)
         fireEvent("send_submitted", {
           duration_ms: elapsed(),
           amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
@@ -195,9 +212,11 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
       setPhase("sent")
     } catch (e) {
       if (cancelled.current) {
+        progress?.fail("Cancelled")
         setPhase("confirm")
         return
       }
+      progress?.fail(e instanceof Error ? e.message : "Something went wrong")
       fireEvent("action_failed", {
         action: isSend ? "contact:send" : "contact:request",
         code: failureCode(e),

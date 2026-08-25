@@ -1,13 +1,15 @@
 /**
  * The withdraw modal's money path: the typed amount is what lands, so the burn is charged that
  * plus the processor tip, MAX leaves room for the tip in exact token units, and only amounts the
- * decimal-safe parse accepts can reach the gateway.
+ * decimal-safe parse accepts can reach the gateway. Plus the hand-off: once the passkey ceremony
+ * ends the modal closes and the burn finishes without it.
  */
 import React, { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits } from "viem"
 import { ScreeningProvider, passThroughScreener } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 
 const submit = vi.fn()
 const balance = { walletAsset: null as { balance: number; balanceAtomic: bigint } | null }
@@ -67,6 +69,8 @@ function typeInto(input: HTMLInputElement, value: string) {
 describe("WithdrawToWalletModal", () => {
   let container: HTMLDivElement
   let root: Root
+  const onClose = vi.fn()
+  const onDone = vi.fn()
 
   const input = () => container.querySelector("input") as HTMLInputElement
   const button = (text: string) =>
@@ -78,6 +82,8 @@ describe("WithdrawToWalletModal", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     submit.mockReset()
     submit.mockImplementation(() => new Promise(() => {}))
+    onClose.mockReset()
+    onDone.mockReset()
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) }
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -88,8 +94,8 @@ describe("WithdrawToWalletModal", () => {
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             walletName="Rainbow"
-            onClose={vi.fn()}
-            onDone={vi.fn()}
+            onClose={onClose}
+            onDone={onDone}
           />
         </ScreeningProvider>,
       )
@@ -128,6 +134,27 @@ describe("WithdrawToWalletModal", () => {
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) - 1n }
     await type("4.01")
     expect(button("Withdraw money").disabled).toBe(true)
+  })
+
+  it("hands off to the notification bar once the passkey ceremony ends", async () => {
+    let settle: (record: unknown) => void = () => {}
+    submit.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    await type("2")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+
+    await act(async () => provingProgress.emitSigningEnd())
+    expect(container.textContent).toContain("Withdrawing now")
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1600))
+    })
+    expect(onClose).toHaveBeenCalled()
+
+    // The burn mines after the hand-off: the tracking sheet must not reopen over whatever the
+    // user moved on to — the notification row is the way back in.
+    await act(async () => settle({ localId: "w1" }))
+    expect(onDone).not.toHaveBeenCalled()
   })
 
   it("refuses amounts the decimal-safe parse rejects even when parseFloat accepts them", async () => {

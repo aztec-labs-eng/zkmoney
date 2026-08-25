@@ -38,6 +38,7 @@ export function NotificationsMount(): null {
       BridgeNotificationProducer.get(
         ActivityFeed.get(SIPADepositStore.get(webStorage), getWithdrawalStore()),
         notificationStore,
+        { liveRows: true },
       ),
     )
     producers.register(

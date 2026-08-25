@@ -241,18 +241,20 @@ function NotificationsBell() {
   }, [markAllRead])
 
   // Entries minted after hydration pop a toast, one at a time; the stored backlog stays behind
-  // the bell. An id leaves the queue once its toast has shown.
+  // the bell. An id leaves the queue once its toast has shown — keyed with the live/settled state
+  // so a row that was toasted in flight toasts again with its outcome.
   const seen = useRef<Set<string> | null>(null)
+  const toastKey = (e: AppNotificationEntry) => (e.pending ? `${e.id}:pending` : e.id)
   const [queue, setQueue] = useState<AppNotificationEntry[]>([])
   const toast = queue[0] ?? null
   useEffect(() => {
     if (!hydrated) return
     if (!seen.current) {
-      seen.current = new Set(entries.map((e) => e.id))
+      seen.current = new Set(entries.map(toastKey))
       return
     }
-    const fresh = entries.filter((e) => !e.read && !seen.current!.has(e.id))
-    fresh.forEach((e) => seen.current!.add(e.id))
+    const fresh = entries.filter((e) => !e.read && !seen.current!.has(toastKey(e)))
+    fresh.forEach((e) => seen.current!.add(toastKey(e)))
     if (fresh.length) setQueue((q) => [...q, ...fresh])
   }, [entries, hydrated])
   const dropToast = useCallback(() => setQueue((q) => q.slice(1)), [])

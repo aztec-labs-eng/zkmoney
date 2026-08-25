@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon, Spinner } from "@obsidion/web-ds"
 import { useNavigate } from "react-router-dom"
 import { useAppNotifications, type AppNotificationEntry } from "@obsidion/front-core"
 import { webStorage } from "../platform/storage/WebStorageAdapter"
@@ -7,6 +7,7 @@ import { rowTimestamp } from "./format"
 /** SF Symbol names the producers emit → web-ds glyphs. */
 const ICON: Record<string, string> = {
   "arrow.down.left": "receive",
+  "arrow.up.right": "send",
   "checkmark.circle": "check-circle",
   "checkmark.circle.fill": "check-circle",
   "exclamationmark.triangle": "alert-triangle",
@@ -37,7 +38,8 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const { entries, unreadCount, dismiss, dismissAll } = useAppNotifications(webStorage)
 
   const open = (entry: AppNotificationEntry) => {
-    void dismiss(entry.id)
+    // A live row is not the user's to clear — its producer retires it when the work settles.
+    if (!entry.pending) void dismiss(entry.id)
     onClose()
     const state = activityStateFor(entry)
     if (state) navigate("/activity", { state })
@@ -76,7 +78,9 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
                 <span className="ww-notifications__title">{entry.title}</span>
                 <span className="ww-notifications__desc">{entry.description}</span>
               </span>
-              <span className="ww-notifications__time">{rowTimestamp(entry.timestampMs)}</span>
+              <span className="ww-notifications__time">
+                {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
+              </span>
               {!entry.read && <span className="ww-notifications__dot" aria-label="Unread" />}
             </button>
             <button

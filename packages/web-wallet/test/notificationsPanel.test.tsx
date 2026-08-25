@@ -1,6 +1,7 @@
 /**
- * The bell panel reads the shared notification store: the "N new" badge counts unread entries, and
- * a row tap dismisses its entry and hands the activity feed the router state that opens its detail.
+ * The bell panel reads the shared notification store: the "N new" badge counts unread entries, a
+ * row tap dismisses its entry and hands the activity feed the router state that opens its detail,
+ * and a live row spins instead of showing a timestamp and survives the tap.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -81,5 +82,39 @@ describe("NotificationsPanel", () => {
     })
     expect(AppNotificationStore.get().unreadCount()).toBe(0)
     expect(AppNotificationStore.get().get("transfer:receive:0xabc")?.dismissedAt).toBeTruthy()
+  })
+
+  it("spins on a live row and leaves it for its producer to retire", async () => {
+    const store = AppNotificationStore.get()
+    await store.upsert({
+      id: "send:1",
+      producer: "send",
+      domain: "transaction",
+      sourceId: "send:1",
+      title: "Sending",
+      description: "$25 to @alice · Proving privately",
+      timestampMs: 1_700_000_000_000,
+      systemIcon: "arrow.up.right",
+      severity: "info",
+      pending: true,
+      target: { type: "transfer.pending" },
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route path="/" element={<NotificationsPanel onClose={() => {}} />} />
+            <Route path="/activity" element={<Activity />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    const row = Array.from(
+      container.querySelectorAll<HTMLButtonElement>(".ww-notifications__row"),
+    ).find((r) => r.textContent?.includes("Proving privately"))!
+    expect(row.querySelector(".zkm-spinner-icon")).toBeTruthy()
+
+    await act(async () => row.click())
+    expect(store.get("send:1")?.dismissedAt).toBeUndefined()
   })
 })

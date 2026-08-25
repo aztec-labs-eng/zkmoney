@@ -4,7 +4,8 @@ import {
   type BridgeActivityItem,
   type WithdrawalRecord,
 } from "../bridge"
-import type { SIPADepositRecord } from "../deposits/SIPADepositStore"
+import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
+import { isUnfundedSipaDeposit, type SIPADepositRecord } from "../deposits/SIPADepositStore"
 import { AppNotificationStore } from "./AppNotificationStore"
 import type {
   AppNotificationSeverity,
@@ -41,6 +42,60 @@ function withdrawalTerminalPhase(phase: WithdrawalRecord["phase"]): TerminalBrid
 function terminalPhaseForItem(item: BridgeActivityItem): TerminalBridgePhase | null {
   if (item.kind === "bridge.withdrawal") return withdrawalTerminalPhase(item.record.phase)
   return sipaTerminalPhase(item.record.phase)
+}
+
+/**
+ * What the user is waiting on, per non-terminal phase. A phase absent from these maps has nothing in
+ * flight — the deposit has not been funded yet (`resolved`), or it is parked waiting on the user
+ * (`recoverable`), and a spinner would claim progress that is not happening. Kept short: the row
+ * ellipsizes past roughly thirty characters including the amount.
+ */
+const SIPA_INFLIGHT: Partial<Record<SIPADepositPhase, string>> = {
+  funding: "Awaiting transfer",
+  funded: "Transfer received",
+  broadcast: "Deposit detected",
+  sweeping: "Moving into the pool",
+  pendingClaim: "Crediting balance",
+}
+
+const WITHDRAWAL_INFLIGHT: Partial<Record<WithdrawalPhase, string>> = {
+  submitting: "Proving privately",
+  l2_mined: "Confirming on Aztec",
+  awaiting_proven: "Waiting for proof",
+  finalizing_l1: "Releasing on L1",
+}
+
+function inflightLabel(item: BridgeActivityItem): string | undefined {
+  if (item.kind === "bridge.withdrawal") return WITHDRAWAL_INFLIGHT[item.record.phase]
+  return isUnfundedSipaDeposit(item.record) ? undefined : SIPA_INFLIGHT[item.record.phase]
+}
+
+/**
+ * Id of the live row for a record. Distinct from the terminal id (which is keyed per completed
+ * deposit) so the two never collide: the live row is dismissed as the terminal one is created.
+ */
+function inflightSourceId(item: BridgeActivityItem): string {
+  return item.kind === "bridge.withdrawal"
+    ? `bridge:withdrawal:${item.record.localId.toLowerCase()}:inflight`
+    : `bridge:sipaDeposit:${item.record.sipaAddress.toLowerCase()}:inflight`
+}
+
+function inflightInput(item: BridgeActivityItem, label: string): CreateAppNotificationInput {
+  const id = inflightSourceId(item)
+  const withdrawal = item.kind === "bridge.withdrawal"
+  return {
+    id,
+    producer: "bridge",
+    domain: "bridge",
+    sourceId: id,
+    title: withdrawal ? "Withdrawal in progress" : "Deposit in progress",
+    description: `${amountLabel(item.record)} · ${label}`,
+    timestampMs: item.record.startTime,
+    systemIcon: withdrawal ? "arrow.up.right" : "arrow.down.left",
+    severity: "info",
+    pending: true,
+    target: targetForItem(item),
+  }
 }
 
 function bridgeNotificationSourceId(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
@@ -126,14 +181,29 @@ function inputForItem(
   }
 }
 
+export interface BridgeNotificationOptions {
+  /**
+   * Also mint a live row per in-flight record, retired when it settles. Opt-in: a retired row is
+   * dismissed rather than deleted, so a client whose list does not filter `dismissedAt` (mobile's
+   * `useHomeAppNotifications`) would keep it forever beside the completion row.
+   */
+  liveRows?: boolean
+}
+
 export class BridgeNotificationProducer implements NotificationProducer {
   private static instance: BridgeNotificationProducer | null = null
   private notifications: AppNotificationStore
   private runner: SnapshotNotificationProducer<ActivityItem>
+  private liveRows: boolean
   readonly id = "bridge"
 
-  constructor(feed: BridgeNotificationFeed, notifications: AppNotificationStore) {
+  constructor(
+    feed: BridgeNotificationFeed,
+    notifications: AppNotificationStore,
+    options: BridgeNotificationOptions = {},
+  ) {
     this.notifications = notifications
+    this.liveRows = options.liveRows ?? false
     this.runner = new SnapshotNotificationProducer<ActivityItem>({
       id: this.id,
       feed,
@@ -145,6 +215,7 @@ export class BridgeNotificationProducer implements NotificationProducer {
   static get(
     feed?: BridgeNotificationFeed,
     notifications?: AppNotificationStore,
+    options?: BridgeNotificationOptions,
   ): BridgeNotificationProducer {
     if (!BridgeNotificationProducer.instance) {
       if (!feed || !notifications) {
@@ -152,7 +223,11 @@ export class BridgeNotificationProducer implements NotificationProducer {
           "First call to BridgeNotificationProducer.get() requires feed and notification store",
         )
       }
-      BridgeNotificationProducer.instance = new BridgeNotificationProducer(feed, notifications)
+      BridgeNotificationProducer.instance = new BridgeNotificationProducer(
+        feed,
+        notifications,
+        options,
+      )
     }
     return BridgeNotificationProducer.instance
   }
@@ -174,8 +249,36 @@ export class BridgeNotificationProducer implements NotificationProducer {
     await this.runner.flush()
   }
 
+  /**
+   * Live rows for everything still in flight, and a dismiss for every live row that no longer is.
+   * The survivor set is read back off the store rather than tracked in memory, so a row left behind
+   * by a previous page load is retired too.
+   */
+  private async syncLiveRows(items: BridgeActivityItem[]): Promise<void> {
+    await this.notifications.load()
+    const stillFlying = new Set<string>()
+    for (const item of items) {
+      const label = inflightLabel(item)
+      if (!label) continue
+      // No baseline gate: a deposit that started before this session is still worth a live row.
+      stillFlying.add(inflightSourceId(item))
+      try {
+        await this.notifications.upsert(inflightInput(item, label))
+      } catch (err) {
+        logger.warn("[BridgeNotificationProducer] failed to update in-flight notification:", err)
+      }
+    }
+    for (const entry of this.notifications.list()) {
+      if (entry.producer !== "bridge" || !entry.pending || stillFlying.has(entry.id)) continue
+      await this.notifications.dismiss(entry.id).catch(() => {})
+    }
+  }
+
   private async process(items: ActivityItem[], baseline: number): Promise<void> {
-    for (const item of items.filter(isBridgeActivityItem)) {
+    const bridgeItems = items.filter(isBridgeActivityItem)
+    if (this.liveRows) await this.syncLiveRows(bridgeItems)
+
+    for (const item of bridgeItems) {
       const phase = terminalPhaseForItem(item)
       if (!phase) continue
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
@@ -10,6 +10,7 @@ import {
   useContractServiceContext,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { PayWorking } from "../contacts/PayWorking"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
@@ -28,8 +29,12 @@ const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 /**
  * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. Cancel is only
  * honoured before the burn starts (the gateway resolves only after the L2 receipt), so the proving
- * view has no dismiss past that point. `onDone` hands the mined record back to the screen, which
- * owns the tracking sheet.
+ * view has no dismiss past that point.
+ *
+ * The passkey ceremony is the last beat needing the user: once it ends the modal shows a brief
+ * hand-off card and closes, and the withdrawal record's own notification row (minted by
+ * `BridgeNotificationProducer` off its phase) carries the rest. `onDone` — and with it the tracking
+ * sheet the screen opens — is therefore only reached by a burn that mines before that hand-off.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -50,13 +55,31 @@ export function WithdrawToWalletModal({
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"amount" | "confirm" | "working" | "handed-off">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [amount, setAmount] = useState("")
   const [failedOnce, setFailedOnce] = useState(false)
   const cancelled = useRef(false)
+  const handedOff = useRef(false)
 
   useProvingOutcome(phase === "working", "withdraw", stage)
+
+  useEffect(() => {
+    if (phase !== "working") return
+    const onSigned = () => {
+      handedOff.current = true
+      setPhase("handed-off")
+    }
+    provingProgress.on("signing-end", onSigned)
+    return () => void provingProgress.off("signing-end", onSigned)
+  }, [phase])
+
+  // Close on the hand-off beat; the notification row takes over from here.
+  useEffect(() => {
+    if (phase !== "handed-off") return
+    const timer = setTimeout(onClose, 1500)
+    return () => clearTimeout(timer)
+  }, [phase, onClose])
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
@@ -112,7 +135,7 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      onDone(record)
+      if (!handedOff.current) onDone(record)
     } catch (e) {
       if (cancelled.current) {
         setPhase("confirm")
@@ -127,7 +150,7 @@ export function WithdrawToWalletModal({
 
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
-    if (phase !== "working") onClose()
+    if (phase === "amount" || phase === "confirm") onClose()
   }
 
   const breakdown = (
@@ -170,12 +193,12 @@ export function WithdrawToWalletModal({
   return (
     <div className="ww-modal-overlay" onClick={dismiss}>
       <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {phase !== "working" && (
+        {(phase === "amount" || phase === "confirm") && (
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
           </div>
         )}
-        {phase !== "working" && (
+        {(phase === "amount" || phase === "confirm") && (
           <>
             <span className="ww-deposit__connect-icon">
               <Icon name="tray-withdraw" size={24} color="#fff" />
@@ -264,6 +287,14 @@ export function WithdrawToWalletModal({
               cancelled.current = true
             }}
           />
+        )}
+
+        {phase === "handed-off" && (
+          <div className="ww-pay__working">
+            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
+            <span className="ww-pay__title">Withdrawing now</span>
+            <span className="ww-pay__stage">Track it from your notifications</span>
+          </div>
         )}
       </div>
     </div>
