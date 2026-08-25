@@ -64,11 +64,14 @@ export function useContactsDirectory() {
   }, [])
 
   useEffect(() => {
-    const loadOnMount = async () => {
-      await ContactStorage.get().initialize()
-      await refresh()
+    const reload = () => {
+      refresh().catch(console.warn)
     }
-    loadOnMount().catch(console.warn)
+    ContactStorage.get()
+      .initialize()
+      .then(reload)
+      .catch(console.warn)
+    return ContactStorage.get().onChange(reload)
   }, [refresh])
 
   const lookup = useCallback(

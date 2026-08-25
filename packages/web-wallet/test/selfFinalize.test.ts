@@ -177,7 +177,7 @@ describe("finalizeChannel", () => {
       opts: { from: WALLET },
     })
     expect(channel.target).toBe(WALLET)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, "http://l1", WALLET)
+    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
   })
 
   it("takes no address in the desktop launcher — the burn already named the recipient", async () => {

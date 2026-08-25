@@ -53,7 +53,17 @@ import {
 } from "./activityView"
 import { DepositDetailModal } from "./DepositDetailModal"
 import { TxDetailModal } from "./TxDetailModal"
-import { WithdrawalDetailModal, WITHDRAWAL_PHASE_LABEL } from "./WithdrawalDetailModal"
+import { WithdrawalDetailModal } from "./WithdrawalDetailModal"
+
+/** Feed-row wording per phase; a `done` withdrawal carries no status at all. */
+export const WITHDRAWAL_PHASE_LABEL: Record<WithdrawalRecord["phase"], string | undefined> = {
+  submitting: "Pending",
+  l2_mined: "Mined",
+  awaiting_proven: "Proving",
+  finalizing_l1: "Finalizing",
+  done: undefined,
+  failed: "Failed",
+}
 
 /** One feed instance per page load, unioning SIPA deposits + withdrawals. */
 function getActivityFeed(): ActivityFeed {
@@ -285,6 +295,30 @@ export interface ActivityEntriesState {
  * outgoing link is omitted — the paid-link row is the canonical incoming entry; the detail modal's
  * Paid by row comes from `payerForPaidLink`.
  */
+/**
+ * Bridge row a notification tap asks to open. Producers lowercase the SIPA address; records keep it
+ * checksummed. A reorg notice carries only the tx hash, which the reorg monitor takes from the
+ * withdrawal's burn tx or the deposit's claim tx.
+ */
+export function findBridgeItem(
+  items: ActivityItem[],
+  state: { openWithdrawalId?: string; openDepositAddress?: string; openTxHash?: string },
+): BridgeActivityItem | undefined {
+  const { openWithdrawalId, openDepositAddress } = state
+  const deposit = openDepositAddress?.toLowerCase()
+  const txHash = state.openTxHash?.toLowerCase()
+  if (!openWithdrawalId && !deposit && !txHash) return undefined
+  return items.find(
+    (item): item is BridgeActivityItem =>
+      (item.kind === "bridge.withdrawal" &&
+        (item.record.localId === openWithdrawalId ||
+          (!!txHash && item.record.l2TxHash?.toLowerCase() === txHash))) ||
+      (item.kind === "bridge.sipaDeposit" &&
+        (item.record.sipaAddress.toLowerCase() === deposit ||
+          (!!txHash && item.record.claimTxHash?.toLowerCase() === txHash))),
+  )
+}
+
 export function useActivityEntries(): ActivityEntriesState {
   const navigate = useNavigate()
   const directory = useContactsDirectory()
@@ -316,9 +350,21 @@ export function useActivityEntries(): ActivityEntriesState {
 
   useEffect(() => feed.onChanged(setItems), [feed])
 
-  // A just-created paylink lands here with its hash in router state; open its detail once the row
-  // exists, then clear the state so a back/refresh doesn't reopen it.
-  const openTxHash = (useLocation().state as { openTxHash?: string } | null)?.openTxHash
+  // A just-created paylink or a tapped notification lands here with its row key in router state;
+  // open its detail once the row exists, then clear the state so a back/refresh doesn't reopen it.
+  const routerState = useLocation().state as {
+    openTxHash?: string
+    openWithdrawalId?: string
+    openDepositAddress?: string
+    /** Full text of the notification that opened the detail. */
+    notice?: string
+  } | null
+  const routerNotice = routerState?.notice
+  // Set only when a notification opens a detail; every row tap clears it.
+  const [notice, setNotice] = useState<string>()
+  const openTxHash = routerState?.openTxHash
+  const openWithdrawalId = routerState?.openWithdrawalId
+  const openDepositAddress = routerState?.openDepositAddress
 
   useEffect(() => {
     const storage = webStorage
@@ -388,8 +434,17 @@ export function useActivityEntries(): ActivityEntriesState {
     const row = rows.find((r) => r.txHash === openTxHash)
     if (!row) return
     setDetail(row)
+    setNotice(routerNotice)
     navigate(".", { replace: true, state: null })
-  }, [openTxHash, rows, navigate])
+  }, [openTxHash, routerNotice, rows, navigate])
+  useEffect(() => {
+    const hit = findBridgeItem(items, { openWithdrawalId, openDepositAddress, openTxHash })
+    if (!hit) return
+    if (hit.kind === "bridge.withdrawal") setWithdrawalDetailId(hit.record.localId)
+    else if (hit.kind === "bridge.sipaDeposit") setDepositDetailId(hit.record.sipaAddress)
+    setNotice(routerNotice)
+    navigate(".", { replace: true, state: null })
+  }, [openWithdrawalId, openDepositAddress, openTxHash, routerNotice, items, navigate])
   const sipaRecords = useMemo(
     () => items.flatMap((item) => (item.kind === "bridge.sipaDeposit" ? [item.record] : [])),
     [items],
@@ -527,7 +582,10 @@ export function useActivityEntries(): ActivityEntriesState {
               />
             ) : undefined
           }
-          onClick={() => setDetail(row)}
+          onClick={() => {
+            setNotice(undefined)
+            setDetail(row)
+          }}
           ariaLabel="Open transaction details"
           actions={[
             ...(row.creatorAction
@@ -564,7 +622,10 @@ export function useActivityEntries(): ActivityEntriesState {
                 key={item.record.localId}
                 record={item.record}
                 onCheckAgain={(hash) => void checkAgain(hash)}
-                onOpen={() => setWithdrawalDetailId(item.record.localId)}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setWithdrawalDetailId(item.record.localId)
+                }}
                 onFinalize={() => openWithdrawalExit(item.record)}
               />
             ),
@@ -588,7 +649,10 @@ export function useActivityEntries(): ActivityEntriesState {
               <DepositRow
                 key={item.record.sipaAddress}
                 record={item.record}
-                onOpen={() => setDepositDetailId(item.record.sipaAddress)}
+                onOpen={() => {
+                  setNotice(undefined)
+                  setDepositDetailId(item.record.sipaAddress)
+                }}
                 onExit={() => openDepositExit(item.record)}
               />
             ),
@@ -608,6 +672,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <TxDetailModal
             row={detail}
             note={txNoteFor(detail, requests)}
+            notice={notice}
             onClose={() => setDetail(null)}
           />
         )}
@@ -615,6 +680,7 @@ export function useActivityEntries(): ActivityEntriesState {
           <WithdrawalDetailModal
             record={withdrawalDetail}
             amount={`-${withdrawalDetail.amount} ${withdrawalDetail.tokenSymbol}`}
+            notice={notice}
             onClose={() => setWithdrawalDetailId(null)}
             onCheckAgain={
               isWithdrawalDelayed(withdrawalDetail) && withdrawalDetail.l2TxHash
@@ -642,6 +708,7 @@ export function useActivityEntries(): ActivityEntriesState {
                   }
                 : undefined
             }
+            notice={notice}
             onClose={() => setDepositDetailId(null)}
           />
         )}

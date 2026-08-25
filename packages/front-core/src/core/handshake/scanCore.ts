@@ -137,11 +137,10 @@ function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): 
 /* -------------------------------------------------------------------------- */
 
 /**
- * Build the `Contact` entry for a scanned sharer. The link `name` is the
- * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag
- * , so it doubles as the display name AND the L2 `tag` used to route
- * payments / open the chat. When the link is name-less (v5 forward-compat) we
- * fall back to the handle as the display name and leave `tag` unset.
+ * Build the `Contact` entry for a scanned sharer. The packet's `tag` doubles as the display name
+ * AND the L2 `tag` used to route payments / open the chat — without it the contact is invisible to
+ * the payment directory and the contact-request rail. A tag-less packet (non-discoverable sharer)
+ * falls back to the handle as the display name and leaves `tag` unset.
  *
  * `address` is a real L2 address when one is known. If the packet omitted
  * `l2Address`, the caller may pass a registry-resolved L2 address. If neither
@@ -150,11 +149,11 @@ function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): 
  */
 export function buildScannedContact(
   payload: HandshakeInlinePacket,
-  linkName: string | undefined,
   verified = false,
   resolvedL2Address = payload.l2Address,
 ): Contact {
-  const tag = linkName?.toLowerCase()
+  // The codec already pins the tag to the registry charset, lowercase included.
+  const tag = payload.tag
   const contact: Contact = {
     name: tag ?? payload.xmtpHandle,
     address: resolvedL2Address ?? payload.xmtpHandle,
@@ -241,11 +240,10 @@ export interface QRHandshakePreviewDeps {
   decodeInline: QRHandshakeScanDeps["decodeInline"]
   verifyTag?: QRHandshakeScanDeps["verifyTag"]
   /**
-   * Platform self-scan predicate (mobile compares own XMTP handle / L2 address
-   * against the packet; web compares own tag against the link name). Absent →
-   * no self-scan detection.
+   * Platform self-scan predicate — everything it compares (XMTP handle, L2 address, tag) is in the
+   * packet. Absent → no self-scan detection.
    */
-  isSelfScan?: (packet: HandshakeInlinePacket, linkName: string | undefined) => boolean
+  isSelfScan?: (packet: HandshakeInlinePacket) => boolean
   log?: QRHandshakeScanDeps["log"]
 }
 
@@ -267,15 +265,15 @@ export async function previewQRHandshake(
 ): Promise<QRHandshakePreviewResult> {
   const log = deps.log ?? (() => {})
 
-  const connect = parseConnectLink(payload)
-  if (!connect) {
+  const encoded = parseConnectLink(payload)
+  if (!encoded) {
     // Not a handshake link — hand the scan to the legacy bare-tag path.
     return { kind: "not-a-connect", bareTag: parseUserTagFromQRPayload(payload) }
   }
 
   let resolved: HandshakeInlinePacket
   try {
-    resolved = deps.decodeInline(connect.packet)
+    resolved = deps.decodeInline(encoded)
   } catch (err) {
     // Fail-closed: a malformed / tampered packet (or an unknown
     // format/chain/kind) surfaces as the opaque "Invalid QR code". No add,
@@ -300,23 +298,23 @@ export async function previewQRHandshake(
   }
 
   // Self-scan: scanning your own code adds nothing and connects back to nobody.
-  if (deps.isSelfScan?.(resolved, connect.name)) {
+  if (deps.isSelfScan?.(resolved)) {
     log("[useQRHandshakeScan] ignoring self-scan")
     return { kind: "self-scan" }
   }
 
-  // Cross-check the link's tag against the registry (source of truth). A
+  // Cross-check the packet's tag against the registry (source of truth). A
   // discoverable tag whose claimed address(es) DON'T match is a spoof → reject.
   // A tag the registry doesn't know (`null`) is non-discoverable → proceed
   // unverified. A transient registry failure FAILS OPEN (proceed unverified) —
   // the gateway is off the handshake critical path by design. Only runs when
-  // the link carries a tag AND a verifier is wired.
+  // the packet carries a tag AND a verifier is wired.
   let verified = false
   let resolvedL2Address = resolved.l2Address
-  if (connect.name && deps.verifyTag) {
+  if (resolved.tag && deps.verifyTag) {
     let record: { l2Address?: string; xmtpAddress?: string } | null = null
     try {
-      record = await deps.verifyTag(connect.name)
+      record = await deps.verifyTag(resolved.tag)
     } catch (err) {
       log("[useQRHandshakeScan] tag verify unavailable — proceeding unverified", err)
       record = null
@@ -325,7 +323,7 @@ export async function previewQRHandshake(
       const match = matchesRegistry(resolved, record)
       if (match === "mismatch") {
         log("[useQRHandshakeScan] registry mismatch — rejecting scan", {
-          tag: connect.name,
+          tag: resolved.tag,
           claimedXmtpHandle: resolved.xmtpHandle,
           claimedL2Address: resolved.l2Address,
         })
@@ -336,7 +334,7 @@ export async function previewQRHandshake(
     }
   }
 
-  const contact = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
+  const contact = buildScannedContact(resolved, verified, resolvedL2Address)
   return {
     kind: "preview",
     preview: {
