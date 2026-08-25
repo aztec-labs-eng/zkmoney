@@ -136,9 +136,28 @@ export function DepositScreen() {
       .catch((e) => showReportableError(e, "deposit:facts"))
   }, [])
 
-  // Always behind a click: every derivation costs an in-browser proof and one sponsored-broadcast
-  // slot, and a first-ever publish batches the account-setup passkey assertion, which browsers only
-  // honour inside a live user-activation window.
+  // A pooled pre-broadcast address costs nothing to show — no proof, no passkey, the sponsored
+  // slot was spent at fill time — so it appears on open. Popping consumes the entry, so the next
+  // open shows a different address, same as clicking Generate.
+  useEffect(() => {
+    if (claiming || deposit || generating || !handle || !obsidionWallet || !contractService) return
+    let stale = false
+    gateway
+      .pooledDepositAddress(obsidionWallet, contractService, handle)
+      .then((pooled) => {
+        if (!pooled || stale) return
+        setDeposit(pooled)
+      })
+      // An empty pool is not an error — the Generate button below is the fallback.
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [claiming, deposit, generating, handle, obsidionWallet, contractService, gateway])
+
+  // The fallback stays behind a click: an empty-pool derivation costs an in-browser proof and one
+  // sponsored-broadcast slot, and a first-ever publish batches the account-setup passkey
+  // assertion, which browsers only honour inside a live user-activation window.
   const resolveAddress = useCallback((): Promise<boolean> => {
     if (!handle || !obsidionWallet || !contractService) return Promise.resolve(false)
     setGenerating(true)
@@ -151,8 +170,9 @@ export function DepositScreen() {
       fireEvent("deposit_resolve_stage", { stage: next, prev_stage_ms: stageLap() })
       setStage(next)
     }
-    // The address is held back until the publish lands: only a broadcast address is sweepable, so
-    // showing it earlier invites a deposit that can strand.
+    // Wait out a live publish before showing. Funds at an unpublished SIPA are not lost, but the
+    // relayer will not sweep until the broadcast lands — and a failed publish leaves the user
+    // looking at an address nobody is watching.
     return gateway
       .depositAddress(obsidionWallet, contractService, handle, { fresh: false, onStage })
       .then(async (next) => {
