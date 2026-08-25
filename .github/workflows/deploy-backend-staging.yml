@@ -145,6 +145,12 @@ jobs:
       - name: Install deps (no scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Seed nargo dependencies
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       - name: Build Noir contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
