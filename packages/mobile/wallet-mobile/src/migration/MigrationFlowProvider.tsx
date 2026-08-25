@@ -85,16 +85,24 @@ export function MigrationFlowProvider({
     null | "updatingAddress" | "addressUpdatePending"
   >(null)
   const runningRef = useRef(false)
+  const updatingAddressRef = useRef(false)
 
   // Run the in-flow address-update after the fund machine completes. Non-fatal: a failure sets the
   // account-keyed pending marker and shows the affordance — it never turns the migration `failed`.
+  // Single-flight on its own ref, not `runningRef`: `drive` awaits this while holding that one.
   const runAddressUpdate = useCallback(async () => {
     if (!updateRegistryAddress || !account) return
-    await runInFlowAddressUpdate({
-      account,
-      update: updateRegistryAddress,
-      onPhase: setAddressUpdate,
-    })
+    if (updatingAddressRef.current) return
+    updatingAddressRef.current = true
+    try {
+      await runInFlowAddressUpdate({
+        account,
+        update: updateRegistryAddress,
+        onPhase: setAddressUpdate,
+      })
+    } finally {
+      updatingAddressRef.current = false
+    }
   }, [updateRegistryAddress, account])
 
   const drive = useCallback(
