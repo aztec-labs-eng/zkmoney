@@ -19,7 +19,10 @@ export type {
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
-export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
+export type {
+  BridgeNotificationFeed,
+  BridgeNotificationOptions,
+} from "./BridgeNotificationProducer"
 export {
   TransferReceiveNotificationProducer,
   displayReceiveFrom,

@@ -98,8 +98,11 @@ export interface BubbleView {
   error: boolean
   /** Strikethrough amount (rejected request, failed/cancelled transfer). */
   struck: boolean
-  /** Settled on-chain — shows the check next to the time. */
-  confirmed: boolean
+  /**
+   * Delivery mark beside the time, mirroring the tx's own lifecycle: a spinner while the proof
+   * runs, one tick once it is in the mempool, two once mined.
+   */
+  tick: "none" | "proving" | "sent" | "mined"
   /** Open request: gold pill, unsigned amount, action buttons instead of a time. */
   request: boolean
   /** Request the user has paid: green pill, unsigned amount, no arrow — distinct from a transfer. */
@@ -107,7 +110,13 @@ export interface BubbleView {
 }
 
 export function bubbleViewOf(role: ChatMessageRole): BubbleView {
-  const base = { error: false, struck: false, confirmed: false, request: false, settled: false }
+  const base = {
+    error: false,
+    struck: false,
+    tick: "none",
+    request: false,
+    settled: false,
+  } as const
   if (role === "request-out")
     return { ...base, side: "right", label: "Owes you", icon: "clock", request: true }
   if (role === "request-in")
@@ -130,7 +139,10 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
   const side = role.startsWith("sent-") ? "right" : "left"
   const icon = side === "right" ? "forward" : "reply"
   const verb = side === "right" ? "Sent" : "Received"
-  if (role.endsWith("-pending")) return { ...base, side, label: "Pending", icon: "clock-outline" }
+  if (role.endsWith("-proving"))
+    return { ...base, side, label: "Pending", icon: "clock-outline", tick: "proving" }
+  if (role.endsWith("-pending"))
+    return { ...base, side, label: "Pending", icon: "clock-outline", tick: "sent" }
   if (role.endsWith("-failed") || role.endsWith("-cancelled"))
     return {
       ...base,
@@ -140,5 +152,5 @@ export function bubbleViewOf(role: ChatMessageRole): BubbleView {
       error: true,
       struck: true,
     }
-  return { ...base, side, label: verb, icon, confirmed: true }
+  return { ...base, side, label: verb, icon, tick: "mined" }
 }

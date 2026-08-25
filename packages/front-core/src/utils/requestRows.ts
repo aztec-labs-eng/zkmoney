@@ -17,7 +17,7 @@ export interface RequestRowView {
   counterparty: string
   /** Bare tag — drives the gradient avatar and contact navigation. Unset for link requests. */
   contactTag?: string
-  statusLabel: "You owe" | "Owes you" | "Pending"
+  statusLabel: "You owe" | "Owes you" | "Pending" | "Payment detected"
   /** Signed fiat, or "Any amount" for a zero-amount link request. */
   amount: string
   /** Raw USD amount — prefill for a fulfilling send. */
@@ -95,11 +95,26 @@ export function buildPaidLinkRows(
     })
 }
 
-export function buildRequestRows(requests: PaymentRequest[], now: number): RequestRowView[] {
+/** What the pending-row funding probe reads off a linked SIPA deposit. */
+export type RequestLinkedDeposit = Pick<SIPADepositRecord, "sipaAddress" | "phase" | "amount">
+
+// Any evidence of funds counts; "fulfilled" stays gated on `claimed` (sipaRequestFulfillment).
+function depositShowsFunds(deposit: RequestLinkedDeposit): boolean {
+  return (
+    Number(deposit.amount) > 0 || (deposit.phase !== "broadcast" && deposit.phase !== "resolved")
+  )
+}
+
+export function buildRequestRows(
+  requests: PaymentRequest[],
+  now: number,
+  linkedDeposits: ReadonlyArray<RequestLinkedDeposit> = [],
+): RequestRowView[] {
+  const depositsByAddress = new Map(linkedDeposits.map((d) => [d.sipaAddress.toLowerCase(), d]))
   return (
     requests
-      // Pot invitations and pot deliveries (`invite`/`link`) are not bills — they render in the
-      // contact chat, never as owed amounts.
+      // Pot and group messages (`invite`/`link`) are not bills — they render in the contact chat,
+      // never as owed amounts.
       .filter((r) => r.status === "pending" && !isExpired(r, now) && !r.invite && !r.link)
       .map((r): RequestRowView => {
         const base = { id: r.id, timestampMs: r.createdAt, amountValue: r.amount }
@@ -115,11 +130,16 @@ export function buildRequestRows(requests: PaymentRequest[], now: number): Reque
           }
         }
         if (r.kind === "link") {
+          // The funding→claimed window otherwise renders identically to "nobody has paid" — the
+          // deposit row is suppressed for link SIPAs and the paid row waits on the claim.
+          const deposit = r.sipaAddress
+            ? depositsByAddress.get(r.sipaAddress.toLowerCase())
+            : undefined
           return {
             ...base,
             kind: "outgoingLink",
             counterparty: "Requested via link",
-            statusLabel: "Pending",
+            statusLabel: deposit && depositShowsFunds(deposit) ? "Payment detected" : "Pending",
             amount: r.amount > 0 ? usd(r.amount, "+") : "Any amount",
             direction: "in",
           }

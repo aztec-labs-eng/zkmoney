@@ -429,11 +429,9 @@ describe("activity scenario", () => {
 
   it("seeds a deposit for every phase and exit affordance the feed can show", async () => {
     await seed("activity")
-    const { SIPADepositStore, depositAmounts, isSettledSipaPhase } = await import(
-      "@obsidion/front-core"
-    )
+    const { SIPADepositStore, depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } =
+      await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { isUnfundedSipaDeposit } = await import("../src/ui/screens/activityView")
     const { recoveryReasonFor } = await import("../src/features/deposit/sipaRecovery")
     const { canSelfSweep } = await import("../src/features/deposit/sipaSweep")
     const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")

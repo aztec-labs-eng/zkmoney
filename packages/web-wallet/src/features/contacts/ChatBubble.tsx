@@ -1,5 +1,5 @@
 import { potBubbleLabel, type ChatMessage } from "@obsidion/front-core"
-import { GradientInitialAvatar, Icon, avatarColors } from "@obsidion/web-ds"
+import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
 import { splitModeInviteLine } from "../paylink/potDraft"
 import { bubbleViewOf } from "./contactChat"
 
@@ -73,7 +73,10 @@ export function ChatBubble({
           {!view.request && !message.invite && (
             <span className="ww-bubble__time">
               {message.timeLabel}
-              {view.confirmed && (
+              {view.tick === "proving" && <Spinner size={12} />}
+              {/* A received row is only ever recorded once it is on-chain, so it never doubles. */}
+              {view.tick === "sent" && <Icon name="check" size={14} color="#2ecc71" />}
+              {view.tick === "mined" && (
                 <Icon name={right ? "double-check" : "check"} size={14} color="#2ecc71" />
               )}
             </span>

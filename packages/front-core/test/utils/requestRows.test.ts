@@ -77,6 +77,50 @@ describe("buildRequestRows", () => {
     expect(row.amount).toBe("Any amount")
   })
 
+  it("flags a link row 'Payment detected' once the linked deposit shows funds", () => {
+    const request = req({
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      sipaAddress: "0xAbC1",
+    })
+    // Evidence via balance, or via a phase past broadcast — either alone must flip the label.
+    for (const deposit of [
+      { sipaAddress: "0xabc1", phase: "broadcast" as const, amount: "12.5" },
+      { sipaAddress: "0xabc1", phase: "sweeping" as const, amount: "0" },
+    ]) {
+      const [row] = buildRequestRows([request], NOW, [deposit])
+      expect(row.statusLabel).toBe("Payment detected")
+    }
+  })
+
+  it("keeps a link row 'Pending' with no deposit, an unfunded one, or another SIPA's", () => {
+    const request = req({
+      direction: "outgoing",
+      kind: "link",
+      contactTag: "",
+      sipaAddress: "0xabc1",
+    })
+    expect(buildRequestRows([request], NOW)[0].statusLabel).toBe("Pending")
+    expect(
+      buildRequestRows([request], NOW, [
+        { sipaAddress: "0xabc1", phase: "broadcast", amount: "0" },
+      ])[0].statusLabel,
+    ).toBe("Pending")
+    expect(
+      buildRequestRows([request], NOW, [
+        { sipaAddress: "0xother", phase: "sweeping", amount: "9" },
+      ])[0].statusLabel,
+    ).toBe("Pending")
+  })
+
+  it("ignores deposits for contact rows", () => {
+    const [row] = buildRequestRows([req({ direction: "outgoing", contactTag: "theo" })], NOW, [
+      { sipaAddress: "0xabc1", phase: "sweeping", amount: "9" },
+    ])
+    expect(row.statusLabel).toBe("Owes you")
+  })
+
   it("admits only pending, non-expired requests", () => {
     const rows = buildRequestRows(
       [

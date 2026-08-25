@@ -48,7 +48,6 @@ import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
@@ -88,7 +87,7 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // Per-device ledger of minted handshake codes (Share @tag); screens reuse via get(). Shares the
   // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
@@ -336,7 +335,6 @@ export function App() {
                               <Route path="receive" element={<ReceiveScreen />} />
                               <Route path="send" element={<SendScreen />} />
                               <Route path="contacts" element={<ContactsScreen />} />
-                              <Route path="contacts/my-code" element={<MyCodeScreen />} />
                               <Route path="connect" element={<ConnectReceiveScreen />} />
                               <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
                               <Route

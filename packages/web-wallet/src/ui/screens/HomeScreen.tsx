@@ -9,6 +9,7 @@ import paylinkCoins from "../../assets/home/paylink-coins.webp"
 import shareTag from "../../assets/home/share-tag.webp"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
 import { LostRegistrationNoticeCard } from "../../features/onboarding/LostRegistrationNoticeCard"
+import { ShareTagModal } from "../../features/contacts/ShareTagModal"
 import { peekClaimStash } from "../../features/paylink/claimStash"
 import { useClaimLinkFlow } from "../../features/paylink/useClaimLinkFlow"
 import {
@@ -80,6 +81,7 @@ export function HomeScreen() {
   const { walletBalance, balanceKnown } = useBalance()
   const [hideBal, setHideBal] = useHideBalances()
   const [inviteOpen, setInviteOpen] = useState(true)
+  const [shareTagOpen, setShareTagOpen] = useState(false)
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(peekClaimStash)
   const claim = useClaimLinkFlow(claimFragment, () => setClaimFragment(null))
@@ -193,7 +195,7 @@ export function HomeScreen() {
           <button
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--row"
-            onClick={() => navigate("/contacts/my-code")}
+            onClick={() => setShareTagOpen(true)}
           >
             <img src={shareTag} alt="" />
             <span className="ww-banner__text">
@@ -254,6 +256,7 @@ export function HomeScreen() {
 
       {claim.modal}
       {detailModals}
+      {shareTagOpen && <ShareTagModal onClose={() => setShareTagOpen(false)} />}
     </>
   )
 }
