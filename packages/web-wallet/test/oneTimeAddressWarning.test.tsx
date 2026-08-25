@@ -77,7 +77,13 @@ function copyButton(container: HTMLElement) {
 }
 
 function checkbox(container: HTMLElement) {
-  return container.querySelector("input[type='checkbox']") as HTMLInputElement
+  return container.querySelector(".ww-deposit-warning input[type='checkbox']") as HTMLInputElement
+}
+
+function warningGotIt(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLButtonElement>(".ww-deposit-warning button")].find(
+    (b) => b.textContent?.includes("Got it!"),
+  )
 }
 
 describe("DepositScreen — one-time address warning", () => {
@@ -97,6 +103,9 @@ describe("DepositScreen — one-time address warning", () => {
 
   async function generate() {
     await render()
+    // Privacy disclaimer fronts first visit.
+    const disclaimer = button(container, "Got it!")
+    if (disclaimer) await act(async () => disclaimer.click())
     await act(async () => button(container, "Generate")!.click())
   }
 
@@ -124,7 +133,7 @@ describe("DepositScreen — one-time address warning", () => {
     expect(isOneTimeAddressWarningHidden()).toBe(false)
 
     await act(async () => checkbox(container).click())
-    await act(async () => button(container, "Got it!")!.click())
+    await act(async () => warningGotIt(container)!.click())
     expect(container.textContent).not.toContain("This is a unique")
     expect(isOneTimeAddressWarningHidden()).toBe(true)
 
@@ -137,7 +146,9 @@ describe("DepositScreen — one-time address warning", () => {
     await act(async () => copyButton(container)!.click())
     await act(async () => checkbox(container).click())
     await act(async () =>
-      (container.querySelector("[aria-label='Close']") as HTMLButtonElement).click(),
+      (
+        container.querySelector(".ww-deposit-warning [aria-label='Close']") as HTMLButtonElement
+      ).click(),
     )
     expect(isOneTimeAddressWarningHidden()).toBe(false)
 
