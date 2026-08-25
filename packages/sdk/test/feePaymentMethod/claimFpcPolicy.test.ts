@@ -106,8 +106,10 @@ describe("ClaimFPC Merkle policy", () => {
     const validManifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
     const mutableManifest = { ...validManifest, root: new Fr(0xbadn).toString() }
     const contractService = {
-      getRegistryContractMetadata: async () => ({ policyManifest: mutableManifest }),
-      getContractAddress: async () => fpcAddress,
+      getContractRecord: async () => ({
+        meta: { policyManifest: mutableManifest },
+        address: fpcAddress,
+      }),
     } as unknown as ContractService
 
     await expect(loadClaimFpcPolicy(contractService)).rejects.toThrow("root")
@@ -118,17 +120,16 @@ describe("ClaimFPC Merkle policy", () => {
     })
   })
 
-  it("pairs the FPC address with the policy from the same registry read", async () => {
+  it("carries through whichever pair the record read returned", async () => {
+    // Keeping the policy and the address from drifting apart is ContractService's job now
+    // (getContractRecord); this only has to not undo it.
     const redeployedAddress = AztecAddress.fromFieldUnsafe(new Fr(0xf0c2n))
     const manifest = serializeClaimFpcPolicy(await buildClaimFpcPolicy(entries))
-    let address = AztecAddress.fromFieldUnsafe(new Fr(0xf0c1n))
     const contractService = {
-      // The metadata read is what refetches the registry, so it publishes the redeployed record.
-      getRegistryContractMetadata: async () => {
-        address = redeployedAddress
-        return { policyManifest: manifest }
-      },
-      getContractAddress: async () => address,
+      getContractRecord: async () => ({
+        meta: { policyManifest: manifest },
+        address: redeployedAddress,
+      }),
     } as unknown as ContractService
 
     await expect(loadClaimFpcPolicy(contractService)).resolves.toEqual({

@@ -6,8 +6,8 @@
  * fresh keys per run, no L1 fee juice required.
  *
  * Run:
- *   pnpm --prefix packages/backend/address-registry start
- *   pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
+ *   OXIDE_MANIFEST_URL=<oxide staging.json> OXIDE_VERSION=v5 \
+ *     pnpm --prefix packages/sdk vitest run test/testnet/speedup-tx.testnet.test.ts
  *   #    (TESTNET_SKIP=1 disables in CI; TESTNET_FULL_SPEEDUP=1 opts into the
  *   #     long setup-then-speedup test that submits a real testnet tx.)
  */

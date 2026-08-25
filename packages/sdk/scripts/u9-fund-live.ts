@@ -1,5 +1,5 @@
 /**
- * U9 live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
+ * Live send-smoke — L1 funding leg. Runs OFF-DEVICE on the dev machine.
  *
  * Locks `shared.token` into the live `OxidePortal` via a direct `OxidePortal.deposit`,
  * waits for the L1->L2 message to land, then prints the params the phone's
@@ -31,7 +31,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { extractOxideEnvTuple } from "@obsidion/contracts"
-import { OXIDE_DEV_ENV_PROFILE, Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import { createPublicClient, createWalletClient, getContract, http, parseUnits } from "viem"
 import type { Address, Hex } from "viem"
@@ -85,8 +85,8 @@ async function main(): Promise<void> {
   const decimals = process.env.TOKEN_DECIMALS
     ? Number(process.env.TOKEN_DECIMALS)
     : tokenDecimalsForNetwork(Network.TESTNET)
-  const manifestUrl = process.env.OXIDE_MANIFEST_URL ?? OXIDE_DEV_ENV_PROFILE.manifestUrl
-  const version = process.env.OXIDE_VERSION ?? OXIDE_DEV_ENV_PROFILE.version
+  const manifestUrl = requireEnv("OXIDE_MANIFEST_URL")
+  const version = requireEnv("OXIDE_VERSION")
 
   // 1. Resolve the live tuple (same extractor the wallet boots against).
   const res = await fetch(manifestUrl)
@@ -95,7 +95,8 @@ async function main(): Promise<void> {
   const portal = tuple.portal as Address
   const token = tuple.token as Address
   console.log(`[u9] tuple: portal=${portal} token=${token} gitSha=${tuple.gitSha || "(absent)"}`)
-  const expected = OXIDE_DEV_ENV_PROFILE.expectedGitSha
+  // Optional drift pin: when supplied, an applied gitSha that disagrees is called out.
+  const expected = process.env.OXIDE_EXPECTED_GIT_SHA
   if (expected && tuple.gitSha && tuple.gitSha !== expected) {
     console.warn(
       `[u9] WARN gitSha drift: applied ${tuple.gitSha} != pinned ${expected} — the deployment ` +

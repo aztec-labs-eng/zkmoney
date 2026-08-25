@@ -32,6 +32,12 @@ import { SANDBOX_URL } from "../utils/constants.js"
 import type { SandboxTeePortalStack } from "../utils/assertedTokenOxideSandbox.js"
 import { deploySandboxOxidePortalStack, aztecL1WiringFromNodeInfo } from "../utils/tee/oxidePortalHarness.js"
 
+/**
+ * Spread into the ContractService options below so the property is not part of a fresh object
+ * literal — the canonical `ContractServiceOptions` has no such field, and the v4 snapshot needs it.
+ */
+const v4ArtifactCompat = { useHardcodedArtifact: true }
+
 /** Anvil acct3 — dedicated L1 deployer/relayer for migration specs (acct0 belongs to the sequencers). */
 export const MIGRATION_RELAYER_KEY =
   "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6" as const
@@ -67,8 +73,9 @@ export async function setupHarnessWallet(opts: {
     wallet.node,
     wallet.pxe,
     Network.SANDBOX,
-    { useHardcodedArtifact: true },
-    "",
+    // 5.x always resolves the bundled artifact and ignores the flag; the v4 snapshot's service
+    // gates on it, and without it the seed/exit run has only its cold PXE cache to read from.
+    { source: "local-ledger", oxideEnvProfile: null, ...v4ArtifactCompat },
   )
 
   await wallet.pxe.registerContractClass(SponsoredFPCContractArtifact)

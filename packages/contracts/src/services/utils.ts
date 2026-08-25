@@ -171,7 +171,7 @@ export const getSimulatedAlphaAccountArtifact = (): Promise<ContractArtifact> =>
  *
  * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
  * the broadcaster is oxide-deployed at the env-tuple's `l2SipaBroadcaster`
- * address — never obsidion-deployed, never in the address registry. The PXE
+ * address — never obsidion-deployed, never in the profile document. The PXE
  * registers it (instance from the node + this artifact) so it can decode the
  * resolver's broadcast SIPA notes.
  */
