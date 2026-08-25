@@ -39,11 +39,18 @@ export type ReorgNotificationTarget = {
   txHash: string
 }
 
+/** `contactId` is the contact-detail route param: the tag when registered, else the stored address. */
+export type ContactAddedNotificationTarget = {
+  type: "contact.added"
+  contactId: string
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
   | PaylinkClaimedNotificationTarget
   | ReorgNotificationTarget
+  | ContactAddedNotificationTarget
   | {
       type: string
       [key: string]: unknown

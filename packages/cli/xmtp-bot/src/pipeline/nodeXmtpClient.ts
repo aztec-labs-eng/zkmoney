@@ -163,7 +163,7 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
 
   async sendConnectBack(
     peerAddress: string,
-    content: { version: number; uuid: string },
+    content: { version: number; uuid: string; tag?: string },
   ): Promise<string> {
     const payload = buildConnectBack(content)
     return this.sendEncoded(peerAddress, connectBackCodec.encode(payload), true)
@@ -209,9 +209,7 @@ export class NodeXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     // Drop the bot's own outbound messages: a self-sent transfer message would
     // otherwise re-enter verification every cycle (self-resolved sender, event
     // never visible under the recipient scope) and pin the conversation cursor.
-    return messages
-      .filter((m) => m.senderInboxId !== this.client.inboxId)
-      .map(wrapMessage)
+    return messages.filter((m) => m.senderInboxId !== this.client.inboxId).map(wrapMessage)
   }
 }
 

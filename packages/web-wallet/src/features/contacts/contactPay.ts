@@ -39,6 +39,7 @@ import {
 } from "../../platform/xmtp/xmtpLifecycle"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
+import { runUserFlow } from "../provingGate"
 import { resolveTagForCommit } from "./registryResolution"
 import { fulfillLinkRequestById, fulfillRequestById } from "./requestActions"
 
@@ -81,7 +82,21 @@ async function resolveContact(tag: string) {
  * wallet emits at `Mining` (computed from the proven tx just before submission) once it is in the
  * mempool, then `success`. The chat draws them as a spinner, one tick, two ticks.
  */
-export async function sendToContact(
+export function sendToContact(
+  deps: ContactPayDeps,
+  args: {
+    tag: string
+    senderTag: string
+    amountDisplay: string
+    expectedL2Address?: string
+    note?: string
+  },
+  onStage: (stage: PayStage) => void,
+): Promise<{ txHash: string }> {
+  return runUserFlow(() => sendToContactFlow(deps, args, onStage))
+}
+
+async function sendToContactFlow(
   deps: ContactPayDeps,
   args: {
     tag: string

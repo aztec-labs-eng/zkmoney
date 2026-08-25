@@ -241,6 +241,13 @@ describe("confirmConnect", () => {
     expect(queued[0].peerXmtp.toLowerCase()).toBe(PEER_XMTP)
   })
 
+  it("confirm stamps the scanner's ownTag onto the queued connect-back", async () => {
+    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+    await confirmConnect(preview, confirmDeps({ ownTag: "@Bob" }))
+    const queued = await queue.list()
+    expect(queued).toMatchObject([{ content: { version: 1, uuid: UUID, tag: "bob" } }])
+  })
+
   it("a failed add reports an error and queues nothing", async () => {
     const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
     const result = await confirmConnect(
