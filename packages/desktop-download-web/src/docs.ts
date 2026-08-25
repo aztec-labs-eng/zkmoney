@@ -8,6 +8,11 @@ export type DocPage = {
   markdown: string
 }
 
+export type Route =
+  | { kind: "download" }
+  | { kind: "doc"; path: string; page: DocPage }
+  | { kind: "not-found" }
+
 /** The docs' cross-references point at repo files; on the page they point at each other. */
 function rewriteDocLinks(markdown: string): string {
   return markdown
@@ -29,4 +34,15 @@ export const DOC_PAGES: Record<string, DocPage> = {
     title: "zk.money Desktop — How it works",
     markdown: rewriteDocLinks(howItWorksMd),
   },
+}
+
+/**
+ * The site's whole route table. `vercel.json` hands every unmatched path to index.html, so this
+ * function — not the CDN — decides what a path renders, and an unknown path says so.
+ */
+export function resolveRoute(pathname: string): Route {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  if (path === "/") return { kind: "download" }
+  if (!Object.hasOwn(DOC_PAGES, path)) return { kind: "not-found" }
+  return { kind: "doc", path, page: DOC_PAGES[path] }
 }

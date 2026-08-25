@@ -6,6 +6,7 @@ static, styled from `@obsidion/web-ds` tokens (dark, Sen).
 ```shell
 pnpm dev        # Vite dev server
 pnpm build      # Production build to dist/
+pnpm test       # vitest run
 pnpm typecheck  # tsc --noEmit
 ```
 
@@ -90,11 +91,29 @@ One-time setup:
   the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
   Deployment record and the run link already identify who deployed.
 
+## Routing
+
+`src/docs.ts` holds the whole route table. `resolveRoute` maps a pathname to one of three outcomes:
+the download page at `/`, a bundled doc at its own path, or not-found. `vercel.json` hands every
+path the filesystem does not answer — except `/assets/`, which keeps its own 404 so a missing hashed
+file cannot be cached as HTML for a year — to `index.html`, so the CDN decides nothing about routes
+and the table cannot drift out of step with the deployment. Adding a page is one entry in
+`DOC_PAGES`. `test/routes.test.ts` pins the route list literally, so adding or removing a page is a
+deliberate edit rather than a silent one.
+
+The cost of that arrangement is a soft 404: an unknown path answers HTTP 200 with the not-found
+body, which sets `robots: noindex` on itself. A real 404 status would need either a per-route
+rewrite list in `vercel.json` — the second list this design exists to remove — or a serverless
+function. Neither is worth it at seven pages.
+
 ## Bundled docs (/guide, /how-it-works)
 
 The page also serves the desktop user docs: `src/docs.ts` imports
 `packages/web-wallet-desktop/USER-GUIDE.md` and `HOW-IT-WORKS.md` verbatim at build time (`?raw`)
 and renders them with `marked` on `/guide` and `/how-it-works` — those files stay canonical in the
 desktop package; there is no copy to keep in sync. Cross-links between the two `.md` files are
-rewritten to the page routes. `vercel.json` rewrites both paths to `index.html`, and the deploy
-workflow's path filter includes both files so editing a doc redeploys the page.
+rewritten to the page routes. The deploy workflow's path filter includes both files, so editing a
+doc redeploys the page.
+
+`marked` runs with no sanitizer because every source document is committed to this repository.
+Anything bundled here must stay repository-committed for that to hold.
