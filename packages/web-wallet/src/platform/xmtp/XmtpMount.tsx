@@ -22,6 +22,7 @@ import {
   TransferReceiver,
   XmtpInboxReceiverDriver,
   contactAddedNotificationInput,
+  createClaimedTagVerifier,
   createTagForwardResolver,
   flushPendingConnectBacks,
   getActiveNetworkId,
@@ -112,9 +113,13 @@ async function mountReceivePipeline(
   const notifications = AppNotificationStore.get(storage)
   const connectBackReceiver = new ConnectBackReceiver(
     IssuedConnectStorage.get(storage),
-    // resolveByXmtp answers null: connect-back senders are added handle-only as
-    // pending-handshake rows.
-    { resolveByXmtp: async () => null },
+    // Reverse XMTP→tag is impossible (Registry nameHash is one-way). The scanner
+    // claims their tag on the connect-back; we accept it only when a registry
+    // forward-resolve publishes this sender's XMTP address.
+    {
+      resolveByXmtp: async () => null,
+      verifyClaimedTag: createClaimedTagVerifier(resolveTagForCommit),
+    },
     {
       addOrMergeContact: async (entry) => {
         const contact = await contactStorage.addOrMergeContact(entry)
