@@ -14,9 +14,10 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { storeFor } from './s3-store.mjs';
 
 const KEY_SCHEMA = 'v1';
 
@@ -168,7 +169,24 @@ function sparseClone(dest, dep, directories) {
   return { target, cloned: true };
 }
 
-function build(dest) {
+// The whole seed travels as one object: it is ~11 MB and every pin moves
+// together when AZTEC_VERSION does, so per-dependency addressing would buy
+// nothing over a single key.
+function build(dest, s3) {
+  if (s3) {
+    const objectName = `${seedKey(process.env.AZTEC_VERSION)}.tar.gz`;
+    const tmp = path.join(dest, '..', objectName);
+    mkdirSync(path.dirname(tmp), { recursive: true });
+    if (s3.get(objectName, tmp)) {
+      mkdirSync(dest, { recursive: true });
+      execFileSync('tar', ['-xzf', tmp, '-C', dest]);
+      rmSync(tmp, { force: true });
+      process.stdout.write('seed restored from S3\n');
+      verify(dest);
+      return 0;
+    }
+  }
+
   // directories per repo@tag, so one clone serves every subpath pinned from it
   const byClone = new Map();
   const enqueue = (dep) => {
@@ -204,6 +222,15 @@ function build(dest) {
         }
       }
     }
+  }
+  // Publishing is next's job only (trustedOnly), so a pull request that had to
+  // build its own seed simply keeps it on the runner.
+  if (s3 && s3.pools.write) {
+    const objectName = `${seedKey(process.env.AZTEC_VERSION)}.tar.gz`;
+    const tmp = path.join(dest, '..', objectName);
+    execFileSync('tar', ['-czf', tmp, '-C', dest, '.']);
+    if (s3.put(objectName, tmp)) process.stdout.write(`seed published to ${s3.pools.write}\n`);
+    rmSync(tmp, { force: true });
   }
   return cloned;
 }
@@ -242,7 +269,7 @@ try {
     if (!tc) throw new Error('AZTEC_VERSION must be set to key the seed');
     process.stdout.write(`${seedKey(tc)}\n`);
   } else if (cmd === 'build') {
-    const n = build(dest);
+    const n = build(dest, storeFor(process.env, { trustedOnly: true }));
     process.stdout.write(`\n${n} clone(s) into ${dest} — ${du(dest)}\n`);
     verify(dest);
   } else if (cmd === 'verify') {

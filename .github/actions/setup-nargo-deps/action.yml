@@ -8,6 +8,12 @@ inputs:
   aztec-version:
     description: AZTEC_VERSION, which pins the nargo that reads this cache.
     required: true
+  cache-bucket:
+    description: >-
+      Noir cache bucket. Empty leaves the S3 tier off. The seed is read from and
+      written to trusted/ only — it is compiler input, so a pull request that
+      misses builds its own and publishes nothing.
+    default: ""
 
 runs:
   using: composite
@@ -28,6 +34,9 @@ runs:
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        AZTEC_VERSION: ${{ inputs.aztec-version }}
+        NOIR_CACHE_BUCKET: ${{ inputs.cache-bucket }}
       run: node .github/scripts/nargo-seed.mjs build
 
     # Cheap insurance: a seed that is missing a pin costs ~5 min of silent
