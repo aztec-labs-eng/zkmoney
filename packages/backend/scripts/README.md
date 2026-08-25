@@ -168,8 +168,9 @@ deploys pay through `passwordFPC`, which the run bootstraps before the step grap
 bridged from L1 (`L1_PRIVATE_KEY`) to the FPC's counterfactual address, and one batch claims it and
 deploys the contract, paid for by the contract being deployed. The admin signs every deploy
 transaction and holds no fee juice. `passwordFPC` is therefore not a step in the table above, and
-tops itself up through its own `refuel` rather than a `fund:*` step — an FPC at zero cannot pay for
-the app call that would refill it. The remaining `fund:*` steps bridge a float into each other FPC;
+is not topped up by the deploy at all: a dry reserve fails the run rather than bridging, since
+nobody runs a deploy in order to refill an FPC. The contract carries a `refuel` entrypoint for an
+operator top-up tool. The remaining `fund:*` steps bridge a float into each other FPC;
 mainnet deliberately leaves `sponsorFPC` unfunded. An interrupted L1→L2 bridge claim resumes from
 `.deploy-state/<network>/state.json` for the graph's own bridges and from
 `passwordFpcBootstrap.json` beside it for the bootstrap's (both gitignored); CI round-trips them

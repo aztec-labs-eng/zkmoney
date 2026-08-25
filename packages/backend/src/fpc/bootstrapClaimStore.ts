@@ -10,7 +10,16 @@
  * Owned rather than folded into the deploy framework's state file: that file's schema permits only
  * its own claim fields and strips anything else on the next save.
  */
-import { mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync } from "node:fs"
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { dirname, join } from "node:path"
 
 /** Staged before the L1 deposit is broadcast; the message fields are added once it mines. */
@@ -21,6 +30,9 @@ export interface StagedClaim {
   amount: string
   portal: string
   l1ChainId: number
+  /** Recorded the moment the L1 deposit is broadcast, before it mines. Without it, a deposit still
+   * pending at crash time looks absent and gets re-sent, producing a second unclaimable message. */
+  depositTxHash?: string
   /** Incorporates the inbox index assigned at mining time, so it cannot be known in advance. */
   messageHash?: string
   messageLeafIndex?: string
@@ -33,6 +45,8 @@ interface StoreFile {
 
 export interface BootstrapClaimStore {
   load(fingerprint: string): Promise<StagedClaim | undefined>
+  /** Records under OTHER fingerprints. A changed derivation must not silently orphan a deposit. */
+  foreign(fingerprint: string): Promise<Array<{ fingerprint: string; claim: StagedClaim }>>
   stage(fingerprint: string, claim: StagedClaim): Promise<void>
   enrich(fingerprint: string, fields: Partial<StagedClaim>): Promise<void>
   clear(fingerprint: string): Promise<void>
@@ -51,19 +65,47 @@ export function fileBootstrapClaimStore(stateDir: string): BootstrapClaimStore {
   const lockPath = `${path}.lock`
 
   const read = (): StoreFile => {
+    let raw: string
     try {
-      return JSON.parse(readFileSync(path, "utf8")) as StoreFile
+      raw = readFileSync(path, "utf8")
     } catch {
-      return { claims: {} }
+      return { claims: {} } // genuinely absent: nothing has ever been staged here
+    }
+    try {
+      return JSON.parse(raw) as StoreFile
+    } catch (cause) {
+      // Fail CLOSED. Treating an unreadable file as "no claim" would generate a fresh secret and
+      // bridge again, permanently forgetting whatever secret the damaged file held.
+      throw new Error(
+        `${path} is present but unreadable — it may hold the secret for an unclaimed deposit. ` +
+          `Recover or inspect it before re-running; do not delete it blindly.`,
+        { cause },
+      )
     }
   }
+
+  // Written to a sibling and renamed: rename is atomic within a filesystem, so a crash leaves
+  // either the old file or the new one, never a truncated one.
   const write = (data: StoreFile) => {
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`)
+    const tmp = `${path}.${process.pid}.tmp`
+    const fd = openSync(tmp, "w")
+    try {
+      writeFileSync(fd, `${JSON.stringify(data, null, 2)}\n`)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(tmp, path)
   }
 
   return {
     load: async (fingerprint) => read().claims[fingerprint],
+
+    foreign: async (fingerprint) =>
+      Object.entries(read().claims)
+        .filter(([k]) => k !== fingerprint)
+        .map(([k, claim]) => ({ fingerprint: k, claim })),
 
     stage: async (fingerprint, claim) => {
       const data = read()

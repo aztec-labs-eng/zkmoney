@@ -6,9 +6,9 @@
  * address and the deploying transaction claims it and spends from it, with the FPC naming itself
  * fee payer from inside its own constructor.
  *
- * One entry point covers create, resume and top-up, in phases. The states overlap — a live,
- * uninitialised, low-balance instance matches "top up" and "initialise" at once — so they are
- * resolved in order rather than as a flat list of predicates.
+ * Creation and crash-resume only. Refilling a live FPC is an operator action with its own script:
+ * nobody runs a deploy in order to top up an FPC, and folding it in would make every deploy carry a
+ * bridge it almost never needs.
  */
 import { BatchCall } from "@aztec/aztec.js/contracts"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
@@ -63,12 +63,16 @@ export interface BootstrapInventory {
 export type BootstrapAction =
   | { kind: "ready" }
   | { kind: "build"; publishClass: boolean; publishInstance: boolean; initialise: boolean }
-  | { kind: "refuel" }
+  | { kind: "empty" }
 
 /**
  * Which transaction this run owes, given what is on chain. Phase-ordered, not a predicate list:
  * an instance that is not yet whole is completed before its balance is allowed to decide anything,
  * because the transaction that completes it is also the one that funds it.
+ *
+ * Topping a live FPC up is deliberately NOT here. Nobody runs a deploy in order to refill an FPC,
+ * and folding it in would make every deploy carry a bridge it almost never needs. A live reserve
+ * that has run dry is reported, not repaired.
  */
 export function planBootstrap(inv: BootstrapInventory, threshold: bigint): BootstrapAction {
   const whole = inv.classPublished && inv.instancePublished && inv.initialised
@@ -80,7 +84,9 @@ export function planBootstrap(inv: BootstrapInventory, threshold: bigint): Boots
       initialise: !inv.initialised,
     }
   }
-  return inv.balance < threshold ? { kind: "refuel" } : { kind: "ready" }
+  // Zero is the only balance a deploy cannot proceed from, since every step pays through this FPC.
+  // Anything above it still pays, and `threshold` only decides whether to warn.
+  return inv.balance === 0n ? { kind: "empty" } : { kind: "ready" }
 }
 
 export interface BootstrapParams {
@@ -147,7 +153,12 @@ export function bootstrapFingerprint(
   ].join(":")
 }
 
-/** Bring a PasswordFPC into existence, or top it up, without the admin holding any fee juice. */
+/**
+ * Bring a PasswordFPC into existence without the admin holding any fee juice.
+ *
+ * Creation only. A live FPC is used as-is; refilling one is an operator action with its own script,
+ * not something a deploy should carry.
+ */
 export async function bootstrapPasswordFpc(
   deps: BootstrapDeps,
   params: BootstrapParams,
@@ -160,25 +171,63 @@ export async function bootstrapPasswordFpc(
   // The FPC must be known to this PXE before anything simulates against it.
   await deps.wallet.registerContract(instance, params.artifact)
 
-  const inventory = await inventoryPasswordFpc(deps, instance, params)
-  const action = planBootstrap(inventory, params.threshold)
+  // Everything from inventory through clearing the claim runs under one lock: two concurrent
+  // deploys that both inventoried an incomplete instance would otherwise each bridge, and the
+  // loser's deposit would be stranded behind a batch that no longer applies.
+  return await deps.store.withLock(async () => {
+    const inventory = await inventoryPasswordFpc(deps, instance, params)
+    const action = planBootstrap(inventory, params.threshold)
 
-  if (action.kind === "ready") {
-    log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
-    return { instance, artifact: params.artifact, created: false }
-  }
+    if (action.kind === "empty") {
+      throw new Error(
+        `PasswordFPC ${instance.address.toString()} is live but its reserve is empty, and every ` +
+          `step of this deploy pays through it. Top it up (refuel) before re-running.`,
+      )
+    }
 
-  const claim = await obtainClaim(deps, params, instance, fingerprint)
+    if (action.kind === "ready") {
+      if (inventory.balance < params.threshold) {
+        log.warn(
+          `PasswordFPC reserve ${inventory.balance} is below the ${params.threshold} threshold — ` +
+            `this deploy will proceed, but top it up before it runs dry.`,
+        )
+      }
+      log.info(`PasswordFPC is whole with ${inventory.balance} fee juice — nothing to do`)
+      return { instance, artifact: params.artifact, created: false }
+    }
 
-  if (action.kind === "refuel") {
-    await sendRefuel(deps, params, instance, claim)
+    // A record under a different fingerprint belongs to a PasswordFPC this run will never deploy
+    // again — its deposit is real money that nothing else will ever claim. Refuse rather than
+    // bridge past it.
+    const orphans = await deps.store.foreign(fingerprint)
+    if (orphans.length > 0) {
+      const lines = orphans.map(
+        (o) => `  ${o.claim.amount} to ${o.claim.recipient} (fingerprint ${o.fingerprint})`,
+      )
+      throw new Error(
+        `the claim store holds ${orphans.length} deposit(s) for a different PasswordFPC derivation:\n` +
+          `${lines.join("\n")}\n` +
+          `Something address-affecting changed (password, class id, max fee, admin or slot). Claim ` +
+          `or write those off before bridging again — the deploy will not abandon them silently.`,
+      )
+    }
+
+    // An incomplete instance that already holds fee juice means a previous batch consumed its
+    // claim (the credit is non-revertible) and then reverted. Bridging again would double-fund it
+    // and the replayed initializer would revert anyway, so stop and let an operator look.
+    if (inventory.balance > 0n) {
+      throw new Error(
+        `PasswordFPC ${instance.address.toString()} is incomplete but already holds ` +
+          `${inventory.balance} fee juice — a previous bootstrap consumed its claim and then ` +
+          `failed. Bridging again would double-fund it; inspect the instance before re-running.`,
+      )
+    }
+
+    const claim = await obtainClaim(deps, params, instance, fingerprint)
+    await sendBootstrapBatch(deps, params, instance, claim, action)
     await deps.store.clear(fingerprint)
-    return { instance, artifact: params.artifact, created: false }
-  }
-
-  await sendBootstrapBatch(deps, params, instance, claim, action)
-  await deps.store.clear(fingerprint)
-  return { instance, artifact: params.artifact, created: true }
+    return { instance, artifact: params.artifact, created: true }
+  })
 }
 
 async function inventoryPasswordFpc(
@@ -234,9 +283,21 @@ async function obtainClaim(
   instance: ContractInstanceWithAddress,
   fingerprint: string,
 ): Promise<PendingClaim> {
-  return await deps.store.withLock(async () => {
+  // The caller already holds the store lock for the whole inventory-through-clear sequence.
+  {
     const existing = await deps.store.load(fingerprint)
     if (existing) {
+      // The record is only ours if it was made against this portal and chain; a changed RPC or
+      // rollup would otherwise have us scan the wrong portal and overwrite a live record.
+      const chainId = await deps.l1.getChainId()
+      const { l1ContractAddresses } = await deps.node.getNodeInfo()
+      const portalNow = l1ContractAddresses.feeJuicePortalAddress.toString().toLowerCase()
+      if (existing.l1ChainId !== chainId || existing.portal.toLowerCase() !== portalNow) {
+        throw new Error(
+          `the staged claim was made against chain ${existing.l1ChainId} portal ${existing.portal}, ` +
+            `but this run targets chain ${chainId} portal ${portalNow}. Resolve it there first.`,
+        )
+      }
       const secret = Fr.fromHexString(existing.claimSecret)
       const resolved = existing.messageHash
         ? {
@@ -260,15 +321,40 @@ async function obtainClaim(
             messageLeafIndex: resolved.messageLeafIndex,
           }
         }
+      } else if (existing.depositTxHash) {
+        // Broadcast, but no mined log yet. Re-sending would mine a SECOND message at a different
+        // inbox index — same secret, different messageHash — and the record can only ever claim
+        // one. So wait on the transaction we know about instead.
+        log.warn(`deposit ${existing.depositTxHash} broadcast but unresolved — waiting on it`)
+        const receipt = await deps.l1.waitForTransactionReceipt({
+          hash: existing.depositTxHash as Hex,
+        })
+        if (receipt.status !== "success") {
+          throw new Error(
+            `deposit ${existing.depositTxHash} reverted; clear ${fingerprint} from the claim store to bridge again`,
+          )
+        }
+        const [event] = parseEventLogs({
+          abi: FeeJuicePortalAbi,
+          eventName: "DepositToAztecPublic",
+          logs: receipt.logs,
+        })
+        if (!event) throw new Error(`deposit ${existing.depositTxHash} mined without its event`)
+        const { key, index } = event.args as { key: Hex; index: bigint }
+        await deps.store.enrich(fingerprint, {
+          messageHash: key,
+          messageLeafIndex: index.toString(),
+        })
+        await deps.awaitMessageReady(Fr.fromHexString(key))
+        return { claimAmount: BigInt(existing.amount), claimSecret: secret, messageLeafIndex: index }
       } else {
-        // The deposit never landed. The staged secret is still ours, so re-submitting with it is
-        // idempotent rather than a second, unclaimable bridge.
-        log.warn("staged claim has no deposit on L1 — re-submitting with the same secret")
+        // Staged but never broadcast, so no deposit exists and the secret is still unused.
+        log.warn("staged claim was never broadcast — bridging with the same secret")
         return await depositAndPersist(deps, params, instance, fingerprint, secret)
       }
     }
     return await depositAndPersist(deps, params, instance, fingerprint)
-  })
+  }
 }
 
 async function depositAndPersist(
@@ -303,6 +389,10 @@ async function depositAndPersist(
     instance.address,
     portalAddress,
     claimSecretHash,
+    // Persisted the instant the deposit is broadcast, before it mines: a pending deposit is
+    // invisible to a log scan, and a retry that re-sent it would create a second message that the
+    // single stored record could never claim.
+    async (hash) => await deps.store.enrich(fingerprint, { depositTxHash: hash }),
   )
 
   await deps.store.enrich(fingerprint, {
@@ -324,6 +414,7 @@ async function approveAndDeposit(
   recipient: AztecAddress,
   portalAddress: Hex,
   secretHash: Fr,
+  onBroadcast: (hash: Hex) => Promise<void>,
 ): Promise<{ messageHash: Fr; messageLeafIndex: bigint }> {
   const { l1ContractAddresses } = await deps.node.getNodeInfo()
   const token = getContract({
@@ -362,6 +453,7 @@ async function approveAndDeposit(
     to: portalAddress,
     data: encodeFunctionData({ abi: FeeJuicePortalAbi, functionName: "depositToAztecPublic", args }),
   })
+  await onBroadcast(depositHash)
   const depositReceipt = await deps.l1.waitForTransactionReceipt({ hash: depositHash })
   if (depositReceipt.status !== "success") {
     throw new Error(`fee-juice deposit reverted (${depositHash}) — nothing was bridged`)
@@ -418,10 +510,12 @@ async function isClaimConsumed(node: AztecNode, messageHash: Fr, secret: Fr): Pr
   return (await node.getNullifierMembershipWitness("latest", nullifier)) !== undefined
 }
 
-async function bootstrapGasSettings(node: AztecNode): Promise<GasSettings> {
+/** `headroom` multiplies the fee-per-gas cap; a quote reused across a long run needs some. */
+export async function bootstrapGasSettings(node: AztecNode, headroom = 1): Promise<GasSettings> {
   const { txsLimits } = await node.getNodeInfo()
+  const base = await getBlockBaseMaxFees(node)
   return GasSettings.fallback({
-    maxFeesPerGas: await getBlockBaseMaxFees(node),
+    maxFeesPerGas: headroom === 1 ? base : base.mul(headroom),
     gasLimits: Gas.from(txsLimits.gas),
   })
 }
@@ -497,34 +591,17 @@ async function sendBootstrapBatch(
 }
 
 /**
- * Top-of-stack `refuel`. It asserts `msg_sender` is none, so wrapping it in the admin's account
- * entrypoint reverts — which is the point: inside a wrapper its fee cap would subsidise the
- * wrapper's other calls. Hence a NO_FROM payload naming the FPC as the explicit fee payer, unlike
- * every other transaction here, which the admin signs.
+ * Headroom on the one fee quote the whole run reuses. The framework quotes once and every layer
+ * pays at that cap, so a base-fee rise mid-run would leave later transactions underpriced and
+ * dropped. The sponsored branch takes 10x for the same reason; this stays lower because an FPC
+ * call's declared fee is also checked against the contract's immutable `max_fee`, and 4x keeps a
+ * worst-case declaration comfortably inside it.
  */
-async function sendRefuel(
-  deps: BootstrapDeps,
-  params: BootstrapParams,
-  instance: ContractInstanceWithAddress,
-  claim: PendingClaim,
-): Promise<void> {
-  const { Contract } = await import("@aztec/aztec.js/contracts")
-  const contract = await Contract.at(instance.address, params.artifact, deps.wallet)
-  const requested = await contract.methods
-    .refuel!(claim.claimAmount, claim.claimSecret, claim.messageLeafIndex)
-    .request()
+const FEE_QUOTE_HEADROOM = 4
 
-  log.info(`refuelling ${instance.address.toString()} with ${claim.claimAmount}`)
-  await deps.wallet.sendTx(
-    new ExecutionPayload(
-      requested.calls,
-      requested.authWitnesses,
-      requested.capsules,
-      requested.extraHashedArgs,
-      instance.address,
-    ),
-    { from: "NO_FROM", fee: { gasSettings: await bootstrapGasSettings(deps.node) } } as never,
-  )
+/** The gas settings every deploy transaction declares — quoted once, reused for the whole run. */
+export async function graphGasSettings(node: AztecNode): Promise<GasSettings> {
+  return await bootstrapGasSettings(node, FEE_QUOTE_HEADROOM)
 }
 
 /** Build the payment method every deploy transaction pays through, once the FPC is live. */
@@ -538,7 +615,7 @@ export async function passwordFpcFeePolicy(
   instance: ContractInstanceWithAddress
   artifact: ContractArtifact
 }> {
-  const gasSettings = await bootstrapGasSettings(node)
+  const gasSettings = await graphGasSettings(node)
   return {
     kind: "payment-method",
     paymentMethod: new PasswordFPCPaymentMethod(password, result.instance.address, gasSettings),

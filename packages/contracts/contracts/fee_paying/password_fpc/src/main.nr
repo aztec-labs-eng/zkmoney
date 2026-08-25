@@ -20,13 +20,17 @@ pub contract PasswordFPC {
     use fee_juice_interface::FeeJuice;
     use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
 
-    /// Ceiling on what a single `refuel` may cost the reserve. A flat fee bound, not a measured
-    /// gas overhead: PasswordFPC's config carries no per-gas prices to price one against, and
-    /// `max_fee` is a loose sanity ceiling three orders of magnitude above any real transaction.
-    /// Sized well above a worst-case refuel at the network gas ceiling, and far below any useful
-    /// bridge amount, so a griefer who learns a claim secret burns a negligible slice of the
-    /// deposit rather than the whole of it.
-    global REFUEL_MAX_FEE: u128 = 10000000000000000; // 0.01 FJ
+    /// Ceiling on what a single `refuel` may cost the reserve.
+    ///
+    /// This bounds the DECLARED fee, not the fee actually paid, so it has to clear whatever gas
+    /// limits the caller declares. A caller that declares the network's transaction ceiling is
+    /// asking for far more than a refuel uses — measured at 14.19 FJ on testnet — so the ceiling
+    /// sits above that rather than near real cost. Callers should still declare tight limits
+    /// (as `claimFpcRefuelFee` does for ClaimFPC); this is the backstop, not the budget.
+    ///
+    /// Still 20x under `max_fee`, so someone who learns a claim secret burns a bounded slice of a
+    /// deposit rather than all of it.
+    global REFUEL_MAX_FEE: u128 = 50000000000000000000; // 50 FJ
 
     #[storage]
     struct Storage<Context> {

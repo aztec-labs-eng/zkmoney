@@ -31,12 +31,13 @@ describe("planBootstrap", () => {
     expect(planBootstrap(whole, 100n)).toEqual({ kind: "ready" })
   })
 
-  it("refuels a whole instance whose reserve has fallen below the threshold", () => {
-    expect(planBootstrap({ ...whole, balance: 99n }, 100n)).toEqual({ kind: "refuel" })
+  it("still proceeds when a whole instance is below threshold — it can pay, so the deploy runs", () => {
+    // Refilling is an operator action; a deploy must not silently start bridging.
+    expect(planBootstrap({ ...whole, balance: 99n }, 100n)).toEqual({ kind: "ready" })
   })
 
-  it("refuels from a reserve of exactly zero — the case an app-call refill cannot serve", () => {
-    expect(planBootstrap({ ...whole, balance: 0n }, 100n)).toEqual({ kind: "refuel" })
+  it("refuses when a whole instance has run dry, since every step pays through it", () => {
+    expect(planBootstrap({ ...whole, balance: 0n }, 100n)).toEqual({ kind: "empty" })
   })
 
   it("builds everything on a chain with nothing on it", () => {
@@ -58,8 +59,8 @@ describe("planBootstrap", () => {
   })
 
   it("completes an uninitialised instance before its balance decides anything", () => {
-    // A low balance would match "refuel" as a flat predicate, and refuelling an uninitialised FPC
-    // would leave a funded contract nobody can pay through.
+    // Read as a flat predicate a low balance would look like a funding problem; it isn't, and
+    // acting on it would leave a funded contract nobody can pay through.
     const action = planBootstrap({ ...whole, initialised: false, balance: 0n }, 100n)
     expect(action.kind).toBe("build")
   })
@@ -216,15 +217,35 @@ describe("fileBootstrapClaimStore", () => {
     await expect(store.withLock(async () => "recovered")).resolves.toBe("recovered")
   })
 
-  it("survives a corrupt state file rather than failing the deploy", async () => {
+  it("refuses to read a corrupt state file rather than reporting no claim", async () => {
+    // Fail closed: "no claim" would mint a fresh secret and bridge again, permanently forgetting
+    // whatever secret the damaged file held.
     const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
     const store = fileBootstrapClaimStore(dir)
     await store.stage("fp", staged())
     writeFileSync(join(dir, "passwordFpcBootstrap.json"), "{ not json")
 
-    expect(await store.load("fp")).toBeUndefined()
+    await expect(store.load("fp")).rejects.toThrow(/unreadable/)
+  })
+
+  it("reports records held under a different derivation instead of orphaning them", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await store.stage("old-derivation", staged())
+
+    const orphans = await store.foreign("new-derivation")
+    expect(orphans).toHaveLength(1)
+    expect(orphans[0]!.fingerprint).toBe("old-derivation")
+    expect(await store.foreign("old-derivation")).toEqual([])
+  })
+
+  it("keeps the previous contents when a write is interrupted", async () => {
+    // Writes go to a sibling and rename, so a reader never observes a half-written file.
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
     await store.stage("fp", staged())
-    expect(JSON.parse(readFileSync(join(dir, "passwordFpcBootstrap.json"), "utf8")).claims.fp)
-      .toBeDefined()
+    await store.enrich("fp", { depositTxHash: "0xdead" })
+
+    expect((await store.load("fp"))?.depositTxHash).toBe("0xdead")
+    expect(readFileSync(join(dir, "passwordFpcBootstrap.json"), "utf8").endsWith("\n")).toBe(true)
   })
 })

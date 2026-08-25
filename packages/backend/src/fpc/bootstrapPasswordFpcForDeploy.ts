@@ -15,7 +15,11 @@ import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ANVIL_TEST_MNEMONIC } from "@obsidion/core/constants"
 import { createNode, registerSponsoredFPC, waitForSandboxL1ToL2Message } from "@obsidion/sdk"
 import { fileBootstrapClaimStore } from "./bootstrapClaimStore.js"
-import { bootstrapPasswordFpc, passwordFpcFeePolicy } from "./bootstrapPasswordFpc.js"
+import {
+  bootstrapPasswordFpc,
+  graphGasSettings,
+  passwordFpcFeePolicy,
+} from "./bootstrapPasswordFpc.js"
 import { getDeployAdminAccount } from "../adminAccount.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 
@@ -92,6 +96,11 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
         options.l1ChainId,
       )
 
+  // Preflight, before a single wei is bridged: if the settings the graph will declare exceed the
+  // FPC's immutable ceiling, the constructor rejects in private and a raised ceiling is a different
+  // address — so there is no in-place remedy once the deposit is spent.
+  assertWithinFpcMaxFee(await graphGasSettings(node), options.maxFee)
+
   const result = await bootstrapPasswordFpc(
     {
       node,
@@ -140,7 +149,6 @@ export async function bootstrapPasswordFpcForDeploy(options: DeployBootstrapOpti
   )
 
   const fees = await passwordFpcFeePolicy(node, result, options.password)
-  assertWithinFpcMaxFee(fees.paymentMethod.getGasSettings()!, options.maxFee)
 
   log.info(
     `PasswordFPC ${result.instance.address.toString()} ${result.created ? "bootstrapped" : "already live"}`,
