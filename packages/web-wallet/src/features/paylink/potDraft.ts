@@ -7,7 +7,7 @@
  * outgoing RequestStorage rows, flipped by the members' accept/decline signals (or created by an
  * invite-link join).
  */
-import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
+import type { ContactRow, PaymentRequest, PotKind } from "@obsidion/front-core"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { DraftStorage } from "./linkRecords"
 
@@ -27,6 +27,15 @@ export interface PotDraft {
   threshold: number
   seedAmount: string
   createdAt: number
+  /** Pot (one payout, then settled) or group (long-running). Absent reads as a pot. */
+  potKind?: PotKind
+}
+
+/** What the create surface, the invite and the join call each flavor. */
+export const POT_KIND_LABEL: Record<PotKind, string> = { pot: "pot", group: "group" }
+
+export function isPotKind(value: unknown): value is PotKind {
+  return value === "pot" || value === "group"
 }
 
 export const SPLIT_MODE_LABEL: Record<SplitPayoutMode, string> = {
@@ -43,6 +52,11 @@ export function splitModeInviteLine(mode: string | undefined, creatorName: strin
 
 export function isSplitPayoutMode(value: unknown): value is SplitPayoutMode {
   return value === "multisig" || value === "creator-only"
+}
+
+/** A draft's flavor; anything unset or malformed reads as a pot. */
+export function potKindOfDraft(draft: Pick<PotDraft, "potKind"> | null | undefined): PotKind {
+  return draft?.potKind === "group" ? "group" : "pot"
 }
 
 /** The outgoing RequestStorage row id for one member's invitation — the accept/decline join key. */
@@ -84,21 +98,30 @@ export interface PotInvite {
   draftId: string
   creatorTag: string
   mode: SplitPayoutMode
+  potKind: PotKind
 }
 
+/** A group carries a fourth part; a pot link keeps the three-part form every wallet already reads. */
 export function potInviteLink(origin: string, invite: PotInvite): string {
-  return `${origin}/join#${invite.draftId}.${invite.creatorTag}.${invite.mode}`
+  const base = `${origin}/join#${invite.draftId}.${invite.creatorTag}.${invite.mode}`
+  return invite.potKind === "group" ? `${base}.group` : base
 }
 
 /** Fail-closed: anything malformed reads as null. */
 export function parsePotInviteFragment(fragment: string): PotInvite | null {
   const parts = fragment.replace(/^#/, "").split(".")
-  if (parts.length !== 3) return null
-  const [draftId, creatorTag, mode] = parts
+  if (parts.length !== 3 && parts.length !== 4) return null
+  const [draftId, creatorTag, mode, kind] = parts
   if (!draftId || !/^[0-9]+-[a-z0-9]+$/.test(draftId)) return null
   if (!creatorTag || !/^[a-z0-9_-]{1,64}$/i.test(creatorTag)) return null
   if (!isSplitPayoutMode(mode)) return null
-  return { draftId, creatorTag: creatorTag.toLowerCase(), mode }
+  if (kind !== undefined && !isPotKind(kind)) return null
+  return {
+    draftId,
+    creatorTag: creatorTag.toLowerCase(),
+    mode,
+    potKind: kind === "group" ? "group" : "pot",
+  }
 }
 
 export function savePotDraft(storage: DraftStorage, draft: PotDraft): void {
@@ -129,7 +152,8 @@ export function loadPotDraft(storage: DraftStorage): PotDraft | null {
       parsed.threshold < 1 ||
       typeof parsed.seedAmount !== "string" ||
       typeof parsed.createdAt !== "number" ||
-      (parsed.mode !== undefined && !isSplitPayoutMode(parsed.mode))
+      (parsed.mode !== undefined && !isSplitPayoutMode(parsed.mode)) ||
+      (parsed.potKind !== undefined && !isPotKind(parsed.potKind))
     ) {
       return null
     }

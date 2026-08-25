@@ -37,6 +37,7 @@ import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
 import { SplitPotScreen } from "./features/paylink/SplitLinkScreen"
+import { GroupHostScreen } from "./features/paylink/GroupScreen"
 import { PotJoinScreen } from "./features/paylink/PotJoinScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
@@ -59,6 +60,7 @@ import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContr
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
 import { webStorage } from "./platform/storage/WebStorageAdapter"
 import { AppShell, OnboardingLayout, SidebarLayout } from "./ui/AppShell"
+import { LEGACY_POT_PATHS, LegacyRedirect } from "./ui/legacyRoutes"
 import { BootSplash, PxeBootProvider, usePxeBoot } from "./ui/PxeBoot"
 import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -69,7 +71,7 @@ import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
 import { ActivityScreen } from "./ui/screens/ActivityScreen"
-import { LinksScreen } from "./ui/screens/LinksScreen"
+import { PotsScreen } from "./ui/screens/PotsScreen"
 import { HomeScreen } from "./ui/screens/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
@@ -281,6 +283,12 @@ export function App() {
                     {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
+                      {/* `/links…` URLs forward to the Pots & Groups surface with their fragment
+                          intact. Outside every gate: forwarding a URL needs no PXE. */}
+                      {Object.entries(LEGACY_POT_PATHS).map(([from, to]) => (
+                        <Route key={from} path={from} element={<LegacyRedirect to={to} />} />
+                      ))}
+                      <Route path="links/*" element={<LegacyRedirect to="/pots" />} />
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
                     the SIPA pay-QR paints before PXE is up; the accountless right pane
                     nests AccountGate + the existing /claim wizard (OnboardingScreen). */}
@@ -311,12 +319,17 @@ export function App() {
                               <Route index element={<HomeScreen />} />
                               <Route path="activity" element={<ActivityScreen />} />
                               <Route path="settings" element={<SettingsScreen />} />
-                              <Route path="links" element={<LinksScreen />} />
-                              <Route path="links/new" element={<NewLinkScreen />} />
-                              <Route path="links/new-split" element={<NewSplitLinkScreen />} />
-                              {/* In-app pot view; the shared /link#… URL serves the same
-                                  component in the onboarding card. */}
-                              <Route path="links/pot" element={<SplitPotScreen />} />
+                              <Route path="pots" element={<PotsScreen />} />
+                              <Route path="pots/new-link" element={<NewLinkScreen />} />
+                              <Route path="pots/new-pot" element={<NewSplitLinkScreen />} />
+                              <Route
+                                path="pots/new-group"
+                                element={<NewSplitLinkScreen potKind="group" />}
+                              />
+                              {/* In-app pot and group views; the shared /link#… URL serves the
+                                  same components in the onboarding card. */}
+                              <Route path="pots/pot" element={<SplitPotScreen />} />
+                              <Route path="pots/group" element={<GroupHostScreen />} />
                               <Route path="join" element={<PotJoinScreen />} />
                               <Route path="requests/new" element={<NewRequestLinkScreen />} />
                               <Route path="deposit" element={<DepositScreen />} />

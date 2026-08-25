@@ -211,9 +211,12 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${Math.abs(amount * price).toFixed(2)}`
 }
 
-function paylinkLabel(action: string, split: boolean): string {
-  if (split) return action === PaylinkActionEnum.PAY ? "Added to pot" : "Pot payout"
-  return action === PaylinkActionEnum.PAY ? "Sent via paylink" : "Received via paylink"
+/** A pot or group row names its shared balance; every other paylink row reads as a paylink. */
+function paylinkLabel(action: string, shared: "split" | "group" | undefined): string {
+  const paid = action === PaylinkActionEnum.PAY
+  if (shared === "group") return paid ? "Added to group" : "Group payout"
+  if (shared === "split") return paid ? "Added to pot" : "Pot payout"
+  return paid ? "Sent via paylink" : "Received via paylink"
 }
 
 function sendLabel(to: string | undefined, contact: ContactRow | undefined): string {
@@ -250,9 +253,12 @@ export function buildActivityRows(
       const isSend = tx.action === "send"
       const isFaucet = tx.action === "faucet"
       const isPaylink = tx.action === PaylinkActionEnum.PAY || tx.action === PaylinkActionEnum.CLAIM
-      const isSplit = "flavor" in tx && tx.flavor === "split"
-      // A pot contribution has no claim lifecycle of its own; the pot screen owns payout/reclaim.
-      const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY && !isSplit
+      const flavor: string | undefined =
+        "flavor" in tx && typeof tx.flavor === "string" ? tx.flavor : undefined
+      const shared = flavor === "split" || flavor === "group" ? flavor : undefined
+      // A pot or group contribution has no claim lifecycle of its own; its own screen owns the
+      // payout.
+      const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY && !shared
       const paylink =
         isPaylinkCreate && "paylink" in tx && typeof tx.paylink === "string"
           ? tx.paylink
@@ -267,7 +273,7 @@ export function buildActivityRows(
       let contact: ContactRow | undefined
       let counterparty: string
       if (isPaylink) {
-        counterparty = paylinkLabel(tx.action, isSplit)
+        counterparty = paylinkLabel(tx.action, shared)
       } else if (isFaucet) {
         counterparty = "Faucet drip"
       } else if (isSend) {
@@ -291,7 +297,7 @@ export function buildActivityRows(
         counterparty,
         contact,
         avatarIcon: isPaylink
-          ? isSplit
+          ? shared
             ? "person"
             : "link"
           : tx.status === "pending"

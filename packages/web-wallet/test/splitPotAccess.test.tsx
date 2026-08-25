@@ -86,11 +86,11 @@ describe("SplitLinkScreen access gates", () => {
     })
   }
 
-  /** The in-app host (links/pot#fragment) reads the fragment from the location itself. */
+  /** The in-app host (/pots/pot#fragment) reads the fragment from the location itself. */
   const renderInApp = async () => {
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={[`/links/pot#${FRAGMENT}`]}>
+        <MemoryRouter initialEntries={[`/pots/pot#${FRAGMENT}`]}>
           <SplitPotScreen />
         </MemoryRouter>,
       )

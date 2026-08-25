@@ -94,6 +94,7 @@ describe("potDraft payout mode and invite link", () => {
       draftId: "1700000000-ab12cd",
       creatorTag: "alice",
       mode: "creator-only" as const,
+      potKind: "pot" as const,
     }
     const url = potInviteLink("https://w", invite)
     expect(url).toBe("https://w/join#1700000000-ab12cd.alice.creator-only")
@@ -103,9 +104,27 @@ describe("potDraft payout mode and invite link", () => {
       mode: "multisig",
     })
     expect(parsePotInviteFragment("nope")).toBeNull()
+    expect(parsePotInviteFragment("1700000000-ab12cd.alice.multisig.wat")).toBeNull()
     expect(parsePotInviteFragment("1700000000-ab12cd.alice.anyone")).toBeNull()
     expect(parsePotInviteFragment("bad id.alice.multisig")).toBeNull()
     expect(parsePotInviteFragment("1700000000-ab12cd..multisig")).toBeNull()
+  })
+
+  it("carries a group's flavor on the invite link and leaves a pot's link three parts long", () => {
+    const invite = {
+      draftId: "1700000000-ab12cd",
+      creatorTag: "alice",
+      mode: "multisig" as const,
+      potKind: "group" as const,
+    }
+    const url = potInviteLink("https://w", invite)
+    expect(url).toBe("https://w/join#1700000000-ab12cd.alice.multisig.group")
+    expect(parsePotInviteFragment(url.split("#")[1]!)).toEqual(invite)
+    // An invite minted before groups existed still reads, as a pot.
+    expect(parsePotInviteFragment("1700000000-ab12cd.alice.multisig")).toEqual({
+      ...invite,
+      potKind: "pot",
+    })
   })
 
   it("lists invite-link joiners: accepted invite rows for the draft not covered by a contact invite", () => {

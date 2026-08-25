@@ -32,7 +32,7 @@ import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
-import { chainBinding, rosterTags, splitEscrowAddress } from "./potRoster"
+import { chainBinding, paylinkEscrowAddress, rosterTags } from "./potRoster"
 import { getConfig } from "../../config/env"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
@@ -204,7 +204,7 @@ export async function signSplitPayout(
   const meIdx = splitMemberIndex(params, deps.account.getAddress())
   if (meIdx < 0) throw new Error("not a member of this split link")
   const masterSecret = await requireMasterSecret()
-  const potAddress = await splitEscrowAddress(fragment, params)
+  const potAddress = await paylinkEscrowAddress(fragment, params)
   const { signature, proposalHash } = await signPotProposal({
     masterSecret,
     potAddress,
@@ -280,7 +280,7 @@ export async function knownSplitSignatures(
   fragment: string,
 ): Promise<{ potAddress: string; rows: PotSignatureRow[] }> {
   const params = decodeSplitFragment(fragment)
-  const potAddress = (await splitEscrowAddress(fragment, params)).toString()
+  const potAddress = (await paylinkEscrowAddress(fragment, params)).toString()
   const rows = await PotSignatureStore.get().list(potAddress)
   return { potAddress, rows }
 }

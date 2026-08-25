@@ -207,9 +207,9 @@ export function NewLinkScreen() {
                         fontSize: 13,
                         fontWeight: 500,
                       }}
-                      onClick={() => navigate("/links/new-split")}
+                      onClick={() => navigate("/pots/new-pot")}
                     >
-                      Split a pot with friends instead →
+                      Start a pot or group instead →
                     </button>
                   )}
                 </div>

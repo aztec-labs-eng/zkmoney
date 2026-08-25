@@ -5,15 +5,15 @@ import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { joinPotByInviteLink } from "../contacts/requestActions"
-import { LinksScreen } from "../../ui/screens/LinksScreen"
+import { PotsScreen } from "../../ui/screens/PotsScreen"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { useBack } from "../../ui/hooks"
 import { parsePotInviteFragment, splitModeInviteLine } from "./potDraft"
 
 /**
- * `/join#<draftId>.<creatorTag>.<mode>`: an invite link to a split link still being drafted.
- * Joining sends the creator the same accept signal a contact invite would (with this account's
- * pot-signing pubkey); the split link itself lands in chat once the creator creates it.
+ * `/join#<draftId>.<creatorTag>.<mode>[.group]`: an invite link to a pot or group still being
+ * drafted. Joining sends the creator the same accept signal a contact invite would (with this
+ * account's pot-signing pubkey); the link itself lands in chat once the creator creates it.
  */
 export function PotJoinScreen() {
   const navigate = useNavigate()
@@ -23,6 +23,7 @@ export function PotJoinScreen() {
   const [busy, setBusy] = useState(false)
   const [joined, setJoined] = useState(false)
   const me = loadWalletIdentity()?.handle
+  const noun = invite?.potKind === "group" ? "group" : "pot"
 
   const join = async () => {
     if (!invite) return
@@ -45,15 +46,15 @@ export function PotJoinScreen() {
 
   return (
     <>
-      <LinksScreen />
+      <PotsScreen />
       <div className="ww-modal-overlay">
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {!getConfig().splitLinksEnabled || !invite ? (
             <>
-              <PayModalChrome title="Split link" subtitle="" onClose={back} avatar={avatar} />
+              <PayModalChrome title="Invite" subtitle="" onClose={back} avatar={avatar} />
               <span className="ww-pot-hint">
                 {invite
-                  ? "Split links aren't enabled in this build."
+                  ? `${noun === "group" ? "Groups" : "Pots"} aren't enabled in this build.`
                   : "This invite couldn't be read."}
               </span>
             </>
@@ -61,13 +62,13 @@ export function PotJoinScreen() {
             <>
               <PayModalChrome
                 title="You're in"
-                subtitle={`@${invite.creatorTag} sees you on the split link now.`}
+                subtitle={`@${invite.creatorTag} sees you on the ${noun} now.`}
                 onClose={back}
                 avatar={<DoubleCheckIcon size={40} />}
               />
               <div className="ww-pay__form">
                 <span className="ww-pot-hint">
-                  The split link lands in your chat with @{invite.creatorTag} once it's created.
+                  The {noun} lands in your chat with @{invite.creatorTag} once it's created.
                 </span>
                 <PrimaryGradientButton
                   title="Done"
@@ -78,7 +79,7 @@ export function PotJoinScreen() {
           ) : (
             <>
               <PayModalChrome
-                title="Join a split link"
+                title={`Join a ${noun}`}
                 subtitle={`@${invite.creatorTag} invited you`}
                 onClose={back}
                 avatar={avatar}
@@ -97,7 +98,9 @@ export function PotJoinScreen() {
                   </div>
                 </div>
                 <span className="ww-pot-hint">
-                  Members add funds any time. One payout, then the link closes.
+                  {noun === "group"
+                    ? "Members add funds any time and pay out whenever they agree."
+                    : "Members add funds any time. One payout, then the link closes."}
                 </span>
                 <PrimaryGradientButton
                   title={busy ? "Joining…" : "Join"}

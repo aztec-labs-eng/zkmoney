@@ -1,16 +1,21 @@
 /**
- * What the pot-signature receiver needs from this browser: which pots it holds (the Links index),
- * each pot's roster + signer pubkeys (from the fragment), the chain binding for the signed message
- * (from the live node), and each member's tag for routing (fragment tags, else the contact book).
+ * What the pot-signature receiver needs from this browser: which pots and groups it holds (the
+ * local link index), each roster + signer pubkeys (from the fragment), the chain binding for the
+ * signed message (from the live node), and each member's tag for routing (fragment tags, else the
+ * contact book).
  */
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { computeContractAddressFromInstance, type ContractInstance } from "@aztec/stdlib/contract"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
+import type { ContractName } from "@obsidion/core/types"
 import {
+  computeGroupProposalHash,
   computeSplitProposalHash,
   encodePotPubkey,
+  groupPayoutFromRosterAmounts,
   reconstructPaylinkPublicKeys,
+  verifyGroupSignature,
   verifyPotSignature,
   type ObsidionWallet,
   type PaylinkParams,
@@ -24,19 +29,23 @@ import {
   type PotSignatureVerifier,
 } from "@obsidion/front-core"
 import { verifyTag } from "../contacts/registryResolution"
+import { decodeGroupFragment } from "./groupLink"
 import { listLinkRecords, type DraftStorage } from "./linkRecords"
 import { resolveMemberLabels, type MemberContactLike } from "./memberLabels"
 import { decodeSplitFragment } from "./splitLink"
 
 const addressByFragment = new Map<string, Promise<AztecAddress>>()
 
-/** The pot's escrow address from its fragment: the pinned split class, salt 0, no deployer, and
- * the public keys the link's secret rebuilds. */
-export function splitEscrowAddress(fragment: string, params: PaylinkParams): Promise<AztecAddress> {
+/** The escrow address from a roster link's fragment: the flavor's pinned class, salt 0, no
+ * deployer, and the public keys the link's secret rebuilds. */
+export function paylinkEscrowAddress(
+  fragment: string,
+  params: PaylinkParams,
+): Promise<AztecAddress> {
   let pending = addressByFragment.get(fragment)
   if (!pending) {
     pending = (async () => {
-      const classId = Fr.fromString(EXPECTED_PAYLINK_CLASS_IDS.paylinkSplit!)
+      const classId = Fr.fromString(EXPECTED_PAYLINK_CLASS_IDS[params.paylinkType as ContractName]!)
       const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
       const preInstance: ContractInstance = {
         currentContractClassId: classId,
@@ -62,16 +71,19 @@ export function rosterFromParams(params: PaylinkParams): PotRoster {
   }
 }
 
-/** Finds the pot among the links this browser created or opened. */
+/** Finds the pot or group among the links this browser created or opened. */
 export function createPotRosterResolver(storage: DraftStorage): PotRosterResolver {
   return {
     async resolvePotRoster(potAddress: string): Promise<PotRoster | null> {
       const needle = potAddress.toLowerCase()
       for (const record of listLinkRecords(storage)) {
-        if (record.flavor !== "split") continue
+        if (record.flavor !== "split" && record.flavor !== "group") continue
         try {
-          const params = decodeSplitFragment(record.fragment)
-          const address = await splitEscrowAddress(record.fragment, params)
+          const params =
+            record.flavor === "group"
+              ? decodeGroupFragment(record.fragment)
+              : decodeSplitFragment(record.fragment)
+          const address = await paylinkEscrowAddress(record.fragment, params)
           if (address.toString().toLowerCase() === needle) return rosterFromParams(params)
         } catch {
           // A stale or foreign fragment never blocks the others.
@@ -87,7 +99,11 @@ export async function chainBinding(wallet: ObsidionWallet): Promise<{ chainId: F
   return { chainId: new Fr(info.l1ChainId), version: new Fr(info.rollupVersion) }
 }
 
-/** Schnorr check over the pot-bound message; throws (→ receiver defers) until the wallet is up. */
+/**
+ * Schnorr check over the escrow-bound message; throws (→ receiver defers) until the wallet is up.
+ * Pots and groups sign under separate domains, so the flavor picks the message; a group's hash
+ * additionally covers the salt and the close flag the wire carries.
+ */
 export function createPotSignatureVerifier(
   getWallet: () => ObsidionWallet | undefined,
 ): PotSignatureVerifier {
@@ -96,10 +112,22 @@ export function createPotSignatureVerifier(
       const wallet = getWallet()
       if (!wallet) throw new Error("wallet not ready")
       const amounts = input.amountsAtomic.map((a) => BigInt(a))
+      const binding = await chainBinding(wallet)
+      if (input.potKind === "group") {
+        const payout = groupPayoutFromRosterAmounts(amounts, input.salt ?? "", input.closesGroup)
+        const valid = await verifyGroupSignature({
+          pubkey: input.pubkey,
+          groupAddress: AztecAddress.fromStringUnsafe(input.potAddress),
+          ...binding,
+          payout,
+          signature: input.signature,
+        })
+        return { valid, proposalHash: computeGroupProposalHash(payout) }
+      }
       const valid = await verifyPotSignature({
         pubkey: input.pubkey,
         potAddress: AztecAddress.fromStringUnsafe(input.potAddress),
-        ...(await chainBinding(wallet)),
+        ...binding,
         amounts,
         signature: input.signature,
       })

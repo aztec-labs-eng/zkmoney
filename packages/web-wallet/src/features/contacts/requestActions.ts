@@ -3,7 +3,12 @@
  * singletons. Mirrors mobile's useRequestRowActions dispatch: decline signals the requester over
  * XMTP, remind re-announces the stored row, cancel is a local status flip.
  */
-import { getActiveNetworkId, RequestStorage, resolveAssetConstants } from "@obsidion/front-core"
+import {
+  getActiveNetworkId,
+  potKindOf,
+  RequestStorage,
+  resolveAssetConstants,
+} from "@obsidion/front-core"
 import { derivePotSigningPubkey, encodePotPubkey } from "@obsidion/sdk"
 import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
@@ -43,15 +48,15 @@ export async function declineRequestById(id: string): Promise<boolean> {
   return declined
 }
 
-/** This account's pot-signing pubkey (wire form); the creator commits it into the pot at setup. */
+/** This account's pot-signing pubkey (wire form); the creator commits it into the roster at setup. */
 export async function ownPotSigningPubkey(): Promise<string> {
   const masterSecret = await getAuthService().getSecretKey()
-  if (!masterSecret) throw new Error("wallet is locked. Unlock to join a split link")
+  if (!masterSecret) throw new Error("wallet is locked. Unlock to join")
   return encodePotPubkey(await derivePotSigningPubkey(masterSecret))
 }
 
 /**
- * Join a split-link invite: flip the local row and signal the creator with this account's
+ * Join a pot or group invite: flip the local row and signal the creator with this account's
  * pot-signing pubkey. Without the signal landing, the creator cannot seat this member — so a
  * failed send is an error here, not a warning.
  */
@@ -69,6 +74,7 @@ export async function acceptRequestById(id: string): Promise<boolean> {
     requestId: id,
     networkId: target.networkId ?? getActiveNetworkId()!,
     signingPubkey,
+    potKind: potKindOf(target),
   })
   if (result.status !== "sent") {
     throw new Error(`join could not be delivered (${result.reason})`)
@@ -84,7 +90,7 @@ export async function acceptRequestById(id: string): Promise<boolean> {
 export async function joinPotByInviteLink(invite: PotInvite): Promise<void> {
   const myTag = loadWalletIdentity()?.handle
   if (!myTag) throw new Error("wallet identity not ready")
-  if (myTag.toLowerCase() === invite.creatorTag) throw new Error("this is your own split link")
+  if (myTag.toLowerCase() === invite.creatorTag) throw new Error("this is your own invite")
   const signingPubkey = await ownPotSigningPubkey()
   const broadcaster = getRequestBroadcaster()
   if (!broadcaster) throw new Error("messaging is not ready. Try again in a moment")
@@ -96,6 +102,7 @@ export async function joinPotByInviteLink(invite: PotInvite): Promise<void> {
     networkId: getActiveNetworkId()!,
     signingPubkey,
     joinerTag: myTag,
+    potKind: invite.potKind,
   })
   if (result.status !== "sent") {
     throw new Error(`join could not be delivered (${result.reason})`)

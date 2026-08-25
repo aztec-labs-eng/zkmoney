@@ -43,14 +43,14 @@ import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type Busy = "fund" | "sign" | "execute" | "claim" | "reclaim" | undefined
 
-/** Where the link renders: "app" = centered card inside the sidebar shell (links/pot),
+/** Where the link renders: "app" = centered card inside the sidebar shell (/pots/pot),
  *  "link" = the shared /link#fragment surface in the onboarding card. Same logic, two hosts. */
 type Host = "app" | "link"
 
 /** Polling cadence while the tab is visible; store pushes and visibility changes refresh sooner. */
 const LIVE_REFRESH_MS = 20_000
 
-/** In-app split-link route (links/pot#fragment) — the shell host around SplitLinkScreen. */
+/** In-app pot route (/pots/pot#fragment) — the shell host around SplitLinkScreen. */
 export function SplitPotScreen() {
   const fragment = useLocation().hash.replace(/^#/, "")
   return <SplitLinkScreen fragment={fragment} host="app" />
@@ -59,7 +59,7 @@ export function SplitPotScreen() {
 /** Split-link view, member-only: pot, add funds, payout signing/execution, reclaim. */
 export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string; host?: Host }) {
   const navigate = useNavigate()
-  const back = useBack(host === "app" ? "/links" : "/")
+  const back = useBack(host === "app" ? "/pots" : "/")
   const deps = usePaylinkDeps()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
   const { contacts } = useContactsDirectory()

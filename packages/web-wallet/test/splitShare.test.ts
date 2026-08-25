@@ -90,6 +90,30 @@ describe("sharePotWithMembers", () => {
   })
 })
 
+describe("group invites", () => {
+  it("marks the row, the invite and the shared link as a group", async () => {
+    const { deps, announceMock, addIfAbsent } = makeDeps()
+    await sendPotInvites("d1", [members[0]!], 2, deps, "multisig", "group")
+    expect(addIfAbsent.mock.calls[0]![0]).toMatchObject({ potKind: "group" })
+    expect(announceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ potKind: "group", note: "Group invite (2 members)" }),
+    )
+    announceMock.mockClear()
+    await sharePotWithMembers([members[0]!], "https://w/link#frag", 2, deps, "group")
+    expect(announceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ potKind: "group", note: "Group (2 members)" }),
+    )
+  })
+
+  it("leaves a pot's wire shape as it was", async () => {
+    const { deps, announceMock } = makeDeps()
+    await sendPotInvites("d1", [members[0]!], 2, deps)
+    expect(announceMock).toHaveBeenCalledWith(
+      expect.objectContaining({ potKind: "pot", note: "Split link invite (2 members)" }),
+    )
+  })
+})
+
 describe("newPotInviteRow", () => {
   it("mints a pending outgoing row keyed by the invite request id", () => {
     const row = newPotInviteRow("d9", members[1]!, "net", 6)

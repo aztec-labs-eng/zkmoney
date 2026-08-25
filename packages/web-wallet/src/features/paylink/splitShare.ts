@@ -1,5 +1,5 @@
 /**
- * XMTP legs of the split-link lifecycle, creator side. Two moments:
+ * XMTP legs of the pot and group lifecycle, creator side. Two moments:
  *
  *  - `sendPotInvites` — before anything exists on-chain, each picked contact gets an invitation
  *    (a payment-request message marked `invite: "split-pot"`). The creator persists one outgoing
@@ -13,7 +13,12 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SplitPayoutMode } from "@obsidion/core/types"
-import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
+import type {
+  PaymentRequest,
+  PotKind,
+  RequestBroadcaster,
+  RequestStorage,
+} from "@obsidion/front-core"
 import { potInviteRequestId, type PotDraftMember } from "./potDraft"
 
 export interface PotShareOutcome {
@@ -41,6 +46,7 @@ export function newPotInviteRow(
   networkId: string,
   decimals: number,
   mode: SplitPayoutMode = "multisig",
+  potKind: PotKind = "pot",
 ): PaymentRequest {
   return {
     id: potInviteRequestId(draftId, member.tag),
@@ -55,23 +61,30 @@ export function newPotInviteRow(
     tokenDecimals: decimals,
     invite: "split-pot",
     potMode: mode,
+    potKind,
     networkId,
   }
 }
 
-/** Invite members to a drafted pot: persist one outgoing row each, then announce over XMTP. */
+/** What an invite and a share call the thing, per flavor. */
+const KIND_NOUN: Record<PotKind, string> = { pot: "Split link", group: "Group" }
+
+/** Invite members to a drafted pot or group: persist one outgoing row each, then announce. */
 export async function sendPotInvites(
   draftId: string,
   members: PotDraftMember[],
   memberCount: number,
   deps: PotInviteDeps,
   mode: SplitPayoutMode = "multisig",
+  potKind: PotKind = "pot",
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     members.map(async (member) => {
       // A duplicate row (re-invite) is fine — the announce below is the point.
       await deps.store
-        .addIfAbsent(newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode))
+        .addIfAbsent(
+          newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode, potKind),
+        )
         .catch(() => {})
       if (!deps.broadcaster) return { tag: member.tag, name: member.name, delivered: false }
       try {
@@ -83,9 +96,10 @@ export async function sendPotInvites(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Split link invite (${memberCount} members)`,
+          note: `${KIND_NOUN[potKind]} invite (${memberCount} members)`,
           invite: "split-pot",
           potMode: mode,
+          potKind,
         })
         return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
       } catch {
@@ -95,12 +109,13 @@ export async function sendPotInvites(
   )
 }
 
-/** Deliver the deployed pot to every member; amount `"0"`, `link` carries the pot URL. */
+/** Deliver the deployed pot or group to every member; amount `"0"`, `link` carries its URL. */
 export async function sharePotWithMembers(
   targets: PotDraftMember[],
   potUrl: string,
   memberCount: number,
   deps: PotXmtpDeps,
+  potKind: PotKind = "pot",
 ): Promise<PotShareOutcome[]> {
   return Promise.all(
     targets.map(async (target) => {
@@ -114,8 +129,9 @@ export async function sharePotWithMembers(
           amountAtomic: "0",
           token: deps.token,
           networkId: deps.networkId,
-          note: `Split link (${memberCount} members)`,
+          note: `${KIND_NOUN[potKind]} (${memberCount} members)`,
           link: potUrl,
+          potKind,
         })
         return { tag: target.tag, name: target.name, delivered: result.status === "sent" }
       } catch {

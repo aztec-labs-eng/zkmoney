@@ -15,7 +15,7 @@ export const LINK_RECORDS_KEY = "obsidion.link-records"
 /** Oldest records fall off past this; a browser-local convenience list, not an archive. */
 const MAX_RECORDS = 200
 
-export type LinkRecordFlavor = "direct" | "email" | "split"
+export type LinkRecordFlavor = "direct" | "email" | "split" | "group"
 
 export interface LinkRecord {
   /** The self-contained reconstruction payload (rides `/link#…`); also the record's identity. */
@@ -34,7 +34,10 @@ function isRecord(value: unknown): value is LinkRecord {
   return (
     typeof r.fragment === "string" &&
     r.fragment !== "" &&
-    (r.flavor === "direct" || r.flavor === "email" || r.flavor === "split") &&
+    (r.flavor === "direct" ||
+      r.flavor === "email" ||
+      r.flavor === "split" ||
+      r.flavor === "group") &&
     (r.role === "created" || r.role === "opened") &&
     typeof r.detail === "string" &&
     typeof r.createdAt === "number" &&

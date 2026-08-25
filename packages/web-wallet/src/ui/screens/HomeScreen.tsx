@@ -179,7 +179,7 @@ export function HomeScreen() {
             type="button"
             className="zkm-btn-reset ww-banner ww-banner--paylink"
             aria-label="Create payment link"
-            onClick={() => navigate("/links/new")}
+            onClick={() => navigate("/pots/new-link")}
           >
             <span className="ww-banner__text">
               <span className="ww-banner__title">Send money via paylink</span>

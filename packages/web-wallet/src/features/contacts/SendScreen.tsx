@@ -22,7 +22,7 @@ export function SendScreen() {
         <button
           type="button"
           className="zkm-btn-reset ww-send-option"
-          onClick={() => navigate("/links/new")}
+          onClick={() => navigate("/pots/new-link")}
         >
           <span className="ww-send-option__body">
             <span className="ww-send-option__icon">

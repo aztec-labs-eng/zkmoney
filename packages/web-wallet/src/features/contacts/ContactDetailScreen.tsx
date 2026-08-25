@@ -8,6 +8,7 @@ import {
   globalEventEmitter,
   contactRowFromEntry,
   isPaymentContactEntry,
+  potKindOf,
   resolveAssetConstants,
   updateSavedL1WalletContact,
   useAssetContext,
@@ -265,13 +266,19 @@ export function ContactDetailScreen() {
   }
 
   // Open-request buttons: incoming → Decline / Send, outgoing → Cancel / Remind. Cancel runs
-  // through the detail modal's confirm step. Pot messages differ: a shared-pot link opens the
-  // pot, an incoming invite joins tx-free, and outgoing invites carry no actions — member
-  // accept/decline signals flip them.
+  // through the detail modal's confirm step. Pot and group messages differ: a shared link opens
+  // its own screen, an incoming invite joins tx-free, and outgoing invites carry no actions —
+  // member accept/decline signals flip them.
   const requestActions = (m: ChatMessage) => {
     if (m.link) {
       const fragment = m.link.split("#")[1] ?? ""
-      return [{ label: "Open split link", onClick: () => navigate(`/links/pot#${fragment}`) }]
+      const group = potKindOf(m) === "group"
+      return [
+        {
+          label: group ? "Open group" : "Open split link",
+          onClick: () => navigate(`/pots/${group ? "group" : "pot"}#${fragment}`),
+        },
+      ]
     }
     if (m.invite) {
       if (m.role !== "request-in") return undefined

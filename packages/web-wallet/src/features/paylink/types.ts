@@ -2,7 +2,7 @@ export type LinkStatus = "unclaimed" | "claimed"
 
 export type CreateStage = "building" | "proving" | "submitting"
 
-export type LinkFlavor = "direct" | "email" | "split"
+export type LinkFlavor = "direct" | "email" | "split" | "group"
 
 export interface PaymentLink {
   url: string

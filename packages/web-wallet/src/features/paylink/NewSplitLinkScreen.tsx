@@ -11,6 +11,7 @@ import {
   useContactsDirectory,
   type ContactRow,
   type PaymentRequest,
+  type PotKind,
 } from "@obsidion/front-core"
 import { decodePotPubkey } from "@obsidion/sdk"
 import {
@@ -32,6 +33,7 @@ import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActi
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
+import { createGroupLink } from "./groupLink"
 import { createSplitLink } from "./splitLink"
 import {
   clearPotDraft,
@@ -40,6 +42,7 @@ import {
   newPotDraftId,
   potInviteLink,
   potInviteRequestId,
+  potKindOfDraft,
   savePotDraft,
   SPLIT_MODE_LABEL,
   type PotDraft,
@@ -47,7 +50,7 @@ import {
 } from "./potDraft"
 import { sendPotInvites, sharePotWithMembers, type PotShareOutcome } from "./splitShare"
 import { usePaylinkDeps } from "./usePaylinkDeps"
-import { LinksScreen } from "../../ui/screens/LinksScreen"
+import { PotsScreen } from "../../ui/screens/PotsScreen"
 import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
@@ -55,17 +58,30 @@ import { usd } from "../../ui/format"
 
 type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
-const STAGES: { key: CreateStage; label: string }[] = [
-  { key: "building", label: "Building the split link" },
+/** Every place the surface names what is being created. */
+const NOUN: Record<PotKind, string> = { pot: "pot", group: "group" }
+
+const KIND_TITLE: Record<PotKind, string> = { pot: "Pot", group: "Group" }
+
+const KIND_SUB: Record<PotKind, string> = {
+  pot: "One payout, then it closes",
+  group: "A running balance, pay out any time",
+}
+
+const stages = (kind: PotKind): { key: CreateStage; label: string }[] => [
+  { key: "building", label: `Building the ${NOUN[kind]}` },
   { key: "proving", label: "Proving. This can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
 
-const PHASE_SUBTITLES: Record<Exclude<Phase, "success">, string> = {
-  details: "Split the bill, shared gifts, poker games",
-  waiting: "The link is created when everyone joins",
-  confirm: "Review and create",
-  proving: "Creating the split link",
+const phaseSubtitle = (phase: Exclude<Phase, "success">, kind: PotKind): string => {
+  if (phase === "details")
+    return kind === "group"
+      ? "A shared balance that keeps running"
+      : "Split the bill, shared gifts, poker games"
+  if (phase === "waiting") return `The ${NOUN[kind]} is created when everyone joins`
+  if (phase === "confirm") return "Review and create"
+  return `Creating the ${NOUN[kind]}`
 }
 
 const MAX_MEMBERS = 10
@@ -95,20 +111,24 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 type JoinState = { status: PaymentRequest["status"]; signingPubkey?: string }
 
 /**
- * Create a split link as a modal over the Links page. The link deploys only after everyone joins:
- * pick a payout mode, invite contacts (each gets an XMTP invitation) or share an invite link, the
- * draft stays editable while invites are pending, and the deploy unlocks when every invited member
- * has joined with their pot-signing key. Members then receive the link in their chat.
+ * Create a pot or a group as a modal over the Pots & Groups page. Either deploys only after
+ * joins: pick the type and a payout mode, invite contacts (each gets an XMTP invitation) or share
+ * an invite link, the draft stays editable while invites are pending, and the deploy unlocks when
+ * every invited member has joined with their pot-signing key. Members then receive the link in
+ * their chat.
+ *
+ * `potKind` seeds the choice from the route; the details step can still switch it.
  */
-export function NewSplitLinkScreen() {
+export function NewSplitLinkScreen({ potKind = "pot" }: { potKind?: PotKind } = {}) {
   const navigate = useNavigate()
-  const back = useBack("/links")
+  const back = useBack("/pots")
   const deps = usePaylinkDeps()
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
 
   const [draft, setDraft] = useState<PotDraft | null>(() => loadPotDraft(localStorage))
   const [phase, setPhase] = useState<Phase>(draft ? "waiting" : "details")
   const [selected, setSelected] = useState<PotDraftMember[]>(draft?.members ?? [])
+  const [kind, setKind] = useState<PotKind>(draft ? potKindOfDraft(draft) : potKind)
   const [mode, setMode] = useState<SplitPayoutMode>(draft?.mode ?? "multisig")
   const [threshold, setThreshold] = useState(draft?.threshold ?? 2)
   const [seedAmount, setSeedAmount] = useState(draft?.seedAmount ?? "")
@@ -165,6 +185,8 @@ export function NewSplitLinkScreen() {
     return RequestStorage.get().subscribe(() => void refreshJoins())
   }, [refreshJoins])
 
+  const draftKind = draft ? potKindOfDraft(draft) : kind
+  const noun = NOUN[draftKind]
   const memberCount = selected.length + 1
   const clampedThreshold = Math.min(threshold, memberCount)
   const seedParsed = Number.parseFloat(seedAmount)
@@ -186,7 +208,12 @@ export function NewSplitLinkScreen() {
   const ready = !!deps
   const inviteUrl =
     draft && creatorTag
-      ? potInviteLink(location.origin, { draftId: draft.draftId, creatorTag, mode: draft.mode })
+      ? potInviteLink(location.origin, {
+          draftId: draft.draftId,
+          creatorTag,
+          mode: draft.mode,
+          potKind: draftKind,
+        })
       : undefined
 
   const persistDraft = (next: PotDraft) => {
@@ -230,6 +257,7 @@ export function NewSplitLinkScreen() {
       threshold: mode === "creator-only" ? 1 : clampedThreshold,
       seedAmount,
       createdAt: Date.now(),
+      potKind: kind,
     }
     persistDraft(next)
     if (next.members.length > 0) {
@@ -239,6 +267,7 @@ export function NewSplitLinkScreen() {
         next.members.length + 1,
         { ...xmtp, store: RequestStorage.get() },
         next.mode,
+        kind,
       )
       setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
     }
@@ -255,6 +284,7 @@ export function NewSplitLinkScreen() {
       draftNow.members.length + linkJoiners.length + 1,
       { ...xmtp, store: RequestStorage.get() },
       draftNow.mode,
+      potKindOfDraft(draftNow),
     )
     if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
   }
@@ -304,6 +334,7 @@ export function NewSplitLinkScreen() {
     clearPotDraft(localStorage)
     setDraft(null)
     setSelected([])
+    setKind(potKind)
     setMode("multisig")
     setThreshold(2)
     setSeedAmount("")
@@ -337,19 +368,17 @@ export function NewSplitLinkScreen() {
         memberTags.push(row.contactTag)
         targets.push({ tag: row.contactTag, name: row.contactTag, address: identity.l2Address })
       }
-      const created = await createSplitLink(
-        deps!,
-        { members, signerPubkeys, memberTags },
-        draft.mode,
-        Math.min(draft.threshold, members.length),
-        EXPIRY_DAYS,
-        draft.seedAmount.trim() === "" ? undefined : draft.seedAmount,
-        setStage,
-      )
+      const roster = { members, signerPubkeys, memberTags }
+      const threshold = Math.min(draft.threshold, members.length)
+      const seed = draft.seedAmount.trim() === "" ? undefined : draft.seedAmount
+      const created =
+        draftKind === "group"
+          ? await createGroupLink(deps!, roster, draft.mode, threshold, seed, setStage)
+          : await createSplitLink(deps!, roster, draft.mode, threshold, EXPIRY_DAYS, seed, setStage)
       setLink(created)
       rememberLink(localStorage, {
         fragment: created.fragment,
-        flavor: "split",
+        flavor: draftKind === "group" ? "group" : "split",
         role: "created",
         detail: `${members.length} members`,
       })
@@ -360,13 +389,15 @@ export function NewSplitLinkScreen() {
       // fallback for any member the announce couldn't reach.
       const xmtp = potXmtpDeps(deps?.tokenService?.tokenAddress?.toString())
       if (xmtp) {
-        void sharePotWithMembers(targets, created.url, members.length, xmtp).then(setShareOutcomes)
+        void sharePotWithMembers(targets, created.url, members.length, xmtp, draftKind).then(
+          setShareOutcomes,
+        )
       } else {
         setShareOutcomes(targets.map((m) => ({ ...m, delivered: false })))
       }
     } catch (e) {
-      showReportableError(e, "paylink:split-create")
-      fireEvent("action_failed", { action: "paylink:split-create", code: failureCode(e) })
+      showReportableError(e, `paylink:${draftKind}-create`)
+      fireEvent("action_failed", { action: `paylink:${draftKind}-create`, code: failureCode(e) })
       setPhase("waiting")
     }
   }
@@ -382,6 +413,28 @@ export function NewSplitLinkScreen() {
     <span className="ww-send-option__icon">
       <Icon name="person" size={24} color="#fff" />
     </span>
+  )
+
+  const kindChoice = (
+    <div>
+      <div className="ww-pot-label">
+        <span className="zkm-field__label">Type</span>
+      </div>
+      <div className="ww-pot-modes">
+        {(["pot", "group"] as PotKind[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-pot-mode"
+            data-selected={kind === k}
+            onClick={() => setKind(k)}
+          >
+            <span className="ww-pot-mode__title">{KIND_TITLE[k]}</span>
+            <span className="ww-pot-mode__sub">{KIND_SUB[k]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 
   const modeChoice = (
@@ -458,18 +511,25 @@ export function NewSplitLinkScreen() {
 
   return (
     <>
-      <LinksScreen />
+      <PotsScreen />
       <div className="ww-modal-overlay">
         <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
           {!getConfig().splitLinksEnabled ? (
             <>
-              <PayModalChrome title="Split link" subtitle="" onClose={back} avatar={potAvatar} />
-              <span className="ww-pot-hint">Split links aren't enabled in this build.</span>
+              <PayModalChrome
+                title={KIND_TITLE[draftKind]}
+                subtitle=""
+                onClose={back}
+                avatar={potAvatar}
+              />
+              <span className="ww-pot-hint">
+                {KIND_TITLE[draftKind]}s aren't enabled in this build.
+              </span>
             </>
           ) : phase === "success" && link ? (
             <>
               <PayModalChrome
-                title="Split link created"
+                title={`${KIND_TITLE[draftKind]} created`}
                 subtitle={
                   Number(link.amount) > 0
                     ? `Your $${link.amount} started it. It's on its way to each member's chat.`
@@ -502,22 +562,27 @@ export function NewSplitLinkScreen() {
                 )}
                 <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
                 <PrimaryGradientButton
-                  title="View split link"
-                  onClick={() => navigate(`/links/pot#${link.fragment}`, { replace: true })}
+                  title={`View ${noun}`}
+                  onClick={() =>
+                    navigate(`/pots/${draftKind === "group" ? "group" : "pot"}#${link.fragment}`, {
+                      replace: true,
+                    })
+                  }
                 />
               </div>
             </>
           ) : (
             <>
               <PayModalChrome
-                title="New split link"
-                subtitle={PHASE_SUBTITLES[phase as Exclude<Phase, "success">]}
+                title={`New ${noun}`}
+                subtitle={phaseSubtitle(phase as Exclude<Phase, "success">, draftKind)}
                 onClose={back}
                 avatar={potAvatar}
               />
 
               {phase === "details" && (
                 <div className="ww-pay__form">
+                  {kindChoice}
                   {modeChoice}
                   <div>
                     <div className="ww-pot-label">
@@ -698,7 +763,7 @@ export function NewSplitLinkScreen() {
                       rosterSize < 2
                         ? "Waiting for someone to join…"
                         : allJoined
-                        ? "Create the split link"
+                        ? `Create the ${noun}`
                         : "Waiting for everyone to join…"
                     }
                     isDisabled={!allJoined || !ready}
@@ -753,7 +818,9 @@ export function NewSplitLinkScreen() {
                       />
                     )}
                     <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
-                    <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
+                    {draftKind === "pot" && (
+                      <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
+                    )}
                     <hr className="ww-divider" />
                     <ConfirmationSheetDetailRow
                       label="Network fee"
@@ -761,15 +828,16 @@ export function NewSplitLinkScreen() {
                     />
                   </div>
                   <span className="ww-pot-hint">
-                    Everyone joined. Creating sends the split link to each member's chat. Members
-                    add funds any time. One payout, then it closes.
+                    {draftKind === "group"
+                      ? "Everyone joined. Creating sends the group to each member's chat. Members add funds any time and pay out whenever they agree."
+                      : "Everyone joined. Creating sends the split link to each member's chat. Members add funds any time. One payout, then it closes."}
                   </span>
                   <PrimaryGradientButton
                     title={
                       ready
                         ? draft.seedAmount.trim() !== ""
                           ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
-                          : "Create split link"
+                          : `Create ${noun}`
                         : "Connecting…"
                     }
                     isDisabled={!ready}
@@ -780,9 +848,9 @@ export function NewSplitLinkScreen() {
 
               {phase === "proving" && (
                 <div className="ww-pay__form">
-                  <StageProgress stages={STAGES} activeKey={stage} />
+                  <StageProgress stages={stages(draftKind)} activeKey={stage} />
                   <span className="ww-pay__warn" style={{ textAlign: "center" }}>
-                    Don't close this page until the split link is created
+                    Don't close this page until the {noun} is created
                   </span>
                 </div>
               )}

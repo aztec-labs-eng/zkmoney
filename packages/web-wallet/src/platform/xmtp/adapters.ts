@@ -159,7 +159,7 @@ export function createRequestStoreWrites(store: RequestStorage): RequestStoreWri
   }
 }
 
-/** Verified `pot-signature` ingestion over the Links index, the live node, and the Registry. */
+/** Verified `pot-signature` ingestion over the local link index, the live node, and the Registry. */
 export function createPotSignatureIngest(
   store: PotSignatureStore,
   linkIndex: DraftStorage,

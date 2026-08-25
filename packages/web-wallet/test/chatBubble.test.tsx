@@ -79,6 +79,32 @@ describe("ChatBubble", () => {
     expect(onOpen).toHaveBeenCalledTimes(3)
   })
 
+  it("names a shared-balance bubble by its flavor and direction", async () => {
+    const cases: [Record<string, unknown>, string][] = [
+      [{ role: "request-in", invite: "split-pot" }, "Split link invite"],
+      [{ role: "request-out", invite: "split-pot" }, "Split link invite sent"],
+      [{ role: "request-in", invite: "split-pot", potKind: "group" }, "Group invite"],
+      [{ role: "request-out", invite: "split-pot", potKind: "group" }, "Group invite sent"],
+      [{ role: "request-accepted-in", invite: "split-pot", potKind: "group" }, "Joined"],
+      [{ role: "request-accepted-out", invite: "split-pot" }, "cyphergirl joined"],
+      [{ role: "received-confirmed", link: "https://w/link#f" }, "Split link"],
+      [{ role: "received-confirmed", link: "https://w/link#f", potKind: "group" }, "Shared group"],
+    ]
+    for (const [message, label] of cases) {
+      await act(async () => {
+        root.render(
+          <ChatBubble
+            message={{ id: "m", amount: "$0.00", timeLabel: "8:51", ...message } as never}
+            leftName="cyphergirl"
+            rightName="me"
+            onOpen={vi.fn()}
+          />,
+        )
+      })
+      expect(container.textContent).toContain(label)
+    }
+  })
+
   it("opens a settled transfer's sheet instead of linking out to the explorer", async () => {
     const onOpen = vi.fn()
     await act(async () => {

@@ -79,10 +79,12 @@ interface PendingDeposit {
   messageSecret: string
 }
 
-/** Fragment paylinkType → UI flavor. Split has its own screen and never rides the claim path. */
+/** Fragment paylinkType → UI flavor. Split and group have their own screens and never ride the
+ * claim path. */
 export function flavorOf(paylinkType: string): LinkFlavor {
   if (paylinkType === DEFAULT_CONTRACTS.paylinkEmail) return "email"
   if (paylinkType === DEFAULT_CONTRACTS.paylinkSplit) return "split"
+  if (paylinkType === DEFAULT_CONTRACTS.paylinkGroup) return "group"
   return "direct"
 }
 
@@ -164,7 +166,9 @@ export async function startPaylinkRow(
   const token = await deps.tokenService.fetchTokenInformation()
   await lifecycle.recordPreSubmitPaylinkRow(queueId, nextOperationId(kind), {
     action,
-    flavor: opts?.flavor ?? "direct",
+    // The row's flavor is a free-form discriminator on the way through storage; front-core's
+    // union does not yet name "group".
+    flavor: (opts?.flavor ?? "direct") as "direct" | "email" | "zk" | "split",
     kind,
     ...(opts?.to !== undefined ? { to: opts.to } : {}),
     token: {
