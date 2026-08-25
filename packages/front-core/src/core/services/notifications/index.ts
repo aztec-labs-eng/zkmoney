@@ -15,6 +15,7 @@ export type {
   TransferNotificationTarget,
   PaylinkClaimedNotificationTarget,
   ReorgNotificationTarget,
+  ContactAddedNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
@@ -33,3 +34,7 @@ export {
 export type { PaylinkClaimedNotificationProducerOptions } from "./PaylinkClaimedNotificationProducer"
 export { ReorgNotificationProducer, reorgNotificationInput } from "./ReorgNotificationProducer"
 export type { ReorgNotificationProducerOptions } from "./ReorgNotificationProducer"
+export {
+  CONTACT_ADDED_PRODUCER_ID,
+  contactAddedNotificationInput,
+} from "./contactAddedNotification"
