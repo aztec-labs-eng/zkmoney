@@ -15,7 +15,6 @@ vi.mock("@obsidion/sdk", () => ({
   Network: { SANDBOX: "sandbox", TESTNET: "testnet", MAINNET: "mainnet" },
   SERVICE_PORTS: { configService: 8083 },
   TESTNET_NODE_URL: "https://testnet.example",
-  resolveOxideEnvProfile: (_net: unknown, override: unknown) => override,
   readTimingBenchFlag: () => false,
 }))
 

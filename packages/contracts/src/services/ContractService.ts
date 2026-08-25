@@ -25,7 +25,7 @@ import type {
 } from "@obsidion/core/types"
 import { requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { getHardcodedArtifact, registerContractInPXE } from "./utils.js"
-import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
+import { OxideEnvRegistryClient } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
 function deepFreeze<T>(value: T): T {
@@ -195,7 +195,7 @@ export class ContractService {
       this.configAddresses = ContractService.addressesOf(this.config)
     }
 
-    this.oxideProfile = resolveOxideEnvProfile(network, this.oxideOverride(this.config))
+    this.oxideProfile = this.oxideOverride(this.config) ?? null
   }
 
   /** An explicit option wins outright (`null` included); else the config snapshot decides. */
@@ -315,7 +315,7 @@ export class ContractService {
 
     const config = ContractService.snapshotOf(incoming)
     const nextAddresses = ContractService.addressesOf(config)
-    const nextProfile = resolveOxideEnvProfile(this.network, this.oxideOverride(config))
+    const nextProfile = this.oxideOverride(config) ?? null
     const oxideMoved = !sameOxideProfile(this.oxideProfile, nextProfile)
 
     const stale: ContractName[] = []

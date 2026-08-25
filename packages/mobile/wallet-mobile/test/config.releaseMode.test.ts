@@ -38,7 +38,6 @@ vi.mock("@obsidion/sdk", () => ({
   // Honor the `override` arg: config.ts passes its env-selected pointer (or undefined,
   // where the profile's version supplies one), so the guards see exactly what the
   // runtime sees.
-  resolveOxideEnvProfile: (_net: unknown, override: unknown) => override,
   readTimingBenchFlag: () => false,
 }))
 

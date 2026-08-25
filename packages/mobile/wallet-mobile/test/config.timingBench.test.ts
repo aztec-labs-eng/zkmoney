@@ -27,9 +27,8 @@ vi.mock("expo-constants", () => ({
   },
 }))
 // `readTimingBenchFlag` mirrors the real env-var reader so cases can toggle it
-// via the env var, matching production behavior. The oxide-manifest exports
-// (SERVICE_PORTS / resolveOxideEnvProfile) and the https TESTNET URL must
-// resolve for config.ts's release guards to reach the timing-bench warning
+// via the env var, matching production behavior. `SERVICE_PORTS` and the https
+// TESTNET URL must resolve for config.ts's release guards to reach the timing-bench warning
 // without first tripping the dev.json / HTTPS guards.
 vi.mock("@obsidion/sdk", () => ({
   AZTEC_NODE_URL: "http://localhost:8080",
@@ -37,7 +36,6 @@ vi.mock("@obsidion/sdk", () => ({
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
   SERVICE_PORTS: { configService: 8083 },
   TESTNET_NODE_URL: "https://testnet.example",
-  resolveOxideEnvProfile: () => null,
   readTimingBenchFlag: () => process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH === "true",
 }))
 

@@ -17,7 +17,6 @@
 // same manifest fetch because they are not part of the enclave↔portal↔pcr0
 // attestation triple.
 
-import type { Network } from "../constants/index.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "../types/index.js"
 
 /**
@@ -38,23 +37,6 @@ const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
-
-/**
- * Resolve which oxide env profile (if any) applies. Single source of truth
- * shared by ContractService and wallet-mobile's release guard so the guard
- * inspects the exact URL the runtime will fetch. A profile forces it; `null`
- * disables; nothing supplied resolves nothing — there is no baked default,
- * the pointer comes from the config profile's version or an explicit
- * selector. Callers that own their own address store (the deploy scripts)
- * pass `null` — an overlay there would report addresses the run has not
- * written yet and the deploy would skip contracts that aren't on-chain.
- */
-export function resolveOxideEnvProfile(
-  network: Network | undefined,
-  override: OxideEnvProfile | null | undefined,
-): OxideEnvProfile | null {
-  return override ?? null
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)

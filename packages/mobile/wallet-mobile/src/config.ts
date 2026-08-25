@@ -4,7 +4,6 @@ import {
   Network,
   SERVICE_PORTS,
   TESTNET_NODE_URL,
-  resolveOxideEnvProfile,
   readTimingBenchFlag,
 } from "@obsidion/sdk"
 // Direct-core import (not via the @obsidion/sdk barrel): config.releaseMode.test
@@ -232,9 +231,8 @@ if (!__DEV__ && !PROFILE_MODE) {
 // EXPO_PUBLIC_OXIDE_ENV picks the oxide manifest without a source edit: `staging`
 // (the default) leaves the pointer to the config profile's version; `dev` points at
 // an env-supplied manifest URL (oxide's dev.json), and `local`/`sandbox` points at
-// the locally-served schema-v2 sandbox manifest. The selected pointer is the
-// `override` arg to BOTH resolveOxideEnvProfile here (so the guards inspect the
-// selected URL) AND ContractService at runtime (set on
+// the locally-served schema-v2 sandbox manifest. `OXIDE_ENV_OVERRIDE` is what the
+// guards below inspect AND what ContractService fetches at runtime (set on
 // `contractServiceOptions.oxideEnvProfile` in app/_layout.tsx) — one exported
 // value, so the guard and the runtime fetch can never diverge.
 //
@@ -372,7 +370,7 @@ export function setOxideEnvProfile(profile: OxideEnvProfile): void {
   activeOxideEnvProfile = profile
 }
 
-const oxideEnvProfile = resolveOxideEnvProfile(NETWORK as Network, OXIDE_ENV_OVERRIDE)
+const oxideEnvProfile = OXIDE_ENV_OVERRIDE ?? null
 
 // Escape hatch for the dev.json guard below: local Release-mode device
 // smokes against the dev tier are legitimate (Release is required for
