@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address, Hex } from "viem"
 import {
@@ -145,7 +145,14 @@ const claimErrorMessage = (err: unknown): string => withCause("Couldn't claim yo
  * record leads with the status check instead. Start-over renders only while
  * abandonment can succeed.
  */
-export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
+export function OnboardingScreen({
+  embedded = false,
+  inviteHeader,
+}: {
+  embedded?: boolean
+  /** Landing-layout content above the invitation step (the /link paylink summary). */
+  inviteHeader?: ReactNode
+}) {
   const { handle: routeHandle } = useParams()
   const { pathname } = useLocation()
   const [params] = useSearchParams()
@@ -1239,6 +1246,7 @@ export function OnboardingScreen({ embedded = false }: { embedded?: boolean }) {
       <InvitationStep
         initialHandle={routeHandle ?? openRecord?.tag ?? undefined}
         busy={inviteBusy}
+        header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
         onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}

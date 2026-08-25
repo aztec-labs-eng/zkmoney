@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { Icon, Spinner } from "@obsidion/web-ds"
+import { useState, type ReactNode } from "react"
+import { Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { isValidTag, TAG_FORMAT_HINT } from "@obsidion/front-core"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }
@@ -8,11 +8,16 @@ export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; 
  * Invitation page content (ULT-667): heading, the joined handle input +
  * "Unlock access" control with the valid-handle check, the error states, and
  * the log-in footer for returning users.
+ *
+ * With `header` it switches to the landing layout: that content sits where the
+ * heading would, above a stacked "Your tag" field and a full-width CTA. Both
+ * layouts run the same handle check and hand the same handle to `onUnlock`.
  */
 export function InvitationStep({
   initialHandle,
   busy,
   notice,
+  header,
   onUnlock,
   onLogIn,
   onCancelSignIn,
@@ -22,6 +27,8 @@ export function InvitationStep({
   busy: boolean
   /** A claim-status failure or an already-claimed handle; renders under the input. */
   notice?: InviteNotice
+  /** Landing-layout content above the field — the paylink summary on /link. */
+  header?: ReactNode
   onUnlock: (handle: string) => void
   /** Returning-user footer link; omitted on the post-passkey "type your handle" pass. */
   onLogIn?: () => void
@@ -32,37 +39,12 @@ export function InvitationStep({
 }) {
   const [typed, setTyped] = useState(initialHandle ?? "")
   const valid = isValidTag(typed)
-  return (
-    <div className="ww-invite__content">
-      <h1 className="ww-invite__title">You're in!</h1>
-      <p className="ww-invite__subtitle">
-        {valid ? "Start interacting with zk.money" : "Create your zk.money account"}
-      </p>
-      <form
-        className="ww-invite__inputrow"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (valid && !busy) onUnlock(typed)
-        }}
-      >
-        <input
-          className="ww-invite__input"
-          aria-label="Your handle"
-          placeholder="Your handle"
-          value={typed}
-          autoFocus={!initialHandle}
-          onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
-          disabled={busy}
-        />
-        {valid && (
-          <span className="ww-invite__check" data-testid="handle-valid-check">
-            <Icon name="check-circle" size={18} color="var(--accent-green)" />
-          </span>
-        )}
-        <button type="submit" className="ww-invite__unlock" disabled={!valid || busy}>
-          {busy ? <Spinner size={14} color="#fff" /> : <>Unlock access &rarr;</>}
-        </button>
-      </form>
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (valid && !busy) onUnlock(typed)
+  }
+  const errors = (
+    <>
       {typed && !valid && !notice && (
         <p className="ww-invite__error" role="alert">
           That handle can't be used — {TAG_FORMAT_HINT.toLowerCase()}.
@@ -88,6 +70,82 @@ export function InvitationStep({
           )}
         </p>
       )}
+    </>
+  )
+
+  if (header) {
+    return (
+      <form className="ww-invite__content ww-invite__content--landing" onSubmit={submit}>
+        {header}
+        <label className="ww-invite-field">
+          <span className="ww-invite-field__label">Your tag</span>
+          <span className="ww-invite-field__input">
+            <span>@</span>
+            <input
+              aria-label="Your tag"
+              placeholder="tag"
+              value={typed}
+              autoFocus={!initialHandle}
+              onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
+              disabled={busy}
+            />
+            <span>.zk.money</span>
+          </span>
+        </label>
+        {errors}
+        <PrimaryGradientButton
+          title="Create account"
+          isDisabled={!valid}
+          isLoading={busy}
+          onClick={() => valid && !busy && onUnlock(typed)}
+        />
+        {busy && (
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
+            onClick={onCancelSignIn}
+          >
+            Cancel sign-in
+          </button>
+        )}
+        {onLogIn && (
+          <p className="ww-invite-modal-foot">
+            Already have an account?{" "}
+            <button type="button" className="zkm-btn-reset ww-invite__link" onClick={onLogIn}>
+              Show passkeys
+            </button>
+          </p>
+        )}
+      </form>
+    )
+  }
+
+  return (
+    <div className="ww-invite__content">
+      <h1 className="ww-invite__title">You're in!</h1>
+      <p className="ww-invite__subtitle">
+        {valid ? "Start interacting with zk.money" : "Create your zk.money account"}
+      </p>
+      <form className="ww-invite__inputrow" onSubmit={submit}>
+        <input
+          className="ww-invite__input"
+          aria-label="Your handle"
+          placeholder="Your handle"
+          value={typed}
+          autoFocus={!initialHandle}
+          onChange={(e) => setTyped(e.target.value.replace(/^@/, ""))}
+          disabled={busy}
+        />
+        {valid && (
+          <span className="ww-invite__check" data-testid="handle-valid-check">
+            <Icon name="check-circle" size={18} color="var(--accent-green)" />
+          </span>
+        )}
+        <button type="submit" className="ww-invite__unlock" disabled={!valid || busy}>
+          {busy ? <Spinner size={14} color="#fff" /> : <>Unlock access &rarr;</>}
+        </button>
+      </form>
+      {errors}
       {busy && (
         <button
           type="button"
