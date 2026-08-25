@@ -137,10 +137,6 @@ export function DepositScreen() {
       .pooledDepositAddress(obsidionWallet, contractService, handle)
       .then((pooled) => {
         if (!pooled || stale) return
-        // The started/succeeded pair keeps the resolve funnel balanced; `cached` marks the
-        // pool hit. A miss fires nothing — the funnel then measures the Generate click as before.
-        fireEvent("address_resolve_started", { fresh: false })
-        fireEvent("address_resolve_succeeded", { duration_ms: 0, cached: true, fresh: false })
         setDeposit(pooled)
       })
       // An empty pool is not an error — the Generate button below is the fallback.
