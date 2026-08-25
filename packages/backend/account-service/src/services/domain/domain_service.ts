@@ -41,7 +41,7 @@ export interface SignNameOutput {
   nonce: string
   deadline: string
   /**
-   * Present whenever terms signing is configured (OXIDE_REGISTRATION_TERMS). Exactly the
+   * Present whenever terms signing is configured (OXIDE_REGISTRATION_CONTROLLER). Exactly the
    * operator-signed `SignedTerms` struct `register()` verifies — it DEFINES the registration fee
    * and minimum deposit for this name (the reduced schedule for free-first-Y grants, the standard
    * one otherwise); the caller passes it straight through. Absent, the contract's immutable
@@ -246,8 +246,8 @@ export class DomainService {
     owner: Address,
     deadline: bigint,
   ): Promise<SignNameOutput["terms"]> {
-    const registrationTerms = this.config.registrationTerms
-    if (!registrationTerms) return undefined
+    const registrationController = this.config.registrationController
+    if (!registrationController) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
       const grant = await this.policy.getOrCreateTerms(
@@ -259,7 +259,7 @@ export class DomainService {
       )
       const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
-        registrationTerms,
+        registrationController,
         nameHash,
         owner,
         fee: grant.fee,

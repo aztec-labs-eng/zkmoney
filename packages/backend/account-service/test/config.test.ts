@@ -14,7 +14,7 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
-      k === "OXIDE_REGISTRATION_TERMS" ||
+      k === "OXIDE_REGISTRATION_CONTROLLER" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
@@ -75,10 +75,10 @@ describe("loadConfig — registration terms", () => {
     expect(loadConfig().reducedTermsMax).toBe(500)
   })
 
-  it("leaves terms issuance off without OXIDE_REGISTRATION_TERMS, schedules defaulting to 0", () => {
+  it("leaves terms issuance off without OXIDE_REGISTRATION_CONTROLLER, schedules defaulting to 0", () => {
     setDevLiveEnv()
     const config = loadConfig()
-    expect(config.registrationTerms).toBeUndefined()
+    expect(config.registrationController).toBeUndefined()
     expect(config.registrationFee).toBe(0n)
     expect(config.registrationMin).toBe(0n)
     expect(config.waivedFee).toBe(0n)
@@ -87,7 +87,7 @@ describe("loadConfig — registration terms", () => {
 
   it("with a terms contract set, requires the standard schedule and parses all four amounts", () => {
     setDevLiveEnv()
-    process.env.OXIDE_REGISTRATION_TERMS = `0x${"44".repeat(20)}`
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
     expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_FEE/)
     process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
     expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_MIN/)
@@ -95,7 +95,7 @@ describe("loadConfig — registration terms", () => {
     process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
     process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
     const config = loadConfig()
-    expect(config.registrationTerms).toBe(`0x${"44".repeat(20)}`)
+    expect(config.registrationController).toBe(`0x${"44".repeat(20)}`)
     expect(config.registrationFee).toBe(1_000_000_000_000_000_000n)
     expect(config.registrationMin).toBe(10_000_000_000_000_000_000n)
     expect(config.waivedFee).toBe(0n)
@@ -104,7 +104,7 @@ describe("loadConfig — registration terms", () => {
 
   it("refuses a negative or non-integer amount", () => {
     setDevLiveEnv()
-    process.env.OXIDE_REGISTRATION_TERMS = `0x${"44".repeat(20)}`
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
     process.env.ACCOUNT_REGISTRATION_FEE = "-1"
     process.env.ACCOUNT_REGISTRATION_MIN = "10"
     expect(() => loadConfig()).toThrow(/non-negative/)

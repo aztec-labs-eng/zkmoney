@@ -6,7 +6,7 @@
  *
  * `@oxide/l1-contracts` does not export a builder for this yet, so this is a local implementation —
  * but the type string, field order, and domain below are pinned byte-for-byte against the
- * RegistrationTerms contract's `SIGNED_TERMS_TYPEHASH` and its `EIP712("Oxide RegistrationTerms",
+ * RegistrationController contract's `SIGNED_TERMS_TYPEHASH` and its `EIP712("Oxide RegistrationController",
  * "1")` domain. That domain is the terms contract's own — NOT the registry's, which NameClaim
  * verifies against. Swap this for an oxide-exported builder once vendored; keep it byte-identical
  * until then — a mismatched typehash or domain makes every terms grant this issues unverifiable
@@ -17,7 +17,7 @@ import type { Address, Hex, TypedDataDefinition } from "viem"
 
 export type SignedTermsTypedDataArgs = {
   chainId: bigint | number
-  registrationTerms: Address
+  registrationController: Address
   nameHash: Hex
   owner: Address
   fee: bigint
@@ -42,10 +42,10 @@ export type SignedTermsTypedData = TypedDataDefinition<typeof SIGNED_TERMS_TYPES
 export function buildSignedTermsTypedData(args: SignedTermsTypedDataArgs): SignedTermsTypedData {
   return {
     domain: {
-      name: "Oxide RegistrationTerms",
+      name: "Oxide RegistrationController",
       version: "1",
       chainId: args.chainId,
-      verifyingContract: args.registrationTerms,
+      verifyingContract: args.registrationController,
     },
     primaryType: "SignedTerms",
     types: SIGNED_TERMS_TYPES,

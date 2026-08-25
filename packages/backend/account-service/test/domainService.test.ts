@@ -35,7 +35,7 @@ const CONFIG: DomainConfig = {
 /** CONFIG with terms signing on: the terms contract set and the reduced cap open. */
 const TERMS_CONFIG: DomainConfig = {
   ...CONFIG,
-  registrationTerms: TERMS_CONTRACT,
+  registrationController: TERMS_CONTRACT,
   reducedTermsMax: 500,
 }
 
@@ -281,7 +281,7 @@ describe("DomainService — signed registration terms", () => {
     const { service, getOrCreateTerms } = makeService()
     const out = await service.signName({ keyId: "d", nameHash: NAME_HASH, userAddress: USER })
     expect(out.terms).toBeUndefined()
-    // Never even asked: an unset registrationTerms short-circuits before the store is touched.
+    // Never even asked: an unset registrationController short-circuits before the store is touched.
     expect(getOrCreateTerms).not.toHaveBeenCalled()
   })
 

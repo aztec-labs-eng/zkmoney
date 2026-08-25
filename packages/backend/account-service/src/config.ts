@@ -34,7 +34,7 @@ export interface AccountServiceConfig {
    * contract, not the Registry). Unset disables terms issuance entirely: /domain/sign responses
    * carry no terms and the contract's immutable schedule applies.
    */
-  registrationTerms?: Address
+  registrationController?: Address
 
   /**
    * domainOwner signer material. Exactly one of privateKey / kmsKeyArn when
@@ -51,7 +51,7 @@ export interface AccountServiceConfig {
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
   maxClaimAttempts: number
 
-  /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationTerms is set. */
+  /** Standard schedule SignedTerms quotes (wei bigints). Required when registrationController is set. */
   registrationFee: bigint
   registrationMin: bigint
   /** Reduced schedule for the first `reducedTermsMax` names. Both default 0 — the grant waives fee AND minimum. */
@@ -224,12 +224,12 @@ export function loadConfig(): AccountServiceConfig {
     )
   }
 
-  const registrationTerms = process.env.OXIDE_REGISTRATION_TERMS
-    ? requireAddress("OXIDE_REGISTRATION_TERMS", process.env.OXIDE_REGISTRATION_TERMS)
+  const registrationController = process.env.OXIDE_REGISTRATION_CONTROLLER
+    ? requireAddress("OXIDE_REGISTRATION_CONTROLLER", process.env.OXIDE_REGISTRATION_CONTROLLER)
     : undefined
   // With a terms contract configured, a forgotten standard schedule must fail loudly at boot —
   // defaulting to 0 would silently sign every registration free.
-  const standardFallback = registrationTerms ? undefined : 0n
+  const standardFallback = registrationController ? undefined : 0n
 
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
@@ -238,7 +238,7 @@ export function loadConfig(): AccountServiceConfig {
     freeze: process.env.FREEZE === "true",
     chainId,
     registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
-    registrationTerms,
+    registrationController,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
     domainValidityWindowSeconds: parseInt(

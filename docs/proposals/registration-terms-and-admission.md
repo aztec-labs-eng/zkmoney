@@ -18,7 +18,7 @@ branch would describe the wrong baseline.
 The binary `FeeWaiver(nameHash, owner, nonce, deadline)` becomes `SignedTerms(bytes32 nameHash,
 address owner, uint256 fee, uint256 minDeposit, uint256 nonce, uint256 deadline)`: an operator
 signature that DEFINES the schedule instead of only zeroing the fee. Enforcement is unchanged in
-kind — on-chain, in `RegistrationTerms` (the payment-policy contract split out of
+kind — on-chain, in `RegistrationController` (the payment-policy contract split out of
 `AccountRegistry` on oxide's `feat/registration-terms-split`):
 
 - Terms present and valid: `routing.fee = terms.fee`, `floor = terms.minDeposit + terms.fee`. The nonce burns on success; `TermsApplied` is emitted.
@@ -26,14 +26,14 @@ kind — on-chain, in `RegistrationTerms` (the payment-policy contract split out
 - Terms absent (empty signature): the immutable `REGISTRATION_FEE` / `REGISTRATION_MIN` schedule — the no-server escape hatch for permissionless self-registration.
 
 A fully-waived grant signs 0/0; the bridge minimum still applies physically. Terms stay in `proofs`
-(outside the `intentHash`), so a re-issue never moves the deposit address. EIP-712 domain: `("Oxide
-RegistrationTerms", "1")`, verifyingContract = the terms contract (NOT the registry, which stays the
-NameClaim's domain). The proofs tuple's third element is `(uint256 fee, uint256 minDeposit, uint256
-nonce, uint256 deadline, bytes signature)`. Worst-case broadcast payload grows 1088 → 1152 bytes;
-the `[Field; 40]` frame (1240 B) holds it, no Noir change.
+(outside the `intentHash`), so a re-issue never moves the deposit address. EIP-712 domain:
+`("Oxide RegistrationController", "1")`, verifyingContract = the controller (NOT the registry,
+which stays the NameClaim's domain). The proofs tuple's third element is `(uint256 fee, uint256
+minDeposit, uint256 nonce, uint256 deadline, bytes signature)`. Worst-case broadcast payload grows
+1088 → 1152 bytes; the `[Field; 40]` frame (1240 B) holds it, no Noir change.
 
 **account-service** (`packages/backend/account-service`): `/domain/sign` responses carry `terms`
-whenever `OXIDE_REGISTRATION_TERMS` is configured — the reduced schedule
+whenever `OXIDE_REGISTRATION_CONTROLLER` is configured — the reduced schedule
 (`ACCOUNT_WAIVED_REGISTRATION_FEE/MIN`, default 0/0) while the `ACCOUNT_FREE_WAIVER_MAX` cap has
 room, the standard one (`ACCOUNT_REGISTRATION_FEE/MIN`, required with the contract set) after. The
 waiver ledger becomes the terms ledger (`terms_grants`): one row per name, nonce globally unique
@@ -50,10 +50,11 @@ sweep; the deposit floor prices off the signed amounts when held (`termsFor` sea
 deadline and renders it in the deposit rows (waived = signed fee 0). The env/constant/chain quote
 reconciliation only prices terms-less claims.
 
-**oxide side**: implemented and validated against this worktree's vendor copy (forge: 133
-account_registry + 5 router tests; jest: 13 + 75). Ships as a patch for
-`feat/registration-terms-split` — `signed-terms.patch` + `REPORT.md`, delivered beside this
-branch.
+**oxide side**: the RegistrationController split (renamed from RegistrationTerms) lives on oxide
+PR #511 (`feat/sipa-intents-l1`), behavior-identical to pre-split; the SignedTerms change is the
+stacked oxide PR #530 (`feat/registration-signed-terms`) — forge 376 periphery tests, jest 13 + 75,
+fmt/prettier clean. The wallet needs the #530 pin vendored before the signed-terms flow runs end to
+end.
 
 ## 2. Wallet entry gated on waitlist admission
 

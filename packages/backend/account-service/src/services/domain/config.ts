@@ -8,8 +8,8 @@ export interface DomainConfig {
   validityWindowSeconds: number
   reservationLeaseSeconds: number
   maxClaimAttempts: number
-  /** RegistrationTerms contract (SignedTerms verifyingContract). Unset disables terms issuance. */
-  registrationTerms?: Address
+  /** RegistrationController contract (SignedTerms verifyingContract). Unset disables terms issuance. */
+  registrationController?: Address
   /** Standard schedule SignedTerms quotes once the reduced cap is spent. */
   registrationFee: bigint
   registrationMin: bigint
@@ -27,7 +27,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     validityWindowSeconds: config.domainValidityWindowSeconds,
     reservationLeaseSeconds: config.reservationLeaseSeconds,
     maxClaimAttempts: config.maxClaimAttempts,
-    registrationTerms: config.registrationTerms,
+    registrationController: config.registrationController,
     registrationFee: config.registrationFee,
     registrationMin: config.registrationMin,
     waivedFee: config.waivedFee,
