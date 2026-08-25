@@ -329,8 +329,18 @@ function creatorLinkRows(now: number): PaylinkTransaction[] {
 export function demoTransactions(now: number): Transaction[] {
   const [ada, bo, cleo] = CONTACT_ADDRESSES as [string, string, string]
   return [
-    // Web's send path persists a row only once the send succeeds, so this and the `failed` row
-    // below model states only mobile writes today. Kept for the statuses the feed must draw.
+    // The two pending sends are the chat's delivery marks: no hash yet means the proof is still
+    // running (spinner), a hash means it is in the mempool (one tick).
+    {
+      action: "send",
+      token: daiToken(18),
+      to: ada,
+      timestamp: now - 2 * MINUTE,
+      status: "pending",
+      // Pre-submit rows persist with an empty hash until the wallet mints the real one.
+      txHash: "",
+      queueId: "demo-send-proving",
+    },
     {
       action: "send",
       token: daiToken(42),
