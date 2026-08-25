@@ -142,6 +142,10 @@ export interface OxideEnvTuple {
    */
   sipaFactory?: string
   depositFeeStore?: string
+  /** The blessed RegistrationController — the payment-policy contract holding the registration
+   *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
+   *  lives on the registry itself. */
+  registrationController?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string

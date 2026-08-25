@@ -113,11 +113,11 @@ describe("GET /api/admission", () => {
       "enable-push-notifications",
       "share-tag-on-x",
     ])
-    expect(totalPoints(actions)).toBe(250)
+    expect(totalPoints(actions)).toBe(150)
 
     // The running total on the user row tracks the same sum.
     const row = backend.db.database.prepare('SELECT points FROM "user"').get() as { points: number }
-    expect(row.points).toBe(250)
+    expect(row.points).toBe(150)
   })
 
   it("answers granted, without a position, once an operator admits the user", async () => {

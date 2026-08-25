@@ -33,14 +33,22 @@ describe("PgNamePolicyStore.checkAndReserve", () => {
     expect(rows.rows).toEqual([{ key_id: "device-1" }])
   })
 
-  it("lets the SAME key_id refresh its own reservation", async () => {
+  it("keeps the hold anchored at the first reserve: a same-key re-sign never extends it", async () => {
     expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
-    const laterDeadline = FRESH_DEADLINE + 100n
-    expect(await store.checkAndReserve(NAME, "device-1", laterDeadline, NOW + 1)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE + 100n, NOW + 1)).toBe("ok")
     const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
       buf(NAME),
     ])
-    expect(BigInt(rows.rows[0].deadline)).toBe(laterDeadline)
+    expect(BigInt(rows.rows[0].deadline)).toBe(FRESH_DEADLINE)
+  })
+
+  it("a same-key re-reserve after its own lapse starts a fresh hold", async () => {
+    expect(await store.checkAndReserve(NAME, "device-1", BigInt(NOW - 10), NOW - 20)).toBe("ok")
+    expect(await store.checkAndReserve(NAME, "device-1", FRESH_DEADLINE, NOW)).toBe("ok")
+    const rows = await pool.query("SELECT deadline FROM name_reservations WHERE name_hash = $1", [
+      buf(NAME),
+    ])
+    expect(BigInt(rows.rows[0].deadline)).toBe(FRESH_DEADLINE)
   })
 
   it("refuses a different key_id while the reservation is live", async () => {

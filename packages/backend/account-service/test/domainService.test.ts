@@ -24,6 +24,7 @@ const CONFIG: DomainConfig = {
   chainId: 31337n,
   validityWindowSeconds: 3600,
   reservationLeaseSeconds: 120,
+  reservationHoldSeconds: 1_296_000,
   maxClaimAttempts: 5,
   registrationFee: 1_000n,
   registrationMin: 10_000n,
@@ -217,7 +218,7 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     expect(reserve).not.toHaveBeenCalled()
   })
 
-  it("checks availability with this keyId and a deadline matching the validity window", async () => {
+  it("reserves with this keyId and the 15-day hold deadline", async () => {
     const { service, checkAndReserve } = makeService()
     const before = Math.floor(Date.now() / 1000)
     await service.signName({ keyId: "device-1", nameHash: NAME_HASH, userAddress: USER })
@@ -226,7 +227,8 @@ describe("DomainService — name policy gate (blocklist + global reservation)", 
     expect(nameHash).toBe(NAME_HASH)
     expect(keyId).toBe("device-1")
     expect(nowSeconds).toBeGreaterThanOrEqual(before)
-    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.validityWindowSeconds))
+    // The reservation deadline is the HOLD (15-day cap), not the claim's short validity window.
+    expect(deadline).toBe(BigInt(nowSeconds + CONFIG.reservationHoldSeconds))
   })
 
   it("503s on a name-policy store failure rather than proceeding", async () => {

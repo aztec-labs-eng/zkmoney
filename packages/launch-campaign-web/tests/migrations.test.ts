@@ -23,6 +23,7 @@ const ALL_MIGRATIONS = [
   "0011_access_grants.sql",
   "0012_wallet_address.sql",
   "0013_drop_x_profile_fields.sql",
+  "0014_spec_reward_weights.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth

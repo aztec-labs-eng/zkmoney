@@ -17,10 +17,13 @@ export type RewardActionTypeId =
   | "add-email"
   | "invite-signup"
 
+// Weights follow the campaign spec's queue-jump ladder: past zk.money largest, Aztec sale large,
+// each verified referral medium (stacks by the dedupe index), notifications and the share small
+// (once each). Values here must match the migration-seeded catalogue (0005 + 0014).
 export const REWARD_ACTION_TYPES: RewardActionType[] = [
-  { id: "share-tag-on-x", label: "Share your tag on X", points: 200 },
+  { id: "share-tag-on-x", label: "Share your tag on X", points: 100 },
   { id: "follow-on-x", label: "Follow us on X", points: 100 },
-  { id: "past-zkmoney-user", label: "Past zk.money user", points: 500 },
+  { id: "past-zkmoney-user", label: "Past zk.money user", points: 750 },
   { id: "aztec-token-sale-participant", label: "Aztec token sale participant", points: 500 },
   { id: "enable-push-notifications", label: "Enable web push notifications", points: 50 },
   { id: "add-email", label: "Add email address", points: 50 },

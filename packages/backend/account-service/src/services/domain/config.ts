@@ -7,6 +7,7 @@ export interface DomainConfig {
   chainId: bigint
   validityWindowSeconds: number
   reservationLeaseSeconds: number
+  reservationHoldSeconds: number
   maxClaimAttempts: number
   /** RegistrationController contract (SignedTerms verifyingContract). Unset disables terms issuance. */
   registrationController?: Address
@@ -26,6 +27,7 @@ export function domainConfigFrom(config: AccountServiceConfig): DomainConfig {
     chainId: config.chainId,
     validityWindowSeconds: config.domainValidityWindowSeconds,
     reservationLeaseSeconds: config.reservationLeaseSeconds,
+    reservationHoldSeconds: config.reservationHoldSeconds,
     maxClaimAttempts: config.maxClaimAttempts,
     registrationController: config.registrationController,
     registrationFee: config.registrationFee,

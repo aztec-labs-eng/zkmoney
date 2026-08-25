@@ -121,12 +121,15 @@ const REGISTRY_PARAMS_ABI = parseAbi([
   "function REGISTRATION_FEE() view returns (uint256)",
 ])
 
-/** The deployment's on-chain floor + fee (`AccountRegistry` immutables), the amounts a deposit must cover. */
+/** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. The
+ *  immutables live on the RegistrationController when the pin carries one; pre-split pins hold
+ *  them on the registry. */
 export async function readRegistrationAmounts(
   config: WebWalletConfig,
 ): Promise<RegistrationAmounts> {
   const tuple = await getOxideTuple(config)
-  const address = requireTupleField(tuple, "registry") as Address
+  const address = (tuple.registrationController ??
+    requireTupleField(tuple, "registry")) as Address
   const client = l1PublicClient(config)
   const [minimum, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),

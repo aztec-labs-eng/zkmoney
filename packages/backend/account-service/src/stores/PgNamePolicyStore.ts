@@ -46,6 +46,12 @@ export class PgNamePolicyStore {
    * guard is what makes this one round trip rather than a lock-then-branch transaction: it updates
    * (and so "wins") only when the same key_id already holds the row, or the existing deadline has
    * lapsed — anything else leaves the row untouched and reports `held-by-other`.
+   *
+   * The hold is a HARD cap anchored at the holder's first reserve: `deadline` is set when the row
+   * is claimed (fresh, or taken over after a lapse) and a same-key re-sign inside a live hold
+   * changes NOTHING — the name frees for anyone at most `hold` after it was reserved, however
+   * often its holder re-signs. A same-key re-reserve after its own lapse is a fresh claim with a
+   * fresh anchor.
    */
   async checkAndReserve(
     nameHash: Hex,
@@ -62,7 +68,17 @@ export class PgNamePolicyStore {
       `INSERT INTO name_reservations (name_hash, key_id, deadline)
        VALUES ($1, $2, $3)
        ON CONFLICT (name_hash) DO UPDATE
-         SET key_id = EXCLUDED.key_id, deadline = EXCLUDED.deadline, created_at = now()
+         SET key_id = EXCLUDED.key_id,
+             deadline = CASE
+               WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
+                 THEN name_reservations.deadline
+               ELSE EXCLUDED.deadline
+             END,
+             created_at = CASE
+               WHEN name_reservations.key_id = EXCLUDED.key_id AND name_reservations.deadline >= $4
+                 THEN name_reservations.created_at
+               ELSE now()
+             END
          WHERE name_reservations.key_id = EXCLUDED.key_id OR name_reservations.deadline < $4
        RETURNING name_hash`,
       [hexToBuf(nameHash), keyId, deadline.toString(), nowSeconds],

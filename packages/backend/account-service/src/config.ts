@@ -30,7 +30,7 @@ export interface AccountServiceConfig {
   /** Deployed Registry address (EIP-712 verifyingContract for NameClaim). */
   registry: Address
   /**
-   * Deployed RegistrationTerms address (EIP-712 verifyingContract for SignedTerms — its own
+   * Deployed RegistrationController address (EIP-712 verifyingContract for SignedTerms — its own
    * contract, not the Registry). Unset disables terms issuance entirely: /domain/sign responses
    * carry no terms and the contract's immutable schedule applies.
    */
@@ -48,6 +48,9 @@ export interface AccountServiceConfig {
 
   /** Reservation lease (plan U5): re-drive allowed once a reserved row's lease lapses. */
   reservationLeaseSeconds: number
+  /** How long a reservation holds a name from its FIRST reserve (campaign spec: 15 days max);
+   *  re-signs inside a live hold never extend it. */
+  reservationHoldSeconds: number
   /** Max reserve attempts per (device, name) before giving up (plan U5). */
   maxClaimAttempts: number
 
@@ -246,6 +249,7 @@ export function loadConfig(): AccountServiceConfig {
       10,
     ),
     reservationLeaseSeconds: parseInt(process.env.ACCOUNT_RESERVATION_LEASE_SECONDS ?? "120", 10),
+    reservationHoldSeconds: parseInt(process.env.ACCOUNT_RESERVATION_HOLD_SECONDS ?? "1296000", 10),
     maxClaimAttempts: parseInt(process.env.ACCOUNT_MAX_CLAIM_ATTEMPTS ?? "5", 10),
     registrationFee: parseBigIntEnv("ACCOUNT_REGISTRATION_FEE", standardFallback),
     registrationMin: parseBigIntEnv("ACCOUNT_REGISTRATION_MIN", standardFallback),

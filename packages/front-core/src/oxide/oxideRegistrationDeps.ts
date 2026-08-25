@@ -263,22 +263,26 @@ const REGISTRATION_IMMUTABLES_ABI = [
 export function createRegistrationDepositReader(deps: {
   publicClient: PublicClient
   depositFeeStore: Address
-  /** AccountRegistry whose immutables price the default floor. */
+  /** AccountRegistry — holds the schedule immutables on pre-controller-split pins. */
   registry: Address
+  /** The blessed RegistrationController; when present its immutables price the default floor
+   *  (the schedule moved off the registry at the controller split). */
+  registrationController?: Address
   /** This account's signed-terms amounts when the wallet holds them (the record has no bearer
    *  material); undefined prices the floor off the immutable schedule. */
   termsFor?: (account: string) => { fee: bigint; minDeposit: bigint } | undefined
 }): RegistrationDepositReader {
+  const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<{ min: bigint; fee: bigint }> | undefined
   const registrationImmutables = () =>
     (immutables ??= Promise.all([
       deps.publicClient.readContract({
-        address: deps.registry,
+        address: scheduleHolder,
         abi: REGISTRATION_IMMUTABLES_ABI,
         functionName: "REGISTRATION_MIN",
       }),
       deps.publicClient.readContract({
-        address: deps.registry,
+        address: scheduleHolder,
         abi: REGISTRATION_IMMUTABLES_ABI,
         functionName: "REGISTRATION_FEE",
       }),

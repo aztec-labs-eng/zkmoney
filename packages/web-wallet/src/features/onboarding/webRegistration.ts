@@ -100,6 +100,7 @@ export async function buildWebDetectionDeps(
       publicClient,
       depositFeeStore: requireTupleField(tuple, "depositFeeStore") as `0x${string}`,
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
+      registrationController: tuple.registrationController as `0x${string}` | undefined,
       // The record holds no bearer material; the saved terms carry the signed amounts.
       termsFor: (account: string) => {
         const terms = loadRegistrationTerms(account)

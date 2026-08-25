@@ -316,14 +316,14 @@ export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 // (feat/registration-core-types) — reconcile with it on merge.
 
 /**
- * Client-quote defaults for the registration floor + fee, in the fee token's base units. These are
- * on-chain IMMUTABLES (`AccountRegistry.REGISTRATION_MIN` / `REGISTRATION_FEE`) set per deployment,
- * so the AUTHORITATIVE value is the on-chain read (sdk `readRegistrationParams`); these constants
- * only answer before that read resolves or when it fails. Held to the sandbox deploy profile
- * (`OXIDE_SANDBOX_REGISTRATION_MIN`/`_FEE`: 10 / 1 DAI) so every fallback agrees with the chain.
+ * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
+ * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
+ * immutable schedule read on-chain; these constants only answer before those resolve or when they
+ * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
  */
 export const REGISTRATION_MIN = 10n * 10n ** 18n
-export const REGISTRATION_FEE = 1n * 10n ** 18n
+export const REGISTRATION_FEE = 5n * 10n ** 18n
 
 /**
  * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's

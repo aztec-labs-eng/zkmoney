@@ -130,14 +130,16 @@ export class DomainService {
 
     // The global name-availability gate runs FIRST, ahead of the per-device claim ledger: a
     // blocked or already-reserved-elsewhere name must fail before a nonce is spent or a signature
-    // produced. The reservation deadline mirrors what a fresh claim would get — see
-    // PgNamePolicyStore.checkAndReserve for why that is safe even on a replay/redrive.
+    // produced. The deadline passed here is the reservation HOLD (campaign spec: a reserved tag is
+    // held while its owner queues, 15 days at most) — the store anchors it at the first reserve
+    // and a re-sign inside a live hold never extends it. The NameClaim's own deadline stays the
+    // short validity window; re-signing refreshes the claim, not the hold.
     let availability: ReservationOutcome
     try {
       availability = await this.policy.checkAndReserve(
         input.nameHash,
         input.keyId,
-        BigInt(nowSeconds + this.config.validityWindowSeconds),
+        BigInt(nowSeconds + this.config.reservationHoldSeconds),
         nowSeconds,
       )
     } catch {

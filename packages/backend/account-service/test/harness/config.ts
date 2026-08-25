@@ -21,6 +21,7 @@ export function domainOnlyConfig(over: Partial<AccountServiceConfig> = {}): Acco
     domainOwnerPrivateKey: `0x${"77".repeat(32)}` as Hex,
     domainValidityWindowSeconds: 3600,
     reservationLeaseSeconds: 120,
+    reservationHoldSeconds: 1_296_000,
     maxClaimAttempts: 5,
     registrationFee: 0n,
     registrationMin: 0n,
