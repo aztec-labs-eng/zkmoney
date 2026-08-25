@@ -34,6 +34,21 @@ export function useAdmission(signedIn: boolean) {
   }
 }
 
+/** Queue position for screens mounted before the app user exists (Register's reserved card: the
+ * reserve flow signs the user in server-side while useApp().user is still null). Shares the
+ * admission query, so the position it fetches primes the app-level useAdmission after join. */
+export function useAdmissionPeek(enabled: boolean): number | null {
+  const mockFeed = useSyncExternalStore(subscribeMockFeed, getQueueStats)
+  const admission = useQuery<AdmissionState | null>({
+    queryKey: ADMISSION_QUERY_KEY,
+    queryFn: ({ signal }) => fetchAdmission(signal),
+    enabled,
+    retry: false,
+  })
+  const mockPosition = DEV_TOOLS_ENABLED ? mockFeed.position : null
+  return admission.data?.queuePosition ?? mockPosition
+}
+
 export function useInvalidateAdmission() {
   const queryClient = useQueryClient()
   return useCallback(

@@ -14,7 +14,7 @@ import { fetchSessionUser } from "../auth"
 import { rememberReservation } from "../registration/handoff"
 import { tagForHandle, type WaitlistUser } from "../mocks"
 import { useApp } from "../state/app"
-import { useQueuePosition } from "../state/useQueuePosition"
+import { useAdmissionPeek } from "../state/useAdmission"
 
 const ENS_DOMAIN = import.meta.env.VITE_ENS_DOMAIN || "oxidestaging.eth"
 
@@ -113,8 +113,8 @@ export function Register({ onClose }: { onClose: () => void }) {
   const { join } = useApp()
   const [handle, setHandle] = useState("")
   const [step, setStep] = useState<Step>({ id: "pick" })
-  // Reserving signs the user in, which is what gives them a rank: refetch on reaching "reserved".
-  const position = useQueuePosition(step.id === "reserved")
+  // Reserving signs the user in, which is what gives them a rank: fetch on reaching "reserved".
+  const position = useAdmissionPeek(step.id === "reserved")
 
   const validFormat = HANDLE_RE.test(handle)
   const live = useLiveAvailability(handle, validFormat)
