@@ -2,6 +2,19 @@ import type { Contact } from "../storages/ContactStorage"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
 import { CONNECT_FORMAT_VERSION } from "./shareCore"
+import { isValidTag, normalizeTag } from "../../utils/normalizeTag"
+
+/** Connect-back wire content. Optional `tag` is the scanner's own handle. */
+export type ConnectBackWire = { version: number; uuid: string; tag?: string }
+
+function connectBackContent(version: number, uuid: string, ownTag?: string): ConnectBackWire {
+  const content: ConnectBackWire = { version, uuid }
+  if (ownTag) {
+    const tag = normalizeTag(ownTag)
+    if (isValidTag(tag)) content.tag = tag
+  }
+  return content
+}
 
 /**
  * Pure scanner-side core for the serverless QR / link contact handshake. The platform React hooks
@@ -69,10 +82,7 @@ export interface QRHandshakeScanDeps {
    * Send the connect-back to the sharer. Fire-and-forget: the scan succeeds
    * even when this rejects or reports `recipient-not-reachable`.
    */
-  sendConnectBack: (
-    peerXmtp: string,
-    content: { version: number; uuid: string },
-  ) => Promise<unknown>
+  sendConnectBack: (peerXmtp: string, content: ConnectBackWire) => Promise<unknown>
   /** Connect-back wire schema version (sdk `CONNECT_BACK_VERSION`). */
   connectBackVersion: number
   /**
@@ -83,12 +93,17 @@ export interface QRHandshakeScanDeps {
    */
   enqueueFailedConnectBack?: (entry: {
     peerXmtp: string
-    content: { version: number; uuid: string }
+    content: ConnectBackWire
   }) => Promise<void>
   /** Own XMTP handle (lowercased compare) for self-scan detection; may be undefined. */
   ownXmtpHandle?: string
   /** Own L2 address (lowercased compare) for self-scan detection; may be undefined. */
   ownL2Address?: string
+  /**
+   * Scanner's own tag, stamped onto the connect-back so the sharer can
+   * forward-resolve it. Omitted when absent or invalid.
+   */
+  ownTag?: string
   /** Optional logger seam (defaults to console). */
   log?: (msg: string, ...args: unknown[]) => void
   /**
@@ -366,6 +381,8 @@ export interface QRHandshakeCommitDeps {
   sendConnectBack?: QRHandshakeScanDeps["sendConnectBack"]
   enqueueFailedConnectBack?: QRHandshakeScanDeps["enqueueFailedConnectBack"]
   log?: QRHandshakeScanDeps["log"]
+  /** Scanner's own tag, stamped onto the connect-back when valid. */
+  ownTag?: string
 }
 
 /**
@@ -405,7 +422,7 @@ export async function commitQRHandshake(
     uuid: resolved.uuid,
   })
 
-  const content = { version: deps.connectBackVersion, uuid: resolved.uuid }
+  const content = connectBackContent(deps.connectBackVersion, resolved.uuid, deps.ownTag)
   const peerXmtp = resolved.xmtpHandle
   if (deps.sendConnectBack) {
     // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
