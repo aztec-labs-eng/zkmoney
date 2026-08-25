@@ -376,6 +376,58 @@ export interface SplitLinkStatus {
   pendingPayouts: SplitPayout[]
 }
 
+// ── Group paylink (long-running shared balance) pure-data types ─
+
+/** Who authorizes a group's payout: `threshold` member signatures, or the creator (roster slot 0)
+ * alone. Committed in the config note at setup, like a pot's. */
+export type GroupPayoutMode = SplitPayoutMode
+
+/** A proposed group payout. Recipients are roster indices — v1 pays members only. `salt` makes an
+ * otherwise identical repeat payout a distinct proposal (groups legitimately repeat). */
+export interface GroupPayout {
+  recipients: number[]
+  amounts: bigint[]
+  salt: string
+  /** True when executing this proposal also closes the group, barring further contributions. Signed
+   * over, so a payout approval can never be replayed as a close. */
+  close?: boolean
+}
+
+/** One member's signature over a group proposal. */
+export interface GroupSignature {
+  memberIndex: number
+  /** 0x-prefixed 128 hex chars (s || e). */
+  signature: string
+}
+
+/** One contribution into a group, as read back from the escrow's notes. */
+export interface GroupContribution {
+  memberIndex: number
+  amount: bigint
+}
+
+/** One executed group payout leg. */
+export interface GroupPayoutRecord {
+  memberIndex: number
+  amount: bigint
+  proposalHash: string
+}
+
+/** Full off-chain view of a group. The balance is the escrow's own token balance — a group has no
+ * pot note — and the ledgers drive the per-member running totals. */
+export interface GroupStatus {
+  memberCount: number
+  mode: GroupPayoutMode
+  threshold: number
+  tokenAddress: string
+  /** True once a close ran. Means "accepts no further contributions", NOT "finished": payouts keep
+   * working until the balance is drained, so a close that left a residual is still payable out. */
+  closed: boolean
+  balance: bigint
+  contributions: GroupContribution[]
+  payouts: GroupPayoutRecord[]
+}
+
 /**
  * Base claim input type
  */

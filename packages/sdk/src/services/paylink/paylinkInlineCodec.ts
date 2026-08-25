@@ -27,12 +27,12 @@ const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
 const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 const KEY_EMAIL = 9 // plaintext claim email (email flavor only); display hint for the claimer
 const KEY_ESCROW_TAG_SECRET = 10 // ECDH point behind the escrow note's `(creator -> escrow)` tag
-// Split-flavor member roster, concatenated 32-byte addresses. On-chain the config note commits
-// only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
+// Roster flavors (split, group): concatenated 32-byte member addresses. On-chain the config note
+// commits only a hash over roster + signer pubkeys, so the link is the sole carrier of both.
 const KEY_MEMBERS = 11
-// Split-flavor pot-signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
+// Roster flavors: signing pubkeys, concatenated 64-byte (x, y) Grumpkin points, one per member.
 const KEY_SIGNER_PUBKEYS = 12
-// Split-flavor member tags (CBOR text array, roster order). Routing/display hint only.
+// Roster flavors: member tags (CBOR text array, roster order). Routing/display hint only.
 const KEY_MEMBER_TAGS = 13
 const MAX_TAG_LEN = 64
 
@@ -42,17 +42,21 @@ const TYPE_TO_INT: Record<string, number> = {
   paylinkDirect: 0,
   paylinkEmail: 1,
   paylinkSplit: 2,
+  paylinkGroup: 3,
 }
-const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit"]
+const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit", "paylinkGroup"]
 
-// DoS guard before decode. Sized for the largest legal payload: a 10-member split roster
-// (320 bytes) plus its signer pubkeys (640 bytes) and tags on top of the base fields.
+/** Flavors whose link carries a member roster and its signing pubkeys. */
+const ROSTER_TYPES = new Set(["paylinkSplit", "paylinkGroup"])
+
+// DoS guard before decode. Sized for the largest legal payload: a 10-member roster (320 bytes)
+// plus its signer pubkeys (640 bytes) and tags on top of the base fields.
 const MAX_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
-const MIN_SPLIT_MEMBERS = 2
-const MAX_SPLIT_MEMBERS = 10
+const MIN_ROSTER_MEMBERS = 2
+const MAX_ROSTER_MEMBERS = 10
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -117,10 +121,10 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     if (Buffer.byteLength(params.email, "utf8") > EMAIL_LEN) throw new Error("email too long")
     m.set(KEY_EMAIL, params.email)
   }
-  if (params.paylinkType === "paylinkSplit") {
+  if (ROSTER_TYPES.has(params.paylinkType)) {
     const members = params.members ?? []
-    if (members.length < MIN_SPLIT_MEMBERS || members.length > MAX_SPLIT_MEMBERS) {
-      throw new Error("split members out of range")
+    if (members.length < MIN_ROSTER_MEMBERS || members.length > MAX_ROSTER_MEMBERS) {
+      throw new Error("roster members out of range")
     }
     const pubkeys = params.signerPubkeys ?? []
     if (pubkeys.length !== members.length) throw new Error("one signer pubkey per member required")
@@ -197,12 +201,12 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     const membersBytes = m.get(KEY_MEMBERS)
     const pubkeyBytes = m.get(KEY_SIGNER_PUBKEYS)
     const tagsVal = m.get(KEY_MEMBER_TAGS)
-    if (paylinkType === "paylinkSplit") {
+    if (ROSTER_TYPES.has(paylinkType)) {
       if (!(membersBytes instanceof Uint8Array) || membersBytes.length % FIELD_BYTES !== 0) {
         throw new Error("members")
       }
       const count = membersBytes.length / FIELD_BYTES
-      if (count < MIN_SPLIT_MEMBERS || count > MAX_SPLIT_MEMBERS) throw new Error("members")
+      if (count < MIN_ROSTER_MEMBERS || count > MAX_ROSTER_MEMBERS) throw new Error("members")
       if (!(pubkeyBytes instanceof Uint8Array) || pubkeyBytes.length !== count * POINT_BYTES) {
         throw new Error("signerPubkeys")
       }

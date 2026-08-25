@@ -19,6 +19,15 @@ pub global MEMBERS_HASH_SEP: Field = 4810;
 pub global PROPOSAL_HASH_SEP: Field = 4811;
 pub global SETTLE_NULLIFIER_SEP: Field = 4813;
 pub global POT_APPROVAL_MSG_SEP: Field = 4814;
+// Group-link domains. A group signs a different message shape than a pot, so its separators must
+// stay disjoint or a pot signature would carry over.
+pub global GROUP_PROPOSAL_HASH_SEP: Field = 4815;
+pub global GROUP_APPROVAL_MSG_SEP: Field = 4816;
+pub global GROUP_TERMINAL_NULLIFIER_SEP: Field = 4817;
+
+/// Payout legs one group `payout` call may carry. The private call stack allows 8 nested calls and
+/// an authwit-gated entry spends one, so 6 leaves headroom. A larger fan-out pays out over two txs.
+pub global MAX_PAYOUT_LEGS: u32 = 6;
 
 /// Immutable per-link config. Members and their signer pubkeys ride as calldata on every call
 /// and are bound by `members_hash`, keeping the note small at 10 members.
@@ -54,6 +63,15 @@ pub struct PayoutNote {
     pub amount: u128,
 }
 
+/// One leg of an executed group payout. Display only — the money already moved.
+#[derive(Eq, Packable, Serialize, Deserialize)]
+#[note]
+pub struct PayoutLedgerNote {
+    pub member_index: Field,
+    pub amount: u128,
+    pub proposal_hash: Field,
+}
+
 // =============================================
 // CONFIG DATA PACKING
 // =============================================
@@ -87,6 +105,17 @@ pub fn unpack_config_data(data: Field) -> (u32, u32, u32, u64) {
         expires_at = expires_at * 256 + (bytes[24 + i] as u64);
     }
     (mode, threshold, member_count, expires_at)
+}
+
+/// A group never expires, so it packs the same byte layout with a zero expiry — one unpack shape
+/// serves both link flavors.
+pub fn pack_group_config_data(mode: u32, threshold: u32, member_count: u32) -> Field {
+    pack_config_data(mode, threshold, member_count, 0)
+}
+
+pub fn unpack_group_config_data(data: Field) -> (u32, u32, u32) {
+    let (mode, threshold, member_count, _) = unpack_config_data(data);
+    (mode, threshold, member_count)
 }
 
 // =============================================
@@ -132,6 +161,61 @@ pub fn compute_pot_approval_message(
         [POT_APPROVAL_MSG_SEP, pot_address.to_field(), chain_id, version, proposal_hash],
         5,
     )
+}
+
+/// Commits one group payout proposal: the recipient roster slot and amount of each leg, the client
+/// salt that makes an otherwise identical repeat a distinct proposal, and whether executing it also
+/// closes the group — a closing signature must never be reusable as a plain payout, or an executor
+/// could terminate a group the signers only meant to pay out of.
+pub fn compute_group_proposal_hash(
+    recipients: [u32; MAX_MEMBERS],
+    amounts: [u128; MAX_MEMBERS],
+    salt: Field,
+    is_close: bool,
+) -> Field {
+    let mut input: [Field; 2 * MAX_MEMBERS + 3] = [0; 2 * MAX_MEMBERS + 3];
+    input[0] = GROUP_PROPOSAL_HASH_SEP;
+    for i in 0..MAX_MEMBERS {
+        input[i + 1] = recipients[i] as Field;
+        input[MAX_MEMBERS + i + 1] = amounts[i] as Field;
+    }
+    input[2 * MAX_MEMBERS + 1] = salt;
+    input[2 * MAX_MEMBERS + 2] = is_close as Field;
+    Poseidon2::hash(input, 2 * MAX_MEMBERS + 3)
+}
+
+/// The Field a member's signing key signs to approve a group proposal. Binds the group address and
+/// the chain exactly as the pot message does.
+pub fn compute_group_approval_message(
+    group_address: AztecAddress,
+    chain_id: Field,
+    version: Field,
+    proposal_hash: Field,
+) -> Field {
+    Poseidon2::hash(
+        [GROUP_APPROVAL_MSG_SEP, group_address.to_field(), chain_id, version, proposal_hash],
+        5,
+    )
+}
+
+/// The single nullifier a group payout emits. A plain payout tags it with its proposal hash, so the
+/// same signed proposal executes at most once; a close tags it with zero, so the value is the
+/// group's terminal marker — probed by `contribute`, by later payouts, and off-chain for status.
+pub fn group_terminal_nullifier(
+    group_address: AztecAddress,
+    proposal_hash: Field,
+    is_close: bool,
+) -> Field {
+    let tag = if is_close {
+        0
+    } else {
+        proposal_hash
+    };
+    Poseidon2::hash([GROUP_TERMINAL_NULLIFIER_SEP, group_address.to_field(), tag], 3)
+}
+
+pub fn group_close_nullifier(group_address: AztecAddress) -> Field {
+    group_terminal_nullifier(group_address, 0, true)
 }
 
 // =============================================
@@ -338,4 +422,108 @@ fn test_pot_approval_message_binds_pot_and_chain() {
     assert(base != compute_pot_approval_message(AztecAddress::from_field(1), 1, 1, 77));
     assert(base != compute_pot_approval_message(AztecAddress::from_field(1), 31337, 2, 77));
     assert(base != compute_pot_approval_message(AztecAddress::from_field(1), 31337, 1, 78));
+}
+
+// =============================================
+// GROUP TESTS
+// =============================================
+
+fn group_legs() -> ([u32; MAX_MEMBERS], [u128; MAX_MEMBERS]) {
+    let mut recipients: [u32; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    let mut amounts: [u128; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    recipients[0] = 1;
+    amounts[0] = 500;
+    recipients[1] = 3;
+    amounts[1] = 250;
+    (recipients, amounts)
+}
+
+#[test]
+fn test_pack_unpack_group_config_data() {
+    let packed = pack_group_config_data(MODE_MULTISIG, 3, 5);
+    let (mode, threshold, member_count) = unpack_group_config_data(packed);
+    assert_eq(mode, MODE_MULTISIG);
+    assert_eq(threshold, 3);
+    assert_eq(member_count, 5);
+    // A group has no expiry, so the low 8 bytes must stay clear.
+    let (_, _, _, expires_at) = unpack_config_data(packed);
+    assert_eq(expires_at, 0);
+}
+
+#[test]
+fn test_group_proposal_hash_covers_every_field() {
+    let (recipients, amounts) = group_legs();
+    let base = compute_group_proposal_hash(recipients, amounts, 42, false);
+
+    let mut other_recipients = recipients;
+    other_recipients[1] = 4;
+    assert(base != compute_group_proposal_hash(other_recipients, amounts, 42, false));
+
+    let mut other_amounts = amounts;
+    other_amounts[1] = 251;
+    assert(base != compute_group_proposal_hash(recipients, other_amounts, 42, false));
+
+    assert(base != compute_group_proposal_hash(recipients, amounts, 43, false));
+    assert(base != compute_group_proposal_hash(recipients, amounts, 42, true));
+}
+
+#[test]
+fn test_group_proposal_hash_distinguishes_leg_order() {
+    let (recipients, amounts) = group_legs();
+    let mut swapped_r: [u32; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    let mut swapped_a: [u128; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    swapped_r[0] = recipients[1];
+    swapped_a[0] = amounts[1];
+    swapped_r[1] = recipients[0];
+    swapped_a[1] = amounts[0];
+    assert(
+        compute_group_proposal_hash(recipients, amounts, 7, false)
+            != compute_group_proposal_hash(swapped_r, swapped_a, 7, false),
+    );
+}
+
+#[test]
+fn test_group_proposal_domain_is_disjoint_from_pot() {
+    // The pot hashes amounts alone; a group with the same amounts and a zero salt must not collide.
+    let mut amounts: [u128; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    amounts[0] = 500;
+    let recipients: [u32; MAX_MEMBERS] = [0; MAX_MEMBERS];
+    assert(
+        compute_proposal_hash(amounts)
+            != compute_group_proposal_hash(recipients, amounts, 0, false),
+    );
+}
+
+#[test]
+fn test_group_approval_message_binds_group_and_chain() {
+    let base = compute_group_approval_message(AztecAddress::from_field(1), 31337, 1, 77);
+    assert(base != compute_group_approval_message(AztecAddress::from_field(2), 31337, 1, 77));
+    assert(base != compute_group_approval_message(AztecAddress::from_field(1), 1, 1, 77));
+    assert(base != compute_group_approval_message(AztecAddress::from_field(1), 31337, 2, 77));
+    assert(base != compute_group_approval_message(AztecAddress::from_field(1), 31337, 1, 78));
+    // A pot signature over the same proposal hash must not authorize a group payout.
+    assert(base != compute_pot_approval_message(AztecAddress::from_field(1), 31337, 1, 77));
+}
+
+#[test]
+fn test_group_terminal_nullifier_separates_payouts_and_close() {
+    let group = AztecAddress::from_field(9);
+    let close = group_close_nullifier(group);
+    assert_eq(close, group_terminal_nullifier(group, 123, true));
+    assert(close != group_terminal_nullifier(group, 123, false));
+    assert(
+        group_terminal_nullifier(group, 123, false) != group_terminal_nullifier(group, 124, false),
+    );
+    assert(close != group_close_nullifier(AztecAddress::from_field(10)));
+}
+
+#[test]
+fn test_group_mode_validation_matches_pot() {
+    // Creator-only groups pin threshold 1; multisig groups carry the real threshold.
+    let (mode, threshold, member_count) = unpack_group_config_data(
+        pack_group_config_data(MODE_CREATOR_ONLY, 1, 4),
+    );
+    assert_eq(mode, MODE_CREATOR_ONLY);
+    assert_eq(threshold, 1);
+    assert_eq(member_count, 4);
 }

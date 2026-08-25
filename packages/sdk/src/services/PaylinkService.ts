@@ -53,11 +53,25 @@ import {
   splitModeFromCode,
 } from "./paylink/processors/SplitPaylinkProcessor.js"
 import {
+  assertGroupPayoutLegs,
+  padGroupPayoutLegs,
+  parseGroupSalt,
+} from "./paylink/processors/GroupPaylinkProcessor.js"
+import {
   buildDistributeSignatures,
   padSplitSignerPubkeys,
   type PotMemberSignature,
 } from "./paylink/potSigning.js"
-import type { SplitLinkStatus, SplitPayoutMode } from "@obsidion/core/types"
+import type {
+  GroupContribution,
+  GroupPayout,
+  GroupPayoutMode,
+  GroupPayoutRecord,
+  GroupSignature,
+  GroupStatus,
+  SplitLinkStatus,
+  SplitPayoutMode,
+} from "@obsidion/core/types"
 import {
   CommitmentInput,
   ClaimInput,
@@ -1769,7 +1783,7 @@ export class PaylinkService extends ServiceBase {
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
 
     const interaction = contract.methods.claim_payout!(...roster, this.sender.getAddress(), 0)
-    return this.submitSplitEscrowSpend(params, instance, paylinkKeys, interaction, options)
+    return this.submitEscrowSpend(params, instance, paylinkKeys, interaction, options)
   }
 
   /**
@@ -1782,16 +1796,21 @@ export class PaylinkService extends ServiceBase {
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
 
     const interaction = contract.methods.refund!(...roster, this.sender.getAddress(), 0)
-    return this.submitSplitEscrowSpend(params, instance, paylinkKeys, interaction, options)
+    return this.submitEscrowSpend(params, instance, paylinkKeys, interaction, options)
   }
 
-  /** Shared claim-pipeline submit for the two escrow-spending split legs. */
-  private async submitSplitEscrowSpend(
+  /**
+   * Shared claim-pipeline submit for every escrow-spending split or group leg. `sendMessagesAs` is
+   * the escrow on legs that pay someone other than the caller: the recipient's PXE scans the
+   * escrow's tags, not the executor's, so a note tagged by the executor is invisible to them.
+   */
+  private async submitEscrowSpend(
     params: PaylinkParams,
     instance: ContractInstanceWithAddress,
     paylinkKeys: PaylinkKeyMaterial,
     interaction: ContractFunctionInteraction,
     options?: MethodOptions,
+    sendMessagesAs?: AztecAddress,
   ) {
     assertNotCancelled(options)
     const submitContext = this.buildClaimSubmitContext({
@@ -1809,7 +1828,7 @@ export class PaylinkService extends ServiceBase {
       options,
     })
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
+      sendOptions: sendMessagesAs ? { ...sendOptions, sendMessagesAs } : sendOptions,
       profile: options?.profile,
       operationId: options?.operationId,
       kind: options?.kind,
@@ -1858,7 +1877,7 @@ export class PaylinkService extends ServiceBase {
     await this.wallet.registerSender(instance.address)
     const escrow = Contract.at(instance.address, artifact, this.wallet)
 
-    const txHash = await this.sendSponsoredSplitBatch({
+    const txHash = await this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: escrow.methods.setup!(
@@ -1900,7 +1919,7 @@ export class PaylinkService extends ServiceBase {
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
     const transferNonce = Fr.random()
-    return this.sendSponsoredSplitBatch({
+    return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: contract.methods.fund!(...roster, user, amount, Fr.random(), transferNonce),
@@ -1923,7 +1942,7 @@ export class PaylinkService extends ServiceBase {
     const roster = this.splitRosterArgs(params)
     const { contract, instance } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
-    return this.sendSponsoredSplitBatch({
+    return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: contract.methods.distribute!(
@@ -1947,7 +1966,7 @@ export class PaylinkService extends ServiceBase {
     const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
-    return this.sendSponsoredSplitBatch({
+    return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: contract.methods.claim_payout!(...roster, user, Fr.random()),
@@ -1967,7 +1986,7 @@ export class PaylinkService extends ServiceBase {
     const roster = this.splitRosterArgs(params)
     const { contract, instance, paylinkKeys } = await this.reconstructSplitContract(params)
     const user = this.asObsidionAccount().getAddress()
-    return this.sendSponsoredSplitBatch({
+    return this.sendSponsoredEscrowBatch({
       sponsor,
       instance,
       interaction: contract.methods.refund!(...roster, user, Fr.random()),
@@ -1979,14 +1998,14 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The shared NO_FROM ClaimFPC batch for one split escrow call. Intent set: always the member's
+   * The shared NO_FROM ClaimFPC batch for one split-or-group escrow call. Intent set: always the member's
    * authwit over the call itself (caller = the FPC; the `#[authorize_once]` entrypoints consume
    * it, `setup` carries it purely to keep the intent-set hash unique — see the section comment),
    * plus the escrow-caller token-pull authwit for `fund`. Token-moving legs are TEE-attested,
    * with spend metadata routed by leg: the account's own resolvers for a funding pull, the
    * paylink-flavored resolver for an escrow-outward spend. Note-only legs are a plain batch.
    */
-  private async sendSponsoredSplitBatch(args: {
+  private async sendSponsoredEscrowBatch(args: {
     sponsor: PaylinkSponsorContext
     instance: ContractInstanceWithAddress
     interaction: ContractFunctionInteraction
@@ -1995,9 +2014,13 @@ export class PaylinkService extends ServiceBase {
     pullNonce?: Fr
     escrowSpendTxHash?: TxHash
     escrowSpendKeys?: PaylinkKeyMaterial
+    /** Tag this batch's notes as the escrow — required on any leg paying someone other than the
+     * caller, since only the escrow's tags are shared with every roster member. */
+    messagesFromEscrow?: boolean
     kind: "paylink-create" | "paylink-claim" | "paylink-refund" | "send"
     operationId?: string
   }): Promise<string> {
+    const messageSender = args.messagesFromEscrow ? args.instance.address : undefined
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const { chainId, version } = await chainInfoFields(this.wallet)
@@ -2060,7 +2083,7 @@ export class PaylinkService extends ServiceBase {
         : await buildClaimSponsorPayload(common)
       const sent = await this.wallet.sendTx(payload, {
         from: NO_FROM,
-        sendMessagesAs: user,
+        sendMessagesAs: messageSender ?? user,
         additionalScopes: [user, args.instance.address],
         fee: claimFpcSponsoredFee(args.sponsor.policy, common.innerCalls),
         operationId: args.operationId,
@@ -2069,7 +2092,7 @@ export class PaylinkService extends ServiceBase {
       const txHash = (
         sent as { receipt?: { txHash?: { toString(): string } } }
       ).receipt?.txHash?.toString()
-      if (!txHash) throw new Error("sponsored split call returned no tx hash")
+      if (!txHash) throw new Error("sponsored escrow call returned no tx hash")
       return txHash
     }
 
@@ -2116,7 +2139,7 @@ export class PaylinkService extends ServiceBase {
 
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
-      sendMessagesAs: user,
+      sendMessagesAs: messageSender ?? user,
       additionalScopes: [user, ...op.sendOpts.additionalScopes],
       finalize: op.sendOpts.finalize,
       fee: op.sendOpts.fee,
@@ -2126,7 +2149,7 @@ export class PaylinkService extends ServiceBase {
     const txHash = (
       sent as { receipt?: { txHash?: { toString(): string } } }
     ).receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored split call returned no tx hash")
+    if (!txHash) throw new Error("sponsored escrow call returned no tx hash")
     return txHash
   }
 
@@ -2205,6 +2228,634 @@ export class PaylinkService extends ServiceBase {
       potTotal,
       contributions,
       pendingPayouts,
+    }
+  }
+
+  // ─── Group links (long-running shared balance) ───────────────────────────────
+  //
+  // The escrow's token balance is the truth — a group keeps no pot note — so contributions never
+  // serialize against each other or against payouts. A payout transfers straight out of the escrow
+  // to each recipient, authorized off-chain by member signatures over a salted proposal, and
+  // executes at most once (the proposal nullifier). `close` is the same call with `is_close`, which
+  // rides inside the signed proposal hash so a payout approval can never close the group.
+  //
+  // Closing bars contributions and nothing else. Payouts keep working until the balance is drained,
+  // so a close whose legs left a residual is recoverable: the members pay the remainder out
+  // afterwards.
+
+  /** The noir-side group terminal-nullifier domain, mirrored. */
+  private static readonly GROUP_TERMINAL_NULLIFIER_SEP = 4817n
+
+  private groupRosterOf(params: PaylinkParams): {
+    members: AztecAddress[]
+    signerPubkeys: PublicKey[]
+  } {
+    assert(params.paylinkType === DEFAULT_CONTRACTS.paylinkGroup, "not a group link")
+    assert(params.members?.length, "group link params carry no members")
+    assert(
+      params.signerPubkeys?.length === params.members.length,
+      "group link params carry no signer pubkeys",
+    )
+    return { members: params.members, signerPubkeys: params.signerPubkeys }
+  }
+
+  /** The roster calldata every group entrypoint takes: padded members + pubkey coordinates. */
+  private groupRosterArgs(params: PaylinkParams): [AztecAddress[], Fr[], Fr[]] {
+    const { members, signerPubkeys } = this.groupRosterOf(params)
+    const { x, y } = padSplitSignerPubkeys(signerPubkeys)
+    return [padSplitMembers(members), x, y]
+  }
+
+  /** Shared validation for both create legs; returns the padded setup calldata. */
+  private groupSetupArgs(args: {
+    members: AztecAddress[]
+    signerPubkeys: PublicKey[]
+    threshold: number
+    mode?: GroupPayoutMode
+    token: AztecAddress
+  }): {
+    padded: AztecAddress[]
+    pkX: Fr[]
+    pkY: Fr[]
+    memberCount: number
+    modeCode: number
+    threshold: number
+  } {
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `group link token ${args.token.toString()} does not match the wallet's token`,
+    )
+    const padded = padSplitMembers(args.members)
+    const memberCount = args.members.length
+    assert(args.members[0]!.equals(this.sender.getAddress()), "the creator must be roster slot 0")
+    assert(args.signerPubkeys.length === memberCount, "one signer pubkey per member required")
+    const mode = args.mode ?? "multisig"
+    assert(
+      args.threshold >= 1 && args.threshold <= memberCount,
+      "threshold must be between 1 and the member count",
+    )
+    assert(mode === "multisig" || args.threshold === 1, "creator-only groups use threshold 1")
+    const { x, y } = padSplitSignerPubkeys(args.signerPubkeys)
+    return {
+      padded,
+      pkX: x,
+      pkY: y,
+      memberCount,
+      modeCode: SPLIT_MODE_CODES[mode],
+      threshold: args.threshold,
+    }
+  }
+
+  private async reconstructGroupContract(params: PaylinkParams) {
+    const publicKeys = await reconstructPaylinkPublicKeys(params.secret, params.taggingPublicKey)
+    const { contract, instance } = await this.reconstructPaylinkContract(
+      DEFAULT_CONTRACTS.paylinkGroup,
+      params.secret,
+      params.initHash,
+      publicKeys,
+    )
+    const paylinkKeys = { secretKey: params.secret, publicKeys }
+
+    // The escrow's token notes are tagged (contributor -> escrow) and (escrow -> recipient), so a
+    // member's PXE only sees the ones it produced unless it registers every roster member's escrow
+    // tag secret. Without them a payout cannot spend another member's contribution and a recipient
+    // never discovers what they were paid. Same reconstruction as the pot's.
+    let done = PaylinkService.registeredSplitTagSecrets.get(this.wallet)
+    if (!done) {
+      done = new Set()
+      PaylinkService.registeredSplitTagSecrets.set(this.wallet, done)
+    }
+    for (const member of this.groupRosterOf(params).members) {
+      const key = `${instance.address.toString()}|${member.toString()}`
+      if (done.has(key)) continue
+      await registerEscrowTagSecret({
+        wallet: this.wallet,
+        escrow: instance.address,
+        secret: await computeEscrowTagSecret({
+          instance,
+          keyMaterial: paylinkKeys,
+          creator: member,
+        }),
+      })
+      done.add(key)
+    }
+
+    return { contract, instance, paylinkKeys }
+  }
+
+  /**
+   * Create a group: derive the per-link keys, register the counterfactual escrow, and submit
+   * `setup`. Moves no funds — the creator seeds the balance with a follow-up
+   * {@link contributeGroup} call. The sender is the creator and must be roster slot 0.
+   */
+  public async createGroup(
+    args: {
+      members: AztecAddress[]
+      signerPubkeys: PublicKey[]
+      memberTags?: string[]
+      threshold: number
+      mode?: GroupPayoutMode
+      token: AztecAddress
+      paylinkKeys?: PaylinkKeyMaterial
+      masterSecret?: Fr
+    },
+    options?: MethodOptions,
+  ): Promise<PaylinkParams> {
+    const paylinkType = DEFAULT_CONTRACTS.paylinkGroup
+    const setup = this.groupSetupArgs(args)
+
+    assert(args.paylinkKeys || args.masterSecret, "masterSecret or paylinkKeys is required")
+    const paylinkKeys =
+      args.paylinkKeys ?? (await this.deriveDepositKeys(paylinkType, args.masterSecret!))
+    const { instance, secret, artifact } = await this.getContractInstance(
+      paylinkType,
+      [],
+      undefined,
+      paylinkKeys,
+    )
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: paylinkKeys,
+    })
+
+    const contract = Contract.at(instance.address, artifact, this.wallet)
+    const interaction = contract.methods.setup!(
+      setup.padded,
+      setup.pkX,
+      setup.pkY,
+      setup.memberCount,
+      setup.modeCode,
+      setup.threshold,
+      args.token,
+    )
+
+    assertNotCancelled(options)
+
+    const result = this.sendAndWait(
+      async () => ({ interaction }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          ...options?.sendOptions,
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+          // Self-tag the config note (escrow → escrow) so any link holder discovers it via the
+          // reconstructed escrow keystore account, mirroring deposit.
+          sendMessagesAs: instance.address,
+        },
+        operationId: options?.operationId,
+        kind: "paylink-create",
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+      },
+    )
+    result.txPromise.catch(() => {})
+    const sent = await result.sentTx
+
+    const taggingPublicKey =
+      paylinkKeys.taggingPublicKey ??
+      (paylinkKeys.taggingSecret !== undefined
+        ? await derivePaylinkTaggingPublicKey(paylinkKeys.taggingSecret)
+        : undefined)
+    assert(taggingPublicKey, "group link key material lacks a tagging key")
+
+    return {
+      secret,
+      initHash: instance.initializationHash,
+      txHash: sent.txHash,
+      paylinkType,
+      amount: 0n,
+      members: args.members,
+      signerPubkeys: args.signerPubkeys,
+      memberTags: args.memberTags,
+      taggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
+    }
+  }
+
+  /**
+   * Contribute to the group. Any member, any amount, any number of times. The funding pull
+   * (sender → escrow inside `contribute`) is the same staged token shape as a paylink deposit.
+   */
+  public async contributeGroup(
+    params: PaylinkParams,
+    amount: bigint,
+    options?: MethodOptions<{ resolveDepositSpendMetadata?: DepositSpendMetadataResolver }>,
+  ) {
+    assert(amount > 0n, "amount must be greater than 0")
+    const roster = this.groupRosterArgs(params)
+    const { contract, instance } = await this.reconstructGroupContract(params)
+
+    // Fresh pull nonce per contribution: repeating the same amount must work, and the pull's
+    // authwit hash has to differ each time. `authwit_nonce` stays 0 — the member's own account is
+    // the caller.
+    const transferNonce = Fr.random()
+    const authwit = await this.tokenService.constructTransferCallAuthwit(
+      amount,
+      this.sender.getAddress(),
+      instance.address,
+      transferNonce,
+    )
+    const contributeInteraction = contract.methods.contribute!(
+      ...roster,
+      this.sender.getAddress(),
+      amount,
+      0,
+      transferNonce,
+    )
+
+    const { batchCall, sendOpts } = await prepareDepositSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      sender: this.sender.getAddress(),
+      teeSigner: this.getTeeSigner(),
+      tokenContract: await this.tokenService.getTokenContract(),
+      depositInteraction: contributeInteraction,
+      paylinkInstance: instance,
+      authwit,
+      options: {
+        ...options,
+        kind: "paylink-create",
+        resolveDepositSpendMetadata:
+          options?.resolveDepositSpendMetadata ??
+          (this.sender instanceof ObsidionAccount
+            ? await this.sender.makeDepositSpendMetadataResolver()
+            : undefined),
+      },
+    })
+
+    assertNotCancelled(options)
+
+    return this.sendAndWait(
+      async () => ({ interaction: batchCall, sendOpts }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+          sendMessagesAs: instance.address,
+        },
+        operationId: options?.operationId,
+        kind: "paylink-create",
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+      },
+    )
+  }
+
+  /** The `payout` calldata shared by the payout and close legs. */
+  private groupPayoutArgs(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    close: boolean,
+  ): [number[], bigint[], Fr, boolean, Fr[][]] {
+    assert(
+      (payout.close ?? false) === close,
+      close ? "closeGroup needs a payout marked close" : "use closeGroup for a closing proposal",
+    )
+    // A close may drain nothing — an emptied group still has to be able to stop taking money.
+    assertGroupPayoutLegs(payout)
+    const { members } = this.groupRosterOf(params)
+    const legs = padGroupPayoutLegs(payout)
+    for (const recipient of payout.recipients) {
+      assert(recipient < members.length, `recipient slot ${recipient} is outside the roster`)
+    }
+    return [
+      legs.recipients,
+      legs.amounts,
+      parseGroupSalt(payout.salt),
+      close,
+      buildDistributeSignatures(members.length, signatures),
+    ]
+  }
+
+  /**
+   * Execute a payout with the members' off-chain signatures over the proposal (see
+   * `signGroupProposal`). Multisig groups need `threshold` of them, creator-only groups the
+   * creator's. Transfers straight to each recipient and records one ledger note per leg.
+   */
+  public async executeGroupPayout(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    options?: MethodOptions,
+  ) {
+    return this.submitGroupPayout(params, payout, signatures, false, options)
+  }
+
+  /**
+   * Shared submit for both payout legs. A leg-bearing payout spends the escrow's token notes, so it
+   * rides the claim pipeline; a zero-leg close moves nothing, so there are no escrow effects to
+   * resolve spend metadata over and it goes out as a plain send, like `setup`.
+   */
+  private async submitGroupPayout(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    close: boolean,
+    options?: MethodOptions,
+  ) {
+    const roster = this.groupRosterArgs(params)
+    const { contract, instance, paylinkKeys } = await this.reconstructGroupContract(params)
+    const interaction = contract.methods.payout!(
+      ...roster,
+      this.sender.getAddress(),
+      ...this.groupPayoutArgs(params, payout, signatures, close),
+      0,
+    )
+    if (payout.recipients.length > 0) {
+      return this.submitEscrowSpend(
+        params,
+        instance,
+        paylinkKeys,
+        interaction,
+        options,
+        instance.address,
+      )
+    }
+    assertNotCancelled(options)
+    return this.sendAndWait(
+      async () => ({ interaction }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          ...options?.sendOptions,
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+          sendMessagesAs: instance.address,
+        },
+        operationId: options?.operationId,
+        kind: options?.kind,
+        confirmGate: options?.confirmGate,
+        isCancelled: options?.isCancelled,
+      },
+    )
+  }
+
+  /**
+   * Close the group: a payout that also emits the terminal nullifier, after which `contribute`
+   * reverts. Payouts are NOT barred — a close that leaves a residual is paid out with an ordinary
+   * {@link executeGroupPayout}, which is what keeps an under-draining close from stranding funds.
+   */
+  public async closeGroup(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    options?: MethodOptions,
+  ) {
+    return this.submitGroupPayout(params, payout, signatures, true, options)
+  }
+
+  // ── ClaimFPC-sponsored group legs ────────────────────────────────────────────
+  // Same NO_FROM batch shape as the split legs, including the rule that every batch carries the
+  // escrow-call intent — `setup` has no authwit check but an EMPTY intent set collides on the
+  // account's once-per-set initialization nullifier, so the escrow address is what keeps a
+  // creator's second group from failing.
+
+  /** Sponsored `setup` — creates the group escrow gaslessly and returns the share-link params. */
+  public async createSponsoredGroup(
+    args: {
+      members: AztecAddress[]
+      signerPubkeys: PublicKey[]
+      memberTags?: string[]
+      threshold: number
+      mode?: GroupPayoutMode
+      token: AztecAddress
+      masterSecret: Fr
+    },
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<PaylinkParams> {
+    const paylinkType = DEFAULT_CONTRACTS.paylinkGroup
+    const setup = this.groupSetupArgs(args)
+
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const paylinkKeys = await this.deriveDepositKeys(paylinkType, args.masterSecret)
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      salt: new Fr(0n),
+      publicKeys: paylinkKeys.publicKeys,
+    })
+    await registerPaylinkContractWithKeys({
+      wallet: this.wallet,
+      instance,
+      artifact,
+      keyMaterial: paylinkKeys,
+    })
+    await this.wallet.registerSender(instance.address)
+    const escrow = Contract.at(instance.address, artifact, this.wallet)
+
+    const txHash = await this.sendSponsoredEscrowBatch({
+      sponsor,
+      instance,
+      interaction: escrow.methods.setup!(
+        setup.padded,
+        setup.pkX,
+        setup.pkY,
+        setup.memberCount,
+        setup.modeCode,
+        setup.threshold,
+        args.token,
+      ),
+      kind: "paylink-create",
+      operationId: options?.operationId,
+    })
+
+    return {
+      secret: paylinkKeys.secretKey,
+      initHash: instance.initializationHash,
+      txHash,
+      paylinkType,
+      amount: 0n,
+      members: args.members,
+      signerPubkeys: args.signerPubkeys,
+      memberTags: args.memberTags,
+      taggingPublicKey: paylinkKeys.taggingPublicKey,
+      taggingSecret: paylinkKeys.taggingSecret,
+    }
+  }
+
+  /** Sponsored `contribute` — the member's contribution, pulled via the escrow-caller authwit. */
+  public async contributeSponsoredGroup(
+    params: PaylinkParams,
+    amount: bigint,
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    assert(amount > 0n, "amount must be greater than 0")
+    const roster = this.groupRosterArgs(params)
+    const { contract, instance } = await this.reconstructGroupContract(params)
+    const user = this.asObsidionAccount().getAddress()
+    const transferNonce = Fr.random()
+    return this.sendSponsoredEscrowBatch({
+      sponsor,
+      instance,
+      interaction: contract.methods.contribute!(
+        ...roster,
+        user,
+        amount,
+        Fr.random(),
+        transferNonce,
+      ),
+      pullAmount: amount,
+      pullNonce: transferNonce,
+      kind: "paylink-create",
+      operationId: options?.operationId,
+    })
+  }
+
+  /** Sponsored `payout`. */
+  public async executeSponsoredGroupPayout(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    return this.sendSponsoredGroupPayout(params, payout, signatures, sponsor, false, options)
+  }
+
+  /** Sponsored `close`. Bars contributions only; later payouts still drain a residual. */
+  public async closeSponsoredGroup(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    sponsor: PaylinkSponsorContext,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    return this.sendSponsoredGroupPayout(params, payout, signatures, sponsor, true, options)
+  }
+
+  private async sendSponsoredGroupPayout(
+    params: PaylinkParams,
+    payout: GroupPayout,
+    signatures: GroupSignature[],
+    sponsor: PaylinkSponsorContext,
+    close: boolean,
+    options?: { operationId?: string },
+  ): Promise<string> {
+    const roster = this.groupRosterArgs(params)
+    const { contract, instance, paylinkKeys } = await this.reconstructGroupContract(params)
+    const user = this.asObsidionAccount().getAddress()
+    // A zero-leg close is note-only: nothing for the TEE to attest, and no escrow effects to
+    // resolve spend metadata over.
+    const spendsEscrow = payout.recipients.length > 0
+    return this.sendSponsoredEscrowBatch({
+      sponsor,
+      instance,
+      interaction: contract.methods.payout!(
+        ...roster,
+        user,
+        ...this.groupPayoutArgs(params, payout, signatures, close),
+        Fr.random(),
+      ),
+      ...(spendsEscrow
+        ? { escrowSpendTxHash: TxHash.fromString(params.txHash), escrowSpendKeys: paylinkKeys }
+        : {}),
+      messagesFromEscrow: true,
+      kind: "send",
+      operationId: options?.operationId,
+    })
+  }
+
+  /**
+   * Assemble the on-chain view of a group: config, closed flag, the escrow's token balance, and
+   * the contribution/payout ledgers. Running totals are derived from the ledgers off-chain;
+   * payout signatures are XMTP-gossiped and are not part of this view.
+   *
+   * `closed` means the group takes no further contributions, not that it is finished — a non-zero
+   * `balance` alongside it is a residual the members can still pay out.
+   */
+  public async getGroupStatus(
+    params: PaylinkParams,
+    account: Account = this.sender,
+  ): Promise<GroupStatus> {
+    const { contract } = await this.reconstructGroupContract(params)
+    const from = account.getAddress()
+    const scopes = { from, additionalScopes: [contract.address] }
+
+    // Mirrors the contract's terminal nullifier at its close tag (proposal hash zero).
+    const innerClose = new Fr(
+      poseidon2Hash([PaylinkService.GROUP_TERMINAL_NULLIFIER_SEP, contract.address.toBigInt(), 0n]),
+    )
+    const siloedClose = await siloNullifier(contract.address, innerClose)
+    const [closeLeaf] = await this.wallet.node.findLeavesIndexes(
+      "latest",
+      MerkleTreeId.NULLIFIER_TREE,
+      [siloedClose],
+    )
+    const closed = closeLeaf?.data !== undefined
+
+    const configSim = await contract.methods.sync_config!().simulate(scopes)
+    const config = configSim.result as { data: bigint; token_address: { toString(): string } }
+    const data = BigInt(config.data)
+    const memberCount = Number((data >> 64n) & 0xffn)
+    const threshold = Number((data >> 72n) & 0xffn)
+    const mode = splitModeFromCode(Number((data >> 80n) & 0xffn))
+
+    // A group keeps no running total: the escrow's token balance is it. Read straight off the
+    // token — a utility hop from the escrow needs a PXE `authorizeUtilityCall` hook the wallet
+    // does not configure.
+    const tokenContract = await this.tokenService.getTokenContract()
+    const balance = BigInt(
+      (
+        await tokenContract.methods.balance_of!(contract.address).simulate({
+          from,
+          additionalScopes: [contract.address],
+        })
+      ).result as bigint,
+    )
+
+    const contributions: GroupContribution[] = []
+    for (let page = 0; ; page++) {
+      const sim = await contract.methods.view_contributions!(page).simulate(scopes)
+      const [indices, amounts, more] = sim.result as [bigint[], bigint[], boolean]
+      for (let i = 0; i < amounts.length; i++) {
+        const amount = amounts[i]
+        const index = indices[i]
+        // Zero-amount rows are padding: a contribution always carries amount > 0.
+        if (amount !== undefined && index !== undefined && BigInt(amount) !== 0n) {
+          contributions.push({ memberIndex: Number(index), amount: BigInt(amount) })
+        }
+      }
+      if (!more) break
+    }
+
+    const payouts: GroupPayoutRecord[] = []
+    for (let page = 0; ; page++) {
+      const sim = await contract.methods.view_payouts!(page).simulate(scopes)
+      const [indices, amounts, proposals, more] = sim.result as [
+        bigint[],
+        bigint[],
+        bigint[],
+        boolean,
+      ]
+      for (let i = 0; i < amounts.length; i++) {
+        const amount = amounts[i]
+        const index = indices[i]
+        const proposal = proposals[i]
+        if (amount !== undefined && index !== undefined && BigInt(amount) !== 0n) {
+          payouts.push({
+            memberIndex: Number(index),
+            amount: BigInt(amount),
+            proposalHash: new Fr(BigInt(proposal ?? 0n)).toString(),
+          })
+        }
+      }
+      if (!more) break
+    }
+
+    return {
+      memberCount,
+      mode,
+      threshold,
+      tokenAddress: config.token_address.toString(),
+      closed,
+      balance,
+      contributions,
+      payouts,
     }
   }
 }

@@ -25,6 +25,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.paylinkDirect]: () => import("../artifacts/lazy/paylink_direct.js"),
   [DEFAULT_CONTRACTS.paylinkEmail]: () => import("../artifacts/lazy/paylink_email.js"),
   [DEFAULT_CONTRACTS.paylinkSplit]: () => import("../artifacts/lazy/paylink_split.js"),
+  [DEFAULT_CONTRACTS.paylinkGroup]: () => import("../artifacts/lazy/paylink_group.js"),
   [DEFAULT_CONTRACTS.passwordFPC]: () => import("../artifacts/lazy/password_fpc.js"),
   [DEFAULT_CONTRACTS.claimFpc]: () => import("../artifacts/lazy/claim_fpc.js"),
 }

@@ -15,9 +15,20 @@ export {
   splitModeFromCode,
   SPLIT_MODE_CODES,
 } from "./processors/SplitPaylinkProcessor.js"
+export {
+  GroupPaylinkProcessor,
+  MAX_GROUP_PAYOUT_LEGS,
+  assertGroupPayoutLegs,
+  groupPayoutFromRosterAmounts,
+  groupPayoutToRosterAmounts,
+  padGroupPayoutLegs,
+  parseGroupSalt,
+} from "./processors/GroupPaylinkProcessor.js"
 export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export {
   buildDistributeSignatures,
+  computeGroupApprovalMessage,
+  computeGroupProposalHash,
   computePotApprovalMessage,
   decodePotPubkey,
   decodePotSignature,
@@ -26,7 +37,9 @@ export {
   encodePotPubkey,
   encodePotSignature,
   padSplitSignerPubkeys,
+  signGroupProposal,
   signPotProposal,
+  verifyGroupSignature,
   verifyPotSignature,
   type PotMemberSignature,
 } from "./potSigning.js"

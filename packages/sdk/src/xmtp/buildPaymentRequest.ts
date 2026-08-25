@@ -11,6 +11,7 @@
 import {
   AztecPaymentRequestContentSchema,
   type AztecPaymentRequestContent,
+  type PotKindWire,
   type PotPayoutModeWire,
 } from "./types.js"
 
@@ -40,6 +41,8 @@ export interface BuildPaymentRequestArgs {
   invite?: "split-pot"
   /** Pot invites: the payout policy the invitee is agreeing to. */
   potMode?: PotPayoutModeWire
+  /** Pot invites: pot or group. Omitted means pot. */
+  potKind?: PotKindWire
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -65,6 +68,7 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   if (args.link) draft.link = args.link
   if (args.invite) draft.invite = args.invite
   if (args.potMode) draft.potMode = args.potMode
+  if (args.potKind) draft.potKind = args.potKind
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
 
   return AztecPaymentRequestContentSchema.parse(draft)
@@ -111,6 +115,8 @@ export interface BuildPaymentRequestAcceptedArgs {
   signingPubkey?: string
   /** Invite-link joins: the joiner's own tag. */
   joinerTag?: string
+  /** Which flavor is being joined. Omitted means pot. */
+  potKind?: PotKindWire
 }
 
 /** Build the `request-accepted` signal payload (pot-invite join; no tx involved). */
@@ -124,6 +130,7 @@ export function buildPaymentRequestAccepted(
   }
   if (args.signingPubkey) draft.signingPubkey = args.signingPubkey.toLowerCase()
   if (args.joinerTag) draft.joinerTag = args.joinerTag
+  if (args.potKind) draft.potKind = args.potKind
   return AztecPaymentRequestContentSchema.parse(draft)
 }
 
@@ -135,14 +142,22 @@ export interface BuildPotSignatureArgs {
   memberIndex: number
   senderTag: string
   signature: string
+  /** Which flavor the signature authorizes. Omitted means pot. */
+  potKind?: PotKindWire
+  /** Group proposals: the client salt the proposal hash covers. */
+  salt?: string
+  /** Group proposals: true when the proposal also closes the group. */
+  closesGroup?: boolean
 }
 
-/** Build the `pot-signature` payload. `requestId` derives from the pot, proposal, and slot, so a
- * re-broadcast of the same signature carries the same id. */
+/** Build the `pot-signature` payload. `requestId` derives from the escrow, proposal, and slot, so a
+ * re-broadcast of the same signature carries the same id. `amountsAtomic` is roster-ordered for both
+ * flavors; a group proposal adds the salt and the close flag, which is everything else the receiver
+ * needs to recompute the hash. */
 export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequestContent {
   const potAddress = normalizeHex(args.potAddress)
   const proposalHash = normalizeHex(args.proposalHash)
-  return AztecPaymentRequestContentSchema.parse({
+  const draft: Record<string, unknown> = {
     kind: "pot-signature",
     requestId: potSignatureRequestId(potAddress, proposalHash, args.memberIndex),
     potAddress,
@@ -152,7 +167,11 @@ export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequ
     memberIndex: args.memberIndex,
     senderTag: args.senderTag,
     signature: normalizeHex(args.signature),
-  })
+  }
+  if (args.potKind) draft.potKind = args.potKind
+  if (args.salt) draft.salt = normalizeHex(args.salt)
+  if (args.closesGroup !== undefined) draft.closesGroup = args.closesGroup
+  return AztecPaymentRequestContentSchema.parse(draft)
 }
 
 export function potSignatureRequestId(

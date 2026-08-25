@@ -19,16 +19,18 @@ contract on L2.
 
 ## 1. Flavours
 
-There are **three**. Direct and email share the same single-note escrow shape and lifecycle,
+There are **four**. Direct and email share the same single-note escrow shape and lifecycle,
 differing only in how the recipient proves they are allowed to claim. Split generalizes the escrow
-to a shared pot with a fixed member roster and threshold-signed payouts — it has its own deep dive
-in [split-links.md](split-links.md).
+to a shared pot with a fixed member roster and threshold-signed payouts
+([split-links.md](split-links.md)); group keeps the same roster shape but drops the pot note and the
+expiry, so the balance is long-running and payouts repeat ([groups.md](groups.md)).
 
-| Flavour         | Contract        | Identity bound   | Claim proof                          | Registry                |
-| --------------- | --------------- | ---------------- | ------------------------------------ | ----------------------- |
-| `paylinkDirect` | `PaylinkDirect` | none (bearer)    | none — anyone with the link claims   | no                      |
-| `paylinkEmail`  | `PaylinkEmail`  | email address    | zkJWT (Google / Apple sign-in)       | yes — `OidcKeyRegistry` |
-| `paylinkSplit`  | `PaylinkSplit`  | member roster    | threshold of member signatures       | no                      |
+| Flavour         | Contract        | Identity bound | Claim proof                        | Registry                |
+| --------------- | --------------- | -------------- | ---------------------------------- | ----------------------- |
+| `paylinkDirect` | `PaylinkDirect` | none (bearer)  | none — anyone with the link claims | no                      |
+| `paylinkEmail`  | `PaylinkEmail`  | email address  | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry` |
+| `paylinkSplit`  | `PaylinkSplit`  | member roster  | threshold of member signatures     | no                      |
+| `paylinkGroup`  | `PaylinkGroup`  | member roster  | threshold of member signatures     | no                      |
 
 Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email}`).
 `PaylinkProcessorFactory` maps each to its processor (`DirectPaylinkProcessor`,

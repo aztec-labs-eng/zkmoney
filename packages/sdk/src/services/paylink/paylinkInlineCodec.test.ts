@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { encode as cborEncode } from "cbor-x"
+import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -79,6 +79,21 @@ describe("paylinkInlineCodec", () => {
       true,
       true,
     ])
+  })
+
+  it("round-trips a group link on type int 3, roster and all", async () => {
+    const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
+    const signerPubkeys = await splitPubkeys(2)
+    const memberTags = ["alice", "bob"]
+    const params = makeParams({ paylinkType: "paylinkGroup", members, signerPubkeys, memberTags })
+    const group = expectRoundTrip(params)
+    expect(group.paylinkType).toBe("paylinkGroup")
+    expect(group.members?.map((m) => m.toString())).toEqual(members.map((m) => m.toString()))
+    expect(group.memberTags).toEqual(memberTags)
+    // The type int is pinned independently of any TS declaration order.
+    const raw = cborDecode(Buffer.from(fromBase64Url(encodePaylinkInline(params)), "base64"))
+    expect((raw as Map<number, unknown>).get(2)).toBe(3)
+    expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkGroup" }))).toThrow()
   })
 
   it("round-trips a full 10-member split roster and stays under the size cap", async () => {

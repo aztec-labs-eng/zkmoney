@@ -118,6 +118,9 @@ export const PAYMENT_REQUEST_LINK_MAX_LEN = 2800
 const HEX_64_BYTES = /^0x[0-9a-f]{128}$/
 /** A split link's payout policy, mirrored from `SplitPayoutMode`. */
 export const POT_PAYOUT_MODES = ["multisig", "creator-only"] as const
+/** Which shared-escrow flavor an invite, join, or signature belongs to. Absent means `"pot"`, so
+ * every message minted before groups shipped keeps decoding. */
+export const POT_KINDS = ["pot", "group"] as const
 
 /**
  * Payment-request content carried by the custom XMTP content type
@@ -172,6 +175,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     invite: z.literal("split-pot").optional(),
     /** Pot invites: who will authorize the payout. Absent on bills. */
     potMode: z.enum(POT_PAYOUT_MODES).optional(),
+    /** Pot invites: pot or group. Absent means pot. */
+    potKind: z.enum(POT_KINDS).optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
   }),
@@ -199,6 +204,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** Invite-link joins only: the joiner's tag, since the creator holds no row for them yet.
      * Receivers gate on its published binding like every other flip. */
     joinerTag: z.string().min(1).max(64).optional(),
+    /** Which flavor the joiner is accepting. Absent means pot. */
+    potKind: z.enum(POT_KINDS).optional(),
   }),
   z.object({
     kind: z.literal("pot-signature"),
@@ -206,13 +213,26 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     /** The pot escrow address the signature is bound to. */
     potAddress: z.string().regex(/^0x[0-9a-f]{64}$/),
     networkId: z.string().min(1),
-    /** Poseidon2 commitment to `amountsAtomic`; receivers recompute it. */
+    /** Poseidon2 commitment to the proposal; receivers recompute it. */
     proposalHash: z.string().regex(/^0x[0-9a-f]{64}$/),
-    /** Payout amounts in roster order, base units. */
+    /** Payout amounts in ROSTER order, base units — one entry per roster slot, zero where a member
+     * is paid nothing. A group's sparse legs expand to this on the way out and rebuild from it on
+     * the way in, so a zero-amount recipient is not representable. */
     amountsAtomic: z
       .array(z.string().regex(/^[0-9]+$/))
       .min(2)
       .max(10),
+    /** Group proposals only: the client salt inside the proposal hash — without it a receiver
+     * cannot recompute the hash. */
+    salt: z
+      .string()
+      .regex(/^0x[0-9a-f]{64}$/)
+      .optional(),
+    /** Group proposals only: true when executing the proposal also closes the group. Signed over,
+     * so a receiver that omits it recomputes a different hash and rejects the signature. */
+    closesGroup: z.boolean().optional(),
+    /** Which flavor the signature authorizes. Absent means pot. */
+    potKind: z.enum(POT_KINDS).optional(),
     /** Signer's roster slot. */
     memberIndex: z.number().int().min(0).max(9),
     /** Signer's tag — receivers check its published XMTP binding is the DM peer and its L2
@@ -224,6 +244,7 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
 ])
 
 export type PotPayoutModeWire = (typeof POT_PAYOUT_MODES)[number]
+export type PotKindWire = (typeof POT_KINDS)[number]
 export type AztecPotSignatureContent = Extract<
   AztecPaymentRequestContent,
   { kind: "pot-signature" }

@@ -3,6 +3,7 @@ import { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
 import { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 import { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 import { SplitPaylinkProcessor } from "./processors/SplitPaylinkProcessor.js"
+import { GroupPaylinkProcessor } from "./processors/GroupPaylinkProcessor.js"
 
 /**
  * Factory for creating paylink processors based on type
@@ -41,6 +42,10 @@ export class PaylinkProcessorFactory {
         processor = new SplitPaylinkProcessor()
         break
 
+      case DEFAULT_CONTRACTS.paylinkGroup:
+        processor = new GroupPaylinkProcessor()
+        break
+
       default:
         throw new Error(`Unsupported paylink type: ${type}`)
     }
@@ -59,6 +64,7 @@ export class PaylinkProcessorFactory {
       DEFAULT_CONTRACTS.paylinkEmail,
       DEFAULT_CONTRACTS.paylinkDirect,
       DEFAULT_CONTRACTS.paylinkSplit,
+      DEFAULT_CONTRACTS.paylinkGroup,
     ]
   }
 
