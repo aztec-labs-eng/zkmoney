@@ -7,6 +7,13 @@ import { defineConfig, devices } from "@playwright/test"
 // Chromium (`playwright install`), so CI keeps browsers in ~/.cache/ms-playwright.
 const PORT = Number(process.env.SMOKE_PORT ?? 5499)
 
+// Vite bakes VITE_* at build time; the suite runs against the profile the sandbox stack serves
+// on 8083.
+const bootModeEnv = {
+  VITE_CONFIG_PROFILE_URL: "http://localhost:8083/profiles/sandbox.json",
+  VITE_CONFIG_EXPECTED_PROFILE_ID: "sandbox",
+}
+
 export default defineConfig({
   testDir: "e2e",
   workers: 1,
@@ -34,6 +41,7 @@ export default defineConfig({
     env: {
       VITE_ZKMONEY_API_URL: "http://analytics.e2e.invalid",
       VITE_E2E_EMAIL_CLAIM_WINDOW_SECONDS: "90",
+      ...bootModeEnv,
     },
     port: PORT,
     timeout: 420_000,

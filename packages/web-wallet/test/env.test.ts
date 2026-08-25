@@ -1,19 +1,23 @@
 // @vitest-environment node
 import { Network } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { loadConfig } from "../src/config/env"
+import { getConfig, loadConfig } from "../src/config/env"
 
-const testnetEnv = {
-  VITE_NETWORK: "testnet",
-  // testnet has a shipped OXIDE_ENV_PROFILES entry; no overrides needed.
-}
+describe("getConfig", () => {
+  it("throws before a profile boot has seeded it", () => {
+    // Nothing in this file runs resolveBootConfig, so the module-level cache is unseeded here.
+    expect(() => getConfig()).toThrow(/before resolveBootConfig/)
+  })
+})
+
+const sandboxEnv = {}
+const testnetEnv = { VITE_NETWORK: "testnet" }
 
 // Mainnet bakes nothing: every pointer is env-supplied and the gitSha gate demands a sha.
 const mainnetEnv = {
   VITE_NETWORK: "mainnet",
   VITE_NODE_URL: "https://node.example",
   VITE_L1_RPC_URL: "https://l1.example",
-  VITE_REGISTRY_URL: "https://addresses.example",
   VITE_PASSKEY_RP_ID: "wallet.zk.money",
   VITE_OXIDE_MANIFEST_URL: "https://example.test/prod.json",
   VITE_OXIDE_VERSION: "v5",
@@ -22,10 +26,9 @@ const mainnetEnv = {
 
 describe("loadConfig", () => {
   it("defaults to sandbox with the local stack", () => {
-    const config = loadConfig({})
+    const config = loadConfig(sandboxEnv)
     expect(config.network).toBe(Network.SANDBOX)
     expect(config.nodeUrl).toBe("http://localhost:8080")
-    expect(config.oxideProfile.manifestUrl).toBe("http://localhost:8082/oxide/sandbox.json")
     expect(config.l1ChainId).toBe(31337)
     expect(config.l1Chain.id).toBe(31337)
   })
@@ -39,7 +42,7 @@ describe("loadConfig", () => {
       // Empty = "use the manifest's own enclaveUrl" — the URL attestation binds to portal/pcr0.
       expect(loadConfig(testnetEnv).enclaveUrl).toBe("")
       // Sandbox's mock TEE serves no CORS, so it has to stay same-origin.
-      expect(loadConfig({}).enclaveUrl).toBe("/svc/enclave")
+      expect(loadConfig(sandboxEnv).enclaveUrl).toBe("/svc/enclave")
     })
 
     it("honors an explicit proxy override for a CORS-free tier", () => {
@@ -61,16 +64,18 @@ describe("loadConfig", () => {
     })
   })
 
+
   describe("accountServiceTestMode fails closed", () => {
     it("defaults ON only for sandbox", () => {
-      expect(loadConfig({}).accountServiceTestMode).toBe(true)
+      expect(loadConfig(sandboxEnv).accountServiceTestMode).toBe(true)
       expect(loadConfig(testnetEnv).accountServiceTestMode).toBe(false)
     })
 
     it("honors an explicit flag on sandbox/testnet", () => {
-      expect(loadConfig({ VITE_ACCOUNT_SERVICE_TEST_MODE: "false" }).accountServiceTestMode).toBe(
-        false,
-      )
+      expect(
+        loadConfig({ ...sandboxEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "false" })
+          .accountServiceTestMode,
+      ).toBe(false)
       expect(
         loadConfig({ ...testnetEnv, VITE_ACCOUNT_SERVICE_TEST_MODE: "true" })
           .accountServiceTestMode,
@@ -90,15 +95,12 @@ describe("loadConfig", () => {
       VITE_PREDICATE_CHAIN: "ethereum-mainnet",
     }
 
-    it("names every missing pointer instead of falling back to localhost", () => {
+    it("requires the passkey relying party, which no profile supplies", () => {
+      // The endpoints below it all fall back to localhost and are then overwritten by the resolved
+      // profile; the rpId is the one value a document never carries, so it stays a build input.
       expect(() => loadConfig({ VITE_NETWORK: "mainnet" })).toThrow(
-        /Mainnet build is missing VITE_NODE_URL, VITE_L1_RPC_URL, VITE_REGISTRY_URL, VITE_PASSKEY_RP_ID/,
+        /Mainnet build is missing VITE_PASSKEY_RP_ID/,
       )
-    })
-
-    it("requires the oxide expectedGitSha (the fatal same-sha gate needs a sha)", () => {
-      const { VITE_OXIDE_EXPECTED_GIT_SHA: _sha, ...noSha } = mainnetEnv
-      expect(() => loadConfig({ ...noSha, ...screened })).toThrow(/VITE_OXIDE_EXPECTED_GIT_SHA/)
     })
 
     it("defaults xmtpEnv to production on mainnet, dev elsewhere", () => {
@@ -115,7 +117,7 @@ describe("loadConfig", () => {
     }
 
     it("is off when unset", () => {
-      expect(loadConfig({}).predicate).toBeUndefined()
+      expect(loadConfig(sandboxEnv).predicate).toBeUndefined()
       expect(loadConfig(testnetEnv).predicate).toBeUndefined()
     })
 
@@ -139,10 +141,12 @@ describe("loadConfig", () => {
     })
 
     it("rejects a partial credential pair", () => {
-      expect(() => loadConfig({ VITE_PREDICATE_API_KEY: "key" })).toThrow(/Partial Predicate/)
-      expect(() => loadConfig({ ...complete, VITE_PREDICATE_CHAIN: undefined })).toThrow(
+      expect(() => loadConfig({ ...sandboxEnv, VITE_PREDICATE_API_KEY: "key" })).toThrow(
         /Partial Predicate/,
       )
+      expect(() =>
+        loadConfig({ ...sandboxEnv, ...complete, VITE_PREDICATE_CHAIN: undefined }),
+      ).toThrow(/Partial Predicate/)
     })
 
     it("chain/baseUrl alone (committed env file, credentials elsewhere) stay inert", () => {
@@ -169,23 +173,13 @@ describe("loadConfig", () => {
     })
 
     it("mainnet refuses to build unscreened, with or without a client-side key", () => {
+      // A mainnet build must also carry the passkey relying party, which no document supplies —
+      // set here so this case fails on screening rather than on that.
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_RP_ID: "zk.money" }
       expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
       expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
       const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete
       expect(loadConfig({ ...mainnetEnv, ...keyless }).predicate).toBeDefined()
-    })
-  })
-
-  it("VITE_OXIDE_* overrides the baked profile", () => {
-    const config = loadConfig({
-      VITE_OXIDE_MANIFEST_URL: "https://example.test/manifest.json",
-      VITE_OXIDE_VERSION: "v9",
-      VITE_OXIDE_EXPECTED_GIT_SHA: "abc123",
-    })
-    expect(config.oxideProfile).toEqual({
-      manifestUrl: "https://example.test/manifest.json",
-      version: "v9",
-      expectedGitSha: "abc123",
     })
   })
 })
