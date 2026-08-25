@@ -7,13 +7,14 @@
  * An embedded SIPA rides in an unsigned fragment, so a failed tag pin is reported as
  * `tagWarning` rather than thrown — the payee is the address, and the screen must say so.
  *
- * Fee model: a SIPA deposit credits gross − depositFee on L2, so fulfilling a
- * request of X means sending X + fee. Amounts at or below the fee are lost to
- * the sweep revert — the screen must surface the floor for any-amount links.
+ * Fee model: a SIPA deposit costs the quoted deposit fee, so fulfilling a request
+ * of X means sending X + fee. Amounts at or below it leave nothing to credit — the
+ * screen must surface the floor for any-amount links.
  */
 import type { Address, PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import { Network, quotedDepositFee } from "@obsidion/core/constants"
 import { readDepositFee, resolveSipaAddress } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
@@ -35,16 +36,20 @@ export async function resolveAccountlessRequest(
     publicClient: PublicClient
     resolveRequester(tag: string): Promise<RegistryTagResolution>
     chainId: number
+    network: Network
     timeoutMs?: number
   },
 ): Promise<AccountlessResolveResult> {
   const token = requireTupleField(deps.tuple, "token") as Address
   requireTupleField(deps.tuple, "depositFeeStore")
 
-  const feeAtomic = await readDepositFee(
-    deps.publicClient,
-    requireTupleField(deps.tuple, "depositFeeStore") as Address,
-    token,
+  const feeAtomic = quotedDepositFee(
+    await readDepositFee(
+      deps.publicClient,
+      requireTupleField(deps.tuple, "depositFeeStore") as Address,
+      token,
+    ),
+    deps.network,
   )
 
   const pin = await pinRequester(packet, deps)

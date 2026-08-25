@@ -76,4 +76,14 @@ describe("submitSponsoredWithdrawal", () => {
     expect(record?.phase).toBe("failed")
     expect(record?.processorTip).toBeUndefined()
   })
+
+  it("drops the seeded record when the stage callback cancels before the burn", async () => {
+    const cancel = (stage: string) => {
+      if (stage === "proving") throw new Error("Cancelled")
+    }
+    await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, "120", cancel)).rejects.toThrow(
+      /Cancelled/,
+    )
+    expect(getWithdrawalStore().list()).toHaveLength(0)
+  })
 })

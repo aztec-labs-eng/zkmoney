@@ -37,6 +37,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
+import { quotedDepositFee } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   buildAccountBatchCall,
@@ -215,7 +216,7 @@ export interface SipaDepositGateway {
   sync(wallet: ObsidionWallet, tokenService: TokenService): Promise<SipaDepositSyncResult | null>
   /** Token display metadata (read once off L1). */
   tokenMeta(): Promise<{ address: Address; symbol: string; decimals: number }>
-  /** Protocol deposit fee in display units of the manifest token (e.g. "0.25"). */
+  /** The quoted deposit fee in display units of the manifest token (e.g. "0.5"). */
   depositFee(): Promise<string>
   /** The current local deposit records (feed). */
   records(): SIPADepositRecord[]
@@ -300,7 +301,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       requireTupleField(tuple, "depositFeeStore") as Address,
       requireTupleField(tuple, "token") as Address,
     )
-    return formatUnits(fee, meta.decimals)
+    return formatUnits(quotedDepositFee(fee, this.config.network), meta.decimals)
   }
 
   /**
@@ -602,9 +603,13 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const depositFeeStore = requireTupleField(tuple, "depositFeeStore") as Address
     const amount = parseUnits(params.amountDisplay, meta.decimals)
 
-    // A SIPA funded at or below the protocol deposit fee can never be swept
-    // (`Pool.relayedDeposit` hard-reverts) and the funds strand — block it here.
-    const fee = await readDepositFee(this.publicClient, depositFeeStore, token)
+    // Below the quoted fee there is nothing left to credit, and below the relayer half the sweep
+    // itself hard-reverts (`Pool.relayedDeposit`) and the funds strand. The quote is the stricter
+    // of the two and the only number the user saw, so gate on it.
+    const fee = quotedDepositFee(
+      await readDepositFee(this.publicClient, depositFeeStore, token),
+      this.config.network,
+    )
     if (amount <= fee) {
       throw new Error(
         `Amount must exceed the deposit fee (${formatUnits(fee, meta.decimals)} ${meta.symbol})`,
@@ -667,11 +672,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     }
 
     onStage("connecting")
-    const { walletClient, publicClient, account, chain } = await getL1Clients(
-      this.config.l1ChainId,
-      this.config.l1RpcUrl,
-      params.from,
-    )
+    const { walletClient, account, chain } = await getL1Clients(this.config.l1ChainId, params.from)
 
     if (params.mint) {
       onStage("minting")
@@ -683,7 +684,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
         account,
         chain,
       })
-      await publicClient.waitForTransactionReceipt({ hash: mintHash })
+      await this.publicClient.waitForTransactionReceipt({ hash: mintHash })
     }
 
     // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
@@ -701,7 +702,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     })
     onStage("confirming")
     params.onSubmitted?.(txHash)
-    await confirmed(publicClient, txHash)
+    await confirmed(this.publicClient, txHash)
     await this.stampFunding(address, {
       fundingTxHash: txHash,
       walletName: params.walletName,
