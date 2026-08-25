@@ -128,7 +128,7 @@ describe("SharePaylinkModal", () => {
   it("reopens a stored link request and copies its reconstructed URL", async () => {
     await render()
     const copy = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Copy paylink",
+      (button) => button.textContent === "Copy link",
     )
 
     await act(async () => copy?.click())
@@ -136,9 +136,14 @@ describe("SharePaylinkModal", () => {
     expect(writeText).toHaveBeenCalledOnce()
     expect(writeText.mock.calls[0][0].startsWith(`${location.origin}/request#`)).toBe(true)
     expect(container.textContent).toContain("Dinner")
+    // The amount is the hero, the created date sits under the link, and the status matches the row.
     expect(container.textContent).toContain("$1,250.00")
-    expect(container.textContent).toContain("Unclaimed")
-    expect(container.textContent).toContain("days remaining")
+    expect(container.textContent).toContain("Unpaid")
+    expect(container.textContent).toContain("7 days")
+    // Rows the paylink idiom left behind: the request surface must not claim to be a Send.
+    expect(container.textContent).not.toContain("Type")
+    expect(container.textContent).not.toContain("Requested amount")
+    expect(container.textContent).not.toContain("Date created")
   })
 
   it("shares the reconstructed URL through the Web Share API", async () => {
@@ -158,8 +163,8 @@ describe("SharePaylinkModal", () => {
   it("shows Paid when the stored request is fulfilled", async () => {
     await render({ status: "fulfilled" })
     expect(container.textContent).toContain("Paid")
-    expect(container.textContent).not.toContain("Unclaimed")
-    expect(container.textContent).not.toContain("Copy paylink")
+    expect(container.textContent).not.toContain("Unpaid")
+    expect(container.textContent).not.toContain("Copy link")
     expect(container.textContent).not.toContain("Cancel paylink")
     expect(container.textContent).not.toContain("cannot be shared")
     expect(container.textContent).not.toContain("Paid by")
