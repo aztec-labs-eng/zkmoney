@@ -2270,12 +2270,16 @@
   line-height: 1;
   white-space: nowrap;
 }
+.ww-deposit__btn svg {
+  flex: none;
+}
 .zkm-btn-reset.ww-deposit__btn:disabled {
   opacity: 0.3;
   cursor: default;
 }
 .ww-deposit__note {
   width: 242px;
+  max-width: 100%;
   margin: 0;
   font-size: 11px;
   line-height: 1.3;
@@ -2490,8 +2494,10 @@
   padding: 8px 12px;
 }
 .ww-deposit__connect.ww-paymethod:disabled {
-  opacity: 0.5;
   cursor: default;
+}
+.ww-deposit__connect.ww-paymethod:disabled .ww-deposit__connect-icon {
+  opacity: 0.5;
 }
 /* Gradient hairline over the row's own translucent fill: the gradient is masked down to the
    1px ring so the aurora keeps showing through the middle. */

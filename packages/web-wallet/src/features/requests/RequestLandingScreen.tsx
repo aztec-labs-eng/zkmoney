@@ -298,11 +298,11 @@ function AccountlessRequest({ packet }: { packet: RequestInlinePacket }) {
                   <b>Pay with an external wallet</b>
                   <span>{externalCaption()}</span>
                 </span>
-                {result ? (
-                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-                ) : (
+                {state.kind === "loading" ? (
                   <Spinner size={16} />
-                )}
+                ) : result ? (
+                  <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                ) : null}
               </button>
             </div>
 
