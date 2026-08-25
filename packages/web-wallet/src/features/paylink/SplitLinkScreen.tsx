@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
 import { computeSplitProposalHash, type PaylinkParams } from "@obsidion/sdk"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -29,14 +29,24 @@ import { usePaylinkDeps } from "./usePaylinkDeps"
 
 type Busy = "fund" | "sign" | "claim" | "reclaim" | undefined
 
+/** Where the pot renders: "app" = centered card inside the sidebar shell (links/pot),
+ *  "link" = the shared /link#fragment surface in the onboarding card. Same logic, two hosts. */
+type Host = "app" | "link"
+
 function short(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`
 }
 
-/** Shared-pot view (/link#fragment, split flavor), member-only: pot, payout signing, reclaim. */
-export function SplitLinkScreen({ fragment }: { fragment: string }) {
+/** In-app pot route (links/pot#fragment) — the shell host around SplitLinkScreen. */
+export function SplitPotScreen() {
+  const fragment = useLocation().hash.replace(/^#/, "")
+  return <SplitLinkScreen fragment={fragment} host="app" />
+}
+
+/** Shared-pot view, member-only: pot, add funds, payout signing, reclaim. */
+export function SplitLinkScreen({ fragment, host = "link" }: { fragment: string; host?: Host }) {
   const navigate = useNavigate()
-  const back = useBack("/")
+  const back = useBack(host === "app" ? "/links" : "/")
   const deps = usePaylinkDeps()
   const decimals = tokenDecimalsForNetwork(getConfig().network)
 
@@ -83,32 +93,40 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
   if (!getConfig().splitLinksEnabled) {
     return (
-      <Shell title="Shared pot" onBack={back}>
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
+      <Shell host={host} title="Shared pot" onBack={back}>
+        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           Shared pots aren't enabled in this build.
-        </div>
+        </span>
       </Shell>
     )
   }
   if (!params) {
     return (
-      <Shell title="Shared pot" onBack={back}>
-        <div style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
+      <Shell host={host} title="Shared pot" onBack={back}>
+        <span style={{ color: "var(--accent-pink)", fontSize: 14, marginTop: 24 }}>
           This link couldn't be read.
-        </div>
+        </span>
       </Shell>
     )
   }
   // Pots reach members through their contact chat, so the only pre-auth state is a locked
-  // wallet: hand off to /enter and return here through `state.next`.
+  // wallet: hand off to /enter and return here through `state.next`. The in-app host sits
+  // behind the unlock gate already — there, missing deps just means the asset layer is
+  // still connecting.
   if (!deps) {
+    if (host === "app") {
+      return (
+        <Shell host={host} title="Shared pot" onBack={back}>
+          <span className="ww-pot-hint" style={{ marginTop: 24 }}>
+            Loading the pot…
+          </span>
+        </Shell>
+      )
+    }
     return (
-      <Shell title="Shared pot" onBack={back}>
-        <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>Shared pot</div>
-          <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-            Open your wallet to see this pot.
-          </div>
+      <Shell host={host} title="Shared pot" onBack={back}>
+        <div className="ww-pot-hero">
+          <span className="ww-pot-hero__label">Open your wallet to see this pot.</span>
         </div>
         <div style={{ marginTop: 24 }}>
           <PrimaryGradientButton
@@ -121,10 +139,10 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
   }
   if (!status) {
     return (
-      <Shell title="Shared pot" onBack={back}>
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
+      <Shell host={host} title="Shared pot" onBack={back}>
+        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           {loadError ? `Couldn't load this link: ${loadError}` : "Loading the pot…"}
-        </div>
+        </span>
       </Shell>
     )
   }
@@ -135,10 +153,10 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
   // URL gets a closed door, not a view of the pot.
   if (meIdx < 0) {
     return (
-      <Shell title="Shared pot" onBack={back}>
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
+      <Shell host={host} title="Shared pot" onBack={back}>
+        <span className="ww-pot-hint" style={{ marginTop: 24 }}>
           This pot isn't shared with your wallet.
-        </div>
+        </span>
       </Shell>
     )
   }
@@ -150,7 +168,8 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
     status.contributions.filter((c) => c.memberIndex === idx).reduce((acc, c) => acc + c.amount, 0n)
   const myContrib = contributedBy(meIdx)
 
-  // Payout editor state, seeded contribution-proportional on first render with a pot.
+  // Payout editor state, seeded contribution-proportional on first render with a pot. Every
+  // member gets an editable amount — the contract pays out the full roster in one shot.
   const inputs =
     payoutInputs ??
     members.map((_, i) => (status.potTotal > 0n ? formatUnits(contributedBy(i), decimals) : "0"))
@@ -163,6 +182,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
   })
   const amountsValid = parsedAmounts.every((a) => a !== undefined)
   const payoutSum = amountsValid ? parsedAmounts.reduce((a, b) => a! + b!, 0n)! : undefined
+  const remainder = payoutSum !== undefined ? status.potTotal - payoutSum : undefined
   const sumsMatch = payoutSum !== undefined && payoutSum === status.potTotal
   const proposalHash =
     amountsValid && sumsMatch ? computeSplitProposalHash(parsedAmounts as bigint[]) : undefined
@@ -188,30 +208,31 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
   return (
     <Shell
+      host={host}
       title="Shared pot"
       subtitle={
         status.settled
           ? "paid out"
           : expired
           ? "expired"
-          : `${fmt(status.potTotal)} pot · ${status.threshold} of ${
-              status.memberCount
-            } signatures to pay out`
+          : `${status.threshold} of ${status.memberCount} signatures to pay out`
       }
       onBack={back}
     >
       {status.settled ? (
         <>
-          <div style={{ textAlign: "center", padding: "32px 0 16px" }}>
+          <div className="ww-pot-hero">
             <DoubleCheckIcon size={40} />
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Pot paid out</h1>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              A pot pays out once. This one is closed.
-            </div>
+            <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
+              Pot paid out
+            </span>
+            <span className="ww-pot-hero__sub">A pot pays out once. This one is closed.</span>
           </div>
           {status.pendingPayouts.length > 0 && (
             <Card radius={16} padding={16}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Unclaimed shares</div>
+              <div className="ww-pot-label">
+                <span className="zkm-field__label">Unclaimed shares</span>
+              </div>
               {status.pendingPayouts.map((p) => (
                 <Row
                   key={p.memberIndex}
@@ -219,7 +240,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                     p.memberIndex === meIdx ? "You" : short(members[p.memberIndex]!.toString())
                   }
                   value={fmt(p.amount)}
-                  accent="green"
+                  tone="green"
                 />
               ))}
             </Card>
@@ -246,11 +267,13 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
         </>
       ) : expired ? (
         <>
-          <div style={{ textAlign: "center", padding: "32px 0 16px" }}>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: "14px 0 4px" }}>Pot expired</h1>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
+          <div className="ww-pot-hero">
+            <span className="ww-pot-hero__amount" style={{ fontSize: 24 }}>
+              Pot expired
+            </span>
+            <span className="ww-pot-hero__sub">
               No payout happened. Each member takes back what they put in.
-            </div>
+            </span>
           </div>
           <Card radius={16} padding={16}>
             {members.map((m, i) => (
@@ -258,7 +281,7 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                 key={i}
                 label={i === meIdx ? "You" : short(m.toString())}
                 value={contributedBy(i) > 0n ? `${fmt(contributedBy(i))} to reclaim` : "nothing in"}
-                accent={contributedBy(i) > 0n ? "green" : undefined}
+                tone={contributedBy(i) > 0n ? "green" : undefined}
               />
             ))}
           </Card>
@@ -280,29 +303,34 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
         </>
       ) : (
         <>
-          <Card radius={16} padding={16} style={{ marginTop: 24 }}>
-            <div style={{ fontSize: 28, fontWeight: 700 }}>{fmt(status.potTotal)}</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 4 }}>
+          <div className="ww-pot-hero">
+            <span className="ww-pot-hero__label">In the pot</span>
+            <span className="ww-pot-hero__amount">{fmt(status.potTotal)}</span>
+            <span className="ww-pot-hero__sub">
               {status.contributions.length} contribution
               {status.contributions.length === 1 ? "" : "s"} · pays out with {status.threshold} of{" "}
               {status.memberCount} signatures
-            </div>
-          </Card>
+            </span>
+          </div>
 
           <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Members</div>
+            <div className="ww-pot-label">
+              <span className="zkm-field__label">Members</span>
+            </div>
             {members.map((m, i) => (
               <Row
                 key={i}
                 label={i === meIdx ? "You" : short(m.toString())}
                 value={contributedBy(i) > 0n ? `in ${fmt(contributedBy(i))}` : "nothing yet"}
-                accent={contributedBy(i) > 0n ? "green" : undefined}
+                tone={contributedBy(i) > 0n ? "green" : undefined}
               />
             ))}
           </Card>
 
           <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Add funds</div>
+            <div className="ww-pot-label">
+              <span className="zkm-field__label">Add funds</span>
+            </div>
             <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
               <div style={{ flex: 1 }}>
                 <TextField
@@ -329,14 +357,16 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 
           {status.potTotal > 0n && (
             <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Payout</div>
+              <div className="ww-pot-label">
+                <span className="zkm-field__label">Payout</span>
+              </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {members.map((m, i) => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <span style={{ flex: 1, fontSize: 14 }}>
+                  <div key={i} className="ww-pot-row">
+                    <span className="ww-pot-row__who">
                       {i === meIdx ? "You" : short(m.toString())}
                     </span>
-                    <div style={{ width: 120 }}>
+                    <div className="ww-pot-row__field">
                       <TextField
                         placeholder="0.00"
                         inputMode="decimal"
@@ -349,30 +379,33 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
                   </div>
                 ))}
               </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginTop: 12,
-                  fontSize: 13,
-                  color: sumsMatch ? "var(--accent-green)" : "var(--text-secondary)",
-                }}
-              >
-                <span>Total</span>
-                <span>
+              <div className="ww-pot-row" style={{ marginTop: 12 }}>
+                <span className="ww-pot-row__who ww-pot-muted">Total</span>
+                <span className="ww-pot-row__status" data-tone={sumsMatch ? "green" : undefined}>
                   {payoutSum !== undefined ? fmt(payoutSum) : "…"} of {fmt(status.potTotal)}
                 </span>
               </div>
-              <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
-                Amounts must equal the pot. If the pot changes, signatures reset.
-              </div>
-              {proposalHash && (
-                <div style={{ marginTop: 12 }}>
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)", marginBottom: 6 }}>
-                    {signatures.length} of {status.threshold} signatures for these amounts
-                    {iSigned ? " · you signed" : ""}
-                  </div>
+              {remainder !== undefined && remainder !== 0n && (
+                <div className="ww-pot-row">
+                  <span className="ww-pot-row__who ww-pot-muted">
+                    {remainder > 0n ? "Left to assign" : "Over the pot"}
+                  </span>
+                  <span
+                    className="ww-pot-row__status"
+                    data-tone={remainder < 0n ? "pink" : undefined}
+                  >
+                    {fmt(remainder < 0n ? -remainder : remainder)}
+                  </span>
                 </div>
+              )}
+              <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                Amounts must equal the pot. If the pot changes, signatures reset.
+              </span>
+              {proposalHash && (
+                <span className="ww-pot-hint" style={{ display: "block", marginTop: 8 }}>
+                  {signatures.length} of {status.threshold} signatures for these amounts
+                  {iSigned ? " · you signed" : ""}
+                </span>
               )}
               <div style={{ marginTop: 12 }}>
                 <PrimaryGradientButton
@@ -415,35 +448,39 @@ export function SplitLinkScreen({ fragment }: { fragment: string }) {
 }
 
 function Shell({
+  host,
   title,
   subtitle,
   onBack,
   children,
 }: {
+  host: Host
   title: string
   subtitle?: string
   onBack: () => void
   children: React.ReactNode
 }) {
-  return (
-    <div className="ww-flow">
+  const inner = (
+    <>
       <ScreenNavBar title={title} subtitle={subtitle} leadingIcon="back" onLeading={onBack} />
       {children}
-    </div>
+    </>
   )
+  if (host === "app") {
+    return (
+      <div className="ww-pot-page">
+        <section className="ww-pot-card">{inner}</section>
+      </div>
+    )
+  }
+  return <div className="ww-flow">{inner}</div>
 }
 
-function Row({ label, value, accent }: { label: string; value: string; accent?: "green" }) {
+function Row({ label, value, tone }: { label: string; value: string; tone?: "green" }) {
   return (
-    <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "4px 0" }}>
-      <span style={{ color: "var(--text-secondary)", fontSize: 14 }}>{label}</span>
-      <span
-        style={{
-          marginLeft: "auto",
-          fontSize: 14,
-          color: accent === "green" ? "var(--accent-green)" : "var(--text-primary)",
-        }}
-      >
+    <div className="ww-pot-row">
+      <span className="ww-pot-row__who ww-pot-muted">{label}</span>
+      <span className="ww-pot-row__status" data-tone={tone}>
         {value}
       </span>
     </div>

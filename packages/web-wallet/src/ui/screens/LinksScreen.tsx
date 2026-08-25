@@ -1,6 +1,12 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
+import {
+  GlassCircleButton,
+  GradientText,
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+} from "@obsidion/web-ds"
 import { getConfig } from "../../config/env"
 import {
   forgetLink,
@@ -16,6 +22,17 @@ const FLAVOR_LABELS: Record<LinkRecordFlavor, string> = {
   split: "Shared pot",
 }
 
+const FLAVOR_ICONS: Record<LinkRecordFlavor, string> = {
+  direct: "link",
+  email: "mail",
+  split: "person",
+}
+
+/** Pots reopen inside the shell; direct/email links reopen on the /link surface. */
+function recordPath(r: LinkRecord): string {
+  return r.flavor === "split" ? `/links/pot#${r.fragment}` : `/link#${r.fragment}`
+}
+
 /** Links page: every link this browser created or opened, newest first, tap to reopen. */
 export function LinksScreen() {
   const navigate = useNavigate()
@@ -28,20 +45,14 @@ export function LinksScreen() {
   }
 
   return (
-    <>
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 16,
-          marginBottom: 24,
-        }}
-      >
-        <span className="zkm-type-title-md" style={{ color: "var(--text-primary)" }}>
+    <div className="ww-panel">
+      <div className="ww-panel__head">
+        <GradientText size={24} weight={700}>
           Links
-        </span>
-        <div style={{ display: "flex", gap: 8 }}>
+        </GradientText>
+      </div>
+      <div className="ww-panel__scroll">
+        <div className="ww-links__actions">
           <PrimaryGradientButton title="New link" onClick={() => navigate("/links/new")} />
           {getConfig().splitLinksEnabled && (
             <PrimaryGradientButton
@@ -50,64 +61,66 @@ export function LinksScreen() {
             />
           )}
         </div>
+
+        {records.length === 0 && !draft ? (
+          <div className="ww-empty">
+            <span>
+              Links you create or open show up here. The link is the only key to its funds. This
+              list is stored in this browser.
+            </span>
+          </div>
+        ) : (
+          <div className="ww-contacts__section">
+            <span className="ww-contacts__label">Your links</span>
+            <div className="ww-contacts__group">
+              {draft && (
+                <div className="ww-links__row">
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-links__main"
+                    onClick={() => navigate("/links/new-split")}
+                  >
+                    <IconCircle name="person" />
+                    <span className="ww-links__text">
+                      <span className="ww-links__title">
+                        Shared pot draft · {draft.members.length + 1} members
+                      </span>
+                      <span className="ww-links__sub">Waiting for members to join</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+              {records.map((r) => (
+                <div key={r.fragment} className="ww-links__row">
+                  <button
+                    type="button"
+                    className="zkm-btn-reset zkm-pressable ww-links__main"
+                    onClick={() => navigate(recordPath(r))}
+                  >
+                    <IconCircle name={FLAVOR_ICONS[r.flavor]} />
+                    <span className="ww-links__text">
+                      <span className="ww-links__title">
+                        {FLAVOR_LABELS[r.flavor]} · {r.detail}
+                      </span>
+                      <span className="ww-links__sub">
+                        {r.role === "created" ? "Created" : "Opened"}{" "}
+                        {new Date(r.createdAt).toLocaleDateString()}
+                      </span>
+                    </span>
+                  </button>
+                  <GlassCircleButton
+                    size={32}
+                    ariaLabel="Remove from list"
+                    onClick={() => remove(r.fragment)}
+                  >
+                    <Icon name="x" size={12} color="var(--text-secondary)" />
+                  </GlassCircleButton>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-
-      {draft && (
-        <Card radius={16} padding={16} style={{ marginBottom: 12 }}>
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable"
-            style={{ width: "100%", textAlign: "left" }}
-            onClick={() => navigate("/links/new-split")}
-          >
-            <div style={{ fontSize: 14, fontWeight: 600 }}>
-              Shared pot draft · {draft.members.length + 1} members
-            </div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-              Waiting for members to join.
-            </div>
-          </button>
-        </Card>
-      )}
-
-      {records.length === 0 && !draft ? (
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-          Links you create or open show up here. The link is the only key to its funds. This list is
-          stored in this browser.
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {records.map((r) => (
-            <Card key={r.fragment} radius={16} padding={16}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable"
-                  style={{ flex: 1, textAlign: "left" }}
-                  onClick={() => navigate(`/link#${r.fragment}`)}
-                >
-                  <div style={{ fontSize: 14, fontWeight: 600 }}>
-                    {FLAVOR_LABELS[r.flavor]} · {r.detail}
-                  </div>
-                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-                    {r.role === "created" ? "Created" : "Opened"}{" "}
-                    {new Date(r.createdAt).toLocaleDateString()}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className="zkm-btn-reset zkm-pressable"
-                  aria-label="Remove from list"
-                  style={{ color: "var(--text-secondary)", fontSize: 16, padding: 8 }}
-                  onClick={() => remove(r.fragment)}
-                >
-                  ✕
-                </button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </>
+    </div>
   )
 }

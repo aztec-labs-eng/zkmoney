@@ -57,7 +57,7 @@ vi.mock("@obsidion/web-ds", () => ({
   TextField: () => null,
 }))
 
-const { SplitLinkScreen } = await import("../src/features/paylink/SplitLinkScreen")
+const { SplitLinkScreen, SplitPotScreen } = await import("../src/features/paylink/SplitLinkScreen")
 
 describe("SplitLinkScreen access gates", () => {
   let container: HTMLDivElement
@@ -68,6 +68,17 @@ describe("SplitLinkScreen access gates", () => {
       root.render(
         <MemoryRouter initialEntries={[`/link#${FRAGMENT}`]}>
           <SplitLinkScreen fragment={FRAGMENT} />
+        </MemoryRouter>,
+      )
+    })
+  }
+
+  /** The in-app host (links/pot#fragment) reads the fragment from the location itself. */
+  const renderInApp = async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/links/pot#${FRAGMENT}`]}>
+          <SplitPotScreen />
         </MemoryRouter>,
       )
     })
@@ -105,5 +116,21 @@ describe("SplitLinkScreen access gates", () => {
     expect(container.textContent).not.toContain("Add funds")
     expect(container.textContent).not.toContain("Payout")
     expect(container.textContent).not.toContain("watch")
+  })
+
+  it("in-app host waits for deps instead of offering /enter (already behind the unlock gate)", async () => {
+    await renderInApp()
+    expect(container.textContent).toContain("Loading the pot")
+    expect(container.textContent).not.toContain("Open wallet")
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("in-app host gives a non-member the same closed door", async () => {
+    depsState.deps = { account: { getAddress: () => ({ toString: () => "0xoutsider" }) } }
+    memberIndex.mockReturnValue(-1)
+    await renderInApp()
+    expect(container.textContent).toContain("This pot isn't shared with your wallet")
+    expect(container.textContent).not.toContain("Add funds")
+    expect(container.textContent).not.toContain("Payout")
   })
 })

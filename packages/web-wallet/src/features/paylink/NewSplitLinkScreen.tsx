@@ -10,12 +10,11 @@ import {
   type RequestStatus,
 } from "@obsidion/front-core"
 import {
-  Card,
   ConfirmationSheetDetailRow,
   CopyableLinkRow,
   DoubleCheckIcon,
+  Icon,
   PrimaryGradientButton,
-  ScreenNavBar,
   TextField,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
@@ -40,9 +39,11 @@ import {
 } from "./potDraft"
 import { sendPotInvites, sharePotWithMembers, type PotShareOutcome } from "./splitShare"
 import { usePaylinkDeps } from "./usePaylinkDeps"
+import { LinksScreen } from "../../ui/screens/LinksScreen"
+import { PayModalChrome } from "../../ui/PayModalChrome"
+import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
-import { StageProgress } from "../../ui/StageProgress"
 
 type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
@@ -51,6 +52,13 @@ const STAGES: { key: CreateStage; label: string }[] = [
   { key: "proving", label: "Proving. This can take a minute" },
   { key: "submitting", label: "Submitting to the network" },
 ]
+
+const PHASE_SUBTITLES: Record<Exclude<Phase, "success">, string> = {
+  details: "Pick members from your contacts",
+  waiting: "The pot is created when everyone joins",
+  confirm: "Review and create",
+  proving: "Creating the pot",
+}
 
 const MAX_MEMBERS = 10
 const EXPIRY_DAYS = 7
@@ -71,9 +79,10 @@ function potXmtpDeps(tokenAddress: string | undefined) {
 }
 
 /**
- * Create a shared pot. The pot deploys only after everyone joins: pick members from contacts,
- * each gets an XMTP invitation, the draft stays editable while invites are pending, and the
- * deploy unlocks when every member has accepted. Members then receive the pot in their chat.
+ * Create a shared pot as a modal over the Links page. The pot deploys only after everyone joins:
+ * pick members from contacts, each gets an XMTP invitation, the draft stays editable while
+ * invites are pending, and the deploy unlocks when every member has accepted. Members then
+ * receive the pot in their chat.
  */
 export function NewSplitLinkScreen() {
   const navigate = useNavigate()
@@ -285,17 +294,6 @@ export function NewSplitLinkScreen() {
     }
   }
 
-  if (!getConfig().splitLinksEnabled) {
-    return (
-      <div className="ww-flow">
-        <ScreenNavBar title="Shared pot" leadingIcon="back" onLeading={back} />
-        <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 24 }}>
-          Shared pots aren't enabled in this build.
-        </div>
-      </div>
-    )
-  }
-
   const joinLabel = (tag: string): string => {
     const status = joinStatuses[tag]
     if (status === "accepted") return "Joined ✓"
@@ -303,423 +301,359 @@ export function NewSplitLinkScreen() {
     return "Invited…"
   }
 
-  return (
-    <div className="ww-flow">
-      <ScreenNavBar
-        title="New shared pot"
-        leadingIcon={phase === "success" ? "close" : "back"}
-        onLeading={() => {
-          if (phase === "confirm") setPhase("waiting")
-          else back()
+  const potAvatar = (
+    <span className="ww-send-option__icon">
+      <Icon name="person" size={24} color="#fff" />
+    </span>
+  )
+
+  const contactSelect = (
+    label: string,
+    placeholder: string,
+    onPick: (option: PotDraftMember) => void,
+  ) => (
+    <span className="zkm-field__box ww-select">
+      <select
+        aria-label={label}
+        value=""
+        onChange={(e) => {
+          const option = contactOptions.find((c) => c.address === e.target.value)
+          if (option) onPick(option)
         }}
-      />
+      >
+        <option value="">{placeholder}</option>
+        {contactOptions.map((c) => (
+          <option key={c.address} value={c.address}>
+            {c.name} (@{c.tag})
+          </option>
+        ))}
+      </select>
+      <Icon name="chevron-down" size={16} color="var(--text-primary)" />
+    </span>
+  )
 
-      {phase === "details" && (
-        <>
-          <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 16 }}>
-            <Card radius={16} padding={16}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>Members</div>
-                <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-                  {memberCount} of {MAX_MEMBERS}
-                </div>
-              </div>
-              <div style={{ color: "var(--text-secondary)", fontSize: 12, marginBottom: 12 }}>
-                You plus contacts you pick. Each gets an invite. The pot is created when everyone
-                joins.
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={memberRowStyle}>
-                  <span style={{ fontSize: 14 }}>You</span>
-                </div>
-                {selected.map((o) => (
-                  <div key={o.address} style={memberRowStyle}>
-                    <span style={{ fontSize: 14 }}>
-                      {o.name} <span style={{ color: "var(--text-secondary)" }}>@{o.tag}</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable"
-                      aria-label={`Remove ${o.name}`}
-                      style={{ color: "var(--text-secondary)", fontSize: 14, padding: 4 }}
-                      onClick={() =>
-                        setSelected((prev) => prev.filter((p) => p.address !== o.address))
-                      }
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {contactOptions.length > 0 && memberCount < MAX_MEMBERS ? (
-                <select
-                  aria-label="Add member from contacts"
-                  value=""
-                  style={contactSelectStyle}
-                  onChange={(e) => {
-                    const option = contactOptions.find((c) => c.address === e.target.value)
-                    if (option) setSelected((prev) => [...prev, option])
-                  }}
-                >
-                  <option value="">Add from contacts…</option>
-                  {contactOptions.map((c) => (
-                    <option key={c.address} value={c.address}>
-                      {c.name} (@{c.tag})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                contactOptions.length === 0 &&
-                selected.length === 0 && (
-                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 12 }}>
-                    Members come from your contacts. Add them under Contacts first.
-                  </div>
-                )
-              )}
-            </Card>
-
-            <Card radius={16} padding={16}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 600 }}>Signatures to pay out</div>
-                  <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 2 }}>
-                    Members who must sign the payout
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    style={stepBtnStyle}
-                    onClick={() => setThreshold((t) => Math.max(1, t - 1))}
-                  >
-                    −
-                  </button>
-                  <span
-                    style={{ fontSize: 16, fontWeight: 600, minWidth: 56, textAlign: "center" }}
-                  >
-                    {clampedThreshold} of {memberCount}
-                  </span>
-                  <button
-                    type="button"
-                    className="zkm-btn-reset"
-                    style={stepBtnStyle}
-                    onClick={() => setThreshold((t) => Math.min(memberCount, t + 1))}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </Card>
-
-            <TextField
-              label="Start the pot with (optional, zkUSD)"
-              placeholder="0.00"
-              inputMode="decimal"
-              value={seedAmount}
-              onChange={setSeedAmount}
-              error={
-                overspent
-                  ? `Not enough funds. Balance $${walletBalance}`
-                  : seedAmount.trim() !== "" && !validSeed
-                  ? "Enter a valid amount"
-                  : undefined
-              }
-            />
-            <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>
-              Invites go out in chat. The pot is created only after everyone joins.
-            </div>
-          </div>
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title={busy ? "Sending invites…" : "Send invites"}
-              isDisabled={selected.length === 0 || !validSeed || overspent || busy || !ready}
-              onClick={() => void sendInvites()}
-            />
-          </div>
-        </>
-      )}
-
-      {phase === "waiting" && draft && (
-        <>
-          <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>Waiting for members</div>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14, marginTop: 8 }}>
-              The pot is created when everyone joins. You can still edit it.
-            </div>
-          </div>
-          <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={memberRowStyle}>
-                <span style={{ fontSize: 14 }}>You</span>
-                <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>Creator</span>
-              </div>
-              {draft.members.map((m) => (
-                <div key={m.tag} style={memberRowStyle}>
-                  <span style={{ fontSize: 14 }}>
-                    {m.name} <span style={{ color: "var(--text-secondary)" }}>@{m.tag}</span>
-                  </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {inviteOutcomes[m.tag] === false && joinStatuses[m.tag] !== "accepted" ? (
-                      <>
-                        <span style={{ color: "var(--accent-red, #ff6b6b)", fontSize: 13 }}>
-                          Not delivered
-                        </span>
-                        <button
-                          type="button"
-                          className="zkm-btn-reset zkm-pressable"
-                          style={{ color: "var(--text-primary)", fontSize: 13, padding: 4 }}
-                          onClick={() => void resendInvite(m)}
-                        >
-                          Resend
-                        </button>
-                      </>
-                    ) : (
-                      <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                        {joinLabel(m.tag)}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className="zkm-btn-reset zkm-pressable"
-                      aria-label={`Remove ${m.name}`}
-                      style={{ color: "var(--text-secondary)", fontSize: 14, padding: 4 }}
-                      onClick={() => void removeMember(m)}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                </div>
-              ))}
-            </div>
-            {contactOptions.length > 0 && draft.members.length + 1 < MAX_MEMBERS && (
-              <select
-                aria-label="Invite another contact"
-                value=""
-                style={contactSelectStyle}
-                onChange={(e) => {
-                  const option = contactOptions.find((c) => c.address === e.target.value)
-                  if (option) void inviteMore(option)
-                }}
-              >
-                <option value="">Invite another contact…</option>
-                {contactOptions.map((c) => (
-                  <option key={c.address} value={c.address}>
-                    {c.name} (@{c.tag})
-                  </option>
-                ))}
-              </select>
-            )}
-          </Card>
-          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
-            >
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Signatures to pay out</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button
-                  type="button"
-                  className="zkm-btn-reset"
-                  style={stepBtnStyle}
-                  onClick={() => {
-                    const t = Math.max(1, draft.threshold - 1)
-                    persistDraft({ ...draft, threshold: t })
-                    setThreshold(t)
-                  }}
-                >
-                  −
-                </button>
-                <span style={{ fontSize: 16, fontWeight: 600, minWidth: 56, textAlign: "center" }}>
-                  {Math.min(draft.threshold, draft.members.length + 1)} of{" "}
-                  {draft.members.length + 1}
-                </span>
-                <button
-                  type="button"
-                  className="zkm-btn-reset"
-                  style={stepBtnStyle}
-                  onClick={() => {
-                    const t = Math.min(draft.members.length + 1, draft.threshold + 1)
-                    persistDraft({ ...draft, threshold: t })
-                    setThreshold(t)
-                  }}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-          </Card>
-          <div
-            style={{
-              marginTop: "auto",
-              padding: "24px 0",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
+  const thresholdStepper = (value: number, of: number, onDec: () => void, onInc: () => void) => (
+    <div className="ww-pay__summary">
+      <div className="ww-pot-row">
+        <span className="ww-pot-row__who">Signatures to pay out</span>
+        <span className="ww-pot-step">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-pot-step__btn"
+            aria-label="Fewer signatures"
+            onClick={onDec}
           >
-            <PrimaryGradientButton
-              title={allJoined ? "Create the pot" : "Waiting for everyone to join…"}
-              isDisabled={!allJoined || !ready}
-              onClick={() => setPhase("confirm")}
-            />
-            <PrimaryGradientButton
-              title="Discard draft"
-              buttonStyle="dark"
-              onClick={() => void discardDraft()}
-            />
-          </div>
-        </>
-      )}
-
-      {phase === "confirm" && draft && (
-        <>
-          <div style={{ textAlign: "center", padding: "28px 0 8px" }}>
-            <div style={{ color: "var(--text-secondary)", fontSize: 13, marginBottom: 6 }}>
-              {draft.seedAmount.trim() !== "" ? "Your first contribution" : "Starting an empty pot"}
-            </div>
-            <div style={{ fontSize: 40, fontWeight: 700 }}>
-              {draft.seedAmount.trim() !== "" ? usd(Number.parseFloat(draft.seedAmount)) : "$0.00"}
-            </div>
-          </div>
-          <Card radius={16} padding={16} style={{ marginTop: 16 }}>
-            <ConfirmationSheetDetailRow
-              label="Members"
-              value={`You + ${draft.members.map((o) => o.name).join(", ")}`}
-            />
-            <ConfirmationSheetDetailRow
-              label="Signatures to pay out"
-              value={`${Math.min(draft.threshold, draft.members.length + 1)} of ${
-                draft.members.length + 1
-              }`}
-            />
-            <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
-            <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
-            <ConfirmationSheetDetailRow label="Network fee" value="Paid from your balance" />
-          </Card>
-          <Card radius={16} padding={16} style={{ marginTop: 12 }}>
-            <div style={{ fontSize: 13, lineHeight: 1.45 }}>
-              Everyone joined. Creating sends the pot to each member's chat. Members add funds any
-              time. One payout, when enough members sign the same amounts.
-            </div>
-          </Card>
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title={
-                ready
-                  ? draft.seedAmount.trim() !== ""
-                    ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
-                    : "Create shared pot"
-                  : "Connecting…"
-              }
-              isDisabled={!ready}
-              onClick={() => void create()}
-            />
-          </div>
-        </>
-      )}
-
-      {phase === "proving" && (
-        <div style={{ marginTop: 32 }}>
-          <StageProgress stages={STAGES} activeKey={stage} />
-        </div>
-      )}
-
-      {phase === "success" && link && (
-        <>
-          <div style={{ textAlign: "center", padding: "40px 0 24px" }}>
-            <DoubleCheckIcon size={40} />
-            <h1 style={{ fontSize: 26, fontWeight: 700, margin: "16px 0 4px" }}>
-              Shared pot created
-            </h1>
-            <div style={{ color: "var(--text-secondary)", fontSize: 14 }}>
-              {Number(link.amount) > 0
-                ? `Your $${link.amount} started the pot. `
-                : "The pot is ready. "}
-              It's on its way to each member's chat.
-            </div>
-          </div>
-          <Card radius={16} padding={16}>
-            {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map((o) => (
-              <div
-                key={o.tag}
-                style={{ display: "flex", justifyContent: "space-between", padding: "6px 0" }}
-              >
-                <span style={{ fontSize: 14 }}>
-                  {o.name} <span style={{ color: "var(--text-secondary)" }}>@{o.tag}</span>
-                </span>
-                <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-                  {o.delivered === undefined
-                    ? "Sending…"
-                    : o.delivered
-                    ? "Sent ✓"
-                    : "Not delivered"}
-                </span>
-              </div>
-            ))}
-          </Card>
-          {shareOutcomes?.some((o) => !o.delivered) && (
-            <div style={{ color: "var(--text-secondary)", fontSize: 12, marginTop: 8 }}>
-              Some members couldn't be reached. Send them the link below.
-            </div>
-          )}
-          <div style={{ marginTop: 12 }}>
-            <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
-          </div>
-          <div style={{ marginTop: "auto", padding: "24px 0" }}>
-            <PrimaryGradientButton
-              title="View pot"
-              onClick={() => navigate(`/link#${link.fragment}`, { replace: true })}
-            />
-          </div>
-        </>
-      )}
+            <Icon name="minus" size={14} color="var(--text-primary)" />
+          </button>
+          <b>
+            {value} of {of}
+          </b>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-pot-step__btn"
+            aria-label="More signatures"
+            onClick={onInc}
+          >
+            <Icon name="plus" size={14} color="var(--text-primary)" />
+          </button>
+        </span>
+      </div>
+      <span className="ww-pot-hint">Members who must sign the payout</span>
     </div>
   )
-}
 
-const memberRowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  padding: "10px 12px",
-  borderRadius: 12,
-  background: "rgba(255,255,255,0.06)",
-  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
-}
+  const removeButton = (name: string, onClick: () => void) => (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+      aria-label={`Remove ${name}`}
+      onClick={onClick}
+    >
+      <Icon name="x" size={12} color="var(--text-secondary)" />
+    </button>
+  )
 
-const contactSelectStyle: React.CSSProperties = {
-  marginTop: 12,
-  width: "100%",
-  padding: "10px 12px",
-  borderRadius: 12,
-  background: "rgba(255,255,255,0.06)",
-  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
-  color: "var(--text-secondary)",
-  fontSize: 13,
-  border: "none",
-}
+  return (
+    <>
+      <LinksScreen />
+      <div className="ww-modal-overlay">
+        <div className="ww-modal ww-pay" onClick={(e) => e.stopPropagation()}>
+          {!getConfig().splitLinksEnabled ? (
+            <>
+              <PayModalChrome title="Shared pot" subtitle="" onClose={back} avatar={potAvatar} />
+              <span className="ww-pot-hint">Shared pots aren't enabled in this build.</span>
+            </>
+          ) : phase === "success" && link ? (
+            <>
+              <PayModalChrome
+                title="Shared pot created"
+                subtitle={
+                  Number(link.amount) > 0
+                    ? `Your $${link.amount} started the pot. It's on its way to each member's chat.`
+                    : "The pot is on its way to each member's chat."
+                }
+                onClose={back}
+                avatar={<DoubleCheckIcon size={40} />}
+              />
+              <div className="ww-pay__form">
+                <div className="ww-pay__summary">
+                  {(shareOutcomes ?? selected.map((o) => ({ ...o, delivered: undefined }))).map(
+                    (o) => (
+                      <div key={o.tag} className="ww-pot-row">
+                        <span className="ww-pot-row__who">
+                          {o.name} <span className="ww-pot-muted">@{o.tag}</span>
+                        </span>
+                        <span className="ww-pot-row__status">
+                          {o.delivered === undefined
+                            ? "Sending…"
+                            : o.delivered
+                            ? "Sent ✓"
+                            : "Not delivered"}
+                        </span>
+                      </div>
+                    ),
+                  )}
+                </div>
+                {shareOutcomes?.some((o) => !o.delivered) && (
+                  <span className="ww-pot-hint">
+                    Some members couldn't be reached. Send them the link below.
+                  </span>
+                )}
+                <CopyableLinkRow url={link.url} copied={copied} onCopy={() => copy(link.url)} />
+                <PrimaryGradientButton
+                  title="View pot"
+                  onClick={() => navigate(`/links/pot#${link.fragment}`, { replace: true })}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <PayModalChrome
+                title="New shared pot"
+                subtitle={PHASE_SUBTITLES[phase as Exclude<Phase, "success">]}
+                onClose={back}
+                avatar={potAvatar}
+              />
 
-const stepBtnStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: 32,
-  height: 32,
-  borderRadius: 9999,
-  background: "rgba(255,255,255,0.06)",
-  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
-  color: "var(--text-secondary)",
-  fontSize: 16,
+              {phase === "details" && (
+                <div className="ww-pay__form">
+                  <div>
+                    <div className="ww-pot-label">
+                      <span className="zkm-field__label">Members</span>
+                      <span className="ww-pot-label__count">
+                        {memberCount} of {MAX_MEMBERS}
+                      </span>
+                    </div>
+                    <div className="ww-pay__summary">
+                      <span className="ww-pot-hint">
+                        You plus contacts you pick. Each gets an invite.
+                      </span>
+                      <div className="ww-pot-row">
+                        <span className="ww-pot-row__who">You</span>
+                        <span className="ww-pot-row__status">Creator</span>
+                      </div>
+                      {selected.map((o) => (
+                        <div key={o.address} className="ww-pot-row">
+                          <span className="ww-pot-row__who">
+                            {o.name} <span className="ww-pot-muted">@{o.tag}</span>
+                          </span>
+                          {removeButton(o.name, () =>
+                            setSelected((prev) => prev.filter((p) => p.address !== o.address)),
+                          )}
+                        </div>
+                      ))}
+                      {contactOptions.length > 0 && memberCount < MAX_MEMBERS
+                        ? contactSelect("Add member from contacts", "Add from contacts…", (o) =>
+                            setSelected((prev) => [...prev, o]),
+                          )
+                        : contactOptions.length === 0 &&
+                          selected.length === 0 && (
+                            <span className="ww-pot-hint">
+                              Members come from your contacts. Add them under Contacts first.
+                            </span>
+                          )}
+                    </div>
+                  </div>
+                  {thresholdStepper(
+                    clampedThreshold,
+                    memberCount,
+                    () => setThreshold((t) => Math.max(1, t - 1)),
+                    () => setThreshold((t) => Math.min(memberCount, t + 1)),
+                  )}
+                  <div className="ww-pay__field">
+                    <span className="ww-pay__available">
+                      Available: <b>${walletBalance}</b>
+                    </span>
+                    <TextField
+                      label="Start the pot with (optional)"
+                      placeholder="0.00"
+                      inputMode="decimal"
+                      value={seedAmount}
+                      onChange={setSeedAmount}
+                      error={
+                        overspent
+                          ? `Not enough funds. Balance $${walletBalance}`
+                          : seedAmount.trim() !== "" && !validSeed
+                          ? "Enter a valid amount"
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <span className="ww-pot-hint">
+                    Invites go out in chat. The pot is created only after everyone joins.
+                  </span>
+                  <PrimaryGradientButton
+                    title={busy ? "Sending invites…" : "Send invites"}
+                    isDisabled={selected.length === 0 || !validSeed || overspent || busy || !ready}
+                    onClick={() => void sendInvites()}
+                  />
+                </div>
+              )}
+
+              {phase === "waiting" && draft && (
+                <div className="ww-pay__form">
+                  <div className="ww-pay__summary">
+                    <div className="ww-pot-row">
+                      <span className="ww-pot-row__who">You</span>
+                      <span className="ww-pot-row__status">Creator</span>
+                    </div>
+                    {draft.members.map((m) => (
+                      <div key={m.tag} className="ww-pot-row">
+                        <span className="ww-pot-row__who">
+                          {m.name} <span className="ww-pot-muted">@{m.tag}</span>
+                        </span>
+                        <span className="ww-pot-row__status">
+                          {inviteOutcomes[m.tag] === false && joinStatuses[m.tag] !== "accepted" ? (
+                            <>
+                              <span data-tone="pink">Not delivered</span>
+                              <button
+                                type="button"
+                                className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                                onClick={() => void resendInvite(m)}
+                              >
+                                Resend
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              data-tone={joinStatuses[m.tag] === "accepted" ? "green" : undefined}
+                            >
+                              {joinLabel(m.tag)}
+                            </span>
+                          )}
+                          {removeButton(m.name, () => void removeMember(m))}
+                        </span>
+                      </div>
+                    ))}
+                    {contactOptions.length > 0 &&
+                      draft.members.length + 1 < MAX_MEMBERS &&
+                      contactSelect(
+                        "Invite another contact",
+                        "Invite another contact…",
+                        (o) => void inviteMore(o),
+                      )}
+                  </div>
+                  {thresholdStepper(
+                    Math.min(draft.threshold, draft.members.length + 1),
+                    draft.members.length + 1,
+                    () => {
+                      const t = Math.max(1, draft.threshold - 1)
+                      persistDraft({ ...draft, threshold: t })
+                      setThreshold(t)
+                    },
+                    () => {
+                      const t = Math.min(draft.members.length + 1, draft.threshold + 1)
+                      persistDraft({ ...draft, threshold: t })
+                      setThreshold(t)
+                    },
+                  )}
+                  <span className="ww-pot-hint">
+                    You can still edit the pot while invites are out.
+                  </span>
+                  <PrimaryGradientButton
+                    title={allJoined ? "Create the pot" : "Waiting for everyone to join…"}
+                    isDisabled={!allJoined || !ready}
+                    onClick={() => setPhase("confirm")}
+                  />
+                  <PrimaryGradientButton
+                    title="Discard draft"
+                    buttonStyle="dark"
+                    onClick={() => void discardDraft()}
+                  />
+                </div>
+              )}
+
+              {phase === "confirm" && draft && (
+                <div className="ww-pay__form">
+                  <button
+                    type="button"
+                    className="zkm-btn-reset ww-pay__back"
+                    aria-label="Back"
+                    onClick={() => setPhase("waiting")}
+                  >
+                    <Icon name="chevron-left" size={14} color="var(--text-primary)" />
+                  </button>
+                  <div className="ww-pot-hero" style={{ padding: 0 }}>
+                    <span className="ww-pot-hero__label">
+                      {draft.seedAmount.trim() !== ""
+                        ? "Your first contribution"
+                        : "Starting an empty pot"}
+                    </span>
+                    <span className="ww-pot-hero__amount">
+                      {draft.seedAmount.trim() !== ""
+                        ? usd(Number.parseFloat(draft.seedAmount))
+                        : "$0.00"}
+                    </span>
+                  </div>
+                  <div className="ww-pay__summary">
+                    <ConfirmationSheetDetailRow
+                      label="Members"
+                      value={`You + ${draft.members.map((o) => o.name).join(", ")}`}
+                    />
+                    <ConfirmationSheetDetailRow
+                      label="Signatures to pay out"
+                      value={`${Math.min(draft.threshold, draft.members.length + 1)} of ${
+                        draft.members.length + 1
+                      }`}
+                    />
+                    <ConfirmationSheetDetailRow label="Token" value="zkUSD" />
+                    <ConfirmationSheetDetailRow label="Expires" value={`${EXPIRY_DAYS} days`} />
+                    <hr className="ww-divider" />
+                    <ConfirmationSheetDetailRow
+                      label="Network fee"
+                      value="Paid from your balance"
+                    />
+                  </div>
+                  <span className="ww-pot-hint">
+                    Everyone joined. Creating sends the pot to each member's chat. Members add funds
+                    any time. One payout, when enough members sign the same amounts.
+                  </span>
+                  <PrimaryGradientButton
+                    title={
+                      ready
+                        ? draft.seedAmount.trim() !== ""
+                          ? `Create & add ${usd(Number.parseFloat(draft.seedAmount))}`
+                          : "Create shared pot"
+                        : "Connecting…"
+                    }
+                    isDisabled={!ready}
+                    onClick={() => void create()}
+                  />
+                </div>
+              )}
+
+              {phase === "proving" && (
+                <div className="ww-pay__form">
+                  <StageProgress stages={STAGES} activeKey={stage} />
+                  <span className="ww-pay__warn" style={{ textAlign: "center" }}>
+                    Don't close this page until the pot is created
+                  </span>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  )
 }

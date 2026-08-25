@@ -2855,6 +2855,171 @@
   font-weight: 400;
 }
 
+/* ── Links panel + shared pots ─────────────────────────────────────────────── */
+
+.ww-links__actions {
+  display: flex;
+  gap: 8px;
+}
+.ww-links__actions > * {
+  flex: 1;
+  min-width: 0;
+}
+.ww-links__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zkm-btn-reset.ww-links__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.ww-links__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ww-links__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-links__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Pot view (links/pot): centered glass card inside the shell; /link keeps the onboarding card. */
+.ww-pot-page {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+.ww-pot-card {
+  width: min(480px, 100%);
+  box-sizing: border-box;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  padding: 40px;
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+  border: 1px solid var(--border-hairline);
+}
+@media (max-width: 640px) {
+  .ww-pot-card {
+    padding: 24px 16px;
+  }
+}
+
+.ww-pot-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px 0 8px;
+  text-align: center;
+}
+.ww-pot-hero__label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-pot-hero__amount {
+  font-size: 40px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.ww-pot-hero__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Member / payout rows shared by the create modal and the pot view. */
+.ww-pot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.ww-pot-row__who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ww-pot-muted {
+  color: var(--text-secondary);
+}
+.ww-pot-row__status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ww-pot-row [data-tone="green"] {
+  color: var(--accent-green);
+}
+.ww-pot-row [data-tone="pink"] {
+  color: var(--accent-pink);
+}
+.ww-pot-row__field {
+  flex: none;
+  width: 130px;
+}
+.zkm-btn-reset.ww-pot-row__action {
+  padding: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.ww-pot-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ww-pot-label__count {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-pot-hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.ww-pot-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ww-pot-step b {
+  min-width: 56px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.zkm-btn-reset.ww-pot-step__btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
 /* Feedback / bug report sheets. */
 .ww-feedback {
   display: flex;
