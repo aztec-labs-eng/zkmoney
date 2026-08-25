@@ -42,7 +42,6 @@ import { DomainSeparator } from "@aztec/constants"
 import { TESTNET_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 
 import {
-  CONTRACT_SERVICE_VERSION,
   ContractService,
   EcdsaK256AlphaAuthProvider,
   Network,
@@ -180,7 +179,7 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
   // seeded — the profile never carries it, and the ContractService oxide overlay supplies it
   // from the manifest pointer above.
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+  const storage = new NodeContractServiceStorage(Network.TESTNET)
   const profile = JSON.parse(readFileSync(profilePath, "utf-8")) as {
     current?: string
     versions?: Record<string, { contracts?: Record<string, { address?: string }> }>

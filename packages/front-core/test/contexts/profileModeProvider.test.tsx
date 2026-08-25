@@ -8,7 +8,6 @@ import React from "react"
 import { render, waitFor, act } from "@testing-library/react"
 
 const {
-  CANONICAL,
   ADDR,
   refs,
   env,
@@ -17,17 +16,11 @@ const {
   storageStore,
   getItemMock,
   setItemMock,
-  adapterClearMock,
   getInstanceMock,
   registerContractMock,
-  removeContractMock,
-  setVersionMock,
-  balanceClearMock,
-  tokenClearMock,
   getL1AddressesMock,
   fetchMock,
 } = vi.hoisted(() => {
-  const CANONICAL = "2.5.5"
   // Leading zero nibble keeps every fixture below the BN254 field modulus.
   const address = (nibble: string) => `0x0${nibble.repeat(63)}`
   const ADDR = {
@@ -56,24 +49,15 @@ const {
   }
 
   const registerContractMock = vi.fn(async () => {})
-  const removeContractMock = vi.fn(async () => {})
-  const setVersionMock = vi.fn(async () => {})
-  const balanceClearMock = vi.fn(async () => {})
-  const tokenClearMock = vi.fn(async () => {})
   const getL1AddressesMock = vi.fn(async () => ({
     token: "0xtok",
     portal: "0xportal",
-    resolver: "0xres",
   }))
   const fetchMock = vi.fn(async (_url: string) => new Response("{}"))
 
   const env = {
     network: "testnet" as string,
-    storedVersion: CANONICAL,
     client: null as any,
-    /** Registry mode's persisted address map, and profile mode's registry-era baseline. */
-    registryMap: new Map<string, string>(),
-    registryArtifactHashes: {} as Record<string, string>,
     /** Preinstalled singleton — the v4 exit path's adoptInstance. */
     adopted: null as any,
     singleton: null as any,
@@ -82,34 +66,22 @@ const {
 
   const overlaidToken = () => (env.client?.getCurrentTuple()?.l2Token as string | undefined) ?? null
 
-  /** Mirrors ContractService: profile answers from snapshot ∪ overlay, registry from storage. */
+  /** Mirrors ContractService: the snapshot unioned with the oxide overlay. */
   const makeService = (options: any) => {
-    const profile = options?.source === "profile"
     const snapshot: Record<string, string> = {}
     for (const [name, entry] of Object.entries((options?.config?.contracts ?? {}) as any)) {
       const address = (entry as any)?.address
       if (address) snapshot[name] = address
     }
-    const raw = (contract: string) => (profile ? snapshot[contract] : env.registryMap.get(contract))
     return {
       getOxideClient: () => env.client,
       getNetwork: () => env.network,
-      getVersion: async () => env.storedVersion,
       getL1Addresses: getL1AddressesMock,
       registerContractWithName: registerContractMock,
       getContractAddress: async (contract: string) => {
         const address =
-          contract === "assertedToken" ? overlaidToken() ?? raw(contract) : raw(contract)
+          contract === "assertedToken" ? overlaidToken() ?? snapshot[contract] : snapshot[contract]
         return address ? refs.toAddress!(address) : undefined
-      },
-      removeContract: async (contract: string) => {
-        if (profile) {
-          throw new Error(
-            "removeContract is unavailable in profile mode — addresses come from the config " +
-              "snapshot, which is fixed at construction.",
-          )
-        }
-        await removeContractMock(contract)
       },
     }
   }
@@ -129,21 +101,16 @@ const {
   const setItemMock = vi.fn(async (key: string, value: string) => {
     storageStore.set(key, value)
   })
-  const adapterClearMock = vi.fn(async () => {
-    storageStore.clear()
-  })
   // Stable across renders: a fresh context value each render would restart the provider's effects.
   const storageContextValue = {
     storageAdapter: {
       getItem: getItemMock,
       setItem: setItemMock,
       removeItem: vi.fn(async () => {}),
-      clear: adapterClearMock,
     },
   }
 
   return {
-    CANONICAL,
     ADDR,
     refs,
     env,
@@ -152,13 +119,8 @@ const {
     storageStore,
     getItemMock,
     setItemMock,
-    adapterClearMock,
     getInstanceMock,
     registerContractMock,
-    removeContractMock,
-    setVersionMock,
-    balanceClearMock,
-    tokenClearMock,
     getL1AddressesMock,
     fetchMock,
   }
@@ -177,8 +139,6 @@ vi.mock("src/core", async () => {
   return {
     ...actual,
     NetworkStorage: { get: () => ({ getNetwork: async () => ({ type: env.network }) }) },
-    BalanceStorage: { get: () => ({ clear: balanceClearMock }) },
-    TokenStorage: { get: () => ({ clear: tokenClearMock }) },
   }
 })
 
@@ -186,7 +146,7 @@ vi.mock("../../src/core/migration/generationRegistry", async () => {
   const actual = await vi.importActual<typeof import("../../src/core/migration/generationRegistry")>(
     "../../src/core/migration/generationRegistry",
   )
-  return { ...actual, canonicalContractServiceVersion: () => CANONICAL }
+  return actual
 })
 
 vi.mock("../../src/contexts/useAztecContext", () => {
@@ -202,7 +162,7 @@ vi.mock("../../src/contexts/useStorageContext", () => ({
 }))
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, Network } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, Network } from "@obsidion/sdk"
 import {
   ContractServiceProvider,
   useContractServiceContext,
@@ -254,11 +214,10 @@ class Boundary extends React.Component<
   }
 }
 
+/** The artifact memo the provider hands through; this test never resolves an artifact. */
 const contractStorage = {
-  getContractAddressMap: async () =>
-    new Map(
-      [...env.registryMap.entries()].map(([name, address]) => [name, refs.toAddress!(address)]),
-    ),
+  getArtifactCache: () => new Map(),
+  setArtifactCache: () => {},
 }
 
 function boot(options: Record<string, unknown>, { strict = false } = {}) {
@@ -293,10 +252,7 @@ beforeEach(() => {
   oxideClient.reset()
   storageStore.clear()
   env.network = "testnet"
-  env.storedVersion = CANONICAL
   env.client = null
-  env.registryMap = new Map()
-  env.registryArtifactHashes = {}
   env.adopted = null
   env.singleton = null
   env.constructionArgs = []

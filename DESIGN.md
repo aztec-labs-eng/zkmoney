@@ -1278,12 +1278,14 @@ Two blocks carry the values:
 Consumers of the canonical parser:
 
 - **`OxideEnvRegistryClient` (`@obsidion/contracts`)** — the runtime read-time overlay. With a
-  profile active and a tuple applied, `ContractService` substitutes manifest
-  `token`/`portal`/`l2Token` over the source-served values (the account factory is read off the
-  tuple directly by its consumers, never through this snapshot);
-  storage keeps the raw source values and the overlay is derived at read time. Monotonic by tuple
-  timestamp, fail-closed on a malformed/incompatible manifest (serve the cached tuple, else fall
-  back to the raw source values).
+  profile active and a tuple applied, `ContractService` unions manifest `token`/`portal`/`l2Token`
+  onto the snapshot's rows at read time (the account factory is read off the tuple directly by its
+  consumers, never through this snapshot); the tuple lives in the client's memory and is persisted
+  nowhere, so a process starts with none until its first fetch applies one. Monotonic by tuple
+  timestamp, fail-closed on a malformed/incompatible manifest: the bad manifest applies nothing and
+  the previously applied tuple, if any, keeps serving. With no tuple at all the oxide-owned rows
+  read as absent — the snapshot deliberately leaves them to the manifest — except on mainnet, where
+  the read throws rather than reporting a missing token.
 - **config-service `/oxide/sandbox.json`** — local-only schema-v3 manifest endpoint, backed by
   `packages/backend/config-service/generated/oxide/sandbox.json` (`OXIDE_SANDBOX_MANIFEST_PATH`).
   `packages/backend/scripts/deploySandboxOxide.ts` deploys/configures the local oxide sandbox stack
@@ -3337,10 +3339,9 @@ shared scripts (no per-package wrapper); the mobile interactive launcher (`dev-u
 per-window Terminal UX but delegates the sandbox backend launch and teardown to them.
 
 Five invariants inside these scripts are load-bearing enough to state. **One deployment slot,
-read not hardcoded.** The deploy's envelope is keyed by slot, the sandbox profile generator
-refuses an envelope whose slot is not `CONTRACT_SERVICE_VERSION`, and every `ContractService`
-stamps that same constant as its local version — so a sandbox deployed into any other slot is
-invisible to the wallet, which reports no addresses rather than failing loudly. `sandbox-up.sh`'s `DEPLOY_VERSION`
+read not hardcoded.** The deploy's envelope is keyed by slot and the sandbox profile generator
+refuses an envelope whose slot is not `CONTRACT_SERVICE_VERSION` — so a sandbox deployed into any
+other slot never reaches a profile, and the wallet reports no addresses rather than failing loudly. `sandbox-up.sh`'s `DEPLOY_VERSION`
 and the launcher's `CONTRACT_VERSION`/`OBSIDION_VERSION`
 therefore all default to that constant (read out of `@obsidion/core/constants`), and the sponsorFPC
 funding step is passed the same value; `dev-up.sh` gates readiness on the generated profile
@@ -3911,9 +3912,9 @@ unknown" by always writing class and instance together. An explicit overrideArti
 outranks every source — the override check sits inside the one fetch every path funnels through —
 and an anchored fetch bypasses the shared artifact cache in both directions, which holds only
 name-derived artifacts. In profile mode the snapshot
-is the only address writer, so the address mutators throw, and the registry-shaped accessors degrade
-honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, and the L1 read
-carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own).
+is the only address writer, so `setContractAddress` throws, and the remaining accessors read that
+one snapshot: metadata comes from its per-contract `meta`, and the L1 read carries only the
+tuple-overlaid oxide addresses (a profile states no L1 addresses of its own).
 The oxide overlay is an independent knob — the deploy callers pass `oxideEnvProfile: null` explicitly
 rather than inheriting it from their source — and in profile mode the effective address map is the
 snapshot **unioned** with the overlay, because a profile deliberately leaves oxide-owned contracts to
@@ -3922,16 +3923,18 @@ cannot disagree about `assertedToken`. With no tuple resolved, `assertedToken` r
 stale — except on mainnet, where a name lookup that resolves
 nothing throws a typed manifest error instead: mainnet has no state where the token address is
 legitimately unknowable, and the generic "no address" failures downstream fire far from the cause.
-This mirrors the L1 fail-closed guard, and its scope is exactly the name lookup: a document that
-explicitly states an assertedToken row is honored over the guard, reverse lookup stays soft
+This mirrors the L1 fail-closed guard, and its scope is exactly the name lookup: a config snapshot
+that carries an explicit assertedToken row is honored over the guard, reverse lookup stays soft
 everywhere, and other networks keep the soft path so non-token flows survive an outage.
 
-**Cross-boot address changes in profile mode.** Nothing detects one. A profile is refetched at every boot and cached nowhere, so an address that moves between boots is simply the new address — there is no record to diff it against and no confirmation to open, and the local state such a detector would have guarded is itself on the way out (below). A token address that moves is the one case that means more than a redeploy: it signals an intra-rollup portal migration, which the migration flow owns end to end, not a cache to invalidate here.
+**Cross-boot address changes in profile mode.** Nothing detects one, and nothing needs to. A profile boot persists nothing — no address map, no artifact-hash stamp, no oxide tuple — and refetches the profile every time, so an address that moves between boots is simply the new address, with no stale local state to reconcile against. A token address that moves is the one case that means more than a redeploy: it signals an intra-rollup portal migration, which the migration flow owns end to end, not a cache to invalidate here.
 
-The top-level version key doubles as the per-generation selector: each generation resolves the slot
-named by its own compiled-in `CONTRACT_SERVICE_VERSION`, so coexisting generations MUST use distinct
-versions — the v4 snapshot stays at `0.0.2` while the v5 stack uses `0.0.3`, keeping their
-differently-class-ID'd addresses from colliding in the shared file. `l1Addresses` is versioned the
+The top-level version key doubles as the per-generation selector: a generation that reads this file
+resolves the slot named by its own compiled-in `CONTRACT_SERVICE_VERSION`, so coexisting generations
+MUST use distinct versions — the v4 snapshot stays at `0.0.2` while `0.0.3` is the v5 slot — keeping
+their differently-class-ID'd addresses from colliding in the shared file. Reading it is now the
+frozen v4 exit runtime's alone: the v5 stack takes its addresses from the config profile, and
+`0.0.3` survives only as the deploy slot the envelope and the profile generator agree on. `l1Addresses` is versioned the
 same way — `registry[version].l1Addresses[network]` — so each generation's oxide L1 stack (portal,
 token) records into its own slot; a legacy top-level `l1Addresses` block persists from
 pre-versioning files.

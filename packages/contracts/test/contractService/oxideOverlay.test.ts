@@ -16,7 +16,6 @@ import { dirname, resolve } from "path"
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
   OxideTupleUnresolvedError,
@@ -75,10 +74,7 @@ function makeService(opts: {
   source?: "profile" | "local-ledger"
   config?: ContractServiceConfig
 }) {
-  const storage = new NodeContractServiceStorage(
-    CONTRACT_SERVICE_VERSION,
-    opts.network ?? Network.TESTNET,
-  )
+  const storage = new NodeContractServiceStorage(opts.network ?? Network.TESTNET)
   const service = ContractService.getInstance(
     storage,
     undefined,
@@ -218,7 +214,7 @@ describe("ContractService oxide overlay", () => {
     ContractService.resetInstance()
   })
 
-  it("mainnet profile mode with a document assertedToken row: the row is honored, no throw", async () => {
+  it("mainnet profile mode with a snapshot assertedToken row: the row is honored, no throw", async () => {
     const config = makeConfig({ network: Network.MAINNET })
     config.contracts[DEFAULT_CONTRACTS.assertedToken] = {
       address: RAW_ASSERTED,

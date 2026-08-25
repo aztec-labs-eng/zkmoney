@@ -16,7 +16,6 @@ import {
   getSponsoredFeePaymentMethod,
   NodeContractServiceStorage,
   TestTokenContract,
-  CONTRACT_SERVICE_VERSION,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,
@@ -89,7 +88,7 @@ export const setupTest = async (): Promise<TestSetupResult> => {
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+  const storage = new NodeContractServiceStorage(Network.SANDBOX)
 
   // clear the contract service instance if exits
   ContractService.resetInstance()

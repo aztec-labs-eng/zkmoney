@@ -19,6 +19,7 @@ import type {
   ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
+  ILocalLedgerStorage,
   FetchFunction,
   OxideEnvProfile,
   OxideEnvTuple,
@@ -69,10 +70,8 @@ export class ContractService {
   private config: ContractServiceConfig | null = null
   private readonly configAddresses: ReadonlyMap<ContractName, AztecAddress> = new Map()
   // Oxide env-registry overlay: profile resolved at construction; client is
-  // lazy (construction never fetches) and owns the applied tuple. Reads
-  // overlay oxide-owned values at READ TIME — storage always keeps raw
-  // ledger values, so resetInstance()/manifest-down launches can never
-  // serve persisted-but-stale oxide data as source truth.
+  // lazy (construction never fetches) and owns the applied tuple. Oxide-owned
+  // values are overlaid at READ TIME, never folded into the snapshot.
   private oxideProfile: OxideEnvProfile | null = null
   private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
@@ -257,6 +256,17 @@ export class ContractService {
     return { address, meta }
   }
 
+  /**
+   * The address surface exists only in `local-ledger` mode. `source` is a required option with a
+   * constructor check, so this narrows rather than validates — but JS callers can still get here.
+   */
+  private localLedger(): ILocalLedgerStorage {
+    if (this.source !== "local-ledger") {
+      throw new Error("Contract addresses come from the config snapshot in profile mode")
+    }
+    return this.storage as ILocalLedgerStorage
+  }
+
   /** Addresses in profile mode have one writer; anything else is a caller bug worth surfacing. */
   private requireMutableAddresses(operation: string): void {
     if (this.config) {
@@ -284,8 +294,6 @@ export class ContractService {
       this.oxideClient = new OxideEnvRegistryClient({
         profile: this.oxideProfile,
         fetchFunction: this.fetch,
-        // A persisted tuple could only serve a value the fresh manifest fetch is about to replace.
-        storage: this.config ? undefined : this.storage ?? undefined,
         requireProdSchema: this.network === Network.MAINNET,
       })
     }
@@ -318,14 +326,6 @@ export class ContractService {
 
   public getNetwork(): Network {
     return this.network
-  }
-
-  public async getVersion(): Promise<string> {
-    return await this.storage.getLocalVersion()
-  }
-
-  public async setVersion(version: string): Promise<void> {
-    await this.storage.setLocalVersion(version)
   }
 
   /**
@@ -393,7 +393,7 @@ export class ContractService {
   public async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
     this.requireMutableAddresses("setContractAddress")
     // Store in the contract address map
-    await this.storage.setContractAddress(name, address)
+    await this.localLedger().setContractAddress(name, address)
   }
 
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
@@ -408,7 +408,7 @@ export class ContractService {
       ) {
         throw new OxideTupleUnresolvedError(
           "mainnet assertedToken is unresolved: no oxide tuple (manifest unreachable or " +
-            "incompatible, or no pointer configured) and nothing cached",
+            "incompatible, or no pointer configured)",
         )
       }
       return address
@@ -423,7 +423,7 @@ export class ContractService {
     }
 
     // A local ledger holds exactly what the caller wrote — a miss has nothing to refetch.
-    return (await this.storage.getContractAddress(contract)) ?? undefined
+    return (await this.localLedger().getContractAddress(contract)) ?? undefined
   }
 
   public async getContract(contract: ContractName, account: BaseWallet): Promise<ContractBase> {
@@ -550,7 +550,7 @@ export class ContractService {
     if (!resolvedName && address) {
       const contractAddressMap = this.config
         ? await this.configAddressMap()
-        : await this.storage.getContractAddressMap()
+        : await this.localLedger().getContractAddressMap()
       for (const [name, addr] of contractAddressMap.entries()) {
         if (addr.equals(address)) {
           resolvedName = name
@@ -746,11 +746,6 @@ export class ContractService {
       console.error(`Error registering user account:`, error)
       throw error
     }
-  }
-
-  public async removeContract(name: ContractName): Promise<void> {
-    this.requireMutableAddresses("removeContract")
-    await this.storage.removeContract(name)
   }
 
 }

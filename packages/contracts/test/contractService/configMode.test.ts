@@ -5,7 +5,6 @@ import { dirname, resolve } from "path"
 import {
   ContractService,
   NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
 } from "../../src"
@@ -60,17 +59,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
   }
 }
 
-class TupleCacheProbeStorage extends NodeContractServiceStorage {
-  public readonly tupleCacheReads = vi.fn()
-
-  async getOxideTupleCache() {
-    this.tupleCacheReads()
-    return null
-  }
-
-  async setOxideTupleCache() {}
-}
-
 /** A PXE that has never heard of any address — enough to reach the terminal artifact errors. */
 const emptyPxe = { getContractInstance: async () => undefined } as unknown as PXE
 
@@ -83,7 +71,7 @@ function makeService(
   } = {},
 ) {
   const storage =
-    opts.storage ?? new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    opts.storage ?? new NodeContractServiceStorage(config.network)
   const service = ContractService.getInstance(storage, undefined, opts.pxe, config.network, {
     fetchFunction: opts.fetchFunction ?? noFetch,
     source: "profile",
@@ -128,7 +116,7 @@ describe("ContractService profile mode — reads", () => {
       },
     } as unknown as PXE
     const config = makeConfig()
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    const storage = new NodeContractServiceStorage(config.network)
     const service = ContractService.getInstance(storage, undefined, recordingPxe, config.network, {
       fetchFunction: noFetch,
       source: "profile",
@@ -152,7 +140,7 @@ describe("ContractService profile mode — reads", () => {
       getContractArtifact: async (classId: { addr: string }) => artifactAt(classId.addr),
     } as unknown as PXE
     const config = makeConfig()
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
+    const storage = new NodeContractServiceStorage(config.network)
     const service = ContractService.getInstance(storage, undefined, pxe, config.network, {
       fetchFunction: noFetch,
       source: "profile",
@@ -173,19 +161,16 @@ describe("ContractService profile mode — reads", () => {
 })
 
 describe("ContractService profile mode — the snapshot has one writer", () => {
-  it("rejects the address mutators", async () => {
+  it("rejects the address mutator", async () => {
     const { service } = makeService(makeConfig())
     const address = AztecAddress.fromStringUnsafe(l2(9))
 
     await expect(service.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, address)).rejects.toThrow(
       /profile mode/,
     )
-    await expect(service.removeContract(DEFAULT_CONTRACTS.sponsorFPC)).rejects.toThrow(
-      /profile mode/,
-    )
   })
 
-  it("clears artifact caches on request but keeps answering addresses", async () => {
+  it("serves an overridden artifact but keeps answering addresses", async () => {
     const { service } = makeService(makeConfig())
     await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
 
@@ -219,7 +204,7 @@ describe("ContractService.getConfiguredClassId", () => {
   })
 
   it("states nothing in local-ledger mode, where no document states a class", () => {
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+    const storage = new NodeContractServiceStorage(Network.TESTNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
       fetchFunction: noFetch,
       source: "local-ledger",
@@ -233,7 +218,7 @@ describe("ContractService profile mode — construction guards", () => {
   it('rejects source: "profile" without a snapshot', () => {
     expect(() =>
       ContractService.getInstance(
-        new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET),
+        new NodeContractServiceStorage(Network.TESTNET),
         undefined,
         undefined,
         Network.TESTNET,
@@ -245,7 +230,7 @@ describe("ContractService profile mode — construction guards", () => {
   it("rejects a snapshot for a different network than the positional one", () => {
     expect(() =>
       ContractService.getInstance(
-        new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET),
+        new NodeContractServiceStorage(Network.TESTNET),
         undefined,
         undefined,
         Network.TESTNET,
@@ -261,7 +246,7 @@ describe("ContractService profile mode — construction guards", () => {
     // JS callers get the runtime guard; TS callers already fail to compile.
     expect(() =>
       ContractService.getInstance(
-        new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET),
+        new NodeContractServiceStorage(Network.TESTNET),
         undefined,
         undefined,
         Network.TESTNET,
@@ -271,7 +256,7 @@ describe("ContractService profile mode — construction guards", () => {
   })
 
   it("answers a local-ledger address miss with undefined and no fetch", async () => {
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
+    const storage = new NodeContractServiceStorage(Network.TESTNET)
     const service = ContractService.getInstance(storage, undefined, undefined, Network.TESTNET, {
       fetchFunction: noFetch,
       source: "local-ledger",
@@ -292,16 +277,6 @@ describe("ContractService profile mode — oxide overlay", () => {
     const byName = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(byName?.toString()).toBe(MANIFEST_L2_TOKEN)
 
-  })
-
-  it("constructs the oxide client without a persisted tuple tier", async () => {
-    const storage = new TupleCacheProbeStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
-    const { service } = makeService(makeConfig({ oxide: OXIDE }), {
-      fetchFunction: manifestFetch,
-      storage,
-    })
-    await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    expect(storage.tupleCacheReads).not.toHaveBeenCalled()
   })
 
   it("builds no client at all when the snapshot has no oxide pointer", async () => {

@@ -67,7 +67,6 @@ async function main() {
   const {
     ContractService,
     NodeContractServiceStorage,
-    CONTRACT_SERVICE_VERSION,
     PasswordFPCPaymentMethod,
     createNode,
   } = await import("@obsidion/sdk")
@@ -104,7 +103,7 @@ async function main() {
     },
   )
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
+  const storage = new NodeContractServiceStorage(NETWORK as Network)
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,

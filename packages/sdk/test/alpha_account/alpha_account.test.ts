@@ -24,7 +24,6 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   NodeContractServiceStorage,
   Network,
   getSponsoredFPCInstance,
@@ -471,7 +470,7 @@ describe.skip("Alpha Account: entrypoint_with_intent (auto-discover authwit, pro
     // workers (this describe is the last block in the file; the restore
     // is also defensive against future additions below it).
     ContractService.resetInstance()
-    const provingStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+    const provingStorage = new NodeContractServiceStorage(Network.SANDBOX)
     ContractService.getInstance(provingStorage, node, provingWallet.pxe, Network.SANDBOX, {
       // The test owns its address store and writes the addresses it needs.
       source: "local-ledger",

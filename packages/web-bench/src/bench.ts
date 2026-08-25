@@ -2,7 +2,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   ContractService,
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   Network,
   NodeContractServiceStorage,
@@ -47,7 +46,7 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   // Reset ContractService singleton in case of a hot reload — then seed it from the profile
   // snapshot. No registry fetch: the addresses arrived with the document.
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+  const storage = new NodeContractServiceStorage(Network.SANDBOX)
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, Network.SANDBOX, {
     source: "profile",
     config: boot.snapshot,
