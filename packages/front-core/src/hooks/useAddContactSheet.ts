@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import type { Contact, RegistryTagResolution } from "../core"
 import { normalizeTag } from "../utils"
 
@@ -47,6 +47,11 @@ export function useAddContactSheet({
   const [visible, setVisible] = useState(false)
   const [initialTag, setInitialTag] = useState("")
 
+  // A second submit lands before `state` re-renders the sheet's disabled CTA, so the state flag
+  // can't gate re-entry. Without this both submits clear the duplicate check and the second
+  // write throws out of storage.
+  const submittingRef = useRef(false)
+
   const open = useCallback((nextInitialTag: string = "") => {
     setError("")
     setInitialTag(nextInitialTag)
@@ -61,7 +66,8 @@ export function useAddContactSheet({
   const onSubmit = useCallback(
     async (form: { tag: string; name: string }) => {
       const tag = normalizeTag(form.tag)
-      if (!tag) return
+      if (!tag || submittingRef.current) return
+      submittingRef.current = true
 
       const contactName = form.name?.trim() || tag
 
@@ -110,6 +116,8 @@ export function useAddContactSheet({
       } catch (err) {
         setState("error")
         setError(err instanceof Error ? err.message : "Could not resolve tag")
+      } finally {
+        submittingRef.current = false
       }
     },
     [addContact, getContacts, refreshContacts, resolveTag, ownTag],

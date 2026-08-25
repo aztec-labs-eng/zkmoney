@@ -54,6 +54,22 @@ describe("useAddContactSheet", () => {
     expect(result.current.sheetProps.errorMessage).toBe("")
   })
 
+  it("ignores a second submit while the first is in flight", async () => {
+    let release!: () => void
+    const pending = new Promise<{ success: boolean }>((r) => (release = () => r({ success: true })))
+    const { args, result } = setup({ addContact: vi.fn().mockReturnValue(pending) })
+
+    await act(async () => {
+      const first = result.current.sheetProps.onSubmit(submit("bob"))
+      const second = result.current.sheetProps.onSubmit(submit("bob"))
+      release()
+      await Promise.all([first, second])
+    })
+
+    expect(args.addContact).toHaveBeenCalledTimes(1)
+    expect(result.current.sheetProps.errorMessage).toBe("")
+  })
+
   it("shows not-found error when the tag does not resolve", async () => {
     const { args, result } = setup({
       resolveTag: vi.fn().mockResolvedValue({ status: "notFound" }),
