@@ -24,7 +24,12 @@ export {
   padGroupPayoutLegs,
   parseGroupSalt,
 } from "./processors/GroupPaylinkProcessor.js"
-export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+export {
+  encodePaylinkInline,
+  decodePaylinkInline,
+  MAX_FRAGMENT_BYTES,
+  MAX_PAYLINK_NAME_BYTES,
+} from "./paylinkInlineCodec.js"
 export {
   buildDistributeSignatures,
   computeGroupApprovalMessage,

@@ -46,6 +46,8 @@ key nonce, codec type int 3). Three pieces of state:
 | `contributions` | `PrivateSet<ContributionNote>` | `{member_index, amount}` per contribution                       |
 | `payouts`       | `PrivateSet<PayoutLedgerNote>` | `{member_index, amount, proposal_hash}` per executed leg        |
 
+A group also carries a **display name** ("Ski trip", "Flat bills"). It is not on chain: see §12.
+
 The config note reuses the pot's `SplitConfigNote` and commits to the roster AND each member's
 signing pubkey in one hash,
 `members_hash = Poseidon2([4810, ...members[10], ...pk_x[10], ...pk_y[10]])`; the addresses and
@@ -236,11 +238,11 @@ hash, an empty intent set hashes identically every time, and one account gets th
 
 Groups reuse the pot's XMTP rail (`obsidion.xyz/payment-request:1.0`) with three additive fields:
 
-| Message                   | Extra fields                                                            |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `request` (invite)        | `potKind: "pot" \| "group"` alongside the existing `invite` / `potMode` |
-| `request-accepted` (join) | `potKind`                                                               |
-| `pot-signature`           | `potKind`, `salt`, `closesGroup`                                        |
+| Message                   | Extra fields                                                      |
+| ------------------------- | ----------------------------------------------------------------- |
+| `request` (invite)        | `potKind: "pot" \| "group"`, `potName`, plus `invite` / `potMode` |
+| `request-accepted` (join) | `potKind`                                                         |
+| `pot-signature`           | `potKind`, `potName`, `salt`, `closesGroup`                       |
 
 `potKind` is **optional and absent means `"pot"`**, so every invite, join, and signature minted
 before groups shipped keeps decoding unchanged. `PaymentRequest` rows persist `potKind` and
@@ -262,3 +264,28 @@ optional salt and the dedupe key stays `(proposalHash, memberIndex)`.
 - Group links are excluded from `recoverPaylinks`' default flavour scan. The signing key itself
   restores with the master secret, and the escrow's init nullifier is probeable, but the roster
   rides the fragment — losing the link means losing the roster.
+
+## 12. The name is display-only
+
+A group's name rides two carriers, both unauthenticated:
+
+- the **link fragment**, as codec key `14` (`name`), next to `memberTags` — omitted when absent,
+  decoded fail-closed;
+- the **invite** (`request` with `invite: "split-pot"`) and `pot-signature` messages, as `potName`.
+
+The invite is load-bearing rather than redundant: invites go out while the group is still a local
+draft, before `setup` runs, so no escrow and therefore no link fragment exists yet. Without a name
+on the invite an invitee would be asked to join something unnamed.
+
+Both carriers cap the name at **48 UTF-8 BYTES, not 48 characters** — a 48-character name of astral
+emoji is 192 bytes. The codec rejects an over-long or empty name on encode and on decode, and
+`potNameSchema` applies the same byte cap on the wire (`z.string().max()` counts code points, so it
+would have let four times the payload through). A full 10-member roster with 64-character tags and a
+48-byte name encodes to 1946 bytes against the codec's 2560-byte cap — 614 bytes of headroom.
+
+**The name is never written on chain, and there is deliberately no contract support for it.** The
+config note is immutable and already committed to at `setup`, so carrying a name would mean a note
+change and a class-id churn for a string nobody verifies. The consequence has to be stated plainly:
+**a name is not authenticated.** Anyone who can rewrite a link fragment can rewrite its name, and a
+sender chooses the `potName` on their own invite. Treat it as a label, never as identity — the
+**roster** is what binds, and it is what `members_hash` commits to. Show a name; bind nothing to it.

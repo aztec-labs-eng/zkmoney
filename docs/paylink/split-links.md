@@ -174,6 +174,16 @@ payment-request rail (`obsidion.xyz/payment-request:1.0`):
 | `request` (share)         | `link` — the `/link#<fragment>` URL                                                                        |
 | `pot-signature`           | `potAddress`, `proposalHash`, `amountsAtomic[]`, `memberIndex`, `senderTag`, `signature` (Schnorr `s ‖ e`) |
 
+A pot also carries a **display name** ("Ski trip", "Flat bills"), on two unauthenticated carriers:
+the link fragment (codec key `14`, `name`, beside `memberTags`) and the `potName` field on the
+invite `request` and on `pot-signature`. The invite matters because invites go out while the pot is
+still a local draft, before `setup` runs and before any link exists. Both cap the name at **48 UTF-8
+bytes, not 48 characters**, and reject an empty or over-long one. The name is **never on chain**:
+the config note is immutable and already committed to, so there is no contract support for it and
+none is planned. It follows that a name is **not authenticated** — anyone who can rewrite a fragment
+can rewrite its name, and a sender picks the `potName` on their own invite. The roster is what
+binds.
+
 1. **Draft** — the creator picks a payout mode (members sign / creator decides) and members via the
    contact search (tagged L2 contacts, with an inline "add and invite" for an unknown @tag). The
    draft (roster, mode, threshold, seed) persists in localStorage (`potDraft.ts`); the Links page

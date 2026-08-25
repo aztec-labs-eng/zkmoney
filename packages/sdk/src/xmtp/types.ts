@@ -122,6 +122,19 @@ export const POT_PAYOUT_MODES = ["multisig", "creator-only"] as const
  * every message minted before groups shipped keeps decoding. */
 export const POT_KINDS = ["pot", "group"] as const
 
+/** BYTES, not characters — `z.string().max()` counts code points, which a name of astral emoji
+ * would blow past four times over. Mirrors the link fragment's own cap. */
+export const POT_NAME_MAX_BYTES = 48
+
+/** A pot or group's display name. Never on chain and never authenticated: it is a label the sender
+ * chose, so receivers show it and bind nothing to it. */
+const potNameSchema = z
+  .string()
+  .min(1)
+  .refine((v) => new TextEncoder().encode(v).length <= POT_NAME_MAX_BYTES, {
+    message: `potName must be at most ${POT_NAME_MAX_BYTES} UTF-8 bytes`,
+  })
+
 /**
  * Payment-request content carried by the custom XMTP content type
  * `obsidion.xyz/payment-request:1.0`.
@@ -177,6 +190,9 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     potMode: z.enum(POT_PAYOUT_MODES).optional(),
     /** Pot invites: pot or group. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
+    /** Pot invites: the pot's display name. The invite is the ONLY carrier while the pot is still a
+     * draft — no escrow, and so no link fragment, exists yet. Display-only. */
+    potName: potNameSchema.optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
   }),
@@ -233,6 +249,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     closesGroup: z.boolean().optional(),
     /** Which flavor the signature authorizes. Absent means pot. */
     potKind: z.enum(POT_KINDS).optional(),
+    /** The pot's display name, so a signature bubble can name it. Display-only. */
+    potName: potNameSchema.optional(),
     /** Signer's roster slot. */
     memberIndex: z.number().int().min(0).max(9),
     /** Signer's tag — receivers check its published XMTP binding is the DM peer and its L2

@@ -33,6 +33,7 @@ export {
   PAYMENT_REQUEST_ID_MAX_LEN,
   PAYMENT_REQUEST_NOTE_MAX_LEN,
   POT_KINDS,
+  POT_NAME_MAX_BYTES,
   POT_PAYOUT_MODES,
   type AztecSendTransferContent,
   type ConnectBackContent,

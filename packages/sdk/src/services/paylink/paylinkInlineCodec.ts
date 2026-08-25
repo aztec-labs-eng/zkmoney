@@ -34,7 +34,12 @@ const KEY_MEMBERS = 11
 const KEY_SIGNER_PUBKEYS = 12
 // Roster flavors: member tags (CBOR text array, roster order). Routing/display hint only.
 const KEY_MEMBER_TAGS = 13
+// Roster flavors: the pot/group's display name ("Ski trip"). Never on chain, never authenticated —
+// anyone who can rewrite the fragment can rewrite it; the roster is what binds.
+const KEY_NAME = 14
 const MAX_TAG_LEN = 64
+/** BYTES, not characters — a 48-char name of astral emoji is ~192 bytes. */
+export const MAX_PAYLINK_NAME_BYTES = 48
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -50,8 +55,8 @@ const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkSplit", "paylinkGr
 const ROSTER_TYPES = new Set(["paylinkSplit", "paylinkGroup"])
 
 // DoS guard before decode. Sized for the largest legal payload: a 10-member roster (320 bytes)
-// plus its signer pubkeys (640 bytes) and tags on top of the base fields.
-const MAX_FRAGMENT_BYTES = 2560
+// plus its signer pubkeys (640 bytes), tags, and a name on top of the base fields.
+export const MAX_FRAGMENT_BYTES = 2560
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
 const POINT_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
@@ -139,6 +144,11 @@ export function encodePaylinkInline(params: PaylinkParams): string {
       }
       m.set(KEY_MEMBER_TAGS, params.memberTags)
     }
+    if (params.name !== undefined) {
+      const bytes = Buffer.byteLength(params.name, "utf8")
+      if (bytes === 0 || bytes > MAX_PAYLINK_NAME_BYTES) throw new Error("name out of range")
+      m.set(KEY_NAME, params.name)
+    }
   }
   m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
   // Absent on links whose deposit self-tagged as the escrow — those need no pre-shared point.
@@ -198,9 +208,11 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
     let members: AztecAddress[] | undefined
     let signerPubkeys: Point[] | undefined
     let memberTags: string[] | undefined
+    let name: string | undefined
     const membersBytes = m.get(KEY_MEMBERS)
     const pubkeyBytes = m.get(KEY_SIGNER_PUBKEYS)
     const tagsVal = m.get(KEY_MEMBER_TAGS)
+    const nameVal = m.get(KEY_NAME)
     if (ROSTER_TYPES.has(paylinkType)) {
       if (!(membersBytes instanceof Uint8Array) || membersBytes.length % FIELD_BYTES !== 0) {
         throw new Error("members")
@@ -234,7 +246,18 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
         }
         memberTags = tagsVal as string[]
       }
-    } else if (membersBytes !== undefined || pubkeyBytes !== undefined || tagsVal !== undefined) {
+      if (nameVal !== undefined) {
+        if (typeof nameVal !== "string") throw new Error("name")
+        const bytes = Buffer.byteLength(nameVal, "utf8")
+        if (bytes === 0 || bytes > MAX_PAYLINK_NAME_BYTES) throw new Error("name")
+        name = nameVal
+      }
+    } else if (
+      membersBytes !== undefined ||
+      pubkeyBytes !== undefined ||
+      tagsVal !== undefined ||
+      nameVal !== undefined
+    ) {
       throw new Error("members")
     }
 
@@ -270,6 +293,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       members,
       signerPubkeys,
       memberTags,
+      name,
       taggingPublicKey,
       escrowTagSecret,
     }

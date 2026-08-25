@@ -43,6 +43,8 @@ export interface BuildPaymentRequestArgs {
   potMode?: PotPayoutModeWire
   /** Pot invites: pot or group. Omitted means pot. */
   potKind?: PotKindWire
+  /** Pot invites: the pot's display name (<= 48 UTF-8 bytes). */
+  potName?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
 }
@@ -69,6 +71,7 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   if (args.invite) draft.invite = args.invite
   if (args.potMode) draft.potMode = args.potMode
   if (args.potKind) draft.potKind = args.potKind
+  if (args.potName) draft.potName = args.potName
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
 
   return AztecPaymentRequestContentSchema.parse(draft)
@@ -144,6 +147,8 @@ export interface BuildPotSignatureArgs {
   signature: string
   /** Which flavor the signature authorizes. Omitted means pot. */
   potKind?: PotKindWire
+  /** The pot's display name (<= 48 UTF-8 bytes). */
+  potName?: string
   /** Group proposals: the client salt the proposal hash covers. */
   salt?: string
   /** Group proposals: true when the proposal also closes the group. */
@@ -169,6 +174,7 @@ export function buildPotSignature(args: BuildPotSignatureArgs): AztecPaymentRequ
     signature: normalizeHex(args.signature),
   }
   if (args.potKind) draft.potKind = args.potKind
+  if (args.potName) draft.potName = args.potName
   if (args.salt) draft.salt = normalizeHex(args.salt)
   if (args.closesGroup !== undefined) draft.closesGroup = args.closesGroup
   return AztecPaymentRequestContentSchema.parse(draft)

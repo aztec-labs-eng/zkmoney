@@ -3,7 +3,12 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
+import {
+  encodePaylinkInline,
+  decodePaylinkInline,
+  MAX_FRAGMENT_BYTES,
+  MAX_PAYLINK_NAME_BYTES,
+} from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { derivePaylinkKeys } from "./paylinkKeys.js"
 import { derivePotSigningPubkey } from "./potSigning.js"
@@ -96,20 +101,74 @@ describe("paylinkInlineCodec", () => {
     expect(() => encodePaylinkInline(makeParams({ paylinkType: "paylinkGroup" }))).toThrow()
   })
 
-  it("round-trips a full 10-member split roster and stays under the size cap", async () => {
+  it("round-trips a full 10-member split roster with a max-length name, under the size cap", async () => {
     const members = await Promise.all(Array.from({ length: 10 }, () => AztecAddress.random()))
     const signerPubkeys = await splitPubkeys(10)
     const memberTags = members.map((_, i) => `member-with-a-long-tag-${i}`)
+    // 48 bytes exactly, as 12 four-byte astral emoji — the worst case a byte cap has to survive.
+    const name = "\u{1F3D4}".repeat(12)
+    expect(Buffer.byteLength(name, "utf8")).toBe(MAX_PAYLINK_NAME_BYTES)
     const fragment = encodePaylinkInline(
-      makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys, memberTags }),
+      makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys, memberTags, name }),
     )
     expect(fragment).not.toMatch(/[+/=]/)
-    // The 320-byte roster plus 640 bytes of pubkeys must clear the 2048-byte cap, and the URL
-    // must fit the XMTP `link` field.
+    // The real cap is on the RAW bytes the decoder guards, not the base64url length.
+    const rawBytes = Buffer.from(fromBase64Url(fragment), "base64").length
+    expect(rawBytes).toBeLessThanOrEqual(MAX_FRAGMENT_BYTES)
+    // The URL must also fit the XMTP `link` field.
     expect(fragment.length).toBeLessThan(2600)
     const decoded = decodePaylinkInline(fragment)
     expect(decoded.members).toHaveLength(10)
     expect(decoded.signerPubkeys).toHaveLength(10)
+    expect(decoded.name).toBe(name)
+  })
+
+  it("carries an optional name on roster flavors, capped in BYTES and fail-closed", async () => {
+    const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
+    const signerPubkeys = await splitPubkeys(2)
+    const roster = { paylinkType: "paylinkGroup", members, signerPubkeys } as const
+
+    expect(expectRoundTrip(makeParams({ ...roster, name: "Ski trip" })).name).toBe("Ski trip")
+    // Absent stays absent — an unnamed pot must not decode to an empty string.
+    expect(expectRoundTrip(makeParams(roster)).name).toBeUndefined()
+
+    // 48 BYTES, not 48 characters: 13 astral emoji is 52 bytes and must be refused.
+    const tooLong = "\u{1F3D4}".repeat(13)
+    expect(tooLong.length).toBeLessThan(MAX_PAYLINK_NAME_BYTES)
+    expect(() => encodePaylinkInline(makeParams({ ...roster, name: tooLong }))).toThrow(
+      /name out of range/,
+    )
+    expect(() => encodePaylinkInline(makeParams({ ...roster, name: "" }))).toThrow(
+      /name out of range/,
+    )
+    // Non-roster flavors silently drop it on encode, exactly as they drop memberTags...
+    expect(decodePaylinkInline(encodePaylinkInline(makeParams({ name: "Ski trip" }))).name).toBe(
+      undefined,
+    )
+    // ...and a hand-built packet that smuggles one in is refused.
+    const smuggled = cborDecode(
+      Buffer.from(fromBase64Url(encodePaylinkInline(makeParams())), "base64"),
+    ) as Map<number, unknown>
+    smuggled.set(14, "Ski trip")
+    expect(() => decodePaylinkInline(encMap(smuggled))).toThrow("Invalid paylink link")
+  })
+
+  it("fails closed on a malformed or oversized name in the packet", async () => {
+    const members = await Promise.all([AztecAddress.random(), AztecAddress.random()])
+    const signerPubkeys = await splitPubkeys(2)
+    const base = makeParams({ paylinkType: "paylinkSplit", members, signerPubkeys })
+    const rebuild = (name: unknown) => {
+      const raw = Buffer.from(fromBase64Url(encodePaylinkInline(base)), "base64")
+      const m = cborDecode(raw) as Map<number, unknown>
+      m.set(14, name)
+      return encMap(m)
+    }
+    expect(() => decodePaylinkInline(rebuild(123))).toThrow("Invalid paylink link")
+    expect(() => decodePaylinkInline(rebuild(""))).toThrow("Invalid paylink link")
+    expect(() => decodePaylinkInline(rebuild("\u{1F3D4}".repeat(13)))).toThrow(
+      "Invalid paylink link",
+    )
+    expect(decodePaylinkInline(rebuild("Flat bills")).name).toBe("Flat bills")
   })
 
   it("refuses to encode a split link without a valid roster or matching pubkeys", async () => {

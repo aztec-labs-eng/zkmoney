@@ -156,6 +156,9 @@ export type PaylinkParams = {
   // Split flavor: members' tags in roster order. Display and XMTP routing only — receivers verify
   // every tag against the registry before trusting it.
   memberTags?: string[]
+  // Roster flavors: the pot/group's display name. Never on chain and never authenticated — anyone
+  // who can rewrite the fragment can rewrite it. Capped at 48 UTF-8 bytes by the codec.
+  name?: string
   // The only public key a paylink can't derive from `secret`
   taggingPublicKey: PublicKey
   // Creator-only: the tagging secret behind `taggingPublicKey`.
@@ -2353,6 +2356,7 @@ export class PaylinkService extends ServiceBase {
       members: AztecAddress[]
       signerPubkeys: PublicKey[]
       memberTags?: string[]
+      name?: string
       threshold: number
       mode?: GroupPayoutMode
       token: AztecAddress
@@ -2430,6 +2434,7 @@ export class PaylinkService extends ServiceBase {
       members: args.members,
       signerPubkeys: args.signerPubkeys,
       memberTags: args.memberTags,
+      name: args.name,
       taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
@@ -2621,6 +2626,7 @@ export class PaylinkService extends ServiceBase {
       members: AztecAddress[]
       signerPubkeys: PublicKey[]
       memberTags?: string[]
+      name?: string
       threshold: number
       mode?: GroupPayoutMode
       token: AztecAddress
@@ -2672,6 +2678,7 @@ export class PaylinkService extends ServiceBase {
       members: args.members,
       signerPubkeys: args.signerPubkeys,
       memberTags: args.memberTags,
+      name: args.name,
       taggingPublicKey: paylinkKeys.taggingPublicKey,
       taggingSecret: paylinkKeys.taggingSecret,
     }
