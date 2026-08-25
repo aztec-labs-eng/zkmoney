@@ -135,18 +135,7 @@ export function computeFlags(rawFiles) {
         "packages/contracts/contracts/alpha/alpha_account/Nargo.toml",
       ),
 
-    // Drift guards (ci-drift-guards.yml), one flag per job so a paylink edit doesn't pay for the
-    // 30-minute nargo+bb VK rebuild and vice versa.
-    drift_vk:
-      all ||
-      any(
-        "packages/contracts/circuits/app_attest_chain/",
-        "packages/contracts/contracts/libs/app_attest_chain/",
-        "packages/core/src/constants/",
-        "packages/sdk/scripts/app-attest/",
-      ) ||
-      exact("packages/sdk/package.json", "packages/contracts/package.json"),
-
+    // Drift guard (ci-drift-guards.yml).
     drift_pay:
       all ||
       any(

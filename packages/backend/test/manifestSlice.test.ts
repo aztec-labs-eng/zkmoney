@@ -31,7 +31,6 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
   (
     [
       "sponsorFPC",
-      "obsidionFPC",
       "oidcKeyRegistry",
       "passwordFPC",
       "claimFpc",
@@ -51,7 +50,6 @@ const FACTORY = hex(0xf1, 20)
 const CLASS_IDS: Record<string, string> = {
   adminAccount: CLASS(1),
   sponsorFPC: CLASS(2),
-  obsidionFPC: CLASS(3),
   oidcKeyRegistry: CLASS(4),
   passwordFPC: CLASS(5),
   claimFpc: CLASS(6),
@@ -68,7 +66,6 @@ const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSlic
   addresses: {
     adminAccount: L2(1),
     sponsorFPC: L2(2),
-    obsidionFPC: L2(3),
     oidcKeyRegistry: L2(4),
     claimFpc: L2(5),
     passwordFPC: L2(6),
@@ -92,7 +89,6 @@ describe("manifest artifact mapping", () => {
     expect(manifestArtifacts(CATALOG)).toEqual({
       adminAccount: ADMIN_ACCOUNT_ARTIFACT,
       sponsorFPC: tagged("sponsorFPC"),
-      obsidionFPC: tagged("obsidionFPC"),
       oidcKeyRegistry: tagged("oidcKeyRegistry"),
       passwordFPC: tagged("passwordFPC"),
       claimFpc: tagged("claimFpc"),
@@ -122,7 +118,6 @@ describe("manifest slice", () => {
         accountFactory: { address: FACTORY },
         adminAccount: { address: L2(1), classId: CLASS(1) },
         sponsorFPC: { address: L2(2), classId: CLASS(2) },
-        obsidionFPC: { address: L2(3), classId: CLASS(3) },
         oidcKeyRegistry: { address: L2(4), classId: CLASS(4) },
         claimFpc: {
           address: L2(5),

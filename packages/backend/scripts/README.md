@@ -63,7 +63,6 @@ contract's address and redeploys just it.
 | Step                                           | What it does                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `sponsorFPC`                                   | Deploy our Sponsored FPC                                                              |
-| `obsidionFPC`                                  | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                       |
 | `passwordFPC`                                  | Deploy PasswordFPC (testnet/mainnet only; password baked from `FPC_PASSWORD`)         |
 | `oidcKeyRegistry`                              | Deploy the OIDC key registry                                                          |
 | `oidc:aud:*` / `oidc:jwks:*`                   | Seed the allowed `aud`s + current Google/Apple JWK sets (add-only; rotation is cron's)|
@@ -101,7 +100,6 @@ on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
 | Contract          | Description                                              |
 | ----------------- | -------------------------------------------------------- |
 | `sponsorFPC`      | Sponsored Fee Payment Contract (unconditional sponsor)   |
-| `obsidionFPC`     | Obsidion FPC with sponsor-zk App Attest verification     |
 | `passwordFPC`     | Password-gated FPC (testnet/mainnet; pays the JWK cron)  |
 | `oidcKeyRegistry` | OIDC key registry for email paylink JWT verification     |
 | `claimFpc`        | Skim-funded FPC sponsoring paylink claims                |
@@ -129,7 +127,7 @@ on-chain. Check D in `check-paylink-freshness.ts` enforces the vkey hash in CI.
 ### Full Sandbox Deployment (from scratch)
 
 ```bash
-# Start full-parity sandbox first
+# Start the sandbox first
 anvil --odyssey --host 0.0.0.0 --port 8545 --chain-id 31337
 aztec start --local-network --l1-rpc-urls http://127.0.0.1:8545
 

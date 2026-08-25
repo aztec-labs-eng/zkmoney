@@ -39,7 +39,6 @@ jobs:
       desktop:   ${{ steps.filter.outputs.desktop }}
       desktop_download_page: ${{ steps.filter.outputs.desktop_download_page }}
       mobile:    ${{ steps.filter.outputs.mobile }}
-      drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
       launch_campaign: ${{ steps.filter.outputs.launch_campaign }}
@@ -126,16 +125,13 @@ jobs:
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
-  # ── Stage 2: Drift guards (VK + paylink freshness) ─────────────────────────
+  # ── Stage 2: Drift guards (paylink freshness) ──────────────────────────────
   drift-guards:
     name: Drift Guards
     needs: detect
-    if: |
-      needs.detect.outputs.drift_vk == 'true' ||
-      needs.detect.outputs.drift_pay == 'true'
+    if: needs.detect.outputs.drift_pay == 'true'
     uses: ./.github/workflows/ci-drift-guards.yml
     with:
-      run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
       run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────

@@ -21,7 +21,6 @@ import type { ContractName } from "@obsidion/core/types"
 /** Manifest entry → the catalog contract whose artifact fixes its class id. */
 const CATALOG_ARTIFACTS = {
   sponsorFPC: "sponsorFPC",
-  obsidionFPC: "obsidionFPC",
   oidcKeyRegistry: "oidcKeyRegistry",
   passwordFPC: "passwordFPC",
   claimFpc: "claimFpc",

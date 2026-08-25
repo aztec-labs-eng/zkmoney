@@ -51,7 +51,6 @@ import {
   createNode,
   getHardcodedArtifact,
   SponsorFPCContract,
-  ObsidionFPCContract,
   PasswordFPCContract,
   ClaimFPCContract,
   OidcKeyRegistryContract,
@@ -61,8 +60,6 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  getAppAttestCertChainVkeyHash,
-  getAppAttestRootCaHash,
   getSipaBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
@@ -316,7 +313,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // contract.
   const catalogContracts = [
     DEFAULT_CONTRACTS.sponsorFPC,
-    DEFAULT_CONTRACTS.obsidionFPC,
     DEFAULT_CONTRACTS.passwordFPC,
     DEFAULT_CONTRACTS.claimFpc,
     DEFAULT_CONTRACTS.oidcKeyRegistry,
@@ -332,7 +328,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     ),
   )
   const sponsorFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.sponsorFPC]
-  const obsidionFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionFPC]
   const passwordFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.passwordFPC]
   const claimFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.claimFpc]
   const oidcKeyRegistryArtifact = artifactByContract[DEFAULT_CONTRACTS.oidcKeyRegistry]
@@ -341,11 +336,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   const alphaAccountArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionAccountAlpha]
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
-
-  const [certChainVkeyHash, certChainRootCaHash] = await Promise.all([
-    getAppAttestCertChainVkeyHash(),
-    getAppAttestRootCaHash(),
-  ])
 
   // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
   // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
@@ -472,18 +462,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       contract: generated(sponsorFpcArtifact, SponsorFPCContract.at),
       deployer: (r) => r.account("admin"),
     },
-    "obsidionFPC": {
-      kind: "contract",
-      mode: "publish",
-      contract: generated(obsidionFpcArtifact, ObsidionFPCContract.at),
-      deployer: (r) => r.account("admin"),
-      initializerArgs: (r) => [
-        r.account("admin"),
-        FPC_MAX_FEE,
-        certChainRootCaHash,
-        certChainVkeyHash,
-      ],
-    },
     "oidcKeyRegistry": {
       kind: "contract",
       mode: "publish",
@@ -544,14 +522,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       done: async (ctx) =>
         (await ctx.wallet.getContractMetadata(publicChecks.instance.address)).isContractPublished,
       dependsOn: ["publicChecks:class"],
-    },
-    "fund:obsidionFPC": {
-      kind: "fund",
-      recipient: (r) => r.contract("obsidionFPC"),
-      threshold: FPC_MIN_BALANCE,
-      amount: FPC_FEE_JUICE_AMOUNT,
-      from: (r) => r.account("admin"),
-      ...l1,
     },
     "fund:claimFpc": {
       kind: "fund",
@@ -652,7 +622,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   const catalog: { alias: string }[] = [
     { alias: DEFAULT_CONTRACTS.sponsorFPC },
-    { alias: DEFAULT_CONTRACTS.obsidionFPC },
     { alias: DEFAULT_CONTRACTS.oidcKeyRegistry },
     { alias: DEFAULT_CONTRACTS.claimFpc },
     ...(!isSandbox ? [{ alias: DEFAULT_CONTRACTS.passwordFPC }] : []),

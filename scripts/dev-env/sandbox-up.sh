@@ -200,7 +200,7 @@ say "deploying obsidion sandbox contracts (version $DEPLOY_VERSION)"
 # oxide's, reached through its manifest (the envelope cannot express it by design).
 node -e "
 const env = require('$ENVELOPE_JSON')
-const missing = ['sponsorFPC','obsidionFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
+const missing = ['sponsorFPC','oidcKeyRegistry','claimFpc'].filter(k => !env?.contracts?.[k]?.address)
 if (env?.slot !== '$DEPLOY_VERSION') missing.push('envelope slot ' + env?.slot + ' != $DEPLOY_VERSION')
 const manifest = require('$MANIFEST')
 const stack = Object.keys(manifest?.versions ?? {})[0]

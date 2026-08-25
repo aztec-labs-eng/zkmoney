@@ -38,7 +38,9 @@ const LIFESPAN_MS = 24 * 60 * 60 * 1000
  */
 const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
   sponsorFPC: { instance: true, boot: true },
-  obsidionFPC: { instance: true, boot: true },
+  // Not boot-dereferenced: the wallet's registration of it is guarded and warn-only. The envelope
+  // omits it, so this entry takes the omit-with-a-warning path.
+  obsidionFPC: { instance: true, boot: false },
   oidcKeyRegistry: { instance: true, boot: true },
   claimFpc: { instance: true, boot: true },
   passwordFPC: { instance: true, boot: false },
