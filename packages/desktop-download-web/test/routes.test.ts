@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { DOC_PAGES, resolveRoute } from "../src/docs"
+import { DOC_PAGES, docNav, resolveRoute } from "../src/docs"
 
-const EXPECTED_ROUTES = ["/guide", "/how-it-works"]
+const EXPECTED_ROUTES = ["/docs", "/guide", "/how-it-works"]
+
+const EXPECTED_NAV = [
+  { group: "zk.money", labels: ["Start here"] },
+  { group: "Desktop app", labels: ["User guide", "How the desktop app works"] },
+]
 
 describe("the route table", () => {
   it("serves exactly the published routes, in order", () => {
@@ -49,5 +54,26 @@ describe("resolveRoute", () => {
     expect(resolveRoute("/constructor")).toEqual({ kind: "not-found" })
     expect(resolveRoute("/__proto__")).toEqual({ kind: "not-found" })
     expect(resolveRoute("/toString")).toEqual({ kind: "not-found" })
+  })
+})
+
+describe("docNav", () => {
+  it("builds exactly the published sidebar, in order", () => {
+    expect(
+      docNav().map((group) => ({ group: group.group, labels: group.items.map((i) => i.label) })),
+    ).toEqual(EXPECTED_NAV)
+  })
+
+  it("lists every page, because nav is not optional", () => {
+    const listed = docNav().flatMap((group) => group.items.map((item) => item.path))
+    expect(listed.sort()).toEqual([...EXPECTED_ROUTES].sort())
+  })
+
+  it("resolves every path it lists", () => {
+    for (const group of docNav()) {
+      for (const item of group.items) {
+        expect(resolveRoute(item.path).kind).toBe("doc")
+      }
+    }
   })
 })
