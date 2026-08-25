@@ -47,9 +47,8 @@ export function useAddContactSheet({
   const [visible, setVisible] = useState(false)
   const [initialTag, setInitialTag] = useState("")
 
-  // A second submit lands before `state` re-renders the sheet's disabled CTA, so the state flag
-  // can't gate re-entry. Without this both submits clear the duplicate check and the second
-  // write throws out of storage.
+  // The sheet stays up on submit, and its CTA only disables once React pushes `state` back to
+  // native — nothing gates the second tap in between.
   const submittingRef = useRef(false)
 
   const open = useCallback((nextInitialTag: string = "") => {
