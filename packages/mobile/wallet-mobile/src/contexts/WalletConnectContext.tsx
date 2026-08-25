@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
 } from "react"
 import { useSnapshot } from "valtio"
 import {
@@ -215,6 +216,7 @@ function usePublicClient() {
 export function WalletConnectProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
+  const inFlightSend = useRef<{ key: string; promise: Promise<Hash> } | null>(null)
 
   // Owner-path deposit-address generation needs the user's stealth keys (derived
   // from the master secret) + the gateway rollup id.
@@ -383,59 +385,79 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
    * Deliberately record-free — the calling flow owns its store.
    */
   const sendL1Transaction = useCallback(
-    async (to: Address, data: Hex, statusAmount = ""): Promise<Hash> => {
-      if (!walletProvider) throw new Error("Wallet not connected")
+    (to: Address, data: Hex, statusAmount = ""): Promise<Hash> => {
+      // A second tap before the signature lands shares the live send instead of
+      // rejecting: every caller's catch calls markTxFailed, which would fail the
+      // transaction that is actually in flight. Keyed on the calldata so a
+      // genuinely different send (new amount) is never collapsed into this one.
+      const key = `${to}:${data}`
+      if (inFlightSend.current?.key === key) return inFlightSend.current.promise
 
-      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount: statusAmount })
+      const promise = (async (): Promise<Hash> => {
+        if (!walletProvider) throw new Error("Wallet not connected")
 
-      try {
-        // Best-effort chain nudge. We don't depend on this succeeding —
-        // viem's sendTransaction below passes `chain: TARGET_CHAIN`, so the
-        // chainId rides every request and the wallet routes to the target
-        // chain regardless of which chain its UI currently shows. Some
-        // wallets (notably Rainbow over WC v2) reject
-        // wallet_switchEthereumChain even when the chain is in the approved
-        // session — swallowing the error lets the send proceed.
-        const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
-        const currentChainHex = (await walletProvider.request({ method: "eth_chainId" })) as string
-        const alreadyOnTarget = currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+        dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount: statusAmount })
+
         try {
-          if (!alreadyOnTarget) {
-            const switchPromise = walletProvider.request({
-              method: "wallet_switchEthereumChain",
-              params: [{ chainId: chainIdHex }],
-            })
-            const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
-            if (deepLinkForSwitch?.href) {
-              CoreHelperUtil.openLink(deepLinkForSwitch.href)
+          // Best-effort chain nudge. We don't depend on this succeeding —
+          // viem's sendTransaction below passes `chain: TARGET_CHAIN`, so the
+          // chainId rides every request and the wallet routes to the target
+          // chain regardless of which chain its UI currently shows. Some
+          // wallets (notably Rainbow over WC v2) reject
+          // wallet_switchEthereumChain even when the chain is in the approved
+          // session — swallowing the error lets the send proceed.
+          const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
+          const currentChainHex = (await walletProvider.request({
+            method: "eth_chainId",
+          })) as string
+          const alreadyOnTarget =
+            currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+          try {
+            if (!alreadyOnTarget) {
+              const switchPromise = walletProvider.request({
+                method: "wallet_switchEthereumChain",
+                params: [{ chainId: chainIdHex }],
+              })
+              const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
+              if (deepLinkForSwitch?.href) {
+                CoreHelperUtil.openLink(deepLinkForSwitch.href)
+              }
+              await switchPromise
             }
-            await switchPromise
+          } catch (switchErr) {
+            logger.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
           }
-        } catch (switchErr) {
-          logger.warn("[WalletConnect] chain switch failed (non-fatal):", switchErr)
-        }
 
-        const walletClient = createWalletClient({
-          chain: TARGET_CHAIN,
-          transport: custom(walletProvider),
+          const walletClient = createWalletClient({
+            chain: TARGET_CHAIN,
+            transport: custom(walletProvider),
+          })
+          const [account] = await walletClient.getAddresses()
+
+          const txPromise = walletClient.sendTransaction({ account, to, data })
+
+          const deepLink = await StorageUtil.getWalletConnectDeepLink()
+          if (deepLink?.href) {
+            CoreHelperUtil.openLink(deepLink.href)
+          }
+
+          const hash = await txPromise
+          dispatch({ type: "SET_TX_PENDING", hash })
+          return hash
+        } catch (err: any) {
+          const message = err?.message ?? "Transaction failed"
+          dispatch({ type: "SET_TX_FAILED", error: message })
+          throw err
+        }
+      })()
+
+      inFlightSend.current = { key, promise }
+      void promise
+        .catch(() => {})
+        .then(() => {
+          if (inFlightSend.current?.promise === promise) inFlightSend.current = null
         })
-        const [account] = await walletClient.getAddresses()
-
-        const txPromise = walletClient.sendTransaction({ account, to, data })
-
-        const deepLink = await StorageUtil.getWalletConnectDeepLink()
-        if (deepLink?.href) {
-          CoreHelperUtil.openLink(deepLink.href)
-        }
-
-        const hash = await txPromise
-        dispatch({ type: "SET_TX_PENDING", hash })
-        return hash
-      } catch (err: any) {
-        const message = err?.message ?? "Transaction failed"
-        dispatch({ type: "SET_TX_FAILED", error: message })
-        throw err
-      }
+      return promise
     },
     [walletProvider],
   )
