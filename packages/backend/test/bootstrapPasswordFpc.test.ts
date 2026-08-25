@@ -1,0 +1,197 @@
+/**
+ * Chain-free half of the PasswordFPC bootstrap: which transaction a given on-chain state owes, and
+ * the durability of the claim record that keeps a crashed bridge recoverable. The chain-bound half
+ * lives in the sandbox lane.
+ */
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import {
+  bootstrapFingerprint,
+  planBootstrap,
+  type BootstrapInventory,
+  type BootstrapParams,
+} from "../src/fpc/bootstrapPasswordFpc.js"
+import { fileBootstrapClaimStore, type StagedClaim } from "../src/fpc/bootstrapClaimStore.js"
+
+const whole: BootstrapInventory = {
+  classPublished: true,
+  instancePublished: true,
+  initialised: true,
+  balance: 1000n,
+}
+
+describe("planBootstrap", () => {
+  it("does nothing when the instance is whole and the reserve clears the threshold", () => {
+    expect(planBootstrap(whole, 100n)).toEqual({ kind: "ready" })
+  })
+
+  it("refuels a whole instance whose reserve has fallen below the threshold", () => {
+    expect(planBootstrap({ ...whole, balance: 99n }, 100n)).toEqual({ kind: "refuel" })
+  })
+
+  it("refuels from a reserve of exactly zero — the case an app-call refill cannot serve", () => {
+    expect(planBootstrap({ ...whole, balance: 0n }, 100n)).toEqual({ kind: "refuel" })
+  })
+
+  it("builds everything on a chain with nothing on it", () => {
+    expect(
+      planBootstrap(
+        { classPublished: false, instancePublished: false, initialised: false, balance: 0n },
+        100n,
+      ),
+    ).toEqual({ kind: "build", publishClass: true, publishInstance: true, initialise: true })
+  })
+
+  it("resumes only the missing parts of a partially deployed instance", () => {
+    expect(
+      planBootstrap(
+        { classPublished: true, instancePublished: true, initialised: false, balance: 0n },
+        100n,
+      ),
+    ).toEqual({ kind: "build", publishClass: false, publishInstance: false, initialise: true })
+  })
+
+  it("completes an uninitialised instance before its balance decides anything", () => {
+    // A low balance would match "refuel" as a flat predicate, and refuelling an uninitialised FPC
+    // would leave a funded contract nobody can pay through.
+    const action = planBootstrap({ ...whole, initialised: false, balance: 0n }, 100n)
+    expect(action.kind).toBe("build")
+  })
+
+  it("does not treat a well-funded but uninitialised instance as usable", () => {
+    expect(planBootstrap({ ...whole, initialised: false }, 100n).kind).toBe("build")
+  })
+})
+
+describe("bootstrapFingerprint", () => {
+  const params = (maxFee: bigint, salt: Fr): BootstrapParams => ({
+    salt,
+    password: "irrelevant-here",
+    maxFee,
+    threshold: 0n,
+    bridgeAmount: 0n,
+    artifact: {} as BootstrapParams["artifact"],
+  })
+  const instance = (address: AztecAddress, classId: Fr) =>
+    ({ address, currentContractClassId: classId }) as never
+
+  it("changes when the class id moves", async () => {
+    const address = await AztecAddress.random()
+    const a = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(7n)))
+    const b = bootstrapFingerprint(instance(address, new Fr(2n)), params(10n, new Fr(7n)))
+    expect(a).not.toBe(b)
+  })
+
+  it("changes when the registry slot salt moves", async () => {
+    const address = await AztecAddress.random()
+    const a = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(7n)))
+    const b = bootstrapFingerprint(instance(address, new Fr(1n)), params(10n, new Fr(8n)))
+    expect(a).not.toBe(b)
+  })
+
+  it("is stable for identical derivations", async () => {
+    const address = await AztecAddress.random()
+    const args = [instance(address, new Fr(1n)), params(10n, new Fr(7n))] as const
+    expect(bootstrapFingerprint(...args)).toBe(bootstrapFingerprint(...args))
+  })
+})
+
+describe("fileBootstrapClaimStore", () => {
+  const staged = (): StagedClaim => ({
+    claimSecret: "0x01",
+    claimSecretHash: "0x02",
+    recipient: "0x03",
+    amount: "1000",
+    portal: "0xportal",
+    l1ChainId: 31337,
+  })
+
+  it("returns nothing for an unknown fingerprint", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    expect(await store.load("nope")).toBeUndefined()
+  })
+
+  it("persists the secret before any message data exists", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    await store.stage("fp", staged())
+
+    const loaded = await store.load("fp")
+    expect(loaded?.claimSecret).toBe("0x01")
+    // The secret has to survive on its own: the message hash is not knowable until L1 mines.
+    expect(loaded?.messageHash).toBeUndefined()
+  })
+
+  it("enriches a staged record with the message data once it exists", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await store.stage("fp", staged())
+    await store.enrich("fp", { messageHash: "0xaa", messageLeafIndex: "42" })
+
+    const loaded = await store.load("fp")
+    expect(loaded).toMatchObject({ claimSecret: "0x01", messageHash: "0xaa", messageLeafIndex: "42" })
+  })
+
+  it("refuses to enrich a record that was never staged", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await expect(store.enrich("fp", { messageHash: "0xaa" })).rejects.toThrow(/no staged claim/)
+  })
+
+  it("keeps records for other fingerprints when one is cleared", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await store.stage("a", staged())
+    await store.stage("b", staged())
+    await store.clear("a")
+
+    expect(await store.load("a")).toBeUndefined()
+    expect(await store.load("b")).toBeDefined()
+  })
+
+  it("refuses a second concurrent bootstrap rather than racing to strand a deposit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    await store.withLock(async () => {
+      await expect(store.withLock(async () => "inner")).rejects.toThrow(/another PasswordFPC/)
+    })
+  })
+
+  it("releases the lock after the guarded work finishes", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await store.withLock(async () => "first")
+    await expect(store.withLock(async () => "second")).resolves.toBe("second")
+  })
+
+  it("releases the lock when the guarded work throws", async () => {
+    const store = fileBootstrapClaimStore(mkdtempSync(join(tmpdir(), "fpc-store-")))
+    await expect(
+      store.withLock(async () => {
+        throw new Error("boom")
+      }),
+    ).rejects.toThrow("boom")
+    await expect(store.withLock(async () => "after")).resolves.toBe("after")
+  })
+
+  it("breaks a lock left behind by a run that is long gone", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    const lockPath = join(dir, "passwordFpcBootstrap.json.lock")
+    writeFileSync(lockPath, JSON.stringify({ at: Date.now() - 60 * 60 * 1000, pid: 1 }))
+
+    await expect(store.withLock(async () => "recovered")).resolves.toBe("recovered")
+  })
+
+  it("survives a corrupt state file rather than failing the deploy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fpc-store-"))
+    const store = fileBootstrapClaimStore(dir)
+    await store.stage("fp", staged())
+    writeFileSync(join(dir, "passwordFpcBootstrap.json"), "{ not json")
+
+    expect(await store.load("fp")).toBeUndefined()
+    await store.stage("fp", staged())
+    expect(JSON.parse(readFileSync(join(dir, "passwordFpcBootstrap.json"), "utf8")).claims.fp)
+      .toBeDefined()
+  })
+})
