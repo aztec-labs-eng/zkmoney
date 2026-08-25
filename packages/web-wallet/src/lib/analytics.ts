@@ -100,7 +100,7 @@ export function analyticsEnabled(): boolean {
  * identifier" is the honest phrasing.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous usage events — onboarding progress, timings, and payment-link activity as amount ranges (like “under $50”) tied to an anonymized link identifier. Never exact amounts, addresses, or tags. You can change this any time in Settings."
+  "Share anonymous data on usage events — like onboarding progress, timings, and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. You can update this anytime in settings."
 
 export const ANALYTICS_SETTINGS_COPY =
   "Anonymous events only — onboarding progress, timings, and payment-link activity as amount ranges tied to an anonymized link identifier. Never exact amounts, addresses, or tags."
