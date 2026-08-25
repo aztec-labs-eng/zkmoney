@@ -4,6 +4,8 @@ title: User journeys
 
 # User Journeys
 
+> **Dated snapshot (2026-08-13).** Since this audit the address-registry server was decommissioned: the config profile is now the only boot source and `packages/backend/address-registry` is the deployed-contracts ledger alone. The findings below describe the system as it was at the audit date.
+
 These are the end-to-end paths that people take through zk.money. Each journey ends when the person
 can see and spend the result, not when a call returns.
 
