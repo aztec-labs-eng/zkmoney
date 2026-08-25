@@ -26,11 +26,13 @@
   "include": [
     "src/fpc/**/*.ts",
     "src/deploy.ts",
+    "src/mainnetFactory.ts",
     "src/manifestSlice.ts",
     "src/adminAccount.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
-    "scripts/deployAccountFactory.ts",
+    "scripts/resolveMainnetFactory.ts",
+    "scripts/publishPublicChecks.ts",
     "scripts/recompile-paylinks.ts"
   ],
   "exclude": ["src/fpc/**/*.test.ts", "test/**"]
