@@ -10,12 +10,23 @@ pub contract PasswordFPC {
         protocol::{
             abis::gas_settings::GasSettings,
             address::AztecAddress,
+            constants::FEE_JUICE_ADDRESS,
             hash::poseidon2_hash,
             traits::Serialize,
         },
         state_vars::PublicImmutable,
     };
     use compressed_string::FieldCompressedString;
+    use fee_juice_interface::FeeJuice;
+    use fpc_lib::MAX_AUTHORIZATION_TTL_SECONDS;
+
+    /// Ceiling on what a single `refuel` may cost the reserve. A flat fee bound, not a measured
+    /// gas overhead: PasswordFPC's config carries no per-gas prices to price one against, and
+    /// `max_fee` is a loose sanity ceiling three orders of magnitude above any real transaction.
+    /// Sized well above a worst-case refuel at the network gas ceiling, and far below any useful
+    /// bridge amount, so a griefer who learns a claim secret burns a negligible slice of the
+    /// deposit rather than the whole of it.
+    global REFUEL_MAX_FEE: u128 = 10000000000000000; // 0.01 FJ
 
     #[storage]
     struct Storage<Context> {
@@ -44,6 +55,61 @@ pub contract PasswordFPC {
         let password_hash = get_password_hash(password);
         // PublicImmutable must be written from public context, so enqueue an init call.
         self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
+    }
+
+    /// Bootstrap constructor: becomes the fee payer of the transaction that deploys it, so fee
+    /// juice bridged to this deterministic address and claimed earlier in the same payload funds
+    /// the reserve that transaction spends from. Lets a fresh chain get an FPC with no pre-funded
+    /// account.
+    ///
+    /// Takes the password HASH, not the password: the caller derives the address from these
+    /// arguments, and the deploying entrypoint is not the admin, so `admin` is explicit rather
+    /// than `msg_sender()`.
+    #[external("private")]
+    #[initializer]
+    #[allow_phase_change]
+    fn constructor_and_pay(admin: AztecAddress, password_hash: Field, max_fee: u128) {
+        assert_fee_within_max(self.context.gas_settings(), max_fee);
+        self.context.set_as_fee_payer();
+        self.context.end_setup();
+        self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash, max_fee));
+    }
+
+    /// Consume an L1->L2 fee-juice message addressed to this FPC and credit the reserve, paying
+    /// for the claim out of the juice it claims. That is what makes it usable at a balance of
+    /// zero, which is the only case an ordinary password-paid transaction cannot serve.
+    ///
+    /// Permissionless by construction: the message content hash binds recipient and amount, so
+    /// the sole possible effect of anyone calling it is funding this FPC, once, before the
+    /// message nullifier closes it. Losing a claim race costs nothing — the duplicate is dropped
+    /// on the nullifier before fees are charged.
+    ///
+    /// Top-of-stack only. Wrapped in an account transaction, the fee cap would subsidise the
+    /// wrapper's other calls.
+    #[external("private")]
+    #[allow_phase_change]
+    fn refuel(amount: u128, claim_secret: Field, message_leaf_index: Field) {
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for refuel",
+        );
+
+        let cap = if REFUEL_MAX_FEE <= amount { REFUEL_MAX_FEE } else { amount };
+        assert_fee_within_max(self.context.gas_settings(), cap);
+
+        // Races make stale proven refuels the common case; keep them out of the mempool.
+        let anchor_ts = self.context.get_anchor_block_header().timestamp();
+        self.context.set_expiration_timestamp(anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS);
+
+        self.context.set_as_fee_payer();
+        FeeJuice::at(FEE_JUICE_ADDRESS)
+            .claim_and_end_setup(
+                self.context.this_address(),
+                amount,
+                claim_secret,
+                message_leaf_index,
+            )
+            .call(self.context);
     }
 
     #[external("public")]
