@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { formatUnits, parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
 import {
@@ -12,12 +12,12 @@ import {
 } from "@obsidion/front-core"
 import { provingProgress } from "@obsidion/proving-progress"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { PayWorking } from "../contacts/PayWorking"
 import { chargedAmount } from "../deposit/DepositFromWalletModal"
 import { showReportableError } from "../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { shortAddr, usd, usdFigure } from "../../ui/format"
 import { useProvingOutcome } from "../../ui/hooks"
+import { openNotificationsPanel } from "../../ui/NotificationsPanel"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import ethIcon from "../../assets/deposit/ethereum.webp"
@@ -27,14 +27,14 @@ export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_
 const bigIntMax = (a: bigint, b: bigint) => (a > b ? a : b)
 
 /**
- * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient. Cancel is only
- * honoured before the burn starts (the gateway resolves only after the L2 receipt), so the proving
- * view has no dismiss past that point.
+ * Amount entry → confirmation → sponsored L2 burn to the given L1 recipient.
  *
- * The passkey ceremony is the last beat needing the user: once it ends the modal shows a brief
- * hand-off card and closes, and the withdrawal record's own notification row (minted by
- * `BridgeNotificationProducer` off its phase) carries the rest. `onDone` — and with it the tracking
- * sheet the screen opens — is therefore only reached by a burn that mines before that hand-off.
+ * The passkey ceremony is the last beat needing the user: once it ends the modal closes and pops
+ * the notification panel, where the withdrawal record's own live row (minted by
+ * `BridgeNotificationProducer` off its phase) carries the rest. The burn cannot be abandoned after
+ * that — dismissing the passkey sheet is the only way out, and it fails the withdrawal pre-mine.
+ * `onDone` — and with it the tracking sheet the screen opens — is therefore only reached by a burn
+ * that mines before the hand-off.
  */
 export function WithdrawToWalletModal({
   recipient,
@@ -55,31 +55,30 @@ export function WithdrawToWalletModal({
   const { walletAsset, walletBalance, assetsLoaded } = useBalance()
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(recipient, "withdraw")
 
-  const [phase, setPhase] = useState<"amount" | "confirm" | "working" | "handed-off">("amount")
+  const [phase, setPhase] = useState<"amount" | "confirm">("amount")
   const [stage, setStage] = useState<WithdrawStage>("building")
   const [amount, setAmount] = useState("")
+  const [busy, setBusy] = useState(false)
   const [failedOnce, setFailedOnce] = useState(false)
-  const cancelled = useRef(false)
   const handedOff = useRef(false)
 
-  useProvingOutcome(phase === "working", "withdraw", stage)
+  useProvingOutcome(busy, "withdraw", stage)
+
+  // Also the fallback exit for a burn that never signs (an already-authorized session), so the
+  // modal can never sit on a dead busy CTA.
+  const handOff = useCallback(() => {
+    if (handedOff.current) return
+    handedOff.current = true
+    setBusy(false)
+    openNotificationsPanel()
+    onClose()
+  }, [onClose])
 
   useEffect(() => {
-    if (phase !== "working") return
-    const onSigned = () => {
-      handedOff.current = true
-      setPhase("handed-off")
-    }
-    provingProgress.on("signing-end", onSigned)
-    return () => void provingProgress.off("signing-end", onSigned)
-  }, [phase])
-
-  // Close on the hand-off beat; the notification row takes over from here.
-  useEffect(() => {
-    if (phase !== "handed-off") return
-    const timer = setTimeout(onClose, 1500)
-    return () => clearTimeout(timer)
-  }, [phase, onClose])
+    if (!busy) return
+    provingProgress.on("signing-end", handOff)
+    return () => void provingProgress.off("signing-end", handOff)
+  }, [busy, handOff])
 
   const symbol = walletAsset?.symbol ?? "zkUSD"
   const parsed = Number.parseFloat(amount)
@@ -105,9 +104,9 @@ export function WithdrawToWalletModal({
   const run = async () => {
     if (!valid) return
     if (failedOnce) fireEvent("retry_clicked", { flow: "withdraw" })
-    setPhase("working")
+    setBusy(true)
     setStage("building")
-    cancelled.current = false
+    handedOff.current = false
     fireEvent("withdraw_confirmed")
     const elapsed = lapTimer()
     try {
@@ -122,10 +121,7 @@ export function WithdrawToWalletModal({
         },
         recipient,
         charged,
-        (s) => {
-          if (s === "proving" && cancelled.current) throw new Error("Cancelled")
-          setStage(s)
-        },
+        (s) => setStage(s),
         walletName,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
@@ -135,22 +131,21 @@ export function WithdrawToWalletModal({
         amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
       })
       void upsertSavedL1WalletContact({ address: recipient, name: walletName })
-      if (!handedOff.current) onDone(record)
+      if (handedOff.current) return
+      setBusy(false)
+      onDone(record)
     } catch (e) {
-      if (cancelled.current) {
-        setPhase("confirm")
-        return
-      }
       fireEvent("action_failed", { action: "withdraw:submit", code: failureCode(e) })
       showReportableError(e, "withdraw:submit")
       setFailedOnce(true)
+      setBusy(false)
       setPhase("confirm")
     }
   }
 
   // No dismissing mid-burn: the record is already seeded and the proof cannot be abandoned safely.
   const dismiss = () => {
-    if (phase === "amount" || phase === "confirm") onClose()
+    if (!busy) onClose()
   }
 
   const breakdown = (
@@ -193,24 +188,20 @@ export function WithdrawToWalletModal({
   return (
     <div className="ww-modal-overlay" onClick={dismiss}>
       <div className="ww-modal ww-deposit-warning ww-fund" onClick={(e) => e.stopPropagation()}>
-        {(phase === "amount" || phase === "confirm") && (
+        {!busy && (
           <div className="ww-deposit-warning__close">
             <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
           </div>
         )}
-        {(phase === "amount" || phase === "confirm") && (
-          <>
-            <span className="ww-deposit__connect-icon">
-              <Icon name="tray-withdraw" size={24} color="#fff" />
-            </span>
-            <div>
-              <GradientText size={24} weight={700}>
-                Withdraw
-              </GradientText>
-              <div className="ww-fund__addr">{destination}</div>
-            </div>
-          </>
-        )}
+        <span className="ww-deposit__connect-icon">
+          <Icon name="tray-withdraw" size={24} color="#fff" />
+        </span>
+        <div>
+          <GradientText size={24} weight={700}>
+            Withdraw
+          </GradientText>
+          <div className="ww-fund__addr">{destination}</div>
+        </div>
 
         {phase === "amount" && (
           <>
@@ -271,30 +262,14 @@ export function WithdrawToWalletModal({
               {/* Reachable when the balance lands after continue — the CTA is dead without this. */}
               {overspent && <span className="ww-pay__error">Balance not enough</span>}
             </div>
+            {/* The CTA is the only progress affordance; the notification row carries the rest. */}
             <PrimaryGradientButton
-              title={ready ? "Confirm Withdrawal" : "Connecting…"}
-              isDisabled={!ready || !valid || overspent}
+              title={busy ? "Withdrawing…" : ready ? "Confirm Withdrawal" : "Connecting…"}
+              isDisabled={!ready || !valid || overspent || busy}
               onClick={run}
               style={{ width: "100%", height: 48 }}
             />
           </>
-        )}
-
-        {phase === "working" && (
-          <PayWorking
-            stage={stage === "building" ? "resolving" : stage}
-            onCancel={() => {
-              cancelled.current = true
-            }}
-          />
-        )}
-
-        {phase === "handed-off" && (
-          <div className="ww-pay__working">
-            <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-            <span className="ww-pay__title">Withdrawing now</span>
-            <span className="ww-pay__stage">Track it from your notifications</span>
-          </div>
         )}
       </div>
     </div>

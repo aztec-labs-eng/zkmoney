@@ -255,6 +255,10 @@ export class BridgeNotificationProducer implements NotificationProducer {
    * by a previous page load is retired too.
    */
   private async syncLiveRows(items: BridgeActivityItem[]): Promise<void> {
+    // An empty snapshot is ambiguous — the feed's stores may simply not have loaded yet — and
+    // retiring on it would hide every live row a page load just restored. A wallet with no bridge
+    // records at all has no live rows to retire either way.
+    if (!items.length) return
     await this.notifications.load()
     const stillFlying = new Set<string>()
     for (const item of items) {

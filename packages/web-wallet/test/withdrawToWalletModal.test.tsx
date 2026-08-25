@@ -32,6 +32,8 @@ vi.mock("../src/lib/analytics", () => ({
 }))
 vi.mock("../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../src/ui/hooks", () => ({ useProvingOutcome: vi.fn() }))
+const openPanel = vi.fn()
+vi.mock("../src/ui/NotificationsPanel", () => ({ openNotificationsPanel: () => openPanel() }))
 vi.mock("@obsidion/web-ds", () => ({
   GradientSpinner: () => null,
   GradientText: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
@@ -84,6 +86,7 @@ describe("WithdrawToWalletModal", () => {
     submit.mockImplementation(() => new Promise(() => {}))
     onClose.mockReset()
     onDone.mockReset()
+    openPanel.mockReset()
     balance.walletAsset = { balance: 4.11, balanceAtomic: parseUnits("4.11", 18) }
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -143,13 +146,14 @@ describe("WithdrawToWalletModal", () => {
     await click("Withdraw money")
     await click("Confirm Withdrawal")
 
-    await act(async () => provingProgress.emitSigningEnd())
-    expect(container.textContent).toContain("Withdrawing now")
+    // Until the ceremony ends the modal stays put with a busy CTA — no progress view over the
+    // passkey sheet, and no way to dismiss out from under a burn that is already seeded.
+    expect(button("Withdrawing…").disabled).toBe(true)
+    expect(onClose).not.toHaveBeenCalled()
 
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 1600))
-    })
+    await act(async () => provingProgress.emitSigningEnd())
     expect(onClose).toHaveBeenCalled()
+    expect(openPanel).toHaveBeenCalled()
 
     // The burn mines after the hand-off: the tracking sheet must not reopen over whatever the
     // user moved on to — the notification row is the way back in.

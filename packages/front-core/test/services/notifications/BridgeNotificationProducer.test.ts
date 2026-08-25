@@ -231,16 +231,27 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     ])
   })
 
-  it("retires the live row when its record disappears (a cancelled withdrawal)", async () => {
+  it("retires the live row when its record disappears from a loaded feed", async () => {
     producer.start()
 
+    feed.emit([sipaDeposit({ phase: "claimed" }), withdrawal({ phase: "submitting", endTime: undefined })])
+    await producer.flush()
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toHaveLength(1)
+
+    feed.emit([sipaDeposit({ phase: "claimed" })])
+    await producer.flush()
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
+  })
+
+  it("keeps live rows through an empty snapshot — a feed that has not loaded is not a feed that settled", async () => {
+    producer.start()
     feed.emit([withdrawal({ phase: "submitting", endTime: undefined })])
     await producer.flush()
-    expect(notifications.list()).toHaveLength(1)
 
     feed.emit([])
     await producer.flush()
-    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
+
+    expect(notifications.list().filter((e) => !e.dismissedAt)).toHaveLength(1)
   })
 
   it("retires a live row left behind by an earlier page load", async () => {
@@ -252,11 +263,11 @@ describe("BridgeNotificationProducer (SIPA — the only bridge source)", () => {
     // Same store, new producer: the survivor set is read off the store, not remembered in memory.
     const reloaded = new BridgeNotificationProducer(feed, notifications, { liveRows: true })
     reloaded.start()
-    feed.emit([])
+    feed.emit([withdrawal({ phase: "done" })])
     await reloaded.flush()
     reloaded.stop()
 
-    expect(notifications.list().filter((e) => !e.dismissedAt)).toEqual([])
+    expect(notifications.list().filter((e) => e.pending && !e.dismissedAt)).toEqual([])
   })
 
   it("mints no live row unless the client opts in", async () => {
