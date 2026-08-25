@@ -5,12 +5,12 @@
  * -----------------
  * `ContractService` has two meaningful responsibilities:
  *
- *   1. Answer address/metadata/artifact-hash reads from its source — a config snapshot
+ *   1. Answer address and metadata reads from its source — a config snapshot
  *      (`source: "profile"`, covered in configMode.test.ts) or caller-written storage
  *      (`source: "local-ledger"`, covered here).
  *   2. Resolve contract artifacts from the bundled JSON, or from the PXE cache when only an
  *      address is known. Resolution is local only; exhausting both throws
- *      (`getArtifactForContract`, `getArtifactForAddress`).
+ *      (`getArtifactForContract`).
  *
  * Only `registerContractWithName` / `registerContractWithAddress` touch PXE + node.
  * Those paths are already exercised end-to-end by every downstream integration test
@@ -21,7 +21,6 @@
  * What we DO test (this file):
  *   - local-ledger reads answer from storage alone: seeded rows come back, misses are
  *     undefined, nothing ever fetches (every service takes an exploding fetchFunction).
- *   - artifact hashes read the caller-seeded cache only.
  *   - metadata and L1 addresses: a local ledger states none (undefined / throw).
  *   - bundled-artifact resolution is network-free, and a name carrying none throws.
  *   - the mainnet L1 fail-closed guard, and that a valid oxide tuple satisfies it.
@@ -45,7 +44,6 @@ const explodingFetch: FetchFunction = async (url) => {
 }
 
 const SPONSOR_ADDR = "0x00" + "51".repeat(31)
-const SPONSOR_HASH = "0x00" + "aa".repeat(31)
 
 function buildService(opts: {
   version?: string
@@ -94,18 +92,6 @@ describe("ContractService", () => {
     it("answers a miss with undefined — there is nothing to refetch", async () => {
       const { service } = buildService({})
       expect(await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)).toBeUndefined()
-    })
-
-    it("reads artifact hashes from the caller-seeded cache only", async () => {
-      const { service, storage } = buildService({})
-      await storage.setArtifactHashCache(DEFAULT_CONTRACTS.sponsorFPC, SPONSOR_HASH)
-
-      expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)).toBe(
-        SPONSOR_HASH,
-      )
-      expect(
-        await service.getArtifactHashForContract(DEFAULT_CONTRACTS.obsidionFPC),
-      ).toBeUndefined()
     })
 
     it("states no contract metadata — only a profile document carries it", async () => {
@@ -210,16 +196,6 @@ describe("ContractService", () => {
       ).rejects.toThrow(/No hardcoded artifact for contract "unbundledContract"/)
     })
 
-    it("reports the address when it maps to no contract name", async () => {
-      // Nothing to bundle without a name, so the PXE probe is the only source.
-      const pxe = { getContractInstance: async () => undefined }
-      const { service } = buildService({ pxe })
-
-      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
-        /maps to no known contract name/,
-      )
-    })
-
     it("propagates a failing instance lookup instead of reporting it as a cache miss", async () => {
       const pxe = {
         getContractInstance: async () => {
@@ -228,9 +204,9 @@ describe("ContractService", () => {
       }
       const { service } = buildService({ pxe })
 
-      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
-        /PXE RPC unavailable/,
-      )
+      await expect(
+        service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, await AztecAddress.random()),
+      ).rejects.toThrow(/PXE RPC unavailable/)
     })
 
     it("propagates a failing artifact lookup for a known instance", async () => {
@@ -244,9 +220,9 @@ describe("ContractService", () => {
       }
       const { service } = buildService({ pxe })
 
-      await expect(service.getArtifactForAddress(await AztecAddress.random())).rejects.toThrow(
-        /artifact buffer corrupt/,
-      )
+      await expect(
+        service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC, await AztecAddress.random()),
+      ).rejects.toThrow(/artifact buffer corrupt/)
     })
   })
 })

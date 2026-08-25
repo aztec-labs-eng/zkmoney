@@ -430,55 +430,6 @@ export class ContractService {
   }
 
   /**
-   * Get the current options
-   */
-  public getOptions(): ContractServiceOptions {
-    return { ...this.options }
-  }
-
-  /**
-   * Set the options
-   */
-  public setOptions(options: ContractServiceOptions): void {
-    this.options = { ...options }
-    // Update fetch function if provided
-    if (options.fetchFunction) {
-      this.fetch = options.fetchFunction
-    }
-    // Clear artifact cache when options change
-    this.clearArtifactCache()
-  }
-
-  /**
-   * Get the current fetch function
-   */
-  public getFetchFunction(): FetchFunction {
-    return this.fetch
-  }
-
-  /**
-   * Set the fetch function (useful for testing or different environments)
-   *
-   * @param fetchFunction - Custom fetch function
-   *
-   * @example
-   * // Switch to a custom fetch implementation
-   * import { fetch as customFetch } from 'some-fetch-library'
-   * contractService.setFetchFunction(customFetch)
-   *
-   * @example
-   * // For testing with mocked responses
-   * const mockFetch = jest.fn().mockResolvedValue({
-   *   ok: true,
-   *   json: () => Promise.resolve({ mockData: true })
-   * })
-   * contractService.setFetchFunction(mockFetch)
-   */
-  public setFetchFunction(fetchFunction: FetchFunction): void {
-    this.fetch = fetchFunction
-  }
-
-  /**
    * Get L1 contract addresses (token, portal, resolver) for the current network.
    * `token`/`portal` are oxide-owned: when an oxide tuple resolves they come
    * from the manifest (read-time overlay). The account factory is oxide-owned
@@ -577,7 +528,7 @@ export class ContractService {
     if (this.config) {
       const address = (await this.configAddressMap()).get(contract)
       // Mainnet has no state where the token is legitimately unknowable — fail at the cause;
-      // other networks degrade softly and enumeration stays soft everywhere.
+      // other networks degrade softly, and reverse lookup stays soft everywhere.
       if (
         address === undefined &&
         contract === DEFAULT_CONTRACTS.assertedToken &&
@@ -591,9 +542,9 @@ export class ContractService {
       return address
     }
 
-    // Oxide-owned contracts (assertedToken → manifest l2Token) are
-    // overlaid at read time; storage keeps the raw ledger value (it is the
-    // pre-overlay comparison anchor — see getRegistryContractAddress).
+    // Local ledger. Oxide-owned contracts (assertedToken → manifest l2Token) are still overlaid at
+    // read time, so a live manifest outranks whatever this run wrote; with no tuple the ledger's
+    // own value answers.
     const overlay = await this.oxideOverlayAddress(contract)
     if (overlay) {
       return overlay
@@ -613,22 +564,6 @@ export class ContractService {
   ): Promise<AztecAddress | undefined> {
     if (this.config) return this.configAddresses.get(contract)
     return (await this.storage.getContractAddress(contract)) ?? undefined
-  }
-
-  public async getContractAddresses(): Promise<AztecAddress[]> {
-    if (this.config) return Array.from((await this.configAddressMap()).values())
-
-    const contractAddressMap = await this.storage.getContractAddressMap()
-    const tuple = await this.resolveOxideTuple()
-    if (!tuple) {
-      return Array.from(contractAddressMap.values())
-    }
-    // Same read-time substitution as getContractAddress — no consumer
-    // iterating all addresses may see a mixed raw/overlaid view.
-    const overlaid = AztecAddress.fromStringUnsafe(tuple.l2Token)
-    return Array.from(contractAddressMap.entries()).map(([name, address]) =>
-      name === DEFAULT_CONTRACTS.assertedToken ? overlaid : address,
-    )
   }
 
   /**
@@ -671,7 +606,7 @@ export class ContractService {
     return await this.getContractInstanceWithAddress(address)
   }
 
-  public async getContractInstanceWithAddress(
+  private async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
     try {
@@ -830,29 +765,6 @@ export class ContractService {
     this.storage.setArtifactCache(contract, Promise.resolve(artifact))
   }
 
-  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
-    // Reverse lookup: find contract name by address
-    const contractAddressMap = this.config
-      ? await this.configAddressMap()
-      : await this.storage.getContractAddressMap()
-    for (const [name, addr] of contractAddressMap.entries()) {
-      if (addr.equals(address)) {
-        // Delegate anchored, keeping the caller's (name, address) pair — never re-derived.
-        return this.getArtifactForContract(name, address)
-      }
-    }
-
-    // Unknown address - fetch directly (no caching, rare case)
-    return this.fetchArtifact({ address })
-  }
-
-  public async getArtifactHashForContract(contract: ContractName): Promise<string | undefined> {
-    // No profile counterpart — a snapshot identifies a deployment by classId instead.
-    if (this.config) return undefined
-    const artifactHashCache = await this.storage.getArtifactHashCache()
-    return artifactHashCache.get(contract) ?? undefined
-  }
-
   /**
    * Register a contract with PXE
    */
@@ -984,26 +896,4 @@ export class ContractService {
     await this.storage.removeContract(name)
   }
 
-  public async clearCache(): Promise<void> {
-    this.artifactOverrides.clear()
-    await this.storage.clear()
-    // have 1 secs delay
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-  }
-
-  public async clearArtifactCache(): Promise<void> {
-    this.artifactOverrides.clear()
-    await this.storage.getArtifactCache().clear()
-  }
-
-  public async clearContractAddressMap(): Promise<void> {
-    this.requireMutableAddresses("clearContractAddressMap")
-    await this.storage.clearContractAddressMap()
-  }
-
-  public async forceClearAllCache(): Promise<void> {
-    this.artifactOverrides.clear()
-    await this.storage.clearAll()
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-  }
 }

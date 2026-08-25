@@ -3925,20 +3925,19 @@ artifact nor write its own stale one where successor readers would share it. A f
 untouched; what it can leave is a contract already re-registered in PXE, which is additive and does not
 disturb what the previous config resolves. In profile mode the snapshot
 is the only address writer, so the address mutators throw, and the registry-shaped accessors degrade
-honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, the L1 read
-carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own), and
-artifact hashes report absent (a snapshot identifies a deployment by class).
+honestly rather than lying: metadata comes from the snapshot's per-contract `meta`, and the L1 read
+carries only the tuple-overlaid oxide addresses (a profile states no L1 addresses of its own).
 The oxide overlay is an independent knob — the deploy callers pass `oxideEnvProfile: null` explicitly
 rather than inheriting it from their source — and in profile mode the effective address map is the
 snapshot **unioned** with the overlay, because a profile deliberately leaves oxide-owned contracts to
-the manifest: name lookup, enumeration, and reverse artifact lookup all read that one map, so the
-three views cannot disagree about `assertedToken`. With no tuple resolved and nothing cached,
-`assertedToken` reads as absent, not stale — except on mainnet, where a name lookup that resolves
+the manifest: name lookup and reverse artifact lookup both read that one map, so the two views
+cannot disagree about `assertedToken`. With no tuple resolved, `assertedToken` reads as absent, not
+stale — except on mainnet, where a name lookup that resolves
 nothing throws a typed manifest error instead: mainnet has no state where the token address is
 legitimately unknowable, and the generic "no address" failures downstream fire far from the cause.
 This mirrors the L1 fail-closed guard, and its scope is exactly the name lookup: a document that
-explicitly states an assertedToken row is honored over the guard, enumeration and reverse lookup
-stay soft everywhere, and other networks keep the soft path so non-token flows survive an outage.
+explicitly states an assertedToken row is honored over the guard, reverse lookup stays soft
+everywhere, and other networks keep the soft path so non-token flows survive an outage.
 
 **Cross-boot address changes in profile mode.** A profile boot persists no address map and its oxide client is cache-less, so nothing would notice a contract moving between boots on its own; `ContractServiceProvider` runs one reconciliation per boot instead. It settles the tuple, unions it with the snapshot to get the addresses reads will actually resolve, and diffs that against a small per-network record (`@obsidion/profile-addresses/last-seen/<network>`, a flat contract→address map through the same `IStorageAdapter` everything else persists through) of what the last accepted boot resolved. Unchanged, it records and returns; changed, it opens the existing reset confirmation carrying exactly the map that confirmation would record. Four properties are load-bearing. It runs on every profile boot rather than hanging off a version bump, because a profile can move an address with no app release. It writes only once the addresses are accepted, so a declined reset re-prompts next boot instead of silently adopting. A missing record is not "nothing changed" — the first profile boot of an upgraded install is precisely the one whose registry-era caches are stale, so the comparison seeds from the map the registry era persisted, and only a genuinely fresh install records and continues. And it never records before an oxide tuple exists, because the snapshot deliberately leaves `assertedToken` to the manifest and a map without it would accept an address the wallet never resolved. That gate has a known edge: a document stating an explicit `assertedToken` row serves reads immediately, yet reconciliation still waits for a tuple — so for the duration of an outage a moved row can serve alongside the previous address's uncleared caches. Accepted while no document carries such a row (none does today); if a mainnet document ever states one, reconciliation must gate on the effective map containing the token rather than on the tuple. A patch version bump reconciles the provider's own profile service the same way; on an adopted instance it is skipped with a log, because the frozen generation reads immutable version-pinned documents and has nothing to reconcile. The operation is single-flight per constructed service and cancellation-aware, since the boot path, the first-tuple subscription and the version-bump effect can all reach it for the same service; profile behaviour keys on the instance this provider constructed rather than on its props, because the v4 exit path installs the frozen generation's own service, which the provider adopts. Multi-tab on web is last-writer-wins by construction: the record is a plain get/set with no compare-and-swap, so one tab's confirmation suppresses the other's re-prompt — accepted, because the confirmation exists to trigger cache cleanup, not to arbitrate between tabs.
 

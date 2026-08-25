@@ -66,9 +66,6 @@ export interface ContractServiceOptions {
   }) => void
 }
 
-/** @deprecated Use ContractServiceOptions instead */
-export type ArtifactOptions = ContractServiceOptions
-
 // ── Oxide env-registry ───────────────────────────────────────────────
 
 /**

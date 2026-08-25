@@ -102,8 +102,6 @@ describe("ContractService profile mode — reads", () => {
     expect((await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString()).toBe(
       SPONSOR,
     )
-    const all = (await service.getContractAddresses()).map((a) => a.toString())
-    expect(all).toEqual([SPONSOR, CLAIM])
   })
 
   it("leaves a class-only contract addressless rather than inventing one", async () => {
@@ -118,11 +116,6 @@ describe("ContractService profile mode — reads", () => {
     expect(await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
   })
 
-  it("reports no artifact hash — a snapshot identifies a deployment by class", async () => {
-    const { service } = makeService(makeConfig())
-    expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
-  })
-
   it("degrades getRegistryL1Addresses to empty values instead of throwing", async () => {
     const { service } = makeService(makeConfig())
     expect(await service.getRegistryL1Addresses()).toEqual({
@@ -130,19 +123,6 @@ describe("ContractService profile mode — reads", () => {
       portal: "",
       resolver: "",
     })
-  })
-
-  it("reverse-resolves a snapshot address to its bundled artifact", async () => {
-    const { service } = makeService(makeConfig())
-    const artifact = await service.getArtifactForAddress(AztecAddress.fromStringUnsafe(SPONSOR))
-    expect(artifact.name).toBeTruthy()
-  })
-
-  it("throws the no-name error for an address the snapshot does not know", async () => {
-    const { service } = makeService(makeConfig(), { pxe: emptyPxe })
-    await expect(
-      service.getArtifactForAddress(AztecAddress.fromStringUnsafe(l2(0xdead))),
-    ).rejects.toThrow(/maps to no known contract name/)
   })
 
   // The caller's (name, address) pair must travel together: re-deriving the address inside the
@@ -195,11 +175,6 @@ describe("ContractService profile mode — reads", () => {
 
     const named = await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
     expect(named.name).not.toBe(`artifact-at-${SPONSOR}`)
-
-    // The reverse lookup threads the matched pair, so it resolves the instance's artifact too —
-    // a name-only delegation would have answered from the bundle.
-    const reverse = await service.getArtifactForAddress(AztecAddress.fromStringUnsafe(SPONSOR))
-    expect(reverse.name).toBe(`artifact-at-${SPONSOR}`)
   })
 
   // A caller holding a pre-commit address must not seed the shared cache: the name-keyed entry
@@ -258,7 +233,6 @@ describe("ContractService profile mode — the snapshot has one writer", () => {
     await expect(service.removeContract(DEFAULT_CONTRACTS.sponsorFPC)).rejects.toThrow(
       /profile mode/,
     )
-    await expect(service.clearContractAddressMap()).rejects.toThrow(/profile mode/)
   })
 
   it("clears artifact caches on request but keeps answering addresses", async () => {
@@ -272,14 +246,6 @@ describe("ContractService profile mode — the snapshot has one writer", () => {
     expect((await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).name).toBe(
       "substituted",
     )
-    await service.clearCache()
-    expect((await service.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)).name).not.toBe(
-      "substituted",
-    )
-
-    await service.clearArtifactCache()
-    await service.forceClearAllCache()
-
     expect((await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString()).toBe(
       SPONSOR,
     )
@@ -376,13 +342,6 @@ describe("ContractService profile mode — oxide overlay", () => {
     const byName = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(byName?.toString()).toBe(MANIFEST_L2_TOKEN)
 
-    const all = (await service.getContractAddresses()).map((a) => a.toString())
-    expect(all).toContain(MANIFEST_L2_TOKEN)
-
-    const artifact = await service.getArtifactForAddress(
-      AztecAddress.fromStringUnsafe(MANIFEST_L2_TOKEN),
-    )
-    expect(artifact.name).toBeTruthy()
   })
 
   it("keeps getRegistryContractAddress pre-overlay", async () => {
