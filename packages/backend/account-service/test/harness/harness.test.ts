@@ -54,7 +54,11 @@ describe("domainOnlyConfig", () => {
       domainValidityWindowSeconds: 3600,
       reservationLeaseSeconds: 120,
       maxClaimAttempts: 5,
-      freeWaiverMax: 0,
+      registrationFee: 0n,
+      registrationMin: 0n,
+      waivedFee: 0n,
+      waivedMin: 0n,
+      reducedTermsMax: 0,
       rateLimitPepper: TEST_PEPPER,
       acceptedCredentials: ["bootstrap-key"],
     })

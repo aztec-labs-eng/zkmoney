@@ -225,46 +225,58 @@ export class DomainService {
       claim = { signature, nonce: reservation.nonce, deadline: reservation.deadline }
     }
 
-    const waiver = await this.maybeIssueWaiver(input.nameHash, input.userAddress, claim.deadline)
+    const terms = await this.maybeSignTerms(input.nameHash, input.userAddress, claim.deadline)
     return {
       signature: claim.signature,
       nonce: claim.nonce.toString(),
       deadline: claim.deadline.toString(),
-      ...(waiver ? { waiver } : {}),
+      ...(terms ? { terms } : {}),
     }
   }
 
   /**
-   * Grants a free-registration waiver when the campaign cap allows it. Degrades to "no waiver"
-   * rather than failing the whole sign — the NameClaim above is the essential grant, the waiver is
-   * a bonus the caller can be missing without being blocked from registering (at the standard fee).
+   * Signs the terms the store quotes for this name: the reduced schedule while the campaign cap
+   * has room, the standard one after. Degrades to "no terms" rather than failing the whole sign —
+   * the NameClaim above is the essential grant, and absent terms the contract's immutable schedule
+   * still lets the caller register. The signature binds the persisted nonce and amounts, so a
+   * re-sign after a config change re-quotes the ORIGINAL schedule with a fresh deadline.
    */
-  private async maybeIssueWaiver(
+  private async maybeSignTerms(
     nameHash: Hex,
     owner: Address,
     deadline: bigint,
-  ): Promise<{ signature: Hex; nonce: string; deadline: string } | undefined> {
-    if (this.config.freeWaiverMax <= 0) return undefined
+  ): Promise<SignNameOutput["terms"]> {
+    const registrationTerms = this.config.registrationTerms
+    if (!registrationTerms) return undefined
     try {
       const freshNonce = BigInt(`0x${randomBytes(32).toString("hex")}`)
-      const grant = await this.policy.tryGrantWaiver(
+      const grant = await this.policy.getOrCreateTerms(
         nameHash,
         freshNonce,
-        this.config.freeWaiverMax,
+        { fee: this.config.registrationFee, minDeposit: this.config.registrationMin },
+        { fee: this.config.waivedFee, minDeposit: this.config.waivedMin },
+        this.config.reducedTermsMax,
       )
-      if (grant.kind === "cap-reached") return undefined
-      const typedData = buildFeeWaiverTypedData({
+      const typedData = buildSignedTermsTypedData({
         chainId: this.config.chainId,
-        accountRegistry: this.config.registry,
+        registrationTerms,
         nameHash,
         owner,
+        fee: grant.fee,
+        minDeposit: grant.minDeposit,
         nonce: grant.nonce,
         deadline,
       })
       const signature = await this.signer.signTypedData(typedData)
-      return { signature, nonce: grant.nonce.toString(), deadline: deadline.toString() }
+      return {
+        fee: grant.fee.toString(),
+        minDeposit: grant.minDeposit.toString(),
+        nonce: grant.nonce.toString(),
+        deadline: deadline.toString(),
+        signature,
+      }
     } catch (err) {
-      console.error("[domain] waiver issuance failed, continuing without one:", err)
+      console.error("[domain] terms issuance failed, continuing without terms:", err)
       return undefined
     }
   }

@@ -17,7 +17,7 @@ const FRESH_DEADLINE = BigInt(NOW + 3600)
 beforeEach(async () => {
   await pool.query("TRUNCATE name_reservations")
   await pool.query("TRUNCATE name_blocklist")
-  await pool.query("TRUNCATE waiver_grants")
+  await pool.query("TRUNCATE terms_grants")
 })
 
 afterAll(async () => {
@@ -93,40 +93,63 @@ describe("PgNamePolicyStore.availability", () => {
   })
 })
 
-describe("PgNamePolicyStore.tryGrantWaiver", () => {
+describe("PgNamePolicyStore.getOrCreateTerms", () => {
   const nonceA = 111n
   const nonceB = 222n
+  const STANDARD = { fee: 1_000n, minDeposit: 10_000n }
+  const REDUCED = { fee: 0n, minDeposit: 0n }
 
-  it("is cap-reached when max <= 0, without touching the store", async () => {
-    expect(await store.tryGrantWaiver(NAME, nonceA, 0)).toEqual({ kind: "cap-reached" })
-    const rows = await pool.query("SELECT count(*)::int AS n FROM waiver_grants")
-    expect(rows.rows[0].n).toBe(0)
+  it("quotes the reduced schedule while the cap has room, standard after", async () => {
+    expect(await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1)).toEqual({
+      nonce: nonceA,
+      fee: REDUCED.fee,
+      minDeposit: REDUCED.minDeposit,
+      reduced: true,
+    })
+    expect(await store.getOrCreateTerms(OTHER_NAME, nonceB, STANDARD, REDUCED, 1)).toEqual({
+      nonce: nonceB,
+      fee: STANDARD.fee,
+      minDeposit: STANDARD.minDeposit,
+      reduced: false,
+    })
   })
 
-  it("grants the first names up to the cap, then reports cap-reached", async () => {
-    expect(await store.tryGrantWaiver(NAME, nonceA, 1)).toEqual({ kind: "eligible", nonce: nonceA })
-    expect(await store.tryGrantWaiver(OTHER_NAME, nonceB, 1)).toEqual({ kind: "cap-reached" })
+  it("quotes every name the standard schedule when the cap is 0", async () => {
+    const grant = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 0)
+    expect(grant).toEqual({
+      nonce: nonceA,
+      fee: STANDARD.fee,
+      minDeposit: STANDARD.minDeposit,
+      reduced: false,
+    })
   })
 
-  it("persists the FIRST nonce it was handed and keeps returning that same one on replay", async () => {
-    expect(await store.tryGrantWaiver(NAME, nonceA, 1)).toEqual({ kind: "eligible", nonce: nonceA })
-    // A replay for the SAME name must not read as capped just because the cap is now met, AND must
-    // return the SAME nonce — the caller passes a fresh candidate every time, but a name already
-    // granted keeps its original.
-    expect(await store.tryGrantWaiver(NAME, nonceB, 1)).toEqual({ kind: "eligible", nonce: nonceA })
-    const rows = await pool.query("SELECT nonce FROM waiver_grants WHERE name_hash = $1", [
+  it("persists the FIRST nonce and schedule, and keeps returning them on replay", async () => {
+    const first = await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 1)
+    expect(first.reduced).toBe(true)
+    // A replay passes a fresh candidate nonce and may even carry a CHANGED schedule config; the
+    // durable quote must not move — the signature the client holds binds the original values.
+    const replay = await store.getOrCreateTerms(
+      NAME,
+      nonceB,
+      { fee: 9n, minDeposit: 9n },
+      { fee: 9n, minDeposit: 9n },
+      1,
+    )
+    expect(replay).toEqual(first)
+    const rows = await pool.query("SELECT nonce FROM terms_grants WHERE name_hash = $1", [
       Buffer.from(NAME.slice(2), "hex"),
     ])
     expect(BigInt(rows.rows[0].nonce)).toBe(nonceA)
   })
 
   it("retries with a fresh nonce when the candidate collides with a DIFFERENT name's row", async () => {
-    expect(await store.tryGrantWaiver(NAME, nonceA, 2)).toEqual({ kind: "eligible", nonce: nonceA })
+    expect((await store.getOrCreateTerms(NAME, nonceA, STANDARD, REDUCED, 2)).nonce).toBe(nonceA)
     // OTHER_NAME's first candidate collides with NAME's already-persisted nonce; the unique index
     // catches it and the store retries with a freshly-generated one rather than throwing.
-    const result = await store.tryGrantWaiver(OTHER_NAME, nonceA, 2)
-    expect(result.kind).toBe("eligible")
-    expect(result.kind === "eligible" && result.nonce).not.toBe(nonceA)
+    const result = await store.getOrCreateTerms(OTHER_NAME, nonceA, STANDARD, REDUCED, 2)
+    expect(result.nonce).not.toBe(nonceA)
+    expect(result.reduced).toBe(true)
   })
 })
 
