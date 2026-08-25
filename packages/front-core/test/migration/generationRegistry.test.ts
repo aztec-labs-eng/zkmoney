@@ -6,6 +6,7 @@ import {
   contractServiceVersionForBoot,
   detectGenerations,
   generationStorePrefix,
+  isFrozenGenerationVersion,
   legacyStoreBaseName,
   migrationCtaState,
   prePrefixLineageVersion,
@@ -103,6 +104,15 @@ describe("detectGenerations", () => {
   })
 })
 
+describe("isFrozenGenerationVersion", () => {
+  it("is true only for a manifest-listed frozen version", () => {
+    expect(isFrozenGenerationVersion(4, MANIFEST)).toBe(true)
+    expect(isFrozenGenerationVersion(5, MANIFEST)).toBe(false)
+    // unknown (sandbox / preview) versions are not a freeze
+    expect(isFrozenGenerationVersion(6, MANIFEST)).toBe(false)
+  })
+})
+
 describe("contractServiceVersion (generation-sourced)", () => {
   // v4 canonical (0.0.2), v5 frozen (0.0.3) — the pre-cutover dual-runtime shape.
   const GENS: readonly GenerationManifestEntry[] = [
@@ -143,7 +153,9 @@ describe("migrationCtaState", () => {
   const frozen: GenerationManifestEntry = { version: 4, status: "frozen" }
 
   it("has-migratable when a frozen balance exists", () => {
-    expect(migrationCtaState({ ...base, migratable: [frozen], probeFailed: [] })).toBe("has-migratable")
+    expect(migrationCtaState({ ...base, migratable: [frozen], probeFailed: [] })).toBe(
+      "has-migratable",
+    )
   })
 
   it("unknown when a probe failed and nothing is confirmed migratable", () => {
