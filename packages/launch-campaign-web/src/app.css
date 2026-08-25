@@ -2168,3 +2168,26 @@ button {
     display: none;
   }
 }
+
+/* ---- Header docs link --------------------------------------------------- */
+
+.lcw-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.lcw-doclink {
+  padding: 12px 4px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.lcw-doclink:hover,
+.lcw-doclink:focus-visible {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
