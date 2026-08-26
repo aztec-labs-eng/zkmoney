@@ -96,6 +96,15 @@ jobs:
         with:
           install-args: --prod=false
 
+      # Only on a miss: a hit never runs nargo. Left unseeded, `aztec compile`
+      # full-clones aztec-packages (~4.5 min, 775 MB on disk) to reach 3 MB of
+      # aztec-nr.
+      - name: Seed nargo dependencies
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-nargo-deps
+        with:
+          aztec-version: ${{ env.AZTEC_VERSION }}
+
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: pnpm build-contracts
