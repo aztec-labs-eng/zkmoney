@@ -127,7 +127,7 @@ describe("WithdrawToWalletModal", () => {
     expect(alias).toBe("Rainbow")
   })
 
-  it("keeps an alternate receive selection UI-only when invoking the direct gateway", async () => {
+  it("hands an alternate receive selection to the gateway with the charged amount", async () => {
     await act(async () => {
       root.render(
         <ScreeningProvider screener={passThroughScreener}>
@@ -149,7 +149,7 @@ describe("WithdrawToWalletModal", () => {
 
     expect(submit).toHaveBeenCalledTimes(1)
     expect(submit.mock.calls[0][2]).toBe("2.1")
-    expect(submit.mock.calls[0]).toHaveLength(5)
+    expect(submit.mock.calls[0][5]).toBe("USDC")
   })
 
   it("MAX leaves room for the tip in exact token units and is not overspent", async () => {

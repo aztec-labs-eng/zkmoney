@@ -375,8 +375,13 @@ export class WithdrawalTrackingService {
       const spent = await this.finalizationReader.isSpent(withdrawalId)
       if (!spent) return
       // Best-effort explorer link — never blocks `done`, omitted when ambiguous.
+      // The portal releases to the burn's own recipient — the swap escrow when one is set.
       const l1TxHash = await this.finalizationReader
-        .resolveL1TxHash(withdrawalId, record.recipient, this.recipientAmount(record))
+        .resolveL1TxHash(
+          withdrawalId,
+          record.swapEscrow ?? record.recipient,
+          this.recipientAmount(record),
+        )
         .catch(() => undefined)
       await this.store.patch(l2TxHash, {
         phase: "done",
