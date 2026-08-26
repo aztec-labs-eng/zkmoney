@@ -16,9 +16,10 @@ import { dirname } from "node:path"
 import { parseArgs } from "node:util"
 
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3"
-import { createPublicClient, createWalletClient, http, type Hex } from "viem"
+import { Network } from "@obsidion/core/constants"
+import { createPublicClient, createWalletClient, http, type Chain, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
-import { mainnet } from "viem/chains"
+import { foundry, mainnet, sepolia } from "viem/chains"
 
 import {
   FACTORY_ARM_PHRASE,
@@ -35,12 +36,27 @@ function required(name: string): string {
   return value
 }
 
+/** Exhaustive over the union, so a future address-bearing kind fails to compile rather than silently print undefined. */
+function describe(resolution: FactoryResolution): string {
+  switch (resolution.kind) {
+    case "resolved":
+    case "created":
+      return `${resolution.address} (${resolution.kind}; ClaimFPC binds this immutably)`
+    case "none":
+      return "none found — the deploy will read the configured ClaimFPC, or fail if there is none"
+  }
+}
+
 /**
  * Previous profile from the store, over the deploy role — never the public CDN. null = no object.
  * A returned document must be the one asked for: a well-shaped document with a different
  * profileId or network could otherwise supply a different valid factory.
  */
-async function fetchStoreProfile(bucket: string, profileId: string): Promise<unknown> {
+async function fetchStoreProfile(
+  bucket: string,
+  profileId: string,
+  network: Network,
+): Promise<unknown> {
   const s3 = new S3Client({})
   let doc: unknown
   try {
@@ -56,7 +72,7 @@ async function fetchStoreProfile(bucket: string, profileId: string): Promise<unk
     )
   }
   const identity = doc as { profileId?: unknown; network?: unknown } | null
-  if (identity?.profileId !== profileId || identity?.network !== "mainnet") {
+  if (identity?.profileId !== profileId || identity?.network !== network) {
     throw new Error(
       `store document identity mismatch for ${profileId}: it declares ` +
         `profileId=${String(identity?.profileId)} network=${String(identity?.network)}`,
@@ -65,48 +81,57 @@ async function fetchStoreProfile(bucket: string, profileId: string): Promise<unk
   return doc
 }
 
-function l1Client(overrideUrl?: string) {
-  const url = overrideUrl || process.env.L1_RPC_URL_MAINNET || process.env.L1_RPC_URL
-  if (!url) throw new Error("L1_RPC_URL_MAINNET (or L1_RPC_URL) is required")
-  return createPublicClient({ chain: mainnet, transport: http(url) })
+/** viem asserts the client's chain against the RPC, so this must track the tier, not a literal. */
+const CHAIN_BY_NETWORK: Record<Network, Chain> = {
+  [Network.SANDBOX]: foundry,
+  [Network.TESTNET]: sepolia,
+  [Network.MAINNET]: mainnet,
+}
+
+function l1Client(network: Network, overrideUrl?: string) {
+  const url = overrideUrl || l1RpcUrlFromEnv(network)
+  if (!url) throw new Error(`an L1 RPC URL is required to resolve the ${network} factory`)
+  return createPublicClient({ chain: CHAIN_BY_NETWORK[network], transport: http(url) })
+}
+
+function l1RpcUrlFromEnv(network: Network): string | undefined {
+  if (network === Network.MAINNET) return process.env.L1_RPC_URL_MAINNET || process.env.L1_RPC_URL
+  if (network === Network.TESTNET) return process.env.L1_RPC_URL_TESTNET || process.env.L1_RPC_URL
+  return process.env.L1_RPC_URL
 }
 
 export async function runResolve(
   dryRun: boolean,
-  opts: { l1RpcUrl?: string } = {},
+  opts: { network: Network; l1RpcUrl?: string },
 ): Promise<FactoryResolution> {
-  const bucket = required("CONFIG_STORE_BUCKET")
+  const { network } = opts
   const profileId = required("CONFIG_PROFILE_ID")
   const consultedProfileId = process.env.PREVIOUS_PROFILE_ID || profileId
   const sourceCommit = process.env.DEPLOY_SOURCE_COMMIT || undefined
   const runId = process.env.GITHUB_RUN_ID || undefined
   const resolutionPath = dryRun ? undefined : required("FACTORY_RESOLUTION_PATH")
 
-  // Reuse only within one identified CI run (the contracts-deploy prologue runs twice under
-  // `deployctl all deploy`) — a direct run has no run id and always re-resolves, so stale local
-  // state can never decide a deploy.
-  if (resolutionPath && runId && existsSync(resolutionPath)) {
-    try {
-      const raw = readFileSync(resolutionPath, "utf8")
-      if ((JSON.parse(raw) as { runId?: string }).runId === runId) {
-        const existing = readFactoryResolution(raw, { sourceCommit, runId, profileId })
-        console.log(
-          `mainnet account factory (ClaimFPC binds this immutably): ${existing.address} ` +
-            `[${existing.leg}, reused]`,
-        )
-        return existing
-      }
-    } catch {
-      // Stale or foreign resolution: fall through and overwrite with a fresh one.
-    }
+  // The path is private to one invocation, so a file that is here belongs to this run. Reuse is
+  // exact within it and structurally impossible across runs — no identity gate needed.
+  if (resolutionPath && existsSync(resolutionPath)) {
+    const raw = readFileSync(resolutionPath, "utf8")
+    const existing = readFactoryResolution(raw, { network, sourceCommit, runId, profileId })
+    console.log(`${network} account factory: ${describe(existing)} [reused]`)
+    return existing
   }
 
+  // A tier with no configured store has no previous profile to consult — an explicit absence, not
+  // an inference from missing config.
+  const bucket = process.env.CONFIG_STORE_BUCKET
+  const previousProfile = bucket ? await fetchStoreProfile(bucket, consultedProfileId, network) : null
+
   const resolved = await resolveMainnetFactory({
-    previousProfile: await fetchStoreProfile(bucket, consultedProfileId),
+    previousProfile,
     profileId,
     adoptAddress: process.env.ADOPT_FACTORY || undefined,
     armPhrase: process.env.NEW_FACTORY_ARM || undefined,
-    client: l1Client(opts.l1RpcUrl),
+    client: l1Client(network, opts.l1RpcUrl),
+    network,
   })
   const persisted: FactoryResolution = {
     ...resolved,
@@ -114,9 +139,7 @@ export async function runResolve(
     sourceCommit,
     runId,
   }
-  console.log(
-    `mainnet account factory (ClaimFPC binds this immutably): ${persisted.address} [${persisted.leg}]`,
-  )
+  console.log(`${network} account factory: ${describe(persisted)}`)
 
   if (resolutionPath) {
     mkdirSync(dirname(resolutionPath), { recursive: true })
@@ -152,9 +175,11 @@ export async function runProvision(): Promise<void> {
   // A usable previous factory makes a fresh deploy a supersession, which starts by removing the
   // old value deliberately — never by arming past it. extractPreviousFactory fails closed on a
   // document it cannot interpret; malformed is never treated as absent.
+  const network = Network.MAINNET
   const previous = await fetchStoreProfile(
     required("CONFIG_STORE_BUCKET"),
     required("CONFIG_PROFILE_ID"),
+    network,
   )
   if (extractPreviousFactory(previous) !== null) {
     throw new Error(
@@ -163,18 +188,18 @@ export async function runProvision(): Promise<void> {
     )
   }
 
-  const client = l1Client()
+  const chain = CHAIN_BY_NETWORK[network]
+  const client = l1Client(network)
   const deployer = privateKeyToAccount(required("L1_PRIVATE_KEY") as Hex)
-  const wallet = createWalletClient({ account: deployer, chain: mainnet, transport: http(
-    process.env.L1_RPC_URL_MAINNET || process.env.L1_RPC_URL,
-  ) })
+  const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrlFromEnv(network)) })
   const factory = await provisionMainnetFactory({
     client,
     wallet: {
-      deployContract: (args) => wallet.deployContract({ ...args, account: deployer, chain: mainnet }),
+      deployContract: (args) => wallet.deployContract({ ...args, account: deployer, chain }),
     },
     deployer,
     dryRun: process.env.DRY_RUN !== "0",
+    network,
   })
   if (factory) {
     console.log(
@@ -188,11 +213,16 @@ async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       mode: { type: "string" },
+      network: { type: "string" },
       "dry-run": { type: "boolean", default: false },
     },
   })
   if (values.mode === "resolve") {
-    await runResolve(values["dry-run"] ?? false)
+    const network = values.network as Network | undefined
+    if (!network || !Object.values(Network).includes(network)) {
+      throw new Error(`--network must be one of ${Object.values(Network).join(", ")}`)
+    }
+    await runResolve(values["dry-run"] ?? false, { network })
     return
   }
   if (values.mode === "provision") return runProvision()

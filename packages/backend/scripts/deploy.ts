@@ -29,8 +29,11 @@
  *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
  *   MANIFEST_SLICE_PATH     Absolute path for the deployment manifest's contracts envelope
  *   DEPLOY_SOURCE_COMMIT    Commit the profile entry is keyed by
- *   FACTORY_RESOLUTION_PATH Mainnet only: the gate resolver's persisted factory resolution
- *                           (scripts/resolveMainnetFactory.ts writes it; the deploy consumes it)
+ *   FACTORY_RESOLUTION_PATH The gate resolver's persisted factory resolution
+ *                           (scripts/resolveMainnetFactory.ts writes it; the deploy consumes it).
+ *                           A launcher that runs both halves sets this so they share one file;
+ *                           left unset, this CLI makes a private temp one and removes it on exit,
+ *                           so a resolution can never outlive the invocation that produced it.
  *
  * MANIFEST_SLICE_PATH and DEPLOY_SOURCE_COMMIT are a pair, set by the deployment pipeline. Without
  * them the run is chain-only, which is what the direct `run:deploy:*` commands are.
@@ -38,8 +41,9 @@
  * Paylink recompilation moved to its own command: `pnpm recompile:paylinks`.
  */
 
-import { dirname, resolve as resolvePath } from "node:path"
-import { fileURLToPath } from "node:url"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
@@ -102,17 +106,20 @@ if (![Network.SANDBOX, Network.TESTNET, Network.MAINNET].includes(network)) {
 
 async function main() {
   let mainnetFactory: string | undefined
+  let ownedResolutionDir: string | undefined
   if (network === Network.MAINNET) {
     // The direct CLI path never passes through contracts-deploy.sh, so the same gate resolver
     // runs in-process — no deploy surface bypasses the protocol, dry runs included (a dry run
-    // resolves and validates but persists nothing). A direct run has no CI run id and always
-    // re-resolves; store access (CONFIG_STORE_BUCKET/CONFIG_PROFILE_ID) is required.
-    process.env.FACTORY_RESOLUTION_PATH ??= resolvePath(
-      dirname(fileURLToPath(import.meta.url)),
-      "../.deploy-state/mainnet/factory-resolution.json",
-    )
-    mainnetFactory = (await runResolve(values.dryRun ?? false, { l1RpcUrl: values.l1RpcUrl }))
-      .address
+    // resolves and validates but persists nothing).
+    if (!process.env.FACTORY_RESOLUTION_PATH) {
+      ownedResolutionDir = mkdtempSync(join(tmpdir(), "obsidion-factory-"))
+      process.env.FACTORY_RESOLUTION_PATH = join(ownedResolutionDir, "factory-resolution.json")
+    }
+    const resolution = await runResolve(values.dryRun ?? false, {
+      network,
+      l1RpcUrl: values.l1RpcUrl,
+    })
+    mainnetFactory = resolution.kind === "none" ? undefined : resolution.address
   }
 
   if (values.dryRun) {
@@ -127,9 +134,10 @@ async function main() {
           nodeUrl: values.nodeUrl,
           l1RpcUrl: values.l1RpcUrl,
           l1ChainId: values.l1ChainId,
-          // Freshly resolved and validated above — ClaimFPC binds it immutably, so it is shown
-          // here, where it can still be checked, rather than at configure time when it is too late.
-          accountFactory: mainnetFactory,
+          // The resolver's candidate, shown here where it can still be checked. A dry run has no
+          // wallet, so it never reads the deployed ClaimFPC — the real run may adopt a different
+          // factory from there, and this field does not claim otherwise.
+          accountFactory: mainnetFactory ?? "<none resolved — the real run reads ClaimFPC>",
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         },
@@ -137,6 +145,7 @@ async function main() {
         2,
       ),
     )
+    discardOwnedResolutionDir(ownedResolutionDir)
     process.exit(0)
   }
 
@@ -154,7 +163,14 @@ async function main() {
   } catch (error) {
     console.error("\n❌ Deployment failed:", error)
     process.exit(1)
+  } finally {
+    discardOwnedResolutionDir(ownedResolutionDir)
   }
+}
+
+/** Only ever removes a directory this process made — a leftover one is a stale resolution waiting to be found. */
+function discardOwnedResolutionDir(dir: string | undefined): void {
+  if (dir) rmSync(dir, { recursive: true, force: true })
 }
 
 main()

@@ -373,11 +373,14 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           "run the preflight first",
       )
     }
-    accountFactory = readFactoryResolution(readFileSync(resolutionPath, "utf8"), {
+    const resolution = readFactoryResolution(readFileSync(resolutionPath, "utf8"), {
+      network,
       sourceCommit: options.sourceCommit,
       runId: process.env.GITHUB_RUN_ID || undefined,
       profileId: process.env.CONFIG_PROFILE_ID || undefined,
-    }).address
+    })
+    // `none` means the resolver found nothing usable and deferred; ClaimFPC decides (U2).
+    accountFactory = resolution.kind === "none" ? undefined : resolution.address
   } else {
     accountFactory = oxideTuple.accountFactory
   }

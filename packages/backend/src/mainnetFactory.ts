@@ -1,14 +1,14 @@
 /**
- * Resolves the mainnet OxideAccountFactory for a deploy. ClaimFPC binds the factory immutably at
- * configure time and a wrong or accidentally-fresh factory derives a different account address
- * for every bootstrap key, so resolution is a ladder whose catastrophic path cannot be reached by
- * accident: (1) the previous published profile version's `accountFactory` — find, don't
- * redeploy; (2) an explicitly adopted address, validated on-chain; (3) fail closed. A NEW factory
- * comes from `provisionMainnetFactory` in its own run (deploy, report, stop — adoption is a
- * second run); conflicting inputs are rejected, never resolved by precedence.
+ * Resolves the OxideAccountFactory a deploy will use, on any network. ClaimFPC binds the factory
+ * immutably at configure time and a wrong factory derives a different account address for every
+ * bootstrap key, so every candidate is validated on-chain against the network's declared chain id.
+ *
+ * This runs before the deploy can read ClaimFPC, so it produces a *candidate*, not a verdict: an
+ * absent or code-free profile factory yields `kind: "none"` and lets the configured ClaimFPC — the
+ * real authority — decide. Everything else fails closed here.
  */
 
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import { L1_CHAIN_ID_BY_NETWORK, Network } from "@obsidion/core/constants"
 import {
   OxideAccountFactoryAbi,
   OxideAccountFactoryBytecode,
@@ -18,6 +18,18 @@ import { formatEther, getContractAddress, type Address, type Hex } from "viem"
 
 /** The exact arming value `factory provision` demands. A new factory forces a CLAIM_FPC_SALT bump. */
 export const FACTORY_ARM_PHRASE = "deploy-a-new-mainnet-factory-and-bump-the-claim-fpc-salt"
+
+/**
+ * The factory address holds no code. Distinct from every other validation failure because it is the
+ * one a caller may act on: the resolver defers to ClaimFPC instead of failing, and sandbox reads it
+ * as "the chain was wiped". An RPC fault must never surface as this.
+ */
+export class FactoryCodeMissingError extends Error {
+  constructor(readonly factory: Address) {
+    super(`factory ${factory} reports no code`)
+    this.name = "FactoryCodeMissingError"
+  }
+}
 
 /** The subset of a viem PublicClient the resolver touches — injectable for tests. */
 export interface FactoryChainReader {
@@ -31,11 +43,9 @@ export interface FactoryChainReader {
   }): Promise<Address>
 }
 
-export interface FactoryResolution {
-  address: Address
-  leg: "previous-profile" | "adopt"
-  /** Identity the consumer re-checks before use — a stale file must never decide a deploy. */
-  network: "mainnet"
+/** Identity the consumer re-checks before use — a stale file must never decide a deploy. */
+interface FactoryResolutionIdentity {
+  network: Network
   /** The deployment's own profile id (CONFIG_PROFILE_ID), not the document consulted. */
   profileId?: string
   /** The predecessor document consulted on a generation roll, when it differs. */
@@ -44,6 +54,15 @@ export interface FactoryResolution {
   sourceCommit?: string
   runId?: string
 }
+
+/**
+ * Discriminated so "we found nothing usable" is a value rather than a throw: the resolver runs
+ * before the deploy can read ClaimFPC, and ClaimFPC is the authority when it is configured. `none`
+ * carries no address, which is what stops a consumer dereferencing one that was never resolved.
+ */
+export type FactoryResolution =
+  | (FactoryResolutionIdentity & { kind: "resolved" | "created"; address: Address })
+  | (FactoryResolutionIdentity & { kind: "none"; address?: undefined })
 
 export interface ResolveMainnetFactoryInputs {
   /** The finalized previous profile document (unknown shape, validated here), or null if the store has none. */
@@ -54,6 +73,8 @@ export interface ResolveMainnetFactoryInputs {
   /** Arming is a provision-run concern; its presence here is an error, never a fallthrough. */
   armPhrase?: string
   client: FactoryChainReader
+  /** Decides the viem chain, the expected L1 chain id, and the identity stamped on the result. */
+  network: Network
 }
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -82,13 +103,17 @@ function assertWellFormed(value: string, label: string): asserts value is Addres
 export async function validateFactoryOnChain(
   client: FactoryChainReader,
   factory: Address,
+  network: Network,
 ): Promise<void> {
+  const expected = L1_CHAIN_ID_BY_NETWORK[network]
   const chainId = await client.getChainId()
-  if (chainId !== L1_CHAIN_ID.MAINNET) {
-    throw new Error(`L1 RPC serves chain ${chainId}, refusing — the factory resolver is mainnet-only`)
+  if (chainId !== expected) {
+    throw new Error(
+      `L1 RPC serves chain ${chainId}, refusing — ${network} declares ${expected}; check the RPC URL`,
+    )
   }
   if (!(await client.getCode({ address: factory }))) {
-    throw new Error(`factory ${factory} reports no code`)
+    throw new FactoryCodeMissingError(factory)
   }
   const implementation = await client.readContract({
     address: factory,
@@ -158,6 +183,9 @@ export async function resolveMainnetFactory(
     )
   }
 
+  const { network } = inputs
+  const identity = { network, profileId: inputs.profileId }
+
   const previous = extractPreviousFactory(inputs.previousProfile)
   if (previous) assertWellFormed(previous.address, "previous profile accountFactory")
 
@@ -170,29 +198,37 @@ export async function resolveMainnetFactory(
     }
   }
 
+  // A profile factory that is absent, or present with no code, defers to ClaimFPC rather than
+  // failing here — the deploy reads the configured instance and that is the authority. Every other
+  // validation failure stays fatal: adoption rescues a dead factory, never a malformed one.
   if (previous) {
-    await validateFactoryOnChain(client, previous.address as Address)
-    return {
-      address: previous.address as Address,
-      leg: "previous-profile",
-      network: "mainnet",
-      profileId: inputs.profileId,
-      versionId: previous.versionId,
+    const address = previous.address as Address
+    if (await deferrable(() => validateFactoryOnChain(client, address, network))) {
+      return { ...identity, kind: "none" }
     }
+    return { ...identity, kind: "resolved", address, versionId: previous.versionId }
   }
 
   if (adoptAddress) {
     assertWellFormed(adoptAddress, "adopt input")
-    await validateFactoryOnChain(client, adoptAddress)
-    return { address: adoptAddress, leg: "adopt", network: "mainnet", profileId: inputs.profileId }
+    if (await deferrable(() => validateFactoryOnChain(client, adoptAddress, network))) {
+      return { ...identity, kind: "none" }
+    }
+    return { ...identity, kind: "resolved", address: adoptAddress }
   }
 
-  throw new Error(
-    "no mainnet factory source: the previous profile carries none and no adopt input was given. " +
-      "Adopt an existing factory by address, or — for a genuinely new one — run " +
-      `'deployctl factory provision' armed with "${FACTORY_ARM_PHRASE}" ` +
-      "(a new factory forces a CLAIM_FPC_SALT bump), then adopt what it reports",
-  )
+  return { ...identity, kind: "none" }
+}
+
+/** Runs `check`; true when it failed only because the address holds no code. Rethrows otherwise. */
+async function deferrable(check: () => Promise<void>): Promise<boolean> {
+  try {
+    await check()
+    return false
+  } catch (error) {
+    if (error instanceof FactoryCodeMissingError) return true
+    throw error
+  }
 }
 
 /**
@@ -202,16 +238,26 @@ export async function resolveMainnetFactory(
  */
 export function readFactoryResolution(
   raw: string,
-  expected: { sourceCommit?: string; runId?: string; profileId?: string },
+  expected: { network: Network; sourceCommit?: string; runId?: string; profileId?: string },
 ): FactoryResolution {
-  const parsed = JSON.parse(raw) as Partial<FactoryResolution>
-  if (parsed.network !== "mainnet" || typeof parsed.address !== "string") {
-    throw new Error("factory resolution file is malformed")
+  const parsed = JSON.parse(raw) as Partial<FactoryResolution> & { address?: unknown }
+  if (parsed.network !== expected.network) {
+    throw new Error(
+      `factory resolution is for network ${String(parsed.network)}, this deploy is ${expected.network}`,
+    )
   }
-  if (parsed.leg !== "previous-profile" && parsed.leg !== "adopt") {
-    throw new Error(`factory resolution carries an unknown leg (${String(parsed.leg)})`)
+  if (parsed.kind !== "resolved" && parsed.kind !== "created" && parsed.kind !== "none") {
+    throw new Error(`factory resolution carries an unknown kind (${String(parsed.kind)})`)
   }
-  assertWellFormed(parsed.address, "resolved factory")
+  if (parsed.kind === "none") {
+    if (parsed.address !== undefined) {
+      throw new Error("factory resolution is kind 'none' but carries an address")
+    }
+  } else if (typeof parsed.address !== "string") {
+    throw new Error("factory resolution is malformed — no address")
+  } else {
+    assertWellFormed(parsed.address, "resolved factory")
+  }
   const identity = (name: "sourceCommit" | "runId" | "profileId") => {
     const want = expected[name]
     if (!want) return
@@ -249,6 +295,8 @@ export interface ProvisionInputs {
   /** true = report chain/funding/nonce/predictions/gas and stop; nothing broadcasts. */
   dryRun: boolean
   report?: (key: string, value: string | number | bigint) => void
+  /** Expected L1 chain id derives from this — a mis-pointed RPC must not spend a real CREATE. */
+  network: Network
 }
 
 /**
@@ -257,12 +305,16 @@ export interface ProvisionInputs {
  * unidentified live factory. Never proceeds into ClaimFPC: adoption is a separate run.
  */
 export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<Address | null> {
-  const { client, wallet, deployer, dryRun } = inputs
+  const { client, wallet, deployer, dryRun, network } = inputs
   const report = inputs.report ?? ((key, value) => console.log(`${key}=${value}`))
 
+  // Independent of validateFactoryOnChain's check: this one guards the broadcast itself.
+  const expectedChainId = L1_CHAIN_ID_BY_NETWORK[network]
   const chainId = await client.getChainId()
-  if (chainId !== L1_CHAIN_ID.MAINNET) {
-    throw new Error(`L1 RPC serves chain ${chainId}, refusing — factory provisioning is mainnet-only`)
+  if (chainId !== expectedChainId) {
+    throw new Error(
+      `L1 RPC serves chain ${chainId}, refusing to create — ${network} declares ${expectedChainId}`,
+    )
   }
 
   report("deployer", deployer.address)
@@ -311,7 +363,7 @@ export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<
     )
   }
 
-  await validateFactoryOnChain(client, factory)
+  await validateFactoryOnChain(client, factory, network)
   report("verified", "ok")
   return factory
 }

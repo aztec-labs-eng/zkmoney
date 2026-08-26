@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import { getContractAddress } from "viem"
+import { Network } from "@obsidion/core/constants"
 import {
   FACTORY_ARM_PHRASE,
+  FactoryCodeMissingError,
   extractPreviousFactory,
   provisionMainnetFactory,
   readFactoryResolution,
@@ -69,35 +71,66 @@ describe("extractPreviousFactory", () => {
 
 describe("validateFactoryOnChain", () => {
   it("accepts a factory with code, implementation code, and matching derivation", async () => {
-    await expect(validateFactoryOnChain(healthyClient(), FACTORY)).resolves.toBeUndefined()
+    await expect(
+      validateFactoryOnChain(healthyClient(), FACTORY, Network.MAINNET),
+    ).resolves.toBeUndefined()
   })
 
-  it("refuses a non-mainnet chain id", async () => {
-    const client = healthyClient({ getChainId: async () => 11155111 })
-    await expect(validateFactoryOnChain(client, FACTORY)).rejects.toThrow(/mainnet-only/)
+  it("checks the chain id the target network declares, not a hardcoded mainnet", async () => {
+    // Sepolia's id against a mainnet deploy is the mis-pointed-RPC case.
+    const sepolia = healthyClient({ getChainId: async () => 11155111 })
+    await expect(validateFactoryOnChain(sepolia, FACTORY, Network.MAINNET)).rejects.toThrow(
+      /serves chain 11155111.*mainnet declares 1/,
+    )
+    // …and the same client is correct for a testnet deploy.
+    await expect(
+      validateFactoryOnChain(sepolia, FACTORY, Network.TESTNET),
+    ).resolves.toBeUndefined()
   })
 
-  it("refuses a factory with no code", async () => {
+  it("accepts sandbox's own chain id", async () => {
+    const anvil = healthyClient({ getChainId: async () => 31337 })
+    await expect(validateFactoryOnChain(anvil, FACTORY, Network.SANDBOX)).resolves.toBeUndefined()
+  })
+
+  it("raises a TYPED error for missing factory code — callers key deferral on exactly this", async () => {
     const client = healthyClient({ getCode: async () => undefined })
-    await expect(validateFactoryOnChain(client, FACTORY)).rejects.toThrow(/reports no code/)
+    await expect(validateFactoryOnChain(client, FACTORY, Network.MAINNET)).rejects.toBeInstanceOf(
+      FactoryCodeMissingError,
+    )
   })
 
-  it("refuses an implementation with no code", async () => {
-    const client = healthyClient({
+  it("does NOT raise the typed error for the other failure modes", async () => {
+    const noImpl = healthyClient({
       getCode: async ({ address }) =>
         address.toLowerCase() === IMPLEMENTATION ? undefined : ("0x6001" as `0x${string}`),
     })
-    await expect(validateFactoryOnChain(client, FACTORY)).rejects.toThrow(/implementation .* no code/)
-  })
+    const implError = await validateFactoryOnChain(noImpl, FACTORY, Network.MAINNET).catch(
+      (e: Error) => e,
+    )
+    expect(implError).not.toBeInstanceOf(FactoryCodeMissingError)
+    expect(String(implError)).toMatch(/implementation .* no code/)
 
-  it("refuses a derivation mismatch", async () => {
-    const client = healthyClient({
+    const drift = healthyClient({
       readContract: async ({ functionName }) =>
         functionName === "implementation"
           ? (IMPLEMENTATION as `0x${string}`)
           : (OTHER as `0x${string}`),
     })
-    await expect(validateFactoryOnChain(client, FACTORY)).rejects.toThrow(/derivation mismatch/)
+    const driftError = await validateFactoryOnChain(drift, FACTORY, Network.MAINNET).catch(
+      (e: Error) => e,
+    )
+    expect(driftError).not.toBeInstanceOf(FactoryCodeMissingError)
+    expect(String(driftError)).toMatch(/derivation mismatch/)
+
+    const rpcDown = healthyClient({
+      getCode: async () => {
+        throw new Error("socket hang up")
+      },
+    })
+    await expect(validateFactoryOnChain(rpcDown, FACTORY, Network.MAINNET)).rejects.not.toBeInstanceOf(
+      FactoryCodeMissingError,
+    )
   })
 })
 
@@ -107,14 +140,24 @@ describe("resolveMainnetFactory", () => {
       previousProfile: profileWith(FACTORY),
       profileId: "prod-v5",
       client: healthyClient(),
+      network: Network.MAINNET,
     })
     expect(resolution).toMatchObject({
       address: FACTORY,
-      leg: "previous-profile",
-      network: "mainnet",
+      kind: "resolved",
+      network: Network.MAINNET,
       profileId: "prod-v5",
       versionId: "0.0.3",
     })
+  })
+
+  it("stamps the network it was told, not a literal", async () => {
+    const resolution = await resolveMainnetFactory({
+      previousProfile: profileWith(FACTORY),
+      client: healthyClient({ getChainId: async () => 31337 }),
+      network: Network.SANDBOX,
+    })
+    expect(resolution.network).toBe(Network.SANDBOX)
   })
 
   it("adopts an explicit address when the previous profile carries none", async () => {
@@ -122,17 +165,9 @@ describe("resolveMainnetFactory", () => {
       previousProfile: profileWith(undefined),
       adoptAddress: FACTORY,
       client: healthyClient(),
+      network: Network.MAINNET,
     })
-    expect(resolution).toMatchObject({ address: FACTORY, leg: "adopt" })
-  })
-
-  it("accepts adopt agreeing with the previous profile (resolves via the profile leg)", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: profileWith(FACTORY),
-      adoptAddress: FACTORY.toUpperCase().replace("0X", "0x"),
-      client: healthyClient(),
-    })
-    expect(resolution.leg).toBe("previous-profile")
+    expect(resolution).toMatchObject({ address: FACTORY, kind: "resolved" })
   })
 
   it("rejects adopt disagreeing with the previous profile", async () => {
@@ -141,6 +176,7 @@ describe("resolveMainnetFactory", () => {
         previousProfile: profileWith(FACTORY),
         adoptAddress: OTHER,
         client: healthyClient(),
+        network: Network.MAINNET,
       }),
     ).rejects.toThrow(/refusing to pick one/)
   })
@@ -151,6 +187,7 @@ describe("resolveMainnetFactory", () => {
         previousProfile: null,
         armPhrase: FACTORY_ARM_PHRASE,
         client: healthyClient(),
+        network: Network.MAINNET,
       }),
     ).rejects.toThrow(/factory provision/)
     await expect(
@@ -159,26 +196,37 @@ describe("resolveMainnetFactory", () => {
         armPhrase: FACTORY_ARM_PHRASE,
         adoptAddress: FACTORY,
         client: healthyClient(),
+        network: Network.MAINNET,
       }),
     ).rejects.toThrow(/contradictory/)
   })
 
-  it("fails closed with both escape hatches named when no source exists", async () => {
-    const error = await resolveMainnetFactory({
+  it("DEFERS rather than failing when no source exists — ClaimFPC is the authority", async () => {
+    const resolution = await resolveMainnetFactory({
       previousProfile: null,
       client: healthyClient(),
-    }).catch((e: Error) => e)
-    expect(String(error)).toMatch(/Adopt an existing factory/)
-    expect(String(error)).toMatch(/factory provision/)
-    expect(String(error)).toMatch(/CLAIM_FPC_SALT/)
+      network: Network.MAINNET,
+    })
+    expect(resolution.kind).toBe("none")
+    expect(resolution.address).toBeUndefined()
   })
 
-  it("fails closed on a zero or malformed previous value — never falls through to adopt", async () => {
+  it("DEFERS when the profile names a factory that carries no code", async () => {
+    const resolution = await resolveMainnetFactory({
+      previousProfile: profileWith(FACTORY),
+      client: healthyClient({ getCode: async () => undefined }),
+      network: Network.MAINNET,
+    })
+    expect(resolution.kind).toBe("none")
+  })
+
+  it("stays FATAL on a zero or malformed previous value — deferral rescues dead, never malformed", async () => {
     await expect(
       resolveMainnetFactory({
         previousProfile: profileWith(`0x${"0".repeat(40)}`),
         adoptAddress: FACTORY,
         client: healthyClient(),
+        network: Network.MAINNET,
       }),
     ).rejects.toThrow(/zero address/)
     await expect(
@@ -186,63 +234,106 @@ describe("resolveMainnetFactory", () => {
         previousProfile: profileWith("0x1234"),
         adoptAddress: FACTORY,
         client: healthyClient(),
+        network: Network.MAINNET,
       }),
     ).rejects.toThrow(/20-byte/)
   })
 
-  it("rejects an adopt address that fails on-chain validation", async () => {
-    const client = healthyClient({ getCode: async () => undefined })
+  it("stays FATAL on a derivation mismatch and on a transient RPC fault", async () => {
     await expect(
       resolveMainnetFactory({
-        previousProfile: profileWith(undefined),
-        adoptAddress: FACTORY,
-        client,
+        previousProfile: profileWith(FACTORY),
+        client: healthyClient({
+          readContract: async ({ functionName }) =>
+            functionName === "implementation"
+              ? (IMPLEMENTATION as `0x${string}`)
+              : (OTHER as `0x${string}`),
+        }),
+        network: Network.MAINNET,
       }),
-    ).rejects.toThrow(/reports no code/)
+    ).rejects.toThrow(/derivation mismatch/)
+    await expect(
+      resolveMainnetFactory({
+        previousProfile: profileWith(FACTORY),
+        client: healthyClient({
+          getCode: async () => {
+            throw new Error("socket hang up")
+          },
+        }),
+        network: Network.MAINNET,
+      }),
+    ).rejects.toThrow(/socket hang up/)
   })
 })
 
 describe("readFactoryResolution", () => {
+  const MAINNET = { network: Network.MAINNET }
   const resolution = JSON.stringify({
     address: FACTORY,
-    leg: "previous-profile",
-    network: "mainnet",
+    kind: "resolved",
+    network: Network.MAINNET,
     sourceCommit: "abc",
     runId: "42",
   })
 
   it("returns a resolution whose identity matches", () => {
-    expect(readFactoryResolution(resolution, { sourceCommit: "abc", runId: "42" }).address).toBe(
-      FACTORY,
-    )
+    const parsed = readFactoryResolution(resolution, { ...MAINNET, sourceCommit: "abc", runId: "42" })
+    expect(parsed.kind).toBe("resolved")
+    expect(parsed.address).toBe(FACTORY)
   })
 
   it("fails closed on commit or run identity mismatch", () => {
-    expect(() => readFactoryResolution(resolution, { sourceCommit: "def" })).toThrow(/re-run/)
-    expect(() => readFactoryResolution(resolution, { runId: "43" })).toThrow(/re-run/)
+    expect(() => readFactoryResolution(resolution, { ...MAINNET, sourceCommit: "def" })).toThrow(/re-run/)
+    expect(() => readFactoryResolution(resolution, { ...MAINNET, runId: "43" })).toThrow(/re-run/)
   })
 
   it("fails closed when the file OMITS an identity the consumer expects — omission is not a pass", () => {
-    const bare = JSON.stringify({ address: FACTORY, leg: "adopt", network: "mainnet" })
-    expect(() => readFactoryResolution(bare, { sourceCommit: "abc" })).toThrow(/sourceCommit/)
-    expect(() => readFactoryResolution(bare, { runId: "42" })).toThrow(/runId/)
-    expect(() => readFactoryResolution(bare, { profileId: "prod-v5" })).toThrow(/profileId/)
+    const bare = JSON.stringify({ address: FACTORY, kind: "resolved", network: Network.MAINNET })
+    expect(() => readFactoryResolution(bare, { ...MAINNET, sourceCommit: "abc" })).toThrow(/sourceCommit/)
+    expect(() => readFactoryResolution(bare, { ...MAINNET, runId: "42" })).toThrow(/runId/)
+    expect(() => readFactoryResolution(bare, { ...MAINNET, profileId: "prod-v5" })).toThrow(/profileId/)
   })
 
-  it("fails closed on a malformed file, an unknown leg, and a zero address", () => {
-    expect(() => readFactoryResolution("{}", {})).toThrow(/malformed/)
+  it("checks the network against the deploying one, not a literal", () => {
+    expect(() => readFactoryResolution(resolution, { network: Network.TESTNET })).toThrow(
+      /is for network mainnet, this deploy is testnet/,
+    )
+    const sandbox = JSON.stringify({ address: FACTORY, kind: "created", network: Network.SANDBOX })
+    expect(readFactoryResolution(sandbox, { network: Network.SANDBOX }).address).toBe(FACTORY)
+  })
+
+  it("round-trips kind 'none' without any consumer reaching for an address", () => {
+    const none = JSON.stringify({ kind: "none", network: Network.MAINNET })
+    const parsed = readFactoryResolution(none, MAINNET)
+    expect(parsed.kind).toBe("none")
+    expect(parsed.address).toBeUndefined()
+  })
+
+  it("fails closed on a malformed file, an unknown kind, a zero address, and a contradictory shape", () => {
+    expect(() => readFactoryResolution("{}", MAINNET)).toThrow(/is for network undefined/)
     expect(() =>
       readFactoryResolution(
-        JSON.stringify({ network: "mainnet", address: FACTORY, leg: "fresh" }),
-        {},
+        JSON.stringify({ network: Network.MAINNET, address: FACTORY, kind: "fresh" }),
+        MAINNET,
       ),
-    ).toThrow(/unknown leg/)
+    ).toThrow(/unknown kind/)
+    expect(() =>
+      readFactoryResolution(JSON.stringify({ network: Network.MAINNET, kind: "resolved" }), MAINNET),
+    ).toThrow(/no address/)
     expect(() =>
       readFactoryResolution(
-        JSON.stringify({ network: "mainnet", address: `0x${"0".repeat(40)}`, leg: "adopt" }),
-        {},
+        JSON.stringify({ network: Network.MAINNET, address: `0x${"0".repeat(40)}`, kind: "resolved" }),
+        MAINNET,
       ),
     ).toThrow(/zero address/)
+    // A 'none' that also carries an address is a shape no writer produces — reject it rather than
+    // silently preferring one field over the other.
+    expect(() =>
+      readFactoryResolution(
+        JSON.stringify({ network: Network.MAINNET, kind: "none", address: FACTORY }),
+        MAINNET,
+      ),
+    ).toThrow(/carries an address/)
   })
 })
 
@@ -276,6 +367,7 @@ describe("provisionMainnetFactory", () => {
       wallet,
       deployer: DEPLOYER,
       dryRun: true,
+      network: Network.MAINNET,
       report: (k, v) => lines.push(`${k}=${v}`),
     })
     expect(result).toBeNull()
@@ -314,6 +406,7 @@ describe("provisionMainnetFactory", () => {
       wallet,
       deployer: DEPLOYER,
       dryRun: false,
+      network: Network.MAINNET,
       report: (k, v) => lines.push(`${k}=${v}`),
     })
     expect(factory).toBe(predicted)
@@ -331,12 +424,13 @@ describe("provisionMainnetFactory", () => {
         wallet,
         deployer: DEPLOYER,
         dryRun: false,
+        network: Network.MAINNET,
         report: () => {},
       }),
     ).rejects.toThrow(/does not match prediction/)
   })
 
-  it("refuses a non-mainnet chain before reporting anything", async () => {
+  it("refuses a chain the target network does not declare, before reporting anything", async () => {
     const wallet = { deployContract: vi.fn() }
     const lines: string[] = []
     await expect(
@@ -345,10 +439,26 @@ describe("provisionMainnetFactory", () => {
         wallet,
         deployer: DEPLOYER,
         dryRun: true,
+        network: Network.MAINNET,
         report: (k, v) => lines.push(`${k}=${v}`),
       }),
-    ).rejects.toThrow(/mainnet-only/)
+    ).rejects.toThrow(/serves chain 31337.*mainnet declares 1/)
     expect(lines).toEqual([])
     expect(wallet.deployContract).not.toHaveBeenCalled()
+  })
+
+  it("guards the broadcast independently of validateFactoryOnChain's own check", async () => {
+    // Same client, correct network: the refusal above was about the chain id, not the client.
+    const wallet = { deployContract: vi.fn() }
+    await expect(
+      provisionMainnetFactory({
+        client: provisionClient({ getChainId: async () => 31337 }),
+        wallet,
+        deployer: DEPLOYER,
+        dryRun: true,
+        network: Network.SANDBOX,
+        report: () => {},
+      }),
+    ).resolves.toBeNull()
   })
 })
