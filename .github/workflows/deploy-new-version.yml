@@ -11,9 +11,6 @@
 # build/contracts fan-out, finalize), and a credential-free guard job refuses prod off main's tip
 # before any approval is asked. `scripts/deployctl all deploy --promote` remains the
 # workstation-parity path; each job here drives the same layer scripts it does.
-# A second operation, provision-factory, is the mainnet-only armed path for a fresh
-# OxideAccountFactory: it runs nothing but the provisioning (every layer job sits behind
-# `operation == 'deploy'`), reports the deployed address, and stops — a later deploy adopts it.
 
 name: Deploy new version
 
@@ -45,29 +42,11 @@ on:
         required: false
         type: boolean
         default: true
-      operation:
-        description: "deploy = the normal fan-out run; provision-factory = mainnet-only armed fresh OxideAccountFactory (deploys, reports, stops — adopt on a later deploy; the layer toggles above are inert)"
-        required: false
-        type: choice
-        options: [deploy, provision-factory]
-        default: deploy
-      adopt_factory:
-        description: "deploy only: adopt an existing OxideAccountFactory by address (validated on-chain; used when the previous profile carries none)"
-        required: false
-        type: string
-      new_factory_arm:
-        description: "provision-factory only: the exact arming phrase (see deployctl factory provision)"
-        required: false
-        type: string
-      factory_dry_run:
-        description: "provision-factory only: report chain/funding/nonce/predictions without broadcasting"
+      new_factory:
+        description: "Create a FRESH OxideAccountFactory instead of reusing the recorded one. Irreversible: every bootstrap key then derives a different OxideAccount, so existing names stop resolving. It can only take effect against a ClaimFPC that is not yet configured — which needs oxide to seed a new salt AND redeploy FPCFunderDAI first. Leave this off unless that has happened."
         required: false
         type: boolean
-        default: true
-      previous_profile_id:
-        description: "deploy only, generation rolls only: the predecessor profile document the factory resolver consults (the store has no implicit one)"
-        required: false
-        type: string
+        default: false
 
 permissions:
   id-token: write
@@ -105,33 +84,14 @@ jobs:
                 `(${main.commit.sha}). Prod only ever deploys from main's tip.`)
             }
 
-      # A rerun replays the arming confirmation — the one input combination that must never
-      # replay. Refused here, credential-free, and again inside deployctl.
-      - name: Refuse a provision-factory re-run or non-prod target
-        if: inputs.operation == 'provision-factory'
+      # A new factory is only reachable through the layer that deploys contracts; without it the
+      # tick would be accepted and silently do nothing. Refused here, credential-free, and again
+      # inside deployctl.
+      - name: Refuse new_factory without the contracts layer
+        if: inputs.new_factory && !inputs.contracts
         run: |
-          [ "${{ inputs.target }}" = prod ] || { echo "provision-factory is prod-only" >&2; exit 1; }
-          [ "${{ github.run_attempt }}" = 1 ] ||
-            { echo "refusing run_attempt ${{ github.run_attempt }} — dispatch a fresh run" >&2; exit 1; }
-
-      # Positive input state machine, credential-free: each operation accepts exactly its own
-      # inputs — a silently ignored input is how the wrong thing gets deployed confidently.
-      # (The layer toggles are the exception under provision-factory: they default on, so they
-      # are documented as inert and every layer job is gated on the operation instead.)
-      - name: Refuse mismatched operation inputs
-        run: |
-          op="${{ inputs.operation }}"
-          if [ "${op}" = provision-factory ]; then
-            [ -z "${{ inputs.adopt_factory }}" ] || { echo "provision-factory rejects adopt_factory — adopt on a later deploy" >&2; exit 1; }
-            [ -z "${{ inputs.previous_profile_id }}" ] || { echo "provision-factory rejects previous_profile_id" >&2; exit 1; }
-          else
-            [ -z "${{ inputs.new_factory_arm }}" ] || { echo "new_factory_arm is not a deploy input — use operation: provision-factory" >&2; exit 1; }
-            [ "${{ inputs.factory_dry_run }}" = true ] || { echo "factory_dry_run applies only to provision-factory" >&2; exit 1; }
-            if [ -n "${{ inputs.adopt_factory }}${{ inputs.previous_profile_id }}" ]; then
-              [ "${{ inputs.target }}" = prod ] || { echo "factory inputs apply only to the prod (mainnet) target" >&2; exit 1; }
-              [ "${{ inputs.contracts }}" = true ] || { echo "factory inputs need the contracts layer — they would be silently ignored without it" >&2; exit 1; }
-            fi
-          fi
+          echo "new_factory needs the contracts layer — it would be silently ignored" >&2
+          exit 1
 
   # ── Stage 1a: gates + infra under one credential set ────────────────────────
   # Everything that must precede the fan-out: the input/env/secret gates, the terraform apply
@@ -140,7 +100,6 @@ jobs:
   prepare:
     name: Gates + infra (${{ inputs.target }})
     needs: guard
-    if: inputs.operation != 'provision-factory'
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -203,7 +162,7 @@ jobs:
     name: Compile contracts
     needs: guard
     # Every layer but infra consumes the compiled artifacts.
-    if: inputs.operation != 'provision-factory' && (inputs.contracts || inputs.backend || inputs.web_wallet)
+    if: (inputs.contracts || inputs.backend || inputs.web_wallet)
     runs-on: gantry-aztec-8cpu
     timeout-minutes: 60
     steps:
@@ -258,7 +217,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.service.name }} (${{ inputs.target }})
     needs: [prepare, toolchain]
-    if: inputs.operation != 'provision-factory' && inputs.backend
+    if: inputs.backend
     runs-on: gantry-x64-8cpu
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -300,7 +259,7 @@ jobs:
   contracts:
     name: Deploy contracts (${{ inputs.target }})
     needs: [prepare, toolchain]
-    if: inputs.operation != 'provision-factory' && inputs.contracts
+    if: inputs.contracts
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 90
@@ -352,8 +311,7 @@ jobs:
           # Mainnet factory resolution (contracts-deploy.sh prologue): adopt an explicit address,
           # or name the predecessor profile document on a generation roll. Both prod-only,
           # enforced credential-free in the guard job.
-          ADOPT_FACTORY: ${{ inputs.adopt_factory }}
-          PREVIOUS_PROFILE_ID: ${{ inputs.previous_profile_id }}
+          NEW_FACTORY: ${{ inputs.new_factory }}
         run: .github/scripts/contracts-stage.sh "${{ inputs.target }}"
 
       - uses: actions/upload-artifact@v4
@@ -370,7 +328,7 @@ jobs:
   build-web:
     name: Build web wallet (${{ inputs.target }})
     needs: [prepare, toolchain]
-    if: inputs.operation != 'provision-factory' && inputs.web_wallet
+    if: inputs.web_wallet
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -455,7 +413,7 @@ jobs:
     needs: [prepare, toolchain, build-images, contracts, build-web]
     # Every selected layer must have SUCCEEDED — a layer job that is skipped (which a failed
     # toolchain also causes) satisfies this only when its input is off.
-    if: ${{ !cancelled() && inputs.operation != 'provision-factory' && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (!inputs.backend || needs.build-images.result == 'success') && (!inputs.contracts || needs.contracts.result == 'success') && (!inputs.web_wallet || needs.build-web.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     timeout-minutes: 60
@@ -502,51 +460,3 @@ jobs:
           MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
         run: PROMOTE=true .github/scripts/publish-manifest.sh finalize "${{ inputs.target }}" "${{ github.sha }}"
 
-  # ── Provision-factory: the armed, provision-only mainnet path ───────────────
-  # Builds just what the resolver CLI needs (no Noir, no sdk chain), deploys the fresh
-  # OxideAccountFactory, reports the address plainly, and stops before any infra. Adoption
-  # happens on a later `deploy` dispatch via adopt_factory. A fresh factory forces a
-  # CLAIM_FPC_SALT bump — documented at the arming site in deployctl.
-  provision:
-    name: Provision mainnet factory (${{ inputs.target }})
-    needs: guard
-    if: inputs.operation == 'provision-factory'
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Init oxide submodule
-        env:
-          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-
-      - uses: ./.github/actions/setup-pnpm
-
-      - uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
-          github-token: ${{ github.token }}
-          # build-oxide-tee.mjs always needs forge in a fresh checkout, and a provision run
-          # skips the contract builds whose cache-miss path would otherwise install it.
-          foundry: always
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD || secrets.AWS_DEPLOY_ROLE_STAGING }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Provision mainnet factory (armed, provision-only)
-        env:
-          MANIFEST_AZTEC_VERSION: ${{ vars.MANIFEST_AZTEC_VERSION }}
-          NEW_FACTORY_ARM: ${{ inputs.new_factory_arm }}
-          DRY_RUN: ${{ inputs.factory_dry_run && '1' || '0' }}
-        run: |
-          pnpm --filter @obsidion/core build
-          node scripts/build-oxide-tee.mjs
-          scripts/deployctl factory provision --target "${{ inputs.target }}"

@@ -16,9 +16,6 @@ import {
 } from "@oxide/l1-contracts"
 import { formatEther, getContractAddress, type Address, type Hex } from "viem"
 
-/** The exact arming value `factory provision` demands. A new factory forces a CLAIM_FPC_SALT bump. */
-export const FACTORY_ARM_PHRASE = "deploy-a-new-mainnet-factory-and-bump-the-claim-fpc-salt"
-
 /**
  * The factory address holds no code. Distinct from every other validation failure because it is the
  * one a caller may act on: the resolver defers to ClaimFPC instead of failing, and sandbox reads it
@@ -69,9 +66,6 @@ export interface ResolveMainnetFactoryInputs {
   previousProfile: unknown
   /** Profile id the document was fetched under — recorded into the resolution. */
   profileId?: string
-  adoptAddress?: string
-  /** Arming is a provision-run concern; its presence here is an error, never a fallthrough. */
-  armPhrase?: string
   client: FactoryChainReader
   /** Decides the viem chain, the expected L1 chain id, and the identity stamped on the result. */
   network: Network
@@ -171,53 +165,21 @@ export function extractPreviousFactory(profile: unknown): { address: string; ver
 export async function resolveMainnetFactory(
   inputs: ResolveMainnetFactoryInputs,
 ): Promise<FactoryResolution> {
-  const { adoptAddress, armPhrase, client } = inputs
-
-  if (armPhrase !== undefined && armPhrase !== "") {
-    if (adoptAddress) {
-      throw new Error("adopt and arming inputs together are contradictory — pass exactly one")
-    }
-    throw new Error(
-      "arming is not a deploy input — provision a new factory with 'deployctl factory provision', " +
-        "then adopt the reported address on the next deploy",
-    )
-  }
-
-  const { network } = inputs
+  const { client, network } = inputs
   const identity = { network, profileId: inputs.profileId }
 
   const previous = extractPreviousFactory(inputs.previousProfile)
-  if (previous) assertWellFormed(previous.address, "previous profile accountFactory")
+  if (!previous) return { ...identity, kind: "none" }
+  assertWellFormed(previous.address, "previous profile accountFactory")
 
-  if (previous && adoptAddress) {
-    if (previous.address.toLowerCase() !== adoptAddress.toLowerCase()) {
-      throw new Error(
-        `previous profile carries factory ${previous.address} but the adopt input names ` +
-          `${adoptAddress} — refusing to pick one; drop the adopt input or supersede deliberately`,
-      )
-    }
-  }
-
-  // A profile factory that is absent, or present with no code, defers to ClaimFPC rather than
-  // failing here — the deploy reads the configured instance and that is the authority. Every other
+  // A profile factory that is present but holds no code defers to ClaimFPC rather than failing
+  // here — the deploy reads the configured instance and that is the authority. Every other
   // validation failure stays fatal: adoption rescues a dead factory, never a malformed one.
-  if (previous) {
-    const address = previous.address as Address
-    if (await deferrable(() => validateFactoryOnChain(client, address, network))) {
-      return { ...identity, kind: "none" }
-    }
-    return { ...identity, kind: "resolved", address, versionId: previous.versionId }
+  const address = previous.address as Address
+  if (await deferrable(() => validateFactoryOnChain(client, address, network))) {
+    return { ...identity, kind: "none" }
   }
-
-  if (adoptAddress) {
-    assertWellFormed(adoptAddress, "adopt input")
-    if (await deferrable(() => validateFactoryOnChain(client, adoptAddress, network))) {
-      return { ...identity, kind: "none" }
-    }
-    return { ...identity, kind: "resolved", address: adoptAddress }
-  }
-
-  return { ...identity, kind: "none" }
+  return { ...identity, kind: "resolved", address, versionId: previous.versionId }
 }
 
 export interface SelectFactoryInputs {

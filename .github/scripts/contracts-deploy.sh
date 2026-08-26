@@ -8,13 +8,12 @@
 # One credential set must outlive the whole sequence — the staging deploy role's session is 2h for
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
-# Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
-#        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params, and (on
-#        mainnet) the factory resolution, then stop — proves the deploy CAN start before anything
-#        upstream mutates (all deploy's gate)
-#        contracts-deploy.sh <target> --provision-factory   mainnet-only, armed fresh-factory
-#        provisioning: same credential prologue, then the resolver CLI in provision mode, then
-#        exit — no deploy follows in this run
+# Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run] [--new-factory]
+#        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params and the
+#        factory candidate, then stop — proves the deploy CAN start (all deploy's gate). Note CI
+#        does not run this: deploy-gates.sh never calls it, so there a missing source surfaces
+#        inside the contracts job instead.
+#        --new-factory creates a fresh OxideAccountFactory rather than reusing the recorded one.
 #
 # The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
@@ -28,13 +27,13 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-slot="" dry_run=false preflight=false provision_factory=false
+slot="" dry_run=false preflight=false new_factory=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --preflight) preflight=true; shift ;;
-    --provision-factory) provision_factory=true; shift ;;
+    --new-factory) new_factory=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -46,8 +45,7 @@ NETWORK="$(jq -r .network "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
-# Provision mode deploys one L1 contract and exits — it needs no Noir artifacts.
-[ "${provision_factory}" = true ] || [ -d packages/contracts/src/artifacts/target ] ||
+[ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
 # The bucket persists ONLY the bridge-claim resume state now; its frozen addresses/* objects
@@ -87,32 +85,32 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
-# Mainnet's account factory is ours — oxide's manifest publishes zero there — and ClaimFPC binds
-# it IMMUTABLY, so it is resolved here, where the L1 creds and store facts live: the resolver CLI
-# fetches the previous published profile over the deploy role, validates on-chain, and persists an
-# identity-bound resolution the deploy consumes without re-deciding. It runs before --preflight
-# returns, so a missing factory source fails the gate instead of stranding a half-deployed tier;
-# the resolver logs the address plainly so the operator can read it back off the log.
-[ "${provision_factory}" != true ] || [ "${NETWORK}" = mainnet ] ||
-  { echo "--provision-factory is mainnet-only" >&2; exit 1; }
-if [ "${NETWORK}" = mainnet ]; then
-  export CONFIG_PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — the factory resolver derives the profile id from it}"
-  { read -r CONFIG_STORE_BUCKET; } < <(
-    "${HERE}/read-ssm-facts.sh" "${TARGET}" config-service/bucket
-  )
-  export CONFIG_STORE_BUCKET
-  if [ "${provision_factory}" = true ]; then
-    (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts --mode provision)
-    exit 0
-  fi
-  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/.deploy-state/${NETWORK}/factory-resolution.json}"
-  r_args=(--mode resolve)
-  [ "${dry_run}" != true ] || r_args+=(--dry-run)
-  (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
-fi
-
-# Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
+# Pin the deploy's tuple to the stack the manifest records. This must precede the resolver: remote
+# manifest selection reads OXIDE_VERSION, and CI supplies only OXIDE_STACK.
 [ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
+
+# The account factory is ours on every network, and ClaimFPC binds it IMMUTABLY, so it is resolved
+# here, where the L1 creds and store facts live: the resolver CLI reads the profile the tier already
+# published, validates on-chain, and persists a candidate the deploy consumes. A configured ClaimFPC
+# outranks that candidate, which is why the resolver reports rather than decides — see
+# src/mainnetFactory.ts. Note this does NOT gate the tier: deploy-gates.sh never calls --preflight,
+# so in CI a missing source surfaces inside the contracts job, after terraform has applied.
+export CONFIG_PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — the factory resolver derives the profile id from it}"
+{ read -r CONFIG_STORE_BUCKET; } < <(
+  "${HERE}/read-ssm-facts.sh" "${TARGET}" config-service/bucket
+)
+export CONFIG_STORE_BUCKET
+# One directory per invocation: reuse is exact within a run and impossible across runs. Off CI the
+# identity fields are absent, so a fixed path would let a previous run's resolution decide this one.
+if [ -z "${FACTORY_RESOLUTION_PATH:-}" ]; then
+  FACTORY_RESOLUTION_DIR="$(mktemp -d)"
+  trap 'rm -rf "${FACTORY_RESOLUTION_DIR}"' EXIT
+  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_DIR}/factory-resolution.json"
+fi
+r_args=(--mode resolve --network "${NETWORK}")
+[ "${dry_run}" != true ] || r_args+=(--dry-run)
+[ "${new_factory}" != true ] || r_args+=(--new-factory)
+(cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }

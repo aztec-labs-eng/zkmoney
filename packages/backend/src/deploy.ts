@@ -379,15 +379,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // (scripts/resolveMainnetFactory.ts) produces a CANDIDATE and persists it; `none` means it found
   // nothing usable and deferred, because a configured ClaimFPC outranks anything it could find.
   let factoryCandidate: string | undefined
-  if (network === Network.MAINNET) {
-    const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
-    if (!resolutionPath || !existsSync(resolutionPath)) {
-      throw new Error(
-        "no mainnet factory resolution found — the deploy preflight runs " +
-          "scripts/resolveMainnetFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
-          "run the preflight first",
-      )
-    }
+  const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
+  if (resolutionPath && existsSync(resolutionPath)) {
     const resolution = readFactoryResolution(readFileSync(resolutionPath, "utf8"), {
       network,
       sourceCommit: options.sourceCommit,
@@ -395,8 +388,16 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       profileId: process.env.CONFIG_PROFILE_ID || undefined,
     })
     factoryCandidate = resolution.kind === "none" ? undefined : resolution.address
-  } else {
+  } else if (network === Network.SANDBOX) {
+    // Sandbox's bootstrap writes the factory into the manifest it generates, and no resolver runs
+    // ahead of a bare `run:deploy:sandbox`. Validation still happens — ClaimFPC decides below.
     factoryCandidate = oxideTuple.accountFactory
+  } else {
+    throw new Error(
+      `no factory resolution found for ${network} — the deploy preflight runs ` +
+        "scripts/resolveMainnetFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
+        "run the preflight first",
+    )
   }
   // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
   // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.

@@ -21,6 +21,11 @@ run_dir="$(mktemp -d "${PWD}/.deploy-state/${NETWORK}/manifest.XXXXXX")"
 trap 'rm -rf "${run_dir}"' EXIT
 export MANIFEST_SLICE_PATH="${run_dir}/contracts.json"
 export DEPLOY_SOURCE_COMMIT="${COMMIT}"
+# Same run-private directory: the resolver writes its candidate here so both halves of the run read
+# one file, and nothing survives the run to decide a later one.
+export FACTORY_RESOLUTION_PATH="${run_dir}/factory-resolution.json"
 
-scripts/deployctl contracts deploy --target "${TARGET}"
+deploy_args=(--target "${TARGET}")
+[ "${NEW_FACTORY:-false}" != true ] || deploy_args+=(--new-factory)
+scripts/deployctl contracts deploy "${deploy_args[@]}"
 "${HERE}/publish-manifest.sh" contracts "${TARGET}" "${COMMIT}"

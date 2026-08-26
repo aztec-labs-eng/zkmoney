@@ -1,14 +1,15 @@
 /**
- * Mainnet factory resolver CLI — the gate-time half of the fold described in mainnetFactory.ts.
- * `--mode resolve` (the deploy preflight): fetches the previous published profile over the
- * deploy-role S3 channel, resolves find/adopt, validates on-chain, and atomically persists the
- * resolution to FACTORY_RESOLUTION_PATH. Idempotent against its own file — the contracts-deploy
- * prologue runs twice under `deployctl all deploy`, and a resolution whose identity (commit + run)
- * matches is reused, never re-derived. `--dry-run` prints and persists nothing.
+ * Factory resolver CLI — the gate-time half of the fold described in mainnetFactory.ts. It reads
+ * the profile the tier already published over the deploy-role S3 channel, validates the factory it
+ * names on-chain, and persists a CANDIDATE to FACTORY_RESOLUTION_PATH. A configured ClaimFPC
+ * outranks that candidate, so this reports rather than decides; `kind: "none"` means it found
+ * nothing usable and the deploy should ask the chain.
  *
- * `--mode provision` (`deployctl factory provision`): the armed, provision-only fresh deploy.
- * Requires NEW_FACTORY_ARM to equal the exact phrase, refuses workflow reruns and any usable
- * previous factory, deploys, reports, and stops — adoption is a second, deliberate run.
+ * `--new-factory` creates one instead. That is irreversible and only takes effect against a
+ * ClaimFPC that is not yet configured, so it is announced loudly before broadcasting.
+ *
+ * The resolution path is private to one invocation, so reuse within a run is exact and impossible
+ * across runs. `--dry-run` prints and persists nothing.
  */
 
 import { spawnSync } from "node:child_process"
@@ -24,7 +25,6 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
 import {
-  FACTORY_ARM_PHRASE,
   extractPreviousFactory,
   provisionMainnetFactory,
   readFactoryResolution,
@@ -108,7 +108,6 @@ export async function runResolve(
 ): Promise<FactoryResolution> {
   const { network } = opts
   const profileId = required("CONFIG_PROFILE_ID")
-  const consultedProfileId = process.env.PREVIOUS_PROFILE_ID || profileId
   const sourceCommit = process.env.DEPLOY_SOURCE_COMMIT || undefined
   const runId = process.env.GITHUB_RUN_ID || undefined
   const resolutionPath = dryRun ? undefined : required("FACTORY_RESOLUTION_PATH")
@@ -125,7 +124,7 @@ export async function runResolve(
   // A tier with no configured store has no previous profile to consult — an explicit absence, not
   // an inference from missing config.
   const bucket = process.env.CONFIG_STORE_BUCKET
-  const previousProfile = bucket ? await fetchStoreProfile(bucket, consultedProfileId, network) : null
+  const previousProfile = bucket ? await fetchStoreProfile(bucket, profileId, network) : null
 
   if (opts.newFactory) {
     const created = await createFactory(network, dryRun, {
@@ -143,14 +142,11 @@ export async function runResolve(
   const resolved = await resolveMainnetFactory({
     previousProfile,
     profileId,
-    adoptAddress: process.env.ADOPT_FACTORY || undefined,
-    armPhrase: process.env.NEW_FACTORY_ARM || undefined,
     client: l1Client(network, opts.l1RpcUrl),
     network,
   })
   const persisted: FactoryResolution = {
     ...resolved,
-    ...(consultedProfileId !== profileId ? { previousProfileId: consultedProfileId } : {}),
     sourceCommit,
     runId,
   }
@@ -231,65 +227,6 @@ function assertVendoredPinClean(): void {
   }
 }
 
-export async function runProvision(): Promise<void> {
-  const arm = process.env.NEW_FACTORY_ARM
-  if (arm !== FACTORY_ARM_PHRASE) {
-    throw new Error(`factory provisioning requires NEW_FACTORY_ARM to equal "${FACTORY_ARM_PHRASE}"`)
-  }
-  const attempt = process.env.GITHUB_RUN_ATTEMPT
-  if (attempt !== undefined && attempt !== "1") {
-    throw new Error(
-      "refusing a workflow re-run: a rerun replays the arming confirmation and would deploy a " +
-        "second factory — dispatch a fresh run instead",
-    )
-  }
-  if (process.env.ADOPT_FACTORY) {
-    throw new Error("adopt and arming inputs together are contradictory — pass exactly one")
-  }
-  if (process.env.PREVIOUS_PROFILE_ID) {
-    throw new Error(
-      "PREVIOUS_PROFILE_ID is a deploy-resolve input — provisioning always inspects the " +
-        "deployment's own profile, so an alternate document cannot bypass a usable factory",
-    )
-  }
-
-  // A usable previous factory makes a fresh deploy a supersession, which starts by removing the
-  // old value deliberately — never by arming past it. extractPreviousFactory fails closed on a
-  // document it cannot interpret; malformed is never treated as absent.
-  const network = Network.MAINNET
-  const previous = await fetchStoreProfile(
-    required("CONFIG_STORE_BUCKET"),
-    required("CONFIG_PROFILE_ID"),
-    network,
-  )
-  if (extractPreviousFactory(previous) !== null) {
-    throw new Error(
-      "the previous profile already carries a factory — provisioning another would derive a " +
-        "different address for every bootstrap key; supersede deliberately or adopt the existing one",
-    )
-  }
-
-  const chain = CHAIN_BY_NETWORK[network]
-  const client = l1Client(network)
-  const deployer = privateKeyToAccount(required("L1_PRIVATE_KEY") as Hex)
-  const wallet = createWalletClient({ account: deployer, chain, transport: http(l1RpcUrlFromEnv(network)) })
-  const factory = await provisionMainnetFactory({
-    client,
-    wallet: {
-      deployContract: (args) => wallet.deployContract({ ...args, account: deployer, chain }),
-    },
-    deployer,
-    dryRun: process.env.DRY_RUN !== "0",
-    network,
-  })
-  if (factory) {
-    console.log(
-      `provisioned ${factory} — adopt it on the next deploy (ADOPT_FACTORY) after verifying; ` +
-        "a new factory forces a CLAIM_FPC_SALT bump",
-    )
-  }
-}
-
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
@@ -310,8 +247,7 @@ async function main(): Promise<void> {
     })
     return
   }
-  if (values.mode === "provision") return runProvision()
-  throw new Error(`--mode must be resolve or provision (got ${values.mode ?? "nothing"})`)
+  throw new Error(`--mode must be resolve (got ${values.mode ?? "nothing"})`)
 }
 
 if (process.argv[1]?.endsWith("resolveMainnetFactory.ts")) {

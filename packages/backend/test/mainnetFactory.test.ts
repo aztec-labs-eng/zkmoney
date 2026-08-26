@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest"
 import { getContractAddress } from "viem"
 import { Network } from "@obsidion/core/constants"
 import {
-  FACTORY_ARM_PHRASE,
   FactoryCodeMissingError,
   extractPreviousFactory,
   provisionMainnetFactory,
@@ -160,47 +159,6 @@ describe("resolveMainnetFactory", () => {
     expect(resolution.network).toBe(Network.SANDBOX)
   })
 
-  it("adopts an explicit address when the previous profile carries none", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: profileWith(undefined),
-      adoptAddress: FACTORY,
-      client: healthyClient(),
-      network: Network.MAINNET,
-    })
-    expect(resolution).toMatchObject({ address: FACTORY, kind: "resolved" })
-  })
-
-  it("rejects adopt disagreeing with the previous profile", async () => {
-    await expect(
-      resolveMainnetFactory({
-        previousProfile: profileWith(FACTORY),
-        adoptAddress: OTHER,
-        client: healthyClient(),
-        network: Network.MAINNET,
-      }),
-    ).rejects.toThrow(/refusing to pick one/)
-  })
-
-  it("rejects arming here outright, and doubly so alongside adopt", async () => {
-    await expect(
-      resolveMainnetFactory({
-        previousProfile: null,
-        armPhrase: FACTORY_ARM_PHRASE,
-        client: healthyClient(),
-        network: Network.MAINNET,
-      }),
-    ).rejects.toThrow(/factory provision/)
-    await expect(
-      resolveMainnetFactory({
-        previousProfile: null,
-        armPhrase: FACTORY_ARM_PHRASE,
-        adoptAddress: FACTORY,
-        client: healthyClient(),
-        network: Network.MAINNET,
-      }),
-    ).rejects.toThrow(/contradictory/)
-  })
-
   it("DEFERS rather than failing when no source exists — ClaimFPC is the authority", async () => {
     const resolution = await resolveMainnetFactory({
       previousProfile: null,
@@ -224,7 +182,6 @@ describe("resolveMainnetFactory", () => {
     await expect(
       resolveMainnetFactory({
         previousProfile: profileWith(`0x${"0".repeat(40)}`),
-        adoptAddress: FACTORY,
         client: healthyClient(),
         network: Network.MAINNET,
       }),
@@ -232,7 +189,6 @@ describe("resolveMainnetFactory", () => {
     await expect(
       resolveMainnetFactory({
         previousProfile: profileWith("0x1234"),
-        adoptAddress: FACTORY,
         client: healthyClient(),
         network: Network.MAINNET,
       }),
