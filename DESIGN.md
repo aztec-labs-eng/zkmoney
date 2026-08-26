@@ -1140,7 +1140,8 @@ carries the sandbox local-config schema (`LocalConfig`, `LOCAL_CONFIG_DEFAULTS`,
 | `PaylinkService`                                        | Per-flavor `EmailPaylinkProcessor`, `DirectPaylinkProcessor`; `sync_notes` (direct) wraps PaylinkDirect `sync_note()` for PXE note discovery.                           |
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                      |
-| `SwapOnWithdrawQuoteReader`                             | Mainnet-only L1 read seam over Uniswap V3 `QuoterV2.quoteExactInput`: exact atomic DAI input through Oxide PR #510's pinned DAI→USDC (0.01%), DAI→USDC→USDT (0.01%/0.01%), or DAI→USDC→WETH (0.01%/0.05%) path, returning atomic output plus 6/6/18 decimals; WETH output is displayed as native ETH because the planned escrow unwraps it 1:1. |
+| `SwapOnWithdrawQuoteReader`                             | Mainnet-only L1 read seam over Uniswap V3 `QuoterV2.quoteExactInput`: exact atomic DAI input through Oxide PR #510's pinned DAI→USDC (0.01%), DAI→USDC→USDT (0.01%/0.01%), or DAI→USDC→WETH (0.01%/0.05%) path, returning atomic output plus 6/6/18 decimals; WETH output is displayed as native ETH because the escrow unwraps it 1:1. |
+| `planSwapOnWithdraw` / `swapBroadcastCall`              | The two halves of a swap-on-withdraw, planned client-side: the counterfactual `SwapEscrow` address (CREATE2 over route + recipient + relayerTip + fresh nonce, via vendored `predictSwapEscrowAddressLocally`) the burn must pay, and the SIPABroadcaster `broadcast_l1_operation_*` interaction carrying the factory `deploy` calldata for relayers. Port of oxide-client's `buildSwapOnWithdraw` over the wallet's own broadcaster binding — the vendored original imports `@oxide/noir-contracts.js`, which `build-oxide-tee.mjs` excludes. |
 
 `createNode(url, apiKey?)` (`sdk/src/node/`) is the monorepo's single node-client factory, so API-key threading lives in one place. A node fronted by an API gateway 403s unauthenticated JSON-RPC, so the key rides every request as `AZTEC_API_KEY_HEADER` (`x-api-key`, defined in `@obsidion/core/constants` — AWS API Gateway keys off exactly that name and answers any other with a `403` indistinguishable from sending no key), injected by wrapping the client's fetch; no key produces a plain client, which is what an open node wants. It sits in sdk rather than core or contracts because those two hold only *type* imports of `@aztec/*` — a runtime `@aztec/aztec.js/node` import there would resolve to the root workspace's v5 packages on mobile instead of the forks, since `pnpm.overrides` remaps `@obsidion/sdk` but not `@obsidion/core` / `@obsidion/contracts`. Node-side consumers (backend services, deploy scripts, the testnet suite) pass `AZTEC_NODE_API_KEY`, which `@obsidion/core/constants` snapshots from `process.env` at module load — correct only where the environment precedes process start, which is every shell- and CI-invoked path. A process that populates its own env later must read `process.env.AZTEC_NODE_API_KEY` at the point of use instead: `oidc-jwk-cron` and its `placeholder` boot do, because `loadSecretsIntoEnv` pulls the AWS bundle inside `main()`, long after the constant froze. The client bundles bake their own build-time value (§3.3, §3.4, §3.8). The frozen v4 band still builds its node client through `sdk-mobile-v4`'s re-exported `createAztecNodeClient` and carries no key — if that band's node moves behind a gateway it needs the same treatment plus an `@aztec/foundation` link dep on the v4 wrapper.
 
@@ -1208,6 +1209,7 @@ Two blocks carry the values:
         "depositSubsidyManager": "0x…", // "subsidyManager" in schema v2
         "withdrawalSubsidyManager": "0x…",
         "l2SipaBroadcaster": "0x…",
+        "swapEscrowFactory": "0x…",
         "relayerAddress": "0x…"
       },
       "history": []
@@ -1233,10 +1235,12 @@ Two blocks carry the values:
   sourcing), consumed by the wallet's integration of oxide's SIPA deposit pipeline.
 - **Deployment-coupled SIPA values.** The optional `pool` / `depositSubsidyManager`
   (`subsidyManager` in v2) / `withdrawalSubsidyManager` (deposit and withdrawal subsidies draw from
-  distinct manager contracts; the sandbox manifest publishes both) / `l2SipaBroadcaster` — plus the
-  additive `relayerAddress` (oxide's hosted-relayer EOA, carried in `current`) — roll with every
-  redeploy, so — like the attestation triple — they are read from `current` only; a stray `shared`
-  copy is ignored.
+  distinct manager contracts; the sandbox manifest publishes both) / `l2SipaBroadcaster` /
+  `swapEscrowFactory` (the swap-on-withdraw factory — its CREATE2 escrows commit to per-deployment
+  token/router addresses; a swap withdrawal fails loudly at submit where a manifest hasn't published
+  one) — plus the additive `relayerAddress` (oxide's hosted-relayer EOA, carried in `current`) —
+  roll with every redeploy, so — like the attestation triple — they are read from `current` only; a
+  stray `shared` copy is ignored.
 - **Mainnet prod schema (fail-closed).** On `Network.MAINNET`, `extractOxideEnvTuple` requires the
   manifest fields the live app reads directly — a numeric `rollupVersion`, **non-zero** `registry` /
   `pool` / `depositFeeStore` / `l2SipaBroadcaster` and the base `token` / `portal` / `l2Token`, an
@@ -3360,11 +3364,13 @@ load-bearing — the wallet's pnpm install plants node_modules inside the vendor
 build sharing that tree mixes two `@aztec/foundation` realms and cross-package `instanceof` checks
 fail at runtime; one module realm per process. The run requires an explicit sandbox manifest
 (`OXIDE_ENV_REGISTRY_URL`, no default — a missing one fails loudly), uses `--resolver-scope all`,
-namespaces its sqlite state DB by manifest name plus the live l2Token fingerprint (the relayer
-hard-guards against reusing one deployment's DB for another; a name-only tag trips that guard after
-every same-URL sandbox redeploy, and the portal is no better a key — it is CREATE-deterministic on a
-fresh anvil, so identical across fresh-chain redeploys, while l2Token is the guard's own comparison
-key), and reads the SubsidyManager live from that manifest (passed as `--deposit-subsidy-manager`,
+namespaces its sqlite state DB by manifest name plus the live l2Token fingerprint plus the mode list
+(the relayer hard-guards against reusing one deployment's DB for another; a name-only tag trips that
+guard after every same-URL sandbox redeploy, the portal is no better a key — it is
+CREATE-deterministic on a fresh anvil, so identical across fresh-chain redeploys, while l2Token is
+the guard's own comparison key — and the modes are part of the guarded deployment SHAPE:
+`l1-operations` adds `sipaBroadcaster` to it, so flipping modes over one file trips the same guard),
+and reads the SubsidyManager live from that manifest (passed as `--deposit-subsidy-manager`,
 plus `--withdrawal-subsidy-manager` in withdrawals mode — the relayer CLI split them with no
 cross-fallback; the manager rolls with each deployment, so a stale value points at a retired
 contract). The manifest must also carry `current.operationExecutor`: the relayer's env-registry
@@ -3372,10 +3378,14 @@ parse hard-requires it at boot and its L1-operations submitter sends sweep/final
 THROUGH that contract, so `deploySandboxOxide.ts` deploys the stateless `OperationExecutor`
 (vendored `@oxide/l1-contracts` helper) alongside the other L1 contracts and publishes it in the
 manifest — a manifest without one kills the relayer at startup with
-`Invalid address string: undefined`. `--allow-unprofitable true` keeps the economics floor off, so
-it finalizes an exit whatever its tip, absorbing the gas on a local anvil key; `--disable-submission true`
-gives a signerless boot/idle check. Modes default to `--modes deposits` (no enclave to back
-withdrawals until one is registered — override via `OXIDE_RELAYER_MODES`).
+`Invalid address string: undefined` (the parse hard-requires `current.fpcFunder` the same way, so
+the sandbox manifest publishes it as zero — sandbox refuels the FPC directly). `--allow-unprofitable
+true` keeps the economics floor off, so it finalizes an exit whatever its tip — and executes swap
+escrows whose relayer tip is 0 — absorbing the gas on a local anvil key; `--disable-submission true`
+gives a signerless boot/idle check. Modes default to `--modes deposits` (override via
+`OXIDE_RELAYER_MODES`; the sandbox launcher and the generated `.env.sandbox` run
+`deposits,l1-operations` so broadcast swap-escrow deploys execute, adding `withdrawals` once an
+enclave is registered).
 
 **Resolver-service (oxide upstream, sandbox).** The CCIP deposit-address gateway + SIPA watcher
 behind `Registry.resolve()`'s ERC-3668 `OffchainLookup` — `packages/backend/resolver-service/`,
@@ -3599,7 +3609,7 @@ wallet is refused at the modal instead of deep in the flow. The Activity tab ren
 watcher so records left in-flight by a closed tab resume advancing. `WithdrawScreen` offers the
 injected wallet's connected account as a recipient quick-pick alongside a pasted address.
 
-**Swap-on-withdraw selector and estimates (UI-only scaffold).** The recipient screen's `Receive as` picker offers direct DAI, USDC, USDT, and ETH from withdrawal-local display metadata, and carries the choice into `WithdrawToWalletModal`. The amount field remains denominated in the canonical 18-decimal DAI-like source asset; after a valid change the web hook debounces an exact-atomic request to the SDK `SwapOnWithdrawQuoteReader`, ignores any response made stale by a newer amount or route, and displays `idle` / `loading` / `ready` / `unavailable` state during amount entry and confirmation. Quoting uses Ethereum mainnet QuoterV2 (`0x61fFE014bA17989E743c5F6cB21bF9697530B21e`) against Oxide PR #510's exact paths — DAI→USDC at fee 100 (0.01%), DAI→USDC→USDT at 100/100, and DAI→USDC→WETH at 100/500 (0.01%/0.05%), with WETH shown as ETH because Oxide unwraps it 1:1 — and returns exact atomic output with the destination exponent (USDC/USDT 6, ETH 18); non-mainnet builds and quote/RPC failures say `Estimate unavailable`, invent no rate, and do not block the flow. This draft deliberately stops at selection and display: `submitSponsoredWithdrawal`, fee/tip arithmetic, `WithdrawalRecord`, activity details, and `TokenService.exitToL1PrivateSponsored` still submit the current direct DAI-like withdrawal to the user's recipient. Wiring Oxide's transaction API must instead make the typed source amount the escrow's swap input and add processor, prover, and production swap-relayer tips around it, after PR #510 stabilizes and factory discovery/record output fields are defined.
+**Swap-on-withdraw.** The recipient screen's `Receive as` picker offers direct DAI, USDC, USDT, and ETH, and carries the choice into `WithdrawToWalletModal` and from there into `submitSponsoredWithdrawal`. The amount field remains denominated in the canonical 18-decimal DAI-like source asset; after a valid change the web hook debounces an exact-atomic request to the SDK `SwapOnWithdrawQuoteReader`, ignores any response made stale by a newer amount or route, and displays `idle` / `loading` / `ready` / `unavailable` state during amount entry and confirmation. Quoting uses Ethereum mainnet QuoterV2 (`0x61fFE014bA17989E743c5F6cB21bF9697530B21e`) against oxide's exact paths — DAI→USDC at fee 100 (0.01%), DAI→USDC→USDT at 100/100, and DAI→USDC→WETH at 100/500 (0.01%/0.05%), with WETH shown as ETH because Oxide unwraps it 1:1 — and returns exact atomic output with the destination exponent (USDC/USDT 6, ETH 18); non-mainnet builds and quote/RPC failures say `Estimate unavailable`, invent no rate, and do not block the flow. Submission for a non-DAI output routes through oxide's swap escrow as TWO sponsored L2 txs, because the ClaimFPC batch is at its fixed 4-call capacity (`MAX_SPONSORED_CALLS`, an on-chain Noir constant) with a withdrawal aboard — oxide's own client rides both halves in one tx via `submit`'s `teeUnsignedInteractions`, a seam the sponsored rail has no room for. `submitSponsoredWithdrawal` plans the escrow (`planSwapOnWithdraw` over the manifest tuple's `swapEscrowFactory`), persists the recovery handle on the `WithdrawalRecord` BEFORE the burn signs (`swapOutput` / `swapEscrow` / `swapNonce` / `swapRelayerTip` — with `recipient`, everything needed to rebuild the factory `deploy` args), then burns to the escrow through the unchanged `exitToL1PrivateSponsored`, and only after the burn mines sponsors the SIPABroadcaster L1-operation broadcast (`swapBroadcastCall`, plain `sponsor` with no TEE leg or authwit — the burn tx just consumed any pending subscription claim) that tells `l1-operations` relayers to deploy the escrow and run the swap once the withdrawal lands; the broadcast's L2 tx hash lands on the record as `swapBroadcastTxHash`. That order is fund-safe: a failed broadcast parks the DAI at the counterfactual escrow — recoverable by re-broadcasting from the record's fields (the permissionless factory deploys and swaps whenever called) — while the reverse order could announce a withdrawal that never happens. A broadcast failure therefore logs and keeps the mined record; a re-broadcast affordance, the production swap-relayer tip (`SWAP_ON_WITHDRAW_RELAYER_TIP` is 0, which only an `--allow-unprofitable` relayer executes), swap fields in activity details, and a ClaimFPC per-call-policy gas budget for `broadcast_l1_operation_*` (moot under the shipped `open` policy) remain follow-ups. The typed amount is the swap input by construction: the burn is typed + `WITHDRAW_PROCESSOR_TIP`, the portal deducts the tip on release, and the escrow swaps what arrives (minus its relayer tip, currently 0). Tracking is unchanged — finalization is the `$isWithdrawalSpent(withdrawalId)` poll, which is recipient-agnostic; only the cosmetic release-tx lookup keys on the burn's own recipient, so the tracker passes `swapEscrow ?? recipient`.
 
 **L1 wallet connection (RainbowKit).** `features/deposit/l1Wallet.ts` is the one seam every browser L1-signing path (deposit funding, deposit exits, withdrawal self-finalize, the withdraw quick-pick) goes through, backed by wagmi + RainbowKit. `features/deposit/wagmi.ts` builds the wagmi config from the active network only — `l1ChainFor(l1ChainId)` over the shared `l1Transport`, wagmi state in localStorage (never cookies, which would ride every same-origin API call) and the WalletConnect project id from `VITE_WALLETCONNECT_PROJECT_ID`. `App` mounts `WagmiProvider reconnectOnMount={false}` → `QueryClientProvider` → `RainbowKitProvider` (compact modal, theme mapped onto web-ds tokens) outside every other provider: a page load reads no wallet until the user connects. Every connect entry point (Receive's "Connect your wallet" row, `DepositExitModal`, `WithdrawScreen`) calls `useL1Wallet().connect`, which opens RainbowKit's stock "Connect a Wallet" modal — the Figma design IS that modal, so there is no wallet list of our own. Once a wallet is connected — or on the desktop launcher, whose profile has no wallet extension and approves the transfer on a helper page in the default browser (`isDesktopL1SubmitActive`, the `awaiting-browser` stage with the copyable URL) — Receive's row instead opens `DepositFromWalletModal` ("Deposit from <connector name>"), generating the SIPA address first if none is shown yet (the sheet opens only once the derivation succeeds): amount entry where the typed amount is what lands in the wallet and the L1 transfer is that **plus the protocol fee** (`chargedAmount`, decimal-safe via `parseUnits`; the SIPA-copy path cannot prefill, so there the fee comes out of whatever arrives), a $1 minimum, the wallet's L1 token balance as the ceiling on the charged total (`useL1TokenBalance`, refreshed from a rejected transfer's `InsufficientL1BalanceError`), a Sent / Fee / Received breakdown, the depositing EOA screened through `useScreenedAddress` (Deposit stays disabled until `compliant`; bridge mode has no EOA to screen), a switch-network button while on the wrong chain, then a confirmation step (amount headline; From / Token / Network / Sent / Fee / Received) whose "Confirm deposit" runs `gateway.deposit` (sandbox always mints from the `TestERC20` faucet first). The sheet cannot be dismissed while the transfer is in flight — the address is single-use. The wallet path always moves the **manifest token** (`depositTokensFor(network)[0]`); the picker's other stables exist on mainnet only (the pool's Curve route), serve the copy/QR path, and are not offered elsewhere since they would strand. The protocol fee is fail-closed: a `loadDepositDisplayFacts` failure is reported and Show / Copy / Deposit stay disabled until it loads, so the wallet path can never charge amount + 0 while the pool deducts the real fee. A mined-but-reverted transfer is a failure (`receipt.status` is checked before stamping). The gateway stamps the confirmed transfer onto the record as a `FundingStamp` — `fundingTxHash` plus the connected wallet's `walletName`/`walletAddress` and the picked token's `tokenSymbol` (the record otherwise carries the bridged manifest token's on-chain symbol, which is what third-party deposits show) (stashed until note discovery creates the record, as before) — and Receive opens `DepositDetailModal` the moment the wallet has broadcast the transfer (`onSubmitted(txHash)`, the `confirming` stage): until note discovery creates the store record it renders a client-side `funding` stand-in built from what the send knew (`pendingDepositRecord`: hash, amounts, token, wallet — never written to the store), then the real record as the sync loop advances it. A confirmation failure after the hand-off (`onSendFailed`) drops the stand-in and reports the error; the modal itself is already gone and raises nothing. That loop (`useSipaDeposits`) is mounted once in `WalletGate` (`SipaDepositsMount`, beside `XmtpMount`) rather than on Home, so the store — and any open deposit sheet, on any wallet route — keeps advancing through sweep and claim. The detail sheet is the Figma deposit detail: `$amount` headline over the date, then Status (a per-phase label on the pending badge while in flight — Awaiting funds / Waiting for L1 confirmation / Detecting funds / Sweeping into Aztec / Claiming on Aztec — then Completed, Canceled; the Activity row uses the same words for every phase it names outright), From (`walletName · funder`), Tx Hash, Token, Network, Sent, and — only for a deposit that will credit L2 (`neverCreditsL2` is false and the net is read) — Fee and Received; the deposit address and the sweep / recovery / claim legs stay as explorer rows for testing. RainbowKit's account modal (switch / disconnect) is reachable from the other surfaces' `connect` while connected. `useL1Wallet` wraps `useAccount`/`useSwitchChain` and keeps the deposit's sending account as the app's own selection among the permitted set (`selectAccount`; `switchAccount` re-opens the wallet's EIP-2255 permission picker over the connector's EIP-1193 provider). `getL1Clients` builds viem public/wallet clients over the connector's provider after a wagmi `switchChain`; with no wagmi session it falls back to a bare `window.ethereum` (the demo fixtures install a fake one) with a plain `wallet_switchEthereumChain`, prompting for accounts (`eth_requestAccounts`) since nothing holds permission there — the withdrawal self-finalize exit reaches it with no connect gate of its own. A `from` the wallet no longer permits is refused, never substituted.
 
@@ -3962,10 +3972,17 @@ from either (§2.6), so between the reconcile and the cutover the not-yet-live c
 and any other stale pin surfaces as a loud (non-blocking) signal rather than a silent overlay/pin
 desync.
 
-The current pin is `ded0b354` (oxide `main` tip); the deployed staging cut is `e2a2d064`,
-interface-identical to the pin (same contract sources → same class-ids, so the class-id sentinels'
-on-chain leg under `VERIFY_ONCHAIN_CLASS_ID=1` passes against it) — one pin serving a newer deploy
-cut, per the rule above. `GENERATIONS[v5].expectedGitSha` tracks the deployed cut, so the boot-time
+The current pin is `14c2a0d9` — the tip of oxide's unmerged swap-on-withdraw stack (PRs #510 +
+#540), eight commits ahead of `v5`, pinned pre-merge so the wallet's swap-on-withdraw wiring can be
+exercised end-to-end locally; in wallet-consumed packages the stack only ADDS the swap feature
+(`SwapEscrow`/`SwapEscrowFactory` L1 contracts + artifacts, `l1-contracts`' and `oxide-client`'s
+`swap_on_withdraw.ts`, `submit`'s `teeUnsignedInteractions` param), touching no L2 contract sources.
+`build-oxide-tee.mjs` excludes `oxide-client/src/swap_on_withdraw.ts` alongside `broadcaster.ts`
+(both import the unbuilt `@oxide/noir-contracts.js`; the sdk ports `buildSwapOnWithdraw` over the
+wallet's own broadcaster binding instead). The deployed staging cut is `e2a2d064`,
+interface-identical to the pin (same L2 contract sources → same class-ids, so the class-id
+sentinels' on-chain leg under `VERIFY_ONCHAIN_CLASS_ID=1` passes against it) — one pin serving a
+different deploy cut, per the rule above. `GENERATIONS[v5].expectedGitSha` tracks the deployed cut, so the boot-time
 drift WARN stays quiet. Only the v5 sha tracks that deployment: the two v4 shas
 (`OXIDE_DEV_ENV_PROFILE` and the v4 `GENERATIONS` entry) track their own deployment and stay put.
 
@@ -4180,10 +4197,14 @@ bootstraps the Obsidion contract set with one `run:deploy -n sandbox` (version f
 `OBSIDION_CONTRACTS_VERSION`, default `0.0.2`): the deploy graph covers every contract AND the
 fee-juice funding steps, so a fresh `sponsorFPC` comes up funded (once
 `EXPO_PUBLIC_USE_SPONSOR_FPC=true` is set on-device, every L2 send pays through it). Only after any deploys
-does it start address-registry/account-service plus resolver-service and oxide-relayer (deposits mode),
+does it start address-registry/account-service plus resolver-service and oxide-relayer
+(`deposits,l1-operations` mode — l1-operations is what executes broadcast swap-escrow deploys),
 sourcing generated `.env.sandbox` files when present and serving the local oxide manifest via
 `address-registry`; `--with-enclave` additionally starts and registers the mock TEE/enclave (§3.5)
-and flips the relayer to `deposits,withdrawals`. The app wires its TEE signer for sandbox the same
+and flips the relayer to `deposits,withdrawals,l1-operations`. The oxide sandbox deploy also stands
+up the swap-on-withdraw stack — mock USDC/USDT, a `MockUniversalRouter` pre-funded with both tokens
+and raw ETH (the UNWRAP_WETH branch pays native ETH, so all three routes execute; WETH is a plain
+marker address), and the `SwapEscrowFactory` published as the manifest's `swapEscrowFactory`. The app wires its TEE signer for sandbox the same
 way as testnet/mainnet — from the manifest's `portal`/`enclaveUrl` tuple, with an injected
 `transformEnclaveUrl` hook rewriting `localhost` to the device's LAN IP on a physical device —
 rather than skipping TEE-signed operations on sandbox entirely.
