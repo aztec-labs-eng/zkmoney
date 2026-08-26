@@ -1,0 +1,97 @@
+/**
+ * The plan is what the burn and the broadcast both commit to: the escrow address must be the
+ * CREATE2 image of the exact args the deploy calldata carries, or the withdrawal funds an address
+ * the factory can never deploy to. These tests pin that internal consistency plus the argument
+ * order of the broadcast call.
+ */
+import { describe, expect, it, vi } from "vitest"
+import { decodeFunctionData } from "viem"
+import {
+  predictSwapEscrowAddressLocally,
+  SwapEscrowFactoryAbi,
+  SwapRoute,
+} from "@oxide/l1-contracts"
+import type { SIPABroadcasterContract } from "@obsidion/contracts"
+import {
+  planSwapOnWithdraw,
+  swapBroadcastCall,
+  swapRouteForOutput,
+} from "../../src/oxide/swapOnWithdraw.js"
+
+const FACTORY = "0x00000000000000000000000000000000000fac70"
+const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f"
+const RECIPIENT = "0x0000000000000000000000000000000000000b0b"
+const NONCE = `0x${"11".repeat(32)}` as const
+
+const plan = (overrides: Partial<Parameters<typeof planSwapOnWithdraw>[0]> = {}) =>
+  planSwapOnWithdraw({
+    swapEscrowFactory: FACTORY,
+    output: "USDT",
+    l1Recipient: RECIPIENT,
+    amount: 100n * 10n ** 18n,
+    processorTip: 10n ** 17n,
+    proverTip: 0n,
+    relayerTip: 0n,
+    ...overrides,
+  })
+
+describe("planSwapOnWithdraw", () => {
+  it("maps outputs onto Oxide's SwapRoute enum", () => {
+    expect(swapRouteForOutput("USDC")).toBe(SwapRoute.USDC)
+    expect(swapRouteForOutput("USDT")).toBe(SwapRoute.USDT)
+    expect(swapRouteForOutput("ETH")).toBe(SwapRoute.ETH)
+  })
+
+  it("commits the escrow address to the exact args the deploy calldata carries", () => {
+    const result = plan({ nonce: NONCE, relayerTip: 5n * 10n ** 18n })
+    const decoded = decodeFunctionData({
+      abi: SwapEscrowFactoryAbi,
+      data: result.deployCalldata,
+    }) as { functionName: string; args: readonly [Record<string, unknown>] }
+    expect(decoded.functionName).toBe("deploy")
+    expect(decoded.args[0]).toMatchObject({
+      route: SwapRoute.USDT,
+      recipient: expect.stringMatching(new RegExp(RECIPIENT, "i")),
+      relayerTip: 5n * 10n ** 18n,
+      nonce: NONCE,
+    })
+    expect(result.escrow).toBe(predictSwapEscrowAddressLocally(FACTORY, result.escrowArgs))
+  })
+
+  it("draws fresh nonces, so repeat withdrawals never share an escrow", () => {
+    const a = plan()
+    const b = plan()
+    expect(a.escrowArgs.nonce).not.toBe(b.escrowArgs.nonce)
+    expect(a.escrow).not.toBe(b.escrow)
+  })
+
+  it("rejects a relayer tip the escrow funding could never cover", () => {
+    // funding = 100 - 0.1; a tip equal to it defers forever, so the guard is >=.
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n })).toThrow(/relayerTip/)
+    expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n - 1n })).not.toThrow()
+  })
+})
+
+describe("swapBroadcastCall", () => {
+  it("dispatches the smallest tier with (factory, dai, bytesLen, fields)", () => {
+    const broadcast16k = vi.fn(() => "interaction")
+    const broadcaster = {
+      methods: { broadcast_l1_operation_16k: broadcast16k },
+    } as unknown as SIPABroadcasterContract
+    const result = plan({ nonce: NONCE })
+
+    const interaction = swapBroadcastCall(broadcaster, result, {
+      swapEscrowFactory: FACTORY,
+      dai: DAI,
+    })
+
+    expect(interaction).toBe("interaction")
+    expect(broadcast16k).toHaveBeenCalledTimes(1)
+    const [target, payoutToken, bytesLen, fields] = broadcast16k.mock.calls[0]! as unknown[]
+    expect(String(target)).toBe(FACTORY)
+    expect(String(payoutToken)).toBe(DAI)
+    // The deploy call is selector + (uint8, address, uint256, bytes32) head/tuple encoding.
+    expect(bytesLen).toBe((result.deployCalldata.length - 2) / 2)
+    expect(Array.isArray(fields)).toBe(true)
+  })
+})
