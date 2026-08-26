@@ -13,7 +13,7 @@
  *   --l1ChainId           L1 chain ID (default per network)
  *   --adminSecretKey      Admin account secret key (hex; default: ADMIN_SECRET_KEY env)
  *   --dryRun              Print the resolved deploy params and exit — deploys and persists
- *                         nothing (a mainnet dry run still resolves the factory over S3 + L1 RPC)
+ *                         nothing (a dry run resolves the candidate but never reads ClaimFPC)
  *   -h, --help            Show help
  *
  * There is no contract scoping and no force flag: the run always walks the whole step graph and
@@ -30,7 +30,7 @@
  *   MANIFEST_SLICE_PATH     Absolute path for the deployment manifest's contracts envelope
  *   DEPLOY_SOURCE_COMMIT    Commit the profile entry is keyed by
  *   FACTORY_RESOLUTION_PATH The gate resolver's persisted factory resolution
- *                           (scripts/resolveMainnetFactory.ts writes it; the deploy consumes it).
+ *                           (scripts/resolveAccountFactory.ts writes it; the deploy consumes it).
  *                           A launcher that runs both halves sets this so they share one file;
  *                           left unset, this CLI makes a private temp one and removes it on exit,
  *                           so a resolution can never outlive the invocation that produced it.
@@ -47,7 +47,7 @@ import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
-import { runResolve } from "./resolveMainnetFactory.js"
+import { runResolve } from "./resolveAccountFactory.js"
 import { Network } from "@obsidion/sdk"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
@@ -111,7 +111,7 @@ if (![Network.SANDBOX, Network.TESTNET, Network.MAINNET].includes(network)) {
 }
 
 async function main() {
-  let mainnetFactory: string | undefined
+  let factoryCandidate: string | undefined
   let ownedResolutionDir: string | undefined
   if (network === Network.MAINNET) {
     // The direct CLI path never passes through contracts-deploy.sh, so the same gate resolver
@@ -126,7 +126,7 @@ async function main() {
       l1RpcUrl: values.l1RpcUrl,
       newFactory: values.newFactory ?? false,
     })
-    mainnetFactory = resolution.kind === "none" ? undefined : resolution.address
+    factoryCandidate = resolution.kind === "none" ? undefined : resolution.address
   }
 
   if (values.dryRun) {
@@ -144,7 +144,7 @@ async function main() {
           // The resolver's candidate, shown here where it can still be checked. A dry run has no
           // wallet, so it never reads the deployed ClaimFPC — the real run may adopt a different
           // factory from there, and this field does not claim otherwise.
-          accountFactory: mainnetFactory ?? "<none resolved — the real run reads ClaimFPC>",
+          accountFactory: factoryCandidate ?? "<none resolved — the real run reads ClaimFPC>",
           accountFactorySource: "resolver candidate; ClaimFPC not consulted (no wallet in a dry run)",
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,

@@ -26,12 +26,12 @@
   "include": [
     "src/fpc/**/*.ts",
     "src/deploy.ts",
-    "src/mainnetFactory.ts",
+    "src/accountFactory.ts",
     "src/manifestSlice.ts",
     "src/adminAccount.ts",
     "src/paylinkCodegen.ts",
     "scripts/deploy.ts",
-    "scripts/resolveMainnetFactory.ts",
+    "scripts/resolveAccountFactory.ts",
     "scripts/publishPublicChecks.ts",
     "scripts/recompile-paylinks.ts"
   ],

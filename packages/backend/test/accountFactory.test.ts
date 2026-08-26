@@ -3,14 +3,14 @@ import { getContractAddress } from "viem"
 import { Network } from "@obsidion/core/constants"
 import {
   FactoryCodeMissingError,
-  extractPreviousFactory,
-  provisionMainnetFactory,
+  extractProfileFactory,
+  createAccountFactory,
   readFactoryResolution,
-  resolveMainnetFactory,
+  resolveAccountFactory,
   validateFactoryOnChain,
   type FactoryChainReader,
   type ProvisionChainReader,
-} from "../src/mainnetFactory.js"
+} from "../src/accountFactory.js"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 
 const FACTORY = "0x4cdcb56943088919e881f8d00a6db9083ef3b788"
@@ -42,25 +42,25 @@ function profileWith(factory: string | undefined) {
   }
 }
 
-describe("extractPreviousFactory", () => {
+describe("extractProfileFactory", () => {
   it("returns the current version's accountFactory with its version id", () => {
-    expect(extractPreviousFactory(profileWith(FACTORY))).toEqual({
+    expect(extractProfileFactory(profileWith(FACTORY))).toEqual({
       address: FACTORY,
       versionId: "0.0.3",
     })
   })
 
   it("returns null for an absent slot and for a null document", () => {
-    expect(extractPreviousFactory(profileWith(undefined))).toBeNull()
-    expect(extractPreviousFactory(null)).toBeNull()
+    expect(extractProfileFactory(profileWith(undefined))).toBeNull()
+    expect(extractProfileFactory(null)).toBeNull()
   })
 
   it("fails closed on a document it cannot interpret", () => {
-    expect(() => extractPreviousFactory("not a doc")).toThrow(/not a document/)
-    expect(() => extractPreviousFactory({ versions: {} })).toThrow(/current\/versions/)
-    expect(() => extractPreviousFactory({ current: "0.0.9", versions: {} })).toThrow(/names no version/)
+    expect(() => extractProfileFactory("not a doc")).toThrow(/not a document/)
+    expect(() => extractProfileFactory({ versions: {} })).toThrow(/current\/versions/)
+    expect(() => extractProfileFactory({ current: "0.0.9", versions: {} })).toThrow(/names no version/)
     expect(() =>
-      extractPreviousFactory({
+      extractProfileFactory({
         current: "0.0.3",
         versions: { "0.0.3": { contracts: { accountFactory: { address: 7 } } } },
       }),
@@ -133,10 +133,10 @@ describe("validateFactoryOnChain", () => {
   })
 })
 
-describe("resolveMainnetFactory", () => {
-  it("finds the previous profile's factory and validates it — no deploy path exists here", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: profileWith(FACTORY),
+describe("resolveAccountFactory", () => {
+  it("finds the profile's factory and validates it — no deploy path exists here", async () => {
+    const resolution = await resolveAccountFactory({
+      profile: profileWith(FACTORY),
       profileId: "prod-v5",
       client: healthyClient(),
       network: Network.MAINNET,
@@ -151,8 +151,8 @@ describe("resolveMainnetFactory", () => {
   })
 
   it("stamps the network it was told, not a literal", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: profileWith(FACTORY),
+    const resolution = await resolveAccountFactory({
+      profile: profileWith(FACTORY),
       client: healthyClient({ getChainId: async () => 31337 }),
       network: Network.SANDBOX,
     })
@@ -160,8 +160,8 @@ describe("resolveMainnetFactory", () => {
   })
 
   it("DEFERS rather than failing when no source exists — ClaimFPC is the authority", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: null,
+    const resolution = await resolveAccountFactory({
+      profile: null,
       client: healthyClient(),
       network: Network.MAINNET,
     })
@@ -170,8 +170,8 @@ describe("resolveMainnetFactory", () => {
   })
 
   it("DEFERS when the profile names a factory that carries no code", async () => {
-    const resolution = await resolveMainnetFactory({
-      previousProfile: profileWith(FACTORY),
+    const resolution = await resolveAccountFactory({
+      profile: profileWith(FACTORY),
       client: healthyClient({ getCode: async () => undefined }),
       network: Network.MAINNET,
     })
@@ -180,15 +180,15 @@ describe("resolveMainnetFactory", () => {
 
   it("stays FATAL on a zero or malformed previous value — deferral rescues dead, never malformed", async () => {
     await expect(
-      resolveMainnetFactory({
-        previousProfile: profileWith(`0x${"0".repeat(40)}`),
+      resolveAccountFactory({
+        profile: profileWith(`0x${"0".repeat(40)}`),
         client: healthyClient(),
         network: Network.MAINNET,
       }),
     ).rejects.toThrow(/zero address/)
     await expect(
-      resolveMainnetFactory({
-        previousProfile: profileWith("0x1234"),
+      resolveAccountFactory({
+        profile: profileWith("0x1234"),
         client: healthyClient(),
         network: Network.MAINNET,
       }),
@@ -197,8 +197,8 @@ describe("resolveMainnetFactory", () => {
 
   it("stays FATAL on a derivation mismatch and on a transient RPC fault", async () => {
     await expect(
-      resolveMainnetFactory({
-        previousProfile: profileWith(FACTORY),
+      resolveAccountFactory({
+        profile: profileWith(FACTORY),
         client: healthyClient({
           readContract: async ({ functionName }) =>
             functionName === "implementation"
@@ -209,8 +209,8 @@ describe("resolveMainnetFactory", () => {
       }),
     ).rejects.toThrow(/derivation mismatch/)
     await expect(
-      resolveMainnetFactory({
-        previousProfile: profileWith(FACTORY),
+      resolveAccountFactory({
+        profile: profileWith(FACTORY),
         client: healthyClient({
           getCode: async () => {
             throw new Error("socket hang up")
@@ -293,7 +293,7 @@ describe("readFactoryResolution", () => {
   })
 })
 
-describe("provisionMainnetFactory", () => {
+describe("createAccountFactory", () => {
   const DEPLOYER = { address: OTHER as `0x${string}` }
   const NONCE = 7
   const predicted = getContractAddress({ from: DEPLOYER.address, nonce: BigInt(NONCE) })
@@ -331,7 +331,7 @@ describe("provisionMainnetFactory", () => {
   it("dry mode reports chain, funding, nonce, predictions, and gas without broadcasting", async () => {
     const wallet = { deployContract: vi.fn() }
     const lines: string[] = []
-    const result = await provisionMainnetFactory({
+    const result = await createAccountFactory({
       client: provisionClient(),
       wallet,
       deployer: DEPLOYER,
@@ -374,7 +374,7 @@ describe("provisionMainnetFactory", () => {
         }
       },
     })
-    const factory = await provisionMainnetFactory({
+    const factory = await createAccountFactory({
       client,
       wallet,
       deployer: DEPLOYER,
@@ -393,7 +393,7 @@ describe("provisionMainnetFactory", () => {
       waitForTransactionReceipt: async () => ({ contractAddress: FACTORY as `0x${string}` }),
     })
     await expect(
-      provisionMainnetFactory({
+      createAccountFactory({
         client,
         wallet,
         deployer: DEPLOYER,
@@ -409,7 +409,7 @@ describe("provisionMainnetFactory", () => {
     const wallet = { deployContract: vi.fn() }
     const lines: string[] = []
     await expect(
-      provisionMainnetFactory({
+      createAccountFactory({
         client: provisionClient({ getChainId: async () => 31337 }),
         wallet,
         deployer: DEPLOYER,
@@ -432,7 +432,7 @@ describe("provisionMainnetFactory", () => {
         return { number: finalized }
       },
     })
-    const factory = await provisionMainnetFactory({
+    const factory = await createAccountFactory({
       client,
       wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
       deployer: DEPLOYER,
@@ -455,7 +455,7 @@ describe("provisionMainnetFactory", () => {
       }),
     })
     await expect(
-      provisionMainnetFactory({
+      createAccountFactory({
         client,
         wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
         deployer: DEPLOYER,
@@ -470,7 +470,7 @@ describe("provisionMainnetFactory", () => {
   it("fails closed when finality never arrives", async () => {
     const client = provisionClient({ getBlock: async () => ({ number: 1n }) })
     await expect(
-      provisionMainnetFactory({
+      createAccountFactory({
         client,
         wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
         deployer: DEPLOYER,
@@ -485,7 +485,7 @@ describe("provisionMainnetFactory", () => {
 
   it("skips the finality wait on sandbox — anvil never advances a finalized tag", async () => {
     const getBlock = vi.fn(async () => ({ number: 1n }))
-    const factory = await provisionMainnetFactory({
+    const factory = await createAccountFactory({
       client: provisionClient({ getChainId: async () => 31337, getBlock }),
       wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
       deployer: DEPLOYER,
@@ -502,7 +502,7 @@ describe("provisionMainnetFactory", () => {
     // Same client, correct network: the refusal above was about the chain id, not the client.
     const wallet = { deployContract: vi.fn() }
     await expect(
-      provisionMainnetFactory({
+      createAccountFactory({
         client: provisionClient({ getChainId: async () => 31337 }),
         wallet,
         deployer: DEPLOYER,

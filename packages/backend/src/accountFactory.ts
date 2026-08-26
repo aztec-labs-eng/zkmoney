@@ -46,7 +46,7 @@ interface FactoryResolutionIdentity {
   /** The deployment's own profile id (CONFIG_PROFILE_ID), not the document consulted. */
   profileId?: string
   /** The predecessor document consulted on a generation roll, when it differs. */
-  previousProfileId?: string
+  consultedProfileId?: string
   versionId?: string
   sourceCommit?: string
   runId?: string
@@ -61,9 +61,9 @@ export type FactoryResolution =
   | (FactoryResolutionIdentity & { kind: "resolved" | "created"; address: Address })
   | (FactoryResolutionIdentity & { kind: "none"; address?: undefined })
 
-export interface ResolveMainnetFactoryInputs {
-  /** The finalized previous profile document (unknown shape, validated here), or null if the store has none. */
-  previousProfile: unknown
+export interface ResolveAccountFactoryInputs {
+  /** The finalized profile document (unknown shape, validated here), or null if the store has none. */
+  profile: unknown
   /** Profile id the document was fetched under — recorded into the resolution. */
   profileId?: string
   client: FactoryChainReader
@@ -135,42 +135,42 @@ export async function validateFactoryOnChain(
  * The previous document's live factory. Absent slots return null (adopt is the remedy); a
  * malformed document fails closed — a shape error must never silently route to another leg.
  */
-export function extractPreviousFactory(profile: unknown): { address: string; versionId: string } | null {
+export function extractProfileFactory(profile: unknown): { address: string; versionId: string } | null {
   if (profile === null || profile === undefined) return null
-  if (typeof profile !== "object") throw new Error("previous profile is not a document")
+  if (typeof profile !== "object") throw new Error("profile is not a document")
   const doc = profile as { current?: unknown; versions?: unknown }
   if (typeof doc.current !== "string" || typeof doc.versions !== "object" || doc.versions === null) {
-    throw new Error("previous profile lacks the current/versions pair — refusing to interpret it")
+    throw new Error("profile lacks the current/versions pair — refusing to interpret it")
   }
   const version = (doc.versions as Record<string, unknown>)[doc.current]
   if (version === undefined) {
-    throw new Error(`previous profile's current ("${doc.current}") names no version it carries`)
+    throw new Error(`profile's current ("${doc.current}") names no version it carries`)
   }
   if (typeof version !== "object" || version === null) {
-    throw new Error(`previous profile version "${doc.current}" is not an object`)
+    throw new Error(`profile version "${doc.current}" is not an object`)
   }
   const contracts = (version as { contracts?: unknown }).contracts
   if (contracts === undefined) return null
   if (typeof contracts !== "object" || contracts === null) {
-    throw new Error(`previous profile version "${doc.current}" carries a malformed contracts map`)
+    throw new Error(`profile version "${doc.current}" carries a malformed contracts map`)
   }
   const entry = (contracts as Record<string, unknown>).accountFactory
   if (entry === undefined) return null
   if (typeof entry !== "object" || entry === null || typeof (entry as { address?: unknown }).address !== "string") {
-    throw new Error(`previous profile's accountFactory entry is malformed`)
+    throw new Error(`profile's accountFactory entry is malformed`)
   }
   return { address: (entry as { address: string }).address, versionId: doc.current }
 }
 
-export async function resolveMainnetFactory(
-  inputs: ResolveMainnetFactoryInputs,
+export async function resolveAccountFactory(
+  inputs: ResolveAccountFactoryInputs,
 ): Promise<FactoryResolution> {
   const { client, network } = inputs
   const identity = { network, profileId: inputs.profileId }
 
-  const previous = extractPreviousFactory(inputs.previousProfile)
+  const previous = extractProfileFactory(inputs.profile)
   if (!previous) return { ...identity, kind: "none" }
-  assertWellFormed(previous.address, "previous profile accountFactory")
+  assertWellFormed(previous.address, "profile accountFactory")
 
   // A profile factory that is present but holds no code defers to ClaimFPC rather than failing
   // here — the deploy reads the configured instance and that is the authority. Every other
@@ -373,7 +373,7 @@ async function awaitCanonical(
  * predicted and logged BEFORE submission, tx hash immediately AFTER, so no failure leaves an
  * unidentified live factory. Never proceeds into ClaimFPC: adoption is a separate run.
  */
-export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<Address | null> {
+export async function createAccountFactory(inputs: ProvisionInputs): Promise<Address | null> {
   const { client, wallet, deployer, dryRun, network } = inputs
   const report = inputs.report ?? ((key, value) => console.log(`${key}=${value}`))
 

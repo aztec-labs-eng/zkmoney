@@ -93,7 +93,7 @@ rm -f "${env_file}"
 # here, where the L1 creds and store facts live: the resolver CLI reads the profile the tier already
 # published, validates on-chain, and persists a candidate the deploy consumes. A configured ClaimFPC
 # outranks that candidate, which is why the resolver reports rather than decides — see
-# src/mainnetFactory.ts. Note this does NOT gate the tier: deploy-gates.sh never calls --preflight,
+# src/accountFactory.ts. Note this does NOT gate the tier: deploy-gates.sh never calls --preflight,
 # so in CI a missing source surfaces inside the contracts job, after terraform has applied.
 export CONFIG_PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — the factory resolver derives the profile id from it}"
 { read -r CONFIG_STORE_BUCKET; } < <(
@@ -110,7 +110,7 @@ fi
 r_args=(--mode resolve --network "${NETWORK}")
 [ "${dry_run}" != true ] || r_args+=(--dry-run)
 [ "${new_factory}" != true ] || r_args+=(--new-factory)
-(cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
+(cd packages/backend && pnpm exec tsx scripts/resolveAccountFactory.ts "${r_args[@]}")
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }

@@ -1,5 +1,5 @@
 /**
- * Factory resolver CLI — the gate-time half of the fold described in mainnetFactory.ts. It reads
+ * Factory resolver CLI — the gate-time half of the fold described in accountFactory.ts. It reads
  * the profile the tier already published over the deploy-role S3 channel, validates the factory it
  * names on-chain, and persists a CANDIDATE to FACTORY_RESOLUTION_PATH. A configured ClaimFPC
  * outranks that candidate, so this reports rather than decides; `kind: "none"` means it found
@@ -25,12 +25,12 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
 import {
-  extractPreviousFactory,
-  provisionMainnetFactory,
+  extractProfileFactory,
+  createAccountFactory,
   readFactoryResolution,
-  resolveMainnetFactory,
+  resolveAccountFactory,
   type FactoryResolution,
-} from "../src/mainnetFactory.js"
+} from "../src/accountFactory.js"
 
 function required(name: string): string {
   const value = process.env[name]
@@ -121,14 +121,14 @@ export async function runResolve(
     return existing
   }
 
-  // A tier with no configured store has no previous profile to consult — an explicit absence, not
+  // A tier with no configured store has no profile to consult — an explicit absence, not
   // an inference from missing config.
   const bucket = process.env.CONFIG_STORE_BUCKET
-  const previousProfile = bucket ? await fetchStoreProfile(bucket, profileId, network) : null
+  const profile = bucket ? await fetchStoreProfile(bucket, profileId, network) : null
 
   if (opts.newFactory) {
     const created = await createFactory(network, dryRun, {
-      previousFactory: extractPreviousFactory(previousProfile)?.address,
+      previousFactory: extractProfileFactory(profile)?.address,
       l1RpcUrl: opts.l1RpcUrl,
     })
     // A dry run reports and returns nothing to persist.
@@ -139,8 +139,8 @@ export async function runResolve(
     )
   }
 
-  const resolved = await resolveMainnetFactory({
-    previousProfile,
+  const resolved = await resolveAccountFactory({
+    profile,
     profileId,
     client: l1Client(network, opts.l1RpcUrl),
     network,
@@ -192,7 +192,7 @@ async function createFactory(
   const deployer = privateKeyToAccount(required("L1_PRIVATE_KEY") as Hex)
   const url = opts.l1RpcUrl || l1RpcUrlFromEnv(network)
   const wallet = createWalletClient({ account: deployer, chain, transport: http(url) })
-  return provisionMainnetFactory({
+  return createAccountFactory({
     client,
     wallet: {
       deployContract: (args) => wallet.deployContract({ ...args, account: deployer, chain }),
@@ -250,7 +250,7 @@ async function main(): Promise<void> {
   throw new Error(`--mode must be resolve (got ${values.mode ?? "nothing"})`)
 }
 
-if (process.argv[1]?.endsWith("resolveMainnetFactory.ts")) {
+if (process.argv[1]?.endsWith("resolveAccountFactory.ts")) {
   main().catch((error) => {
     console.error(error)
     process.exit(1)

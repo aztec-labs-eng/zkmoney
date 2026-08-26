@@ -101,7 +101,7 @@ import {
   readFactoryResolution,
   selectFactoryForDeploy,
   type FactoryChainReader,
-} from "./mainnetFactory.js"
+} from "./accountFactory.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -376,7 +376,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
   // placeholder — so mainnet's factory is ours. The gate-phase resolver
-  // (scripts/resolveMainnetFactory.ts) produces a CANDIDATE and persists it; `none` means it found
+  // (scripts/resolveAccountFactory.ts) produces a CANDIDATE and persists it; `none` means it found
   // nothing usable and deferred, because a configured ClaimFPC outranks anything it could find.
   let factoryCandidate: string | undefined
   const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
@@ -395,7 +395,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   } else {
     throw new Error(
       `no factory resolution found for ${network} — the deploy preflight runs ` +
-        "scripts/resolveMainnetFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
+        "scripts/resolveAccountFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
         "run the preflight first",
     )
   }

@@ -25,7 +25,7 @@ import {
   Network,
   SERVICE_PORTS,
 } from "@obsidion/core/constants"
-import { provisionMainnetFactory } from "../src/mainnetFactory.js"
+import { createAccountFactory } from "../src/accountFactory.js"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -243,7 +243,7 @@ async function createSandboxAccountFactory(
   publicClient: unknown,
   deployer: { address: string },
 ): Promise<string> {
-  const factory = await provisionMainnetFactory({
+  const factory = await createAccountFactory({
     client: publicClient as never,
     wallet: {
       deployContract: (args) =>

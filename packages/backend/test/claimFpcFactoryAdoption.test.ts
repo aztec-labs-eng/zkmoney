@@ -5,7 +5,7 @@ import {
   FactoryCodeMissingError,
   selectFactoryForDeploy,
   type FactoryChainReader,
-} from "../src/mainnetFactory.js"
+} from "../src/accountFactory.js"
 
 /**
  * A configured ClaimFPC's `factory_address` is immutable and is what that instance verifies every
