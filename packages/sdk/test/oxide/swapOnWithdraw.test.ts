@@ -14,6 +14,7 @@ import {
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
 import {
   planSwapOnWithdraw,
+  sandboxSwapOnWithdrawQuote,
   swapBroadcastCall,
   swapRouteForOutput,
 } from "../../src/oxide/swapOnWithdraw.js"
@@ -69,6 +70,60 @@ describe("planSwapOnWithdraw", () => {
     // funding = 100 - 0.1; a tip equal to it defers forever, so the guard is >=.
     expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n })).toThrow(/relayerTip/)
     expect(() => plan({ relayerTip: 100n * 10n ** 18n - 10n ** 17n - 1n })).not.toThrow()
+  })
+})
+
+describe("sandboxSwapOnWithdrawQuote", () => {
+  const IMPL = "0x0000000000000000000000000000000000001111"
+  const ROUTER = "0x0000000000000000000000000000000000002222"
+  const TOKENS = {
+    USDC: "0x000000000000000000000000000000000000c0c0",
+    USDT: "0x000000000000000000000000000000000000c0c1",
+    WETH: `0x${"ee".repeat(20)}`,
+  } as const
+
+  const client = (rate: bigint) =>
+    ({
+      readContract: vi.fn(
+        async ({ functionName, args }: { functionName: string; args?: unknown[] }) => {
+          switch (functionName) {
+            case "IMPLEMENTATION":
+              return IMPL
+            case "UNISWAP_UNIVERSAL_ROUTER":
+              return ROUTER
+            case "USDC":
+            case "USDT":
+            case "WETH":
+              return TOKENS[functionName]
+            case "rate":
+              return rate
+            default:
+              throw new Error(`unexpected read: ${functionName} ${JSON.stringify(args)}`)
+          }
+        },
+      ),
+    } as never)
+
+  it("prices with the mock router's own payout rule: amountIn * rate / 1e18", async () => {
+    const c = client(99n * 10n ** 16n)
+    const quote = await sandboxSwapOnWithdrawQuote(c, FACTORY, "USDC", 2n * 10n ** 18n)
+    expect(quote).toEqual({ amountOut: 198n * 10n ** 16n, decimals: 18 })
+  })
+
+  it("reads the rate for the route's output token — WETH on the ETH route", async () => {
+    const c = client(10n ** 18n / 3000n)
+    await sandboxSwapOnWithdrawQuote(c, FACTORY, "ETH", 10n ** 18n)
+    const rateCall = (c as { readContract: ReturnType<typeof vi.fn> }).readContract.mock.calls.find(
+      ([{ functionName }]: [{ functionName: string }]) => functionName === "rate",
+    )!
+    expect(rateCall[0].args).toEqual([TOKENS.WETH])
+    expect(rateCall[0].address).toBe(ROUTER)
+  })
+
+  it("rejects a zero input like the mainnet reader", async () => {
+    await expect(sandboxSwapOnWithdrawQuote(client(1n), FACTORY, "USDT", 0n)).rejects.toThrow(
+      /greater than zero/,
+    )
   })
 })
 
