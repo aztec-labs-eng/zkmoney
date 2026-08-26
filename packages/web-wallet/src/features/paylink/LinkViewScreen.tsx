@@ -92,11 +92,12 @@ export function LinkViewScreen() {
   useProvingOutcome(phase === "claiming", "paylink-claim", stage)
   useProvingOutcome(phase === "reclaiming", "paylink-reclaim", stage)
 
-  // ULT-671: a signed-in visitor claims someone else's link in a modal over Home. What stays on
-  // /link is this device's own created links (cancel / reclaim live here); a visitor with no
-  // account at all gets the signup page below.
+  // inbound claims open ClaimLinkModal over Home. /link keeps this device's own created
+  // links (cancel / reclaim). No account: the signup page below, pinned to this mount so the
+  // wizard writing an identity cannot unmount itself and reveal the split claim layout.
+  const [visitor] = useState(() => !loadOnboardedIdentity())
   const [handoff, setHandoff] = useState(() => {
-    if (!loadOnboardedIdentity() || !fragment) return false
+    if (visitor || !fragment) return false
     try {
       decodeLink(fragment)
       return true
@@ -275,16 +276,14 @@ export function LinkViewScreen() {
 
   if (handoff) {
     return (
-      <OnboardingLayout>
-        <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
-          <Spinner size={20} />
-        </div>
-      </OnboardingLayout>
+      <div style={{ display: "flex", justifyContent: "center", padding: 48 }}>
+        <Spinner size={20} />
+      </div>
     )
   }
 
   // No account: the amount leads into signup instead of the claim controls, which need one.
-  if (link && !loadOnboardedIdentity()) return <PaylinkVisitorScreen link={link} />
+  if (link && visitor) return <PaylinkVisitorScreen link={link} />
 
   return (
     <OnboardingLayout>

@@ -59,11 +59,12 @@ export function EnterAppScreen() {
     setObsidionAccount(account)
     saveWalletIdentity({ ...entered, claimedAt: Date.now() })
     if (previousStorageId.current && previousStorageId.current !== getActiveStorageId()) {
-      location.assign(next ?? "/")
+      location.assign(peekClaimStash() ? "/" : next ?? "/")
       return
     }
     // Replace: onboarding panes must never be back targets once in the wallet (useBack pops history).
-    navigate(next ?? "/", { replace: true })
+    // A stashed inbound paylink claims on Home (ClaimLinkModal), not back on /link's split layout.
+    navigate(peekClaimStash() ? "/" : next ?? "/", { replace: true })
   }
 
   const enter = () => {
