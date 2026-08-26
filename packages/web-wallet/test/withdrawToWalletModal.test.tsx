@@ -97,6 +97,7 @@ describe("WithdrawToWalletModal", () => {
           <WithdrawToWalletModal
             recipient={RECIPIENT}
             walletName="Rainbow"
+            receiveAsset="DAI"
             onClose={onClose}
             onDone={onDone}
           />
@@ -124,6 +125,31 @@ describe("WithdrawToWalletModal", () => {
     expect(recipient).toBe(RECIPIENT)
     expect(charged).toBe("2.1")
     expect(alias).toBe("Rainbow")
+  })
+
+  it("keeps an alternate receive selection UI-only when invoking the direct gateway", async () => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={passThroughScreener}>
+          <WithdrawToWalletModal
+            recipient={RECIPIENT}
+            walletName="Rainbow"
+            receiveAsset="USDC"
+            onClose={onClose}
+            onDone={onDone}
+          />
+        </ScreeningProvider>,
+      )
+    })
+    await type("2")
+    expect(container.textContent).toContain("Receive asUSDC")
+    expect(container.textContent).toContain("Estimate unavailable")
+    await click("Withdraw money")
+    await click("Confirm Withdrawal")
+
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit.mock.calls[0][2]).toBe("2.1")
+    expect(submit.mock.calls[0]).toHaveLength(5)
   })
 
   it("MAX leaves room for the tip in exact token units and is not overspent", async () => {

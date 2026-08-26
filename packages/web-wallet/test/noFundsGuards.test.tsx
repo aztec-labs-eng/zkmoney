@@ -387,6 +387,42 @@ describe("WithdrawScreen — saved wallets", () => {
     ).toBeTruthy()
   })
 
+  it("offers all receive assets with accessible state and carries the selection into the modal", async () => {
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!
+    expect(trigger.textContent).toContain("DAI")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+
+    await act(async () => trigger.click())
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    const options = Array.from(container.querySelectorAll<HTMLElement>('[role="option"]'))
+    expect(options.map((option) => option.querySelector("b")?.textContent)).toEqual([
+      "DAI",
+      "USDC",
+      "USDT",
+      "ETH",
+    ])
+    expect(options[0]?.getAttribute("aria-selected")).toBe("true")
+
+    await act(async () => options[1]?.click())
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(trigger.textContent).toContain("USDC")
+
+    await act(async () => {
+      typeInto(
+        container.querySelectorAll("input")[1] as HTMLInputElement,
+        "0x1111111111111111111111111111111111111111",
+      )
+      await new Promise((resolve) => setTimeout(resolve, 350))
+    })
+    await act(async () => {
+      Array.from(container.querySelectorAll("button"))
+        .find((button) => button.textContent === "Continue")!
+        .click()
+    })
+
+    expect(container.querySelector(".ww-modal")?.textContent).toContain("Receive asUSDC")
+  })
+
   it("offers disconnect below the connected-wallet button", async () => {
     l1Wallet.account = "0x1111111111111111111111111111111111111111"
     l1Wallet.walletName = "Rainbow"
