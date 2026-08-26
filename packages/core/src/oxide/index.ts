@@ -246,6 +246,7 @@ export function extractOxideEnvTuple(
     unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
     frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
     frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
+    swapEscrowFactory: optionalString(current.swapEscrowFactory),
     fpcBeneficiary: optionalString(current.fpcBeneficiary),
     fpcBeneficiarySalt: optionalString(current.fpcBeneficiarySalt),
   }
