@@ -136,8 +136,8 @@ writes `/obsidion/prod/<service>/DATABASE_URL`. Its `SERVICES` list covers `acco
 - **todo** — Deploy contracts to mainnet through `Deploy new version` (target: prod) or
   `scripts/deployctl contracts deploy --target prod [--slot <version>] [--dry-run]` by hand — the
   full-graph deploy whose manifest-slice envelope the profile publish composes and finalizes as
-  the single store write. The mainnet factory resolves at the gate (previous profile / adopt /
-  `factory provision`); services boot from the published profile document.
+  the single store write. The factory comes from the configured ClaimFPC, else the published
+  profile, else `new_factory` creates one; services boot from the published profile document.
 
 ## Phase 6 — On-chain wiring (account-service)
 

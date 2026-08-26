@@ -3,8 +3,8 @@
  *
  * Serves the SELF-MODE dev stack (anvil/sandbox — the local stand-in for Pimlico): the
  * OxidePaymaster deploy + deposit/stake/bundler-float funding, and a dev factory when one is
- * needed. A MAINNET factory never comes from here — that is `deployctl factory provision`
- * (armed, provision-only, rerun-guarded), and --factory-only refuses chain id 1. Modes:
+ * needed. A MAINNET factory never comes from here — the contracts deploy creates it when asked
+ * (`new_factory`), and --factory-only refuses chain id 1. Modes:
  *   --factory-only  deploy just the OxideAccountFactory (dev/self-mode chains only).
  *   default         deploy OxideAccountFactory + OxidePaymaster, then fund deposit + stake + bundler float.
  *   --fund-only     skip the deploy; top up an already-deployed paymaster (additive) when a balance runs low.
@@ -257,14 +257,14 @@ async function main() {
 
   const publicClient = createL1PublicClient(rpc, chainId)
 
-  // ── factory-only mode: dev/self-mode stacks only. A MAINNET factory is armed, provision-only
-  //    territory — `deployctl factory provision` — with rerun guards and adoption as a second
-  //    deliberate run; this script must not be a side door around that. ─────
+  // ── factory-only mode: dev/self-mode stacks only. A MAINNET factory is created by the contracts
+  //    deploy, which announces it, waits for finality and records it in the profile; this script
+  //    must not be a side door around that. ─────
   if (factoryOnly) {
     if (chainId === 1n) {
       throw new Error(
-        "mainnet factory provisioning runs through 'deployctl factory provision' " +
-          "(Deploy new version → operation: provision-factory), never this script",
+        "a mainnet factory is created by the contracts deploy " +
+          "(Deploy new version → new_factory), never this script",
       )
     }
     const deployer = await OperatorSigner.fromKeyMaterial({

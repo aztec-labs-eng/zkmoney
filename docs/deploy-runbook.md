@@ -10,9 +10,9 @@ Three deploy jobs for the **mainnet** (chain 1) bring-up:
    OIDC key registry, ClaimFPC, and the canonical PublicChecks publication), via the unified
    deployer (`pnpm run:deploy:mainnet`). Run locally by a funded operator EOA.
 2. **L1 `OxideAccountFactory`** — the initCode target every gasless onboarding op deploys its
-   account through, via `deploy-and-fund.local.ts --factory-only`. Sponsorship and bundling are
-   Pimlico-hosted, so there is no paymaster to deploy or fund and no bundler EOA to float. Same
-   operator EOA.
+   account through. It is created by the contracts deploy itself when asked (`new_factory`), not by
+   a separate step. Sponsorship and bundling are Pimlico-hosted, so there is no paymaster to deploy
+   or fund and no bundler EOA to float. Same operator EOA.
 3. **Web wallet** — the AWS-hosted browser wallet (S3 + CloudFront). Our-side ops, needs prod AWS
    credentials; see [Part 3](#part-3--web-wallet-aws-host--publish).
 
@@ -148,40 +148,64 @@ those endpoints.
 
 ---
 
-## Part 2 — L1 `OxideAccountFactory` (`deployctl factory provision`)
+## Part 2 — L1 `OxideAccountFactory` (`new_factory`)
 
-Sponsorship and bundling are Pimlico-hosted, so the factory is the only L1 contract provisioned —
-no paymaster, no funding, no bundler EOA. Provisioning is deliberately hard: ClaimFPC binds the
-factory and its clone implementation immutably, and a fresh factory derives a different account
-address for every bootstrap key, so the deploy is armed, provision-only, and rerun-guarded — it
-deploys, reports, and stops; nothing adopts the address in the same run.
-(`deploy-and-fund.local.ts`'s other modes serve the self-mode dev stack on anvil/sandbox and are
-not part of the mainnet bring-up; its `--factory-only` refuses mainnet.)
+Sponsorship and bundling are Pimlico-hosted, so the factory is the only L1 contract we deploy — no
+paymaster, no funding, no bundler EOA. It is not a separate operation: an ordinary contracts deploy
+creates one when `new_factory` is ticked, and otherwise uses the factory the tier already has.
 
-### 2.1 Check run (no transactions)
+### 2.1 Where the factory comes from, by default
 
-Dispatch **Deploy new version** with `target: prod`, `operation: provision-factory`, the arming
-phrase in `new_factory_arm`, and `factory_dry_run` left on. It reports the deployer, its balance,
-the pending nonce, the predicted factory + implementation addresses, and the gas estimate.
+Nothing is ticked and nothing is pasted. The deploy asks, in order:
 
-### 2.2 Deploy
+1. **The configured ClaimFPC.** Its `factory_address` is immutable and is what it verifies every
+   NameClaim signature against, so it IS the tier's factory. The run adopts it and says so if that
+   differs from what it resolved.
+2. **The profile** the tier last published, validated on-chain.
+3. Neither — the run fails, naming `new_factory`.
 
-Same dispatch with `factory_dry_run` off. The run logs the predictions before broadcasting and the
-transaction hash before waiting, reconciles the receipt against the prediction, verifies the
-deployed factory on-chain, prints it, and exits. A re-run of the same workflow run is refused —
-dispatch fresh.
+That order is also the recovery: a run that created a factory and configured ClaimFPC but died
+before publishing leaves the address readable on chain, so re-running picks it up. There is nothing
+to paste and no address to keep a note of.
 
-### 2.3 Adopt the factory into the contracts deploy
+### 2.2 Creating a new one
 
-The contracts deploy resolves the mainnet factory itself: its gate reads the previous published
-profile version's `accountFactory` (find — don't redeploy), validates it on-chain, and hands the
-result to the deploy. On the first publish — when no previous profile version carries a factory —
-pass the address printed in 2.2 as the adopt input: the `adopt_factory` field on the
-`Deploy new version` dispatch, or `ADOPT_FACTORY` in the environment for a workstation
-`run:deploy:mainnet` (which also needs `CONFIG_STORE_BUCKET` + `CONFIG_PROFILE_ID` for the store
-read). The resolver validates the adopted address on-chain — code at the factory and its
-implementation, and the account-address derivation every client computes — and the profile publish
-records it; every later deploy finds it there. No SSM seeding is involved.
+**Before ticking `new_factory`, confirm oxide has done both:** seeded a new ClaimFPC salt AND
+redeployed `FPCFunderDAI`. A new factory needs a ClaimFPC that is not yet configured; against a
+configured one the created factory simply cannot be bound, and the run will spend the gas, adopt the
+existing factory, and complete green with a warning saying so.
+
+Dispatch **Deploy new version** with `new_factory` on. It refuses a moved `vendor/oxide` pin,
+announces the replacement — old address, new address, and the fact that every bootstrap key will
+derive a different `OxideAccount` — as a workflow warning and in the step summary before
+broadcasting, logs the predicted factory/implementation/deployer/nonce before submission and the
+transaction hash before waiting, reconciles the receipt against its prediction, waits for the block
+to finalize and confirms it is still canonical, then verifies the factory on-chain.
+
+For a check run first, use `deployctl contracts deploy --target prod --new-factory --dry-run`. Note
+a dry run reports the RESOLVER's view: it has no wallet, so it never reads ClaimFPC and may name a
+different factory than the real run adopts.
+
+### 2.3 Retire the vestigial SSM pin (once per tier)
+
+`/obsidion/<tier>/account-service/OXIDE_ACCOUNT_FACTORY` is no longer read by anything —
+account-service takes the factory from its profile document. Nothing writes it either, and it is
+declared in no secret manifest, so deleting it is a one-off operator action with no cutover:
+
+```sh
+aws ssm delete-parameter --name "/obsidion/<tier>/account-service/OXIDE_ACCOUNT_FACTORY"
+```
+
+Two tests still mention the variable and both must stay: one asserts profile mode ignores a stale
+value of exactly this parameter, and the other asserts the generated sandbox env files do *not*
+carry it.
+
+### 2.4 After a factory moves
+
+Every derived account address moves with it, so existing names stop resolving to their accounts.
+`account-service` resolves the profile once at boot, so it must be restarted after the new profile
+is published and its CloudFront invalidation has completed — the deploy refuses to publish a moved
+factory it cannot follow with that restart.
 
 ---
 

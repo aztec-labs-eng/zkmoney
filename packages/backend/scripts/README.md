@@ -43,9 +43,15 @@ For real zkmoney-on-sandbox parity, oxide-owned contracts are deployed/configure
 `pnpm oxide:sandbox:deploy`, which writes `config-service/generated/oxide/sandbox.json`, generated `.env.sandbox`
 files, and the local Oxide `Registry` resolver record that mobile uses before account-service
 registration. If all `OXIDE_SANDBOX_*` output env vars are
-already supplied, the command skips deployment and only writes config from those addresses. The
-normal `run:deploy` command is only for Obsidion-owned contracts and never deploys local L1/token
-infrastructure; on sandbox it pays deploys through Aztec's canonical SponsoredFPC, while the
+already supplied, the command skips deployment and only writes config from those addresses — and a
+supplied `OXIDE_SANDBOX_ACCOUNT_FACTORY` must be a live non-zero address, since ClaimFPC binds it
+immutably. The `OxideAccountFactory` is ours rather than oxide's, but it is still created here, by
+the process that writes the manifest; a later `run:deploy` validates and records that value and
+never creates a second one. If the chain was wiped, re-run this command — a factory with no code
+means the whole oxide stack went with it, so healing the factory alone would leave ClaimFPC bound
+against a dead `Registry`. The normal `run:deploy` command is only for Obsidion-owned contracts and
+never deploys local L1/token infrastructure; on sandbox it pays deploys through Aztec's canonical
+SponsoredFPC, while the
 `sponsorFPC` registry slot is still Obsidion's custom FPC artifact/deployment.
 
 For phone smoke funding, `pnpm oxide:sandbox:fund-sipa --sipa <address> --amount <tokens>` mints the
