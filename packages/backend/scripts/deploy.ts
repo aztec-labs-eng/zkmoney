@@ -59,6 +59,7 @@ const { values } = parseArgs({
     l1RpcUrl: { type: "string" },
     l1ChainId: { type: "string" },
     adminSecretKey: { type: "string" },
+    newFactory: { type: "boolean", default: false },
     dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -80,10 +81,15 @@ Options:
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default per network)
   --adminSecretKey <key>      Admin account secret key (hex)
+  --newFactory                Create a fresh OxideAccountFactory instead of reusing the
+                              recorded one. Irreversible, and every bootstrap key then
+                              derives a different OxideAccount — so it only takes effect
+                              against a ClaimFPC that is not yet configured, which needs a
+                              fresh salt from oxide and an FPCFunderDAI redeploy.
   --dryRun                    Print the resolved deploy params and exit — deploys and
-                              persists nothing. A mainnet dry run still resolves the
-                              factory over S3 + L1 RPC. Use to verify workflow inputs
-                              before a real apply.
+                              persists nothing. It reports what the RESOLVER found and does
+                              not consult ClaimFPC (no wallet exists yet), so a real run may
+                              adopt a different factory.
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
@@ -118,6 +124,7 @@ async function main() {
     const resolution = await runResolve(values.dryRun ?? false, {
       network,
       l1RpcUrl: values.l1RpcUrl,
+      newFactory: values.newFactory ?? false,
     })
     mainnetFactory = resolution.kind === "none" ? undefined : resolution.address
   }
@@ -138,6 +145,7 @@ async function main() {
           // wallet, so it never reads the deployed ClaimFPC — the real run may adopt a different
           // factory from there, and this field does not claim otherwise.
           accountFactory: mainnetFactory ?? "<none resolved — the real run reads ClaimFPC>",
+          accountFactorySource: "resolver candidate; ClaimFPC not consulted (no wallet in a dry run)",
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         },

@@ -11,13 +11,15 @@
  * previous factory, deploys, reports, and stops — adoption is a second, deliberate run.
  */
 
-import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, mkdirSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { dirname, resolve as resolvePath } from "node:path"
+import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { Network } from "@obsidion/core/constants"
-import { createPublicClient, createWalletClient, http, type Chain, type Hex } from "viem"
+import { createPublicClient, createWalletClient, http, type Address, type Chain, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry, mainnet, sepolia } from "viem/chains"
 
@@ -102,7 +104,7 @@ function l1RpcUrlFromEnv(network: Network): string | undefined {
 
 export async function runResolve(
   dryRun: boolean,
-  opts: { network: Network; l1RpcUrl?: string },
+  opts: { network: Network; l1RpcUrl?: string; newFactory?: boolean },
 ): Promise<FactoryResolution> {
   const { network } = opts
   const profileId = required("CONFIG_PROFILE_ID")
@@ -125,6 +127,19 @@ export async function runResolve(
   const bucket = process.env.CONFIG_STORE_BUCKET
   const previousProfile = bucket ? await fetchStoreProfile(bucket, consultedProfileId, network) : null
 
+  if (opts.newFactory) {
+    const created = await createFactory(network, dryRun, {
+      previousFactory: extractPreviousFactory(previousProfile)?.address,
+      l1RpcUrl: opts.l1RpcUrl,
+    })
+    // A dry run reports and returns nothing to persist.
+    if (!created) return { kind: "none", network, profileId, sourceCommit, runId }
+    return persist(
+      { kind: "created", address: created, network, profileId, sourceCommit, runId },
+      resolutionPath,
+    )
+  }
+
   const resolved = await resolveMainnetFactory({
     previousProfile,
     profileId,
@@ -139,15 +154,81 @@ export async function runResolve(
     sourceCommit,
     runId,
   }
-  console.log(`${network} account factory: ${describe(persisted)}`)
+  return persist(persisted, resolutionPath)
+}
 
-  if (resolutionPath) {
-    mkdirSync(dirname(resolutionPath), { recursive: true })
-    const tmp = `${resolutionPath}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(persisted, null, 2)}\n`)
-    renameSync(tmp, resolutionPath)
+function persist(resolution: FactoryResolution, path: string | undefined): FactoryResolution {
+  console.log(`${resolution.network} account factory: ${describe(resolution)}`)
+  if (path) {
+    mkdirSync(dirname(path), { recursive: true })
+    const tmp = `${path}.tmp`
+    writeFileSync(tmp, `${JSON.stringify(resolution, null, 2)}\n`)
+    renameSync(tmp, path)
   }
-  return persisted
+  return resolution
+}
+
+/**
+ * A fresh factory. Announced before broadcasting — as a workflow warning and into the step summary,
+ * not just stdout, because a `console.log` thousands of lines into a collapsed step is a record and
+ * not a notice, and by then every approval has already been given.
+ */
+async function createFactory(
+  network: Network,
+  dryRun: boolean,
+  opts: { previousFactory?: string; l1RpcUrl?: string },
+): Promise<Address | null> {
+  // The factory's bytecode comes from vendor/oxide, whose .gitmodules sets ignore=dirty — so the
+  // general clean-worktree check is blind to it. This lives here rather than in deployctl because a
+  // direct `scripts/deploy.ts` run never passes through it.
+  assertVendoredPinClean()
+
+  announce(
+    `about to create a NEW ${network} OxideAccountFactory` +
+      `${opts.previousFactory ? `, replacing ${opts.previousFactory}` : ""}. ` +
+      "Every bootstrap key derives a DIFFERENT OxideAccount from it, so existing names stop " +
+      "resolving to their accounts. It can only take effect against a ClaimFPC that is not yet " +
+      "configured — which needs a fresh salt from oxide and an FPCFunderDAI redeploy.",
+  )
+
+  const chain = CHAIN_BY_NETWORK[network]
+  const client = l1Client(network, opts.l1RpcUrl)
+  const deployer = privateKeyToAccount(required("L1_PRIVATE_KEY") as Hex)
+  const url = opts.l1RpcUrl || l1RpcUrlFromEnv(network)
+  const wallet = createWalletClient({ account: deployer, chain, transport: http(url) })
+  return provisionMainnetFactory({
+    client,
+    wallet: {
+      deployContract: (args) => wallet.deployContract({ ...args, account: deployer, chain }),
+    },
+    deployer,
+    dryRun,
+    network,
+  })
+}
+
+/** Actions surfaces a warning and a step summary; elsewhere stderr is the loudest thing there is. */
+function announce(message: string): void {
+  console.error(`⚠️  ${message}`)
+  if (process.env.GITHUB_ACTIONS) {
+    console.log(`::warning::${message}`)
+    const summary = process.env.GITHUB_STEP_SUMMARY
+    if (summary) appendFileSync(summary, `\n> [!WARNING]\n> ${message}\n`)
+  }
+}
+
+function assertVendoredPinClean(): void {
+  const result = spawnSync(
+    "git",
+    ["diff", "--quiet", "--ignore-submodules=untracked", "--", "vendor/oxide"],
+    { cwd: resolvePath(dirname(fileURLToPath(import.meta.url)), "../../.."), stdio: "ignore" },
+  )
+  if (result.status !== 0) {
+    throw new Error(
+      "vendor/oxide differs from its pinned state — creating a factory deploys its bytecode, so " +
+        "restore the pin before broadcasting",
+    )
+  }
 }
 
 export async function runProvision(): Promise<void> {
@@ -214,6 +295,7 @@ async function main(): Promise<void> {
     options: {
       mode: { type: "string" },
       network: { type: "string" },
+      "new-factory": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
     },
   })
@@ -222,7 +304,10 @@ async function main(): Promise<void> {
     if (!network || !Object.values(Network).includes(network)) {
       throw new Error(`--network must be one of ${Object.values(Network).join(", ")}`)
     }
-    await runResolve(values["dry-run"] ?? false, { network })
+    await runResolve(values["dry-run"] ?? false, {
+      network,
+      newFactory: values["new-factory"] ?? false,
+    })
     return
   }
   if (values.mode === "provision") return runProvision()

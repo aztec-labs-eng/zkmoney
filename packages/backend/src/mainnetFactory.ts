@@ -323,14 +323,22 @@ export interface FactoryChainWriter {
   deployContract(args: { abi: typeof OxideAccountFactoryAbi; bytecode: Hex }): Promise<Hex>
 }
 
+interface Receipt {
+  contractAddress?: Address | null | undefined
+  blockNumber?: bigint
+  blockHash?: Hex
+}
+
 export interface ProvisionChainReader extends FactoryChainReader {
   getBalance(args: { address: Address }): Promise<bigint>
   getTransactionCount(args: { address: Address; blockTag: "pending" }): Promise<number>
   estimateGas(args: { account: Address; data: Hex }): Promise<bigint>
-  waitForTransactionReceipt(args: {
-    hash: Hex
-  }): Promise<{ contractAddress?: Address | null | undefined }>
+  waitForTransactionReceipt(args: { hash: Hex }): Promise<Receipt>
   getBlockNumber(): Promise<bigint>
+  /** Finality confirmation off sandbox; `number` is null while a tag has no block yet. */
+  getBlock?(args: { blockTag: "finalized" }): Promise<{ number: bigint | null }>
+  /** Re-read after finalization to confirm the receipt's block is still the canonical one. */
+  getTransactionReceipt?(args: { hash: Hex }): Promise<Receipt>
 }
 
 export interface ProvisionInputs {
@@ -342,6 +350,60 @@ export interface ProvisionInputs {
   report?: (key: string, value: string | number | bigint) => void
   /** Expected L1 chain id derives from this — a mis-pointed RPC must not spend a real CREATE. */
   network: Network
+  /** Injected so the finality wait is testable without real time passing. */
+  sleep?: (ms: number) => Promise<void>
+  /** Fail-closed bound on the finality wait. */
+  finalityTimeoutMs?: number
+}
+
+const FINALITY_POLL_MS = 15_000
+const FINALITY_TIMEOUT_MS = 40 * 60 * 1000
+
+/**
+ * A reorged CREATE whose L2 `configure` survives binds ClaimFPC immutably to an address with no
+ * code — unrecoverable without a fresh salt, and categorically worse than the wasted factory a
+ * crash costs. So off sandbox the address is not handed on until its block is finalized and the
+ * receipt still names that block. Sandbox skips it: anvil never advances a `finalized` tag.
+ */
+async function awaitCanonical(
+  client: ProvisionChainReader,
+  hash: Hex,
+  receipt: Receipt,
+  network: Network,
+  report: (key: string, value: string | number | bigint) => void,
+  sleep: (ms: number) => Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  if (network === Network.SANDBOX) return
+  const block = receipt.blockNumber
+  if (block === undefined || !receipt.blockHash) {
+    throw new Error(`creation ${hash} produced a receipt without a block — cannot confirm finality`)
+  }
+  if (!client.getBlock || !client.getTransactionReceipt) {
+    throw new Error("the L1 client cannot confirm finality — refusing to bind an unfinalized factory")
+  }
+  const deadline = timeoutMs
+  let waited = 0
+  for (;;) {
+    const finalized = (await client.getBlock({ blockTag: "finalized" })).number
+    if (finalized !== null && finalized >= block) break
+    if (waited >= deadline) {
+      throw new Error(
+        `factory creation ${hash} did not finalize within ${Math.round(deadline / 60000)} minutes ` +
+          `(block ${block}, finalized ${String(finalized)}) — refusing to bind it`,
+      )
+    }
+    await sleep(FINALITY_POLL_MS)
+    waited += FINALITY_POLL_MS
+  }
+  const confirmed = await client.getTransactionReceipt({ hash })
+  if (confirmed.blockHash !== receipt.blockHash) {
+    throw new Error(
+      `creation ${hash} was reorged: it landed in ${receipt.blockHash} but now reports ` +
+        `${String(confirmed.blockHash)} — do not bind this factory`,
+    )
+  }
+  report("finalizedBlock", block)
 }
 
 /**
@@ -408,6 +470,15 @@ export async function provisionMainnetFactory(inputs: ProvisionInputs): Promise<
     )
   }
 
+  await awaitCanonical(
+    client,
+    hash,
+    receipt,
+    network,
+    report,
+    inputs.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    inputs.finalityTimeoutMs ?? FINALITY_TIMEOUT_MS,
+  )
   await validateFactoryOnChain(client, factory, network)
   report("verified", "ok")
   return factory

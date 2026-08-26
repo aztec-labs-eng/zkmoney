@@ -353,11 +353,24 @@ describe("provisionMainnetFactory", () => {
       getBalance: async () => 10n ** 18n,
       getTransactionCount: async () => NONCE,
       estimateGas: async () => 500_000n,
-      waitForTransactionReceipt: async () => ({ contractAddress: predicted }),
+      waitForTransactionReceipt: async () => ({
+        contractAddress: predicted,
+        blockNumber: 100n,
+        blockHash: "0xblock" as `0x${string}`,
+      }),
       getBlockNumber: async () => 100n,
+      getBlock: async () => ({ number: 100n }),
+      getTransactionReceipt: async () => ({
+        contractAddress: predicted,
+        blockNumber: 100n,
+        blockHash: "0xblock" as `0x${string}`,
+      }),
       ...overrides,
     }
   }
+
+  /** Finality is polled, so tests inject a no-op sleep and a short bound. */
+  const instant = { sleep: async () => {}, finalityTimeoutMs: 60_000 }
 
   it("dry mode reports chain, funding, nonce, predictions, and gas without broadcasting", async () => {
     const wallet = { deployContract: vi.fn() }
@@ -398,7 +411,11 @@ describe("provisionMainnetFactory", () => {
     const client = provisionClient({
       waitForTransactionReceipt: async () => {
         expect(lines.some((l) => l.startsWith("transactionHash="))).toBe(true)
-        return { contractAddress: predicted }
+        return {
+          contractAddress: predicted,
+          blockNumber: 100n,
+          blockHash: "0xblock" as `0x${string}`,
+        }
       },
     })
     const factory = await provisionMainnetFactory({
@@ -407,6 +424,7 @@ describe("provisionMainnetFactory", () => {
       deployer: DEPLOYER,
       dryRun: false,
       network: Network.MAINNET,
+      ...instant,
       report: (k, v) => lines.push(`${k}=${v}`),
     })
     expect(factory).toBe(predicted)
@@ -425,6 +443,7 @@ describe("provisionMainnetFactory", () => {
         deployer: DEPLOYER,
         dryRun: false,
         network: Network.MAINNET,
+        ...instant,
         report: () => {},
       }),
     ).rejects.toThrow(/does not match prediction/)
@@ -445,6 +464,82 @@ describe("provisionMainnetFactory", () => {
     ).rejects.toThrow(/serves chain 31337.*mainnet declares 1/)
     expect(lines).toEqual([])
     expect(wallet.deployContract).not.toHaveBeenCalled()
+  })
+
+  it("waits for the receipt's block to finalize before handing the address on", async () => {
+    const seen: string[] = []
+    let finalized = 97n
+    const client = provisionClient({
+      getBlock: async () => {
+        seen.push(`finalized=${finalized}`)
+        finalized += 2n
+        return { number: finalized }
+      },
+    })
+    const factory = await provisionMainnetFactory({
+      client,
+      wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
+      deployer: DEPLOYER,
+      dryRun: false,
+      network: Network.MAINNET,
+      ...instant,
+      report: () => {},
+    })
+    expect(factory).toBe(predicted)
+    // Polled until finalized caught up with the receipt's block 100.
+    expect(seen.length).toBeGreaterThan(1)
+  })
+
+  it("refuses a reorg: the receipt's block hash must survive finalization", async () => {
+    const client = provisionClient({
+      getTransactionReceipt: async () => ({
+        contractAddress: predicted,
+        blockNumber: 100n,
+        blockHash: "0xdifferent" as `0x${string}`,
+      }),
+    })
+    await expect(
+      provisionMainnetFactory({
+        client,
+        wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
+        deployer: DEPLOYER,
+        dryRun: false,
+        network: Network.MAINNET,
+        ...instant,
+        report: () => {},
+      }),
+    ).rejects.toThrow(/was reorged/)
+  })
+
+  it("fails closed when finality never arrives", async () => {
+    const client = provisionClient({ getBlock: async () => ({ number: 1n }) })
+    await expect(
+      provisionMainnetFactory({
+        client,
+        wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
+        deployer: DEPLOYER,
+        dryRun: false,
+        network: Network.MAINNET,
+        sleep: async () => {},
+        finalityTimeoutMs: 30_000,
+        report: () => {},
+      }),
+    ).rejects.toThrow(/did not finalize/)
+  })
+
+  it("skips the finality wait on sandbox — anvil never advances a finalized tag", async () => {
+    const getBlock = vi.fn(async () => ({ number: 1n }))
+    const factory = await provisionMainnetFactory({
+      client: provisionClient({ getChainId: async () => 31337, getBlock }),
+      wallet: { deployContract: vi.fn(async () => "0xhash" as `0x${string}`) },
+      deployer: DEPLOYER,
+      dryRun: false,
+      network: Network.SANDBOX,
+      ...instant,
+      report: () => {},
+    })
+    expect(factory).toBe(predicted)
+    expect(getBlock).not.toHaveBeenCalled()
   })
 
   it("guards the broadcast independently of validateFactoryOnChain's own check", async () => {
