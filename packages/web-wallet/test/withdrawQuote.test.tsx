@@ -64,7 +64,8 @@ describe("withdrawal quotes", () => {
   const render = (props: React.ComponentProps<typeof Harness>) =>
     act(async () => root.render(<Harness {...props} />))
 
-  const state = () => container.querySelector("[data-quote-state]")?.getAttribute("data-quote-state")
+  const state = () =>
+    container.querySelector("[data-quote-state]")?.getAttribute("data-quote-state")
 
   it("exposes idle, loading, and exact stablecoin ready states", async () => {
     const pending = deferred<{ amountOut: bigint; decimals: 6 }>()
@@ -96,7 +97,24 @@ describe("withdrawal quotes", () => {
     expect(container.textContent).toContain("0.123456789012345678 ETH")
   })
 
-  it("makes non-mainnet and failed quotes unavailable without blocking", async () => {
+  it("quotes on sandbox too — only testnet has no quote source", async () => {
+    const requestQuote = vi.fn(async () => ({
+      amountOut: 1_980_000_000_000_000_000n,
+      decimals: 18 as const,
+    }))
+    await render({
+      receiveAsset: "USDC",
+      amountDisplay: "2",
+      network: Network.SANDBOX,
+      requestQuote,
+    })
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)))
+
+    expect(state()).toBe("ready")
+    expect(container.textContent).toContain("1.98 USDC")
+  })
+
+  it("makes testnet and failed quotes unavailable without blocking", async () => {
     const requestQuote = vi.fn(async () => ({ amountOut: 1n, decimals: 6 as const }))
     await render({
       receiveAsset: "USDT",

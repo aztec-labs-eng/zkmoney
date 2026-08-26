@@ -26,6 +26,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 vi.mock("../src/features/withdraw/withdrawGateway", () => ({ submitSponsoredWithdrawal: submit }))
 // Config resolves only after boot; the sandbox network is what the quote path below expects.
 vi.mock("../src/config/env", () => ({ getConfig: () => ({ network: "sandbox" }) }))
+// The quote hook's sandbox path resolves the manifest tuple; an empty one makes the estimate
+// deterministically unavailable without a network fetch.
+vi.mock("../src/config/oxideTuple", () => ({
+  getOxideTuple: async () => ({}),
+  requireTupleField: (_tuple: unknown, field: string) => {
+    throw new Error(`oxide manifest is missing ${field}`)
+  },
+  l1PublicClient: () => ({}),
+}))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",
@@ -166,6 +175,11 @@ describe("WithdrawToWalletModal", () => {
     })
     await type("2")
     expect(container.textContent).toContain("Receive asUSDC")
+    // Sandbox quoting is live now, so unavailability (the empty tuple above) lands only after
+    // the debounce; the flow itself must not block on it.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 350))
+    })
     expect(container.textContent).toContain("Estimate unavailable")
     await click("Withdraw money")
     await click("Confirm Withdrawal")

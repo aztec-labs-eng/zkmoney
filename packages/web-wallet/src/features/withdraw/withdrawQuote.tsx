@@ -1,17 +1,15 @@
 import { useEffect, useState } from "react"
 import { Network } from "@obsidion/core/constants"
 import {
+  sandboxSwapOnWithdrawQuote,
   SwapOnWithdrawQuoteReader,
   type SwapOnWithdrawOutput,
   type SwapOnWithdrawQuote,
 } from "@obsidion/sdk"
-import { formatUnits, parseUnits } from "viem"
+import { formatUnits, parseUnits, type Address } from "viem"
 import { getConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
-import {
-  withdrawalReceiveAsset,
-  type WithdrawalReceiveAsset,
-} from "./withdrawAssets"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 
 export type WithdrawalQuoteState =
   | { status: "idle" }
@@ -29,10 +27,21 @@ async function requestWithdrawalQuote(
   amountInAtomic: bigint,
 ): Promise<SwapOnWithdrawQuote> {
   const config = getConfig()
-  return new SwapOnWithdrawQuoteReader(
-    l1PublicClient(config),
-    config.network,
-  ).quoteExactInput(output, amountInAtomic)
+  // Sandbox quotes come from the mock router's own rate, so the estimate matches the executed
+  // swap exactly; mainnet quotes come from Uniswap's QuoterV2.
+  if (config.network === Network.SANDBOX) {
+    const tuple = await getOxideTuple(config)
+    return sandboxSwapOnWithdrawQuote(
+      l1PublicClient(config),
+      requireTupleField(tuple, "swapEscrowFactory") as Address,
+      output,
+      amountInAtomic,
+    )
+  }
+  return new SwapOnWithdrawQuoteReader(l1PublicClient(config), config.network).quoteExactInput(
+    output,
+    amountInAtomic,
+  )
 }
 
 /** Debounced, stale-safe quote state for one exact source-asset amount. */
@@ -71,7 +80,8 @@ export function useWithdrawalQuote({
       setState({ status: "ready", amountOut: amountInAtomic, decimals: 18 })
       return
     }
-    if (network !== Network.MAINNET) {
+    // Testnet has no swap stack; sandbox and mainnet both have a quote source.
+    if (network !== Network.MAINNET && network !== Network.SANDBOX) {
       setState({ status: "unavailable" })
       return
     }

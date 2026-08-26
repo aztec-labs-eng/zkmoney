@@ -2,15 +2,18 @@ import { Fr } from "@aztec/aztec.js/fields"
 import type { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
+  MockUniversalRouterAbi,
+  SwapEscrowAbi,
+  SwapEscrowFactoryAbi,
   SwapRoute,
   encodeSwapEscrowDeploy,
   predictSwapEscrowAddressLocally,
   type SwapEscrowArgs,
 } from "@oxide/l1-contracts"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
-import type { Address, Hex } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import type { SIPABroadcasterContract } from "@obsidion/contracts"
-import type { SwapOnWithdrawOutput } from "./swapOnWithdrawQuote.js"
+import type { SwapOnWithdrawOutput, SwapOnWithdrawQuote } from "./swapOnWithdrawQuote.js"
 
 /**
  * The two halves of oxide's swap-on-withdraw, planned client-side: the withdrawal burns to a
@@ -78,6 +81,53 @@ export function planSwapOnWithdraw(args: {
     escrowArgs,
     deployCalldata: encodeSwapEscrowDeploy(escrowArgs),
   }
+}
+
+const OUTPUT_TOKEN_GETTER: Record<SwapOnWithdrawOutput, "USDC" | "USDT" | "WETH"> = {
+  USDC: "USDC",
+  USDT: "USDT",
+  ETH: "WETH",
+}
+
+/**
+ * Sandbox estimate: ask the deployed `MockUniversalRouter` what it pays. Its payout rule is
+ * `amountIn * rate(tokenOut) / 1e18`, so the estimate matches the executed swap to the wei. The
+ * router and output tokens are read off the factory's escrow implementation — no configuration
+ * beyond the factory address. Sandbox-only: the real UniversalRouter has no `rate` getter.
+ */
+export async function sandboxSwapOnWithdrawQuote(
+  publicClient: PublicClient,
+  swapEscrowFactory: Address,
+  output: SwapOnWithdrawOutput,
+  amountInAtomic: bigint,
+): Promise<SwapOnWithdrawQuote> {
+  if (amountInAtomic <= 0n) {
+    throw new RangeError("Swap quote input must be greater than zero")
+  }
+  const implementation = (await publicClient.readContract({
+    address: swapEscrowFactory,
+    abi: SwapEscrowFactoryAbi,
+    functionName: "IMPLEMENTATION",
+  })) as Address
+  const readImpl = (functionName: string) =>
+    publicClient.readContract({
+      address: implementation,
+      abi: SwapEscrowAbi,
+      functionName,
+    } as never) as Promise<Address>
+  const [router, tokenOut] = await Promise.all([
+    readImpl("UNISWAP_UNIVERSAL_ROUTER"),
+    readImpl(OUTPUT_TOKEN_GETTER[output]),
+  ])
+  const rate = (await publicClient.readContract({
+    address: router,
+    abi: MockUniversalRouterAbi,
+    functionName: "rate",
+    args: [tokenOut],
+  })) as bigint
+  // The sandbox mock outputs are 18-dp TestERC20s (deploySandboxOxide), and the ETH route pays
+  // native 18-dp ETH.
+  return { amountOut: (amountInAtomic * rate) / 10n ** 18n, decimals: 18 }
 }
 
 /**
