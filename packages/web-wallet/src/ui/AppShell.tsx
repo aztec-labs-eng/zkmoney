@@ -5,8 +5,8 @@ import { ShareTagModal } from "../features/contacts/ShareTagModal"
 import { TagSearchBar } from "../features/contacts/TagSearchBar"
 import { loadWalletIdentity } from "../features/identity/walletIdentity"
 import { logout } from "../features/identity/logout"
-import appIconGlow from "../assets/home/app-icon-glow.svg"
 import glow from "../assets/home/glow.svg"
+import { BrandLockup } from "./BrandLockup"
 import { LogoutModal } from "./LogoutModal"
 import {
   NotificationsPanel,
@@ -30,20 +30,6 @@ export function AppShell() {
     <ZkMoneyRoot flush style={{ minHeight: "100dvh" }}>
       <Outlet />
     </ZkMoneyRoot>
-  )
-}
-
-/** App-store tile + wordmark. */
-export function BrandLockup() {
-  return (
-    <div className="ww-brand">
-      <span className="ww-brand__tile" aria-hidden>
-        <img src={appIconGlow} alt="" />
-        <span>zk.</span>
-        <span>money</span>
-      </span>
-      <span className="ww-brand__name">zk.money</span>
-    </div>
   )
 }
 
