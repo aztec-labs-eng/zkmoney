@@ -20,10 +20,11 @@
 #
 # Usage:
 #   ./run.sh [--rebuild | --build-only] [extra relayer args…]
-#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts);
-#   inline env vars still override it. Modes default to deposits-only — withdrawals
-#   need a registered enclave (FleetSigner.connect fails without one), so set
-#   OXIDE_RELAYER_MODES=deposits,withdrawals once the enclave is registered
+#   Config comes from a gitignored .env.sandbox (written by deploySandboxOxide.ts,
+#   which sets OXIDE_RELAYER_MODES=deposits,l1-operations — l1-operations executes
+#   broadcast L1 operations such as swap-on-withdraw escrow deploys); inline env
+#   vars still override it. Withdrawals additionally need a registered enclave
+#   (FleetSigner.connect fails without one), so add them once one is registered
 #   (start-servers-sandbox.sh --with-enclave does this).
 #
 # Env (any of these can live in .env.sandbox instead of the command line):
@@ -129,7 +130,9 @@ fetch(process.argv[1]).then(r => r.json()).then(m => {
   if (!c.l2Token) throw new Error("no versions." + process.argv[2] + ".current.l2Token in the manifest")
   console.log(c.depositSubsidyManager, c.withdrawalSubsidyManager, c.l2Token)
 })' "$ENV_REGISTRY_URL" "${OXIDE_VERSION:-v4}")"
-DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]')"
+# Modes are part of the tag: the sqlite store pins the deployment SHAPE (l1-operations adds
+# sipaBroadcaster to it), so reusing one file across mode sets trips its deployment-mismatch guard.
+DEPLOYMENT_TAG="$(basename "$ENV_REGISTRY_URL" .json).$(echo "$L2_TOKEN" | cut -c3-10 | tr '[:upper:]' '[:lower:]').$(echo "${OXIDE_RELAYER_MODES:-deposits}" | tr ',' '-')"
 echo "== manifest: $ENV_REGISTRY_URL =="
 echo "== subsidyManager (live manifest): $SUBSIDY_MANAGER =="
 echo "== withdrawalSubsidyManager (live manifest): $WITHDRAWAL_SUBSIDY_MANAGER =="
