@@ -60,3 +60,15 @@ describe("extractSharedAddresses", () => {
     expect(() => extractSharedAddresses(null)).toThrow(/no `shared` block/)
   })
 })
+
+describe("sandbox factory arms", () => {
+  it("adopt-shared refuses a missing or zero factory rather than creating one", () => {
+    // Both bands must share one factory; creating here would silently diverge them, and this
+    // arm bypasses the bootstrap's creation leg so there is nothing to repair it.
+    expect(() =>
+      extractSharedAddresses(manifest({ ...SHARED, accountFactory: `0x${"0".repeat(40)}` })),
+    ).toThrow(/accountFactory/)
+    const { accountFactory: _dropped, ...withoutFactory } = SHARED
+    expect(() => extractSharedAddresses(manifest(withoutFactory))).toThrow(/accountFactory/)
+  })
+})

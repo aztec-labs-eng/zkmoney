@@ -19,7 +19,13 @@ import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
 } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS, SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  CONTRACT_SERVICE_VERSION,
+  DEFAULT_CONTRACTS,
+  Network,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
+import { provisionMainnetFactory } from "../src/mainnetFactory.js"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -38,7 +44,6 @@ import {
   deployEntryPoint,
   deployFrozenDepositRefundVerifier,
   deployFrozenNotesRefundVerifier,
-  deployOxideAccountFactory,
   deployOperationExecutor,
   deployOxidePaymaster,
   deployOxidePortal,
@@ -229,6 +234,48 @@ function allRequiredEnvPresent(): boolean {
   return REQUIRED.every((spec) => spec.pattern.test(env(spec.env)))
 }
 
+/**
+ * The shared creation primitive, wired for anvil. Sandbox skips the finality wait (anvil never
+ * advances a `finalized` tag) but keeps the reconciliation and validation.
+ */
+async function createSandboxAccountFactory(
+  walletClient: { deployContract: (args: never) => Promise<Hex> },
+  publicClient: unknown,
+  deployer: { address: string },
+): Promise<string> {
+  const factory = await provisionMainnetFactory({
+    client: publicClient as never,
+    wallet: {
+      deployContract: (args) =>
+        (walletClient as unknown as { deployContract: (a: unknown) => Promise<Hex> }).deployContract(
+          { ...args, account: deployer, chain: foundry },
+        ),
+    },
+    deployer: deployer as { address: `0x${string}` },
+    dryRun: false,
+    network: Network.SANDBOX,
+    report: (key, value) => console.log(`  accountFactory.${key}=${value}`),
+  })
+  if (!factory) throw new Error("sandbox account factory creation returned nothing")
+  return factory
+}
+
+/**
+ * A supplied OXIDE_SANDBOX_* environment is a claim about a live chain, and the presence check
+ * accepts any 20-byte value — including zero — so the factory specifically is re-checked here.
+ * Nothing downstream would notice a zero until ClaimFPC bound it immutably.
+ */
+function suppliedFactory(): string {
+  const address = required(REQUIRED[2])
+  if (/^0x0+$/i.test(address)) {
+    throw new Error(
+      `${REQUIRED[2].env} is the zero address — a supplied environment must name a live factory; ` +
+        "ClaimFPC binds it immutably and cannot be repointed afterwards",
+    )
+  }
+  return address
+}
+
 function sameAddress(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase()
 }
@@ -305,7 +352,7 @@ function envOutputs(): OxideSandboxOutputs {
   return {
     token: required(REQUIRED[0]),
     registry: required(REQUIRED[1]),
-    accountFactory: required(REQUIRED[2]),
+    accountFactory: suppliedFactory(),
     paymaster: required(REQUIRED[3]),
     sipaFactory: required(REQUIRED[4]),
     depositFeeStore: required(REQUIRED[5]),
@@ -595,7 +642,12 @@ async function deploySharedContracts(c: {
   const owner = EthAddress.fromString(deployer.address)
 
   const entryPoint = await deployCanonicalEntryPoint({ walletClient, publicClient })
-  const accountFactory = await deployOxideAccountFactory(walletClient, publicClient)
+  // Sandbox's factory comes from the same primitive every other network uses, so the bytecode,
+  // the prediction-vs-receipt reconciliation and the on-chain validation are identical everywhere.
+  // The call stays here, after EntryPoint: the address is a plain CREATE off the deployer's nonce,
+  // so moving it would change it. Only this bootstrap creates on sandbox — the obsidion-side
+  // resolver validates what lands in the manifest and never makes a second one.
+  const accountFactory = await createSandboxAccountFactory(walletClient, publicClient, deployer)
   const paymaster = await deployOxidePaymaster(
     walletClient,
     publicClient,
