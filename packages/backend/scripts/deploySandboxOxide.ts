@@ -33,6 +33,8 @@ import {
   MockNitroValidatorAbi,
   MockNitroValidatorBytecode,
   MockV3AggregatorAbi,
+  MockUniversalRouterAbi,
+  MockUniversalRouterBytecode,
   MockV3AggregatorBytecode,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -53,6 +55,7 @@ import {
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
+  deploySwapEscrowFactory,
   deployWithdrawalSubsidyManager,
   deployUnprocessedDepositRefundVerifier,
   fundPaymaster,
@@ -198,6 +201,7 @@ type OxideSandboxOutputs = {
   fpcFunder: string
   /** Absent only on a v4 adopt-shared band (deployed pre-controller). */
   registrationController?: string
+  swapEscrowFactory?: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -353,6 +357,7 @@ function envOutputs(): OxideSandboxOutputs {
     operationExecutor: required(REQUIRED[14]),
     registrationController: requiredNonZero(REQUIRED[15]),
     sipaResolver: requiredNonZero(REQUIRED[16]),
+    swapEscrowFactory: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
@@ -385,6 +390,83 @@ async function deployMockPriceFeed(client: ExtendedViemWalletClient): Promise<Et
     [8, 3000_00000000n],
   )
   return address
+}
+
+// Mock output per 1e18 DAI in: 0.99 tokens (off parity so a rate mixup shows in amounts) and
+// 1/3000 ETH (the price-feed stub's $3,000).
+const SWAP_STABLE_RATE = 99n * 10n ** 16n
+const SWAP_ETH_RATE = 10n ** 18n / 3000n
+const SWAP_ROUTER_TOKEN_LIQUIDITY = 1_000_000n * ONE_TOKEN
+const SWAP_ROUTER_ETH_LIQUIDITY = parseEther("100")
+
+/**
+ * Swap-on-withdraw stack: mock output tokens + a pre-funded MockUniversalRouter stand in for
+ * Uniswap, so every escrow route executes on sandbox — USDC/USDT pay 18-dp mock ERC20s, the ETH
+ * route pays raw anvil ETH through the router's UNWRAP_WETH branch. WETH only marks the route's
+ * last hop, so a plain marker address serves. The factory's CREATE2 escrows commit to these exact
+ * addresses.
+ */
+async function deploySwapOnWithdrawStack(
+  client: ExtendedViemWalletClient,
+  publicClient: ReturnType<typeof createPublicClient>,
+  dai: Address,
+): Promise<string> {
+  const owner = client.account.address
+  const deployToken = async (name: string, symbol: string): Promise<Address> => {
+    const { address } = await deployL1Contract(client, TestERC20Abi, TestERC20Bytecode, [
+      name,
+      symbol,
+      owner,
+    ])
+    return address.toString() as Address
+  }
+  const usdc = await deployToken("Mock USDC", "mUSDC")
+  const usdt = await deployToken("Mock USDT", "mUSDT")
+  const weth = `0x${"ee".repeat(20)}` as Address
+  const { address: routerAddress } = await deployL1Contract(
+    client,
+    MockUniversalRouterAbi,
+    MockUniversalRouterBytecode,
+    [],
+  )
+  const router = routerAddress.toString() as Address
+
+  const waitFor = async (hash: Hex) => {
+    const receipt = await publicClient.waitForTransactionReceipt({ hash })
+    if (receipt.status !== "success") throw new Error(`swap stack setup tx ${hash} reverted`)
+  }
+  for (const token of [usdc, usdt]) {
+    await waitFor(
+      await client.writeContract({
+        address: token,
+        abi: TestERC20Abi,
+        functionName: "mint",
+        args: [router, SWAP_ROUTER_TOKEN_LIQUIDITY],
+      }),
+    )
+  }
+  for (const [tokenOut, rate] of [
+    [usdc, SWAP_STABLE_RATE],
+    [usdt, SWAP_STABLE_RATE],
+    [weth, SWAP_ETH_RATE],
+  ] as const) {
+    await waitFor(
+      await client.writeContract({
+        address: router,
+        abi: MockUniversalRouterAbi,
+        functionName: "setRate",
+        args: [tokenOut, rate],
+      }),
+    )
+  }
+  await waitFor(await client.sendTransaction({ to: router, value: SWAP_ROUTER_ETH_LIQUIDITY }))
+
+  // The vendored viem's PublicClient is structurally incompatible with the workspace one.
+  return await deploySwapEscrowFactory(
+    client,
+    publicClient as Parameters<typeof deploySwapEscrowFactory>[1],
+    { dai, usdc, usdt, weth, router },
+  )
 }
 
 /**
@@ -859,6 +941,11 @@ async function deployLocalOxideSandbox(params: {
   // Stateless; the relayer submits sweeps/finalizations through it and hard-requires its
   // manifest entry at boot.
   const operationExecutor = await deployOperationExecutor(extendedClient)
+  const swapEscrowFactory = await deploySwapOnWithdrawStack(
+    extendedClient,
+    publicClient,
+    token as Address,
+  )
 
   console.log("Deploying L2 OxideToken and SIPABroadcaster...")
   const {
@@ -916,6 +1003,7 @@ async function deployLocalOxideSandbox(params: {
     operationExecutor: operationExecutor.toString(),
     // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,
+    swapEscrowFactory,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -1049,6 +1137,7 @@ deployment and only writes config from those supplied addresses.`)
           withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
           operationExecutor: outputs.operationExecutor,
           fpcFunder: outputs.fpcFunder,
+          ...(outputs.swapEscrowFactory ? { swapEscrowFactory: outputs.swapEscrowFactory } : {}),
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
@@ -1109,7 +1198,7 @@ deployment and only writes config from those supplied addresses.`)
         // Sandbox baseline is deposits-only (no enclave yet); run.sh passes --modes explicitly and
         // reads the subsidy-manager live from this same manifest (as --deposit-subsidy-manager, plus
         // --withdrawal-subsidy-manager in withdrawals mode) — this value just documents the default.
-        OXIDE_RELAYER_MODES: "deposits",
+        OXIDE_RELAYER_MODES: "deposits,l1-operations",
         OXIDE_RELAYER_ALLOW_UNPROFITABLE: "true",
         L1_PRIVATE_KEY: env("L1_PRIVATE_KEY", DEFAULT_RELAYER_KEY),
       }),

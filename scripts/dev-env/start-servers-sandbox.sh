@@ -382,10 +382,11 @@ if [ "$WITH_ENCLAVE" = "1" ]; then
   fi
 fi
 
-# 6. Oxide relayer — deposits-only baseline; deposits+withdrawals once the enclave is registered.
-RELAYER_MODES="deposits"
+# 6. Oxide relayer — deposits + broadcast L1 operations (swap-on-withdraw escrow deploys)
+# baseline; withdrawals additionally need the registered enclave.
+RELAYER_MODES="deposits,l1-operations"
 if [ "$WITH_ENCLAVE" = "1" ]; then
-  RELAYER_MODES="deposits,withdrawals"
+  RELAYER_MODES="deposits,withdrawals,l1-operations"
 fi
 (cd "$BACKEND_DIR/oxide-relayer" && NETWORK=sandbox OXIDE_RELAYER_MODES="$RELAYER_MODES" ./run.sh) &
 PID_RELAYER=$!
