@@ -25,6 +25,7 @@ import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
+import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
@@ -89,9 +90,12 @@ export function DepositExitModal({
 
   const typedValid = isAddress(destination)
   const target = bridgeMode ? (typedValid ? (destination as Address) : null) : l1.account
+  // The paid address — the connected account or the typed destination — is screened like the
+  // deposit source and withdrawal recipient are.
+  const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
   const gross = depositAmounts(record).grossDisplay
   const amount = `${gross} ${record.tokenSymbol}`
-  const ready = !!target && (bridgeMode || !l1.wrongChain)
+  const ready = !!target && (bridgeMode || !l1.wrongChain) && cleared
   const paidLabel = canSweep ? "Network tip to" : "Recovered to"
   // A deposit a sweep can still land on is waiting; an unsweepable one is in a permanent state.
   const waiting = canSweep || reason === "stuck"
@@ -196,6 +200,16 @@ export function DepositExitModal({
                 onClick={l1.switchNetwork}
               />
             ) : null}
+
+            {target && !cleared && (
+              <ScreeningNotice
+                verdict={verdict}
+                checkingCopy="Checking address…"
+                blockedFallback="This address can't be used here. Use a different one."
+                errorCopy="Couldn't verify this address."
+                onRetry={rescreen}
+              />
+            )}
 
             <div>
               <ConfirmationSheetDetailRow label="Amount" value={amount} />

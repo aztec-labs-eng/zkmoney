@@ -5,7 +5,13 @@
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
-import { formatTimeLabel, type SIPADepositRecord } from "@obsidion/front-core"
+import {
+  formatTimeLabel,
+  passThroughScreener,
+  ScreeningProvider,
+  type AddressScreener,
+  type SIPADepositRecord,
+} from "@obsidion/front-core"
 import type { Hex } from "viem"
 
 const EXPLORER = "https://sepolia.etherscan.io"
@@ -104,15 +110,25 @@ describe("DepositExitModal — stuck deposit", () => {
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
+  // The second act flushes the screening hook's zero-delay debounce timer.
+  const render = async (screener: AddressScreener = passThroughScreener) => {
+    await act(async () => {
+      root.render(
+        <ScreeningProvider screener={screener}>
+          <DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />
+        </ScreeningProvider>,
+      )
+    })
+    await act(() => new Promise((r) => setTimeout(r, 1)))
+  }
+
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     h.selfSweep.mockResolvedValue(SWEEP_HASH)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
-    await act(async () => {
-      root.render(<DepositExitModal record={stuck} reason="stuck" canSweep onClose={vi.fn()} />)
-    })
+    await render()
   })
 
   afterEach(async () => {
@@ -137,5 +153,17 @@ describe("DepositExitModal — stuck deposit", () => {
   it("links the sweep transaction once it lands", async () => {
     await act(async () => button("Sweep now")!.click())
     expect(container.querySelector("a")?.getAttribute("href")).toBe(`${EXPLORER}/tx/${SWEEP_HASH}`)
+  })
+
+  it("disables both exits while the paid address is screened out", async () => {
+    await render({
+      screen: async () => ({
+        compliant: false,
+        reason: { code: "blocked", message: "Address blocked" },
+      }),
+    })
+    expect(container.textContent).toContain("Address blocked")
+    expect(button("Sweep now")!.disabled).toBe(true)
+    expect(button("Recover to an Ethereum address")!.disabled).toBe(true)
   })
 })
