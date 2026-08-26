@@ -220,6 +220,51 @@ export async function resolveMainnetFactory(
   return { ...identity, kind: "none" }
 }
 
+export interface SelectFactoryInputs {
+  /** What the deployed ClaimFPC reports, or null when it has no code / is unconfigured. */
+  boundFactory: string | null
+  /** What the resolver produced, or undefined when it deferred (`kind: "none"`). */
+  candidate: string | undefined
+  claimFpcAddress: string
+  client: FactoryChainReader
+  network: Network
+  announce?: (message: string) => void
+}
+
+/**
+ * Which factory the deploy uses. A configured ClaimFPC's `factory_address` wins outright: it is
+ * immutable and is what that instance verifies every NameClaim signature against, so it IS the
+ * tier's factory regardless of what the resolver found. That is what makes a torn run recoverable
+ * — the address a dead run bound is still readable off the chain — and it is why deleting the
+ * adopt input costs nothing.
+ */
+export async function selectFactoryForDeploy(inputs: SelectFactoryInputs): Promise<string> {
+  const { boundFactory, candidate, claimFpcAddress, client, network } = inputs
+  const announce = inputs.announce ?? ((message: string) => console.log(message))
+
+  if (boundFactory) {
+    // `configure` accepts its config without validating the factory, so this is untrusted input.
+    assertWellFormed(boundFactory, "ClaimFPC's bound factory")
+    await validateFactoryOnChain(client, boundFactory, network)
+    if (!candidate || boundFactory.toLowerCase() !== candidate.toLowerCase()) {
+      announce(
+        `⚠️  adopting the factory ClaimFPC ${claimFpcAddress} is already bound to: ${boundFactory}` +
+          `${candidate ? ` (this run resolved ${candidate})` : " (this run resolved none)"}. ` +
+          "It is immutable, so it is this tier's real factory. Moving it needs a new ClaimFPC, " +
+          "which needs a fresh salt from oxide and an FPCFunderDAI redeploy.",
+      )
+    }
+    return boundFactory
+  }
+
+  if (candidate) return candidate
+
+  throw new Error(
+    `no account factory for ${network}: ClaimFPC ${claimFpcAddress} is not configured and no ` +
+      "usable factory was resolved. Dispatch with new_factory to create one.",
+  )
+}
+
 /** Runs `check`; true when it failed only because the address holds no code. Rethrows otherwise. */
 async function deferrable(check: () => Promise<void>): Promise<boolean> {
   try {

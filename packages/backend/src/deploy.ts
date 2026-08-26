@@ -97,7 +97,11 @@ import {
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
-import { readFactoryResolution } from "./mainnetFactory.js"
+import {
+  readFactoryResolution,
+  selectFactoryForDeploy,
+  type FactoryChainReader,
+} from "./mainnetFactory.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -155,6 +159,11 @@ const CLAIM_FPC_FEE_JUICE_AMOUNT = 100n * 10n ** 18n
 const CLAIM_FPC_MIN_BALANCE = 10n * 10n ** 18n
 
 const MAX_KEYS_PER_ISSUER = 10
+
+/** ClaimFPC stores the factory as a field; render it back to the 20-byte form L1 uses. */
+function toL1Address(value: unknown): string {
+  return `0x${BigInt(String(value)).toString(16).padStart(40, "0")}`
+}
 
 /** Per-slot address space: the deploy salt is a pure function of the registry slot. */
 export function slotSalt(version: string): Fr {
@@ -359,11 +368,17 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
   const { registry: oxideRegistry } = oxideTuple
+  if (!oxideRegistry) {
+    throw new Error(
+      "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
+    )
+  }
+
   // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
   // placeholder — so mainnet's factory is ours. The gate-phase resolver
-  // (scripts/resolveMainnetFactory.ts) decides it and persists an identity-bound resolution;
-  // this run only consumes that file and never re-decides. ClaimFPC binds the value immutably.
-  let accountFactory: string | undefined
+  // (scripts/resolveMainnetFactory.ts) produces a CANDIDATE and persists it; `none` means it found
+  // nothing usable and deferred, because a configured ClaimFPC outranks anything it could find.
+  let factoryCandidate: string | undefined
   if (network === Network.MAINNET) {
     const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
     if (!resolutionPath || !existsSync(resolutionPath)) {
@@ -379,16 +394,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       runId: process.env.GITHUB_RUN_ID || undefined,
       profileId: process.env.CONFIG_PROFILE_ID || undefined,
     })
-    // `none` means the resolver found nothing usable and deferred; ClaimFPC decides (U2).
-    accountFactory = resolution.kind === "none" ? undefined : resolution.address
+    factoryCandidate = resolution.kind === "none" ? undefined : resolution.address
   } else {
-    accountFactory = oxideTuple.accountFactory
-  }
-  if (!oxideRegistry || !accountFactory) {
-    throw new Error(
-      "oxide manifest lacks registry / accountFactory — ClaimFPC cannot bind its eligibility " +
-        "constants without them",
-    )
+    factoryCandidate = oxideTuple.accountFactory
   }
   // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
   // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
@@ -406,24 +414,12 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
             sipaBroadcaster: await getSipaBroadcasterArtifact(),
           },
         }
-  const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
-    await buildClaimFpcConfig({
-      policy: claimFpcPolicy,
-      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
-      registry: oxideRegistry as Hex,
-      factory: accountFactory as Hex,
-      chainId: env.l1ChainId,
-      domainOwnerPubKey: await resolveDomainOwnerPubKey({
-        accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-        envFile: ACCOUNT_SERVICE_SANDBOX_ENV,
-      }),
-    })
-  const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
 
   // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
   // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
-  // that drifted from what oxide seeded.
+  // that drifted from what oxide seeded. None of this depends on the factory, which is why it can
+  // sit above the factory decision — the decision needs to read this instance.
   const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
   const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
   const claimFpcCounterfactual = await getClaimFpcInstance(
@@ -436,6 +432,61 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
         `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
     )
+  }
+
+  /**
+   * The factory and the config it feeds, decided on first use inside the ClaimFPC step.
+   *
+   * It has to be lazy: a configured ClaimFPC's `factory_address` is the tier's real factory —
+   * immutable, and what it verifies every NameClaim signature against — so it outranks whatever the
+   * resolver found. Reading it needs a wallet, and a wallet only exists as `ctx.wallet` inside step
+   * callbacks. Memoised so `done`, `call` and `output` all see one decision.
+   */
+  type ClaimFpcState = Awaited<ReturnType<typeof buildClaimFpcConfig>> & {
+    factory: string
+    configHash: ReturnType<typeof hashClaimFpcConfig>
+  }
+  let claimFpcState: ClaimFpcState | undefined
+  async function resolveClaimFpcState(ctx: Ctx): Promise<ClaimFpcState> {
+    if (claimFpcState) return claimFpcState
+    const factory = await selectAccountFactory(ctx)
+    const built = await buildClaimFpcConfig({
+      policy: claimFpcPolicy,
+      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+      registry: oxideRegistry as Hex,
+      factory: factory as Hex,
+      chainId: env.l1ChainId,
+      domainOwnerPubKey: await resolveDomainOwnerPubKey({
+        accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
+        envFile: ACCOUNT_SERVICE_SANDBOX_ENV,
+      }),
+    })
+    claimFpcState = { ...built, factory, configHash: hashClaimFpcConfig(built.config) }
+    return claimFpcState
+  }
+
+  /** Reads what ClaimFPC is bound to, if anything, and lets `selectFactoryForDeploy` decide. */
+  async function selectAccountFactory(ctx: Ctx): Promise<string> {
+    const address = ctx.contract("claimFpc")
+    const from = ctx.account("admin")
+    const fpc = ClaimFPCContract.at(address, claimFpcArtifact, ctx.wallet)
+    const configured = (await fpc.methods.is_configured().simulate({ from })).result as boolean
+    const boundFactory = configured
+      ? toL1Address(
+          (
+            (await fpc.methods.get_config().simulate({ from })).result as Record<string, unknown>
+          ).factory_address,
+        )
+      : null
+    return selectFactoryForDeploy({
+      boundFactory,
+      candidate: factoryCandidate,
+      claimFpcAddress: address.toString(),
+      client: createPublicClient({
+        transport: http(env.l1RpcUrl),
+      }) as unknown as FactoryChainReader,
+      network,
+    })
   }
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
@@ -510,12 +561,12 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     "claimFpc:configure": {
       kind: "action",
       from: (r) => r.account("admin"),
-      call: (ctx) =>
+      call: async (ctx) =>
         ClaimFPCContract.at(
           ctx.contract("claimFpc"),
           claimFpcArtifact,
           ctx.wallet,
-        ).methods.configure(claimFpcPassword, claimFpcConfig as never),
+        ).methods.configure(claimFpcPassword, (await resolveClaimFpcState(ctx)).config as never),
       done: async (ctx) => {
         const fpc = ClaimFPCContract.at(ctx.contract("claimFpc"), claimFpcArtifact, ctx.wallet)
         const from = ctx.account("admin")
@@ -523,8 +574,10 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         if (!configured) {
           return false
         }
+        // Adoption already took its factory from this instance, so `factory_address` agrees by
+        // construction; the assertion still guards every other field, implementation included.
         assertClaimFpcConfigMatches(
-          claimFpcConfig as unknown as Record<string, unknown>,
+          (await resolveClaimFpcState(ctx)).config as unknown as Record<string, unknown>,
           (await fpc.methods.get_config().simulate({ from })).result as Record<string, unknown>,
           ctx.contract("claimFpc"),
         )
@@ -700,6 +753,9 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       for (const entry of catalog) {
         addresses[entry.alias] = ctx.contract(entry.alias).toString()
       }
+      // The same decision the graph configured against — never the resolver's candidate, which the
+      // run may have overridden by adopting what ClaimFPC was already bound to.
+      const { factory: accountFactory, configHash, policyManifest } = await resolveClaimFpcState(ctx)
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
       writeManifestEnvelope(manifestHandoff.slicePath, {
         network,
@@ -715,8 +771,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           classIds,
           addresses,
           claimFpcMeta: {
-            configHash: claimFpcConfigHash,
-            policyManifest: claimFpcPolicyManifest,
+            configHash,
+            policyManifest,
           },
           zkJwtVkeyHash: ZKJWT_VKEY_HASH,
         }),
