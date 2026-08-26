@@ -62,23 +62,22 @@ export async function fetchSignupResolver(
 }
 
 /**
- * The a1 account factory to predict against. On mainnet oxide ships no factory
- * (prod.json's `accountFactory` is zero), so we deploy our own OxideAccountFactory
- * and read it from the config profile document — L1-format + non-zero validated,
- * failing closed rather than predicting a garbage account from a stale/empty slot.
- * On testnet/sandbox the factory is oxide's, carried in the manifest tuple, returned
- * unchanged (validation stays mainnet-only so testnet behavior is byte-for-byte).
+ * The a1 account factory to predict against — the profile's, on every network. We deploy the
+ * factory ourselves everywhere, so the profile is the source, and it has to match what
+ * account-service allowlists initCode against and what ClaimFPC derives the signed account from.
+ * L1-format + non-zero validated, failing closed rather than predicting a garbage account from a
+ * stale or empty slot.
+ *
+ * `network` and `tuple` are unused now but stay in the signature: dropping them would touch five
+ * mobile and web callers for no behavioural gain.
  */
 export async function resolveOxideAccountFactory(deps: {
   network: Network
   tuple: OxideEnvTuple
   getRegistryL1Addresses: () => Promise<{ factory: string }>
 }): Promise<Address> {
-  if (deps.network !== Network.MAINNET) {
-    return deps.tuple.accountFactory as Address
-  }
   const { factory } = await deps.getRegistryL1Addresses()
-  return requireNonZeroL1Address(factory, "l1Addresses.mainnet.factory") as Address
+  return requireNonZeroL1Address(factory, "l1Addresses.factory") as Address
 }
 
 /**

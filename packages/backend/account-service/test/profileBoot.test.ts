@@ -17,11 +17,13 @@ const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
 describe("resolveProfileConfig", () => {
-  it("takes registry and factory from the manifest and chain id from the profile", async () => {
+  it("takes registry from the manifest, the FACTORY from the profile, chain id from the profile", async () => {
     const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
 
     expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
-    expect(config.factory).toBe(MANIFEST_SHARED.accountFactory)
+    // We deploy the factory ourselves on every network, so the profile is its source — oxide's
+    // manifest still supplies the rest of the a1 stack.
+    expect(config.factory).toBe(PROFILE_ACCOUNT_FACTORY)
     expect(config.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
     expect(config.chainId).toBe(11155111n)
     expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
@@ -112,11 +114,12 @@ describe("resolveProfileConfig — refusals", () => {
     ).rejects.toThrow(/identifies as "staging-v5"/)
   })
 
+  // accountFactory is deliberately absent here: it comes from the profile now, so the manifest
+  // carrying none is no longer a refusal. The profile-side refusal is covered by
+  // selectAccountFactory's own "fails closed on every network" case.
   it.each([
     ["registry", { accountRegistry: undefined }, /registry/],
     ["a zero registry", { accountRegistry: `0x${"0".repeat(40)}` }, /registry/],
-    ["accountFactory", { accountFactory: undefined }, /accountFactory/],
-    ["a zero accountFactory", { accountFactory: `0x${"0".repeat(40)}` }, /accountFactory/],
     ["ensDomain", { ensDomain: undefined }, /ensDomain/],
   ])("refuses a manifest missing %s, naming the field", async (_label, shared, pattern) => {
     await expect(
@@ -152,17 +155,21 @@ describe("selectAccountFactory", () => {
   const version = configProfile().versions["0.0.2"]
   const tuple = { accountFactory: MANIFEST_SHARED.accountFactory } as never
 
-  it("takes oxide's factory off mainnet", () => {
-    // The two fixtures differ on purpose: this assertion can only pass for one rule.
+  it("takes the profile's factory on EVERY network, not the manifest tuple's", () => {
+    // The two fixtures differ on purpose: this assertion can only pass for one rule. The deploy,
+    // this service and the wallet must agree, or the op allowlist rejects every signup.
     expect(MANIFEST_SHARED.accountFactory).not.toBe(PROFILE_ACCOUNT_FACTORY)
-    expect(selectAccountFactory({ network: Network.TESTNET, tuple, version })).toBe(
-      MANIFEST_SHARED.accountFactory,
-    )
+    for (const network of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
+      expect(selectAccountFactory({ network, tuple, version })).toBe(PROFILE_ACCOUNT_FACTORY)
+    }
   })
 
-  it("takes the profile's factory on mainnet", () => {
-    expect(selectAccountFactory({ network: Network.MAINNET, tuple, version })).toBe(
-      PROFILE_ACCOUNT_FACTORY,
-    )
+  it("fails closed on every network when the profile carries no L1 entry", () => {
+    const bare = { ...version, contracts: {} } as never
+    for (const network of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
+      expect(() => selectAccountFactory({ network, tuple, version: bare })).toThrow(
+        /no L1 accountFactory entry/,
+      )
+    }
   })
 })

@@ -55,25 +55,23 @@ function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
 }
 
 /**
- * Which factory a deploying op's initCode must target, mirroring the client's rule: off mainnet
- * the wallet predicts against oxide's manifest factory, on mainnet against the profile's — using
- * the profile's value everywhere would put this service on a different factory than the wallet,
- * which the op allowlist then rejects on every signup. Exported so the rule is testable directly.
+ * Which factory a deploying op's initCode must target. The profile is the source on every network,
+ * matching the client's rule and the deploy's: all three have to agree, because the op allowlist
+ * checks initCode against this value and ClaimFPC verifies NameClaim signatures over an account
+ * derived from it. A tier whose factory moves therefore needs this service restarted once the new
+ * profile is visible. Exported so the rule is testable directly.
  */
 export function selectAccountFactory(args: {
   network: Network
   tuple: OxideEnvTuple
   version: ConfigVersion
 }): Address {
-  if (args.network === Network.MAINNET) {
-    const entry = args.version.contracts.accountFactory
-    // accountFactory is L1-shaped; the L2 arm has no address to take.
-    if (!entry || isL2ContractEntry(entry)) {
-      throw new Error("account-service: profile has no L1 accountFactory entry")
-    }
-    return requireNonZeroL1Address(entry.address, "profile accountFactory") as Address
+  const entry = args.version.contracts.accountFactory
+  // accountFactory is L1-shaped; the L2 arm has no address to take.
+  if (!entry || isL2ContractEntry(entry)) {
+    throw new Error("account-service: profile has no L1 accountFactory entry")
   }
-  return requireNonZeroL1Address(args.tuple.accountFactory, "accountFactory") as Address
+  return requireNonZeroL1Address(entry.address, "profile accountFactory") as Address
 }
 
 function assertIdentity(profile: ConfigProfile, env: ProfileBootEnv, profileUrl: string): void {

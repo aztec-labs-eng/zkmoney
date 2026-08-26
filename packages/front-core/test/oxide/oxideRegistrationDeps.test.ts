@@ -98,15 +98,20 @@ describe("resolveOxideAccountFactory", () => {
     }
   })
 
-  it("testnet: returns tuple.accountFactory and never reads the registry", async () => {
-    const getRegistryL1Addresses = vi.fn(async () => ({ factory: MAINNET_FACTORY }))
-    const factory = await resolveOxideAccountFactory({
-      network: Network.TESTNET,
-      tuple: DEV_TUPLE,
-      getRegistryL1Addresses,
-    })
-    expect(factory).toBe(FACTORY)
-    expect(getRegistryL1Addresses).not.toHaveBeenCalled()
+  it("testnet and sandbox read the profile too — never the manifest tuple", async () => {
+    // We deploy the factory on every network now, so the profile is its source everywhere. The
+    // wallet, account-service and the deploy have to agree, or the op allowlist rejects signup.
+    for (const network of [Network.TESTNET, Network.SANDBOX]) {
+      const getRegistryL1Addresses = vi.fn(async () => ({ factory: MAINNET_FACTORY }))
+      const factory = await resolveOxideAccountFactory({
+        network,
+        tuple: DEV_TUPLE,
+        getRegistryL1Addresses,
+      })
+      expect(factory).toBe(MAINNET_FACTORY)
+      expect(factory).not.toBe(FACTORY)
+      expect(getRegistryL1Addresses).toHaveBeenCalled()
+    }
   })
 })
 
