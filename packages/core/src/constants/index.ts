@@ -311,6 +311,13 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
 
+/**
+ * DAI a swap-on-withdraw escrow pays whoever deploys it and runs the swap, in the 18-dec token
+ * above. Zero relies on a relayer running `--allow-unprofitable` (the sandbox runner does); a
+ * production tip that clears a profit-policy relayer's gas-priced minimum is still uncalibrated.
+ */
+export const SWAP_ON_WITHDRAW_RELAYER_TIP = 0n
+
 // ── Local config ─────────────────────────────────────────────────────
 
 // Declared here (not in ./types) so the defaults object and the shape stay one
