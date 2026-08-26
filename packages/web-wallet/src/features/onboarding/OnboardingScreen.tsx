@@ -173,14 +173,13 @@ export function OnboardingScreen({
     if (record) oxideAccountRef.current = record.account
   }, [record])
 
-  // Opt-in consent, asked once when the visitor commits to signing up — never over the page they
-  // arrived on, which on a paylink or request link is the payment itself. The funnel starts at
-  // that decision, so a granting user's first event is not dropped behind the modal. `asked` only
-  // ever goes false→true, so this effect fires exactly once.
+  // Consent lands at the end of signup, so every onboarding event above fires behind a closed
+  // gate and never leaves the device. This marks the start of the measurable session — the
+  // wallet — not the start of onboarding. `asked` only goes false→true, so it fires once.
   const { value: asked, setValue: setAsked } = useConfigValue("analyticsAsked")
   const { setValue: setConsent } = useConfigValue("analyticsConsent")
-  // The handle held behind an unanswered consent prompt — set means the prompt is up.
-  const [consentFor, setConsentFor] = useState<string>()
+  // The consent prompt is the last thing between a finished signup and the wallet.
+  const [consentPending, setConsentPending] = useState(false)
   const startedAtRef = useRef<number>(performance.now())
   useEffect(() => {
     if (!asked) return
@@ -620,16 +619,26 @@ export function OnboardingScreen({
     return () => clearInterval(timer)
   }, [step])
 
+  /**
+   * The single exit from signup into the wallet. Consent is asked here and nowhere earlier: by
+   * this point the account exists, so the question lands on someone who has finished rather than
+   * over the page they arrived on. Everything the gate would have covered has already run, so a
+   * grant here starts reporting from the wallet onward, not from onboarding.
+   */
+  const finishOnboarding = () => (asked ? go(next ?? "/") : setConsentPending(true))
+
   // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
-  // which return straight to their flow instead of hijacking it with the carousel.
+  // which return straight to their flow instead of hijacking it with the carousel. Either way the
+  // next thing after it is the exit above.
   useEffect(() => {
     if (step !== "allset") return
     const timer = setTimeout(() => {
-      if (embedded) go(next ?? "/")
+      if (embedded) finishOnboarding()
       else setStep("carousel")
     }, ALL_SET_MS)
     return () => clearTimeout(timer)
-  }, [step, embedded, next])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- finishOnboarding is stable per render
+  }, [step, embedded, next, asked])
 
   // The whole pending surface pins the record's tag; the typed/route handle is only a fallback.
   const pendingTag = record?.tag ?? handle
@@ -680,23 +689,22 @@ export function OnboardingScreen({
     fontSize: 13,
   } as const
 
+  // Rendered beside every terminal step, including the carousel, which returns early.
+  const consentModal = consentPending ? (
+    <AnalyticsConsentModal
+      onChoose={(granted) => {
+        setConsentPending(false)
+        void (async () => {
+          await setConsent(granted)
+          await setAsked(true)
+          go(next ?? "/")
+        })()
+      }}
+    />
+  ) : null
+
   const modals = (
     <>
-      {consentFor !== undefined && (
-        <AnalyticsConsentModal
-          onChoose={(granted) => {
-            const handleToUnlock = consentFor
-            setConsentFor(undefined)
-            // Ordered: consent must be persisted before unlockAccess fires its first funnel
-            // event, or a granting user's signin event is dropped by the gate.
-            void (async () => {
-              await setConsent(granted)
-              await setAsked(true)
-              await unlockAccess(handleToUnlock)
-            })()
-          }}
-        />
-      )}
       {step === "create" && (
         <CreateAccountModal
           handle={handle}
@@ -785,7 +793,7 @@ export function OnboardingScreen({
         busy={inviteBusy}
         header={inviteHeader}
         notice={step === "invite" ? inviteNotice : undefined}
-        onUnlock={(h) => (asked ? void unlockAccess(h) : setConsentFor(h))}
+        onUnlock={(h) => void unlockAccess(h)}
         onLogIn={logIn}
         onCancelSignIn={() => signInAbort.current?.abort()}
       />
@@ -797,13 +805,15 @@ export function OnboardingScreen({
       <>
         {invitation}
         {modals}
+        {consentModal}
       </>
     )
   }
   if (step === "carousel") {
     return (
       <InvitationChrome topBar={false}>
-        <OnboardingCarousel handle={handle} onDone={() => go(next ?? "/")} />
+        <OnboardingCarousel handle={handle} onDone={finishOnboarding} />
+        {consentModal}
       </InvitationChrome>
     )
   }
@@ -811,6 +821,7 @@ export function OnboardingScreen({
     <InvitationChrome>
       {invitation}
       {modals}
+      {consentModal}
     </InvitationChrome>
   )
 }
