@@ -50,11 +50,13 @@ export async function wipeBrowserData(context: BrowserContext, page: Page): Prom
  * the subscribe into its own tx (`pendingSubscribeContext`). Returns the account's L2 address from
  * the persisted identity.
  */
-export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
+export async function onboard(
+  page: Page,
+  handle: string,
+  flowTimeout: number,
+  opts?: { consent?: "grant" | "decline" },
+): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  // Analytics consent is a <dialog showModal()> — until dismissed the invitation page is inert
-  // and Unlock access never becomes clickable.
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // The claim-link handle prefills the input; the test-mode X session adopts it and the claim
   // status is a real Registry read.
@@ -64,10 +66,17 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   // claim chains automatically — custody saves the identity and shows "All set!".
   await page.getByRole("button", { name: "Create account" }).click()
   await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" lands home with the setup deferred.
+  // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent
+  // prompt — the last gate before Home. Decline by default so other specs send nothing.
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /Let's go!/ }).click()
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  await page
+    .getByRole("button", {
+      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+    })
+    .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
