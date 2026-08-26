@@ -14,7 +14,7 @@ export interface WithdrawalReceiveAssetOption {
   direct: boolean
 }
 
-/** Display-only choices for the web withdrawal scaffold; transaction routing is not wired yet. */
+/** Output choices for the web withdrawal; the swap ones route through oxide's SwapEscrow. */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
   { id: "DAI", symbol: "DAI", name: "Dai (direct)", icon: daiIcon, direct: true },
   { id: "USDC", symbol: "USDC", name: "USD Coin", icon: usdcIcon, direct: false },

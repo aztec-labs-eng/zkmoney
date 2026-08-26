@@ -23,10 +23,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { submitSponsoredWithdrawal, type WithdrawStage } from "./withdrawGateway"
 import { getConfig } from "../../config/env"
 import { useWithdrawalQuote, WithdrawalEstimate } from "./withdrawQuote"
-import {
-  withdrawalReceiveAsset,
-  type WithdrawalReceiveAsset,
-} from "./withdrawAssets"
+import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import ethIcon from "../../assets/deposit/ethereum.webp"
 
 export const WITHDRAW_TIP_DISPLAY = formatUnits(WITHDRAW_PROCESSOR_TIP, DEFAULT_DECIMALS)
@@ -53,7 +50,8 @@ export function WithdrawToWalletModal({
   recipient: Address
   /** User label for the destination; saved with the contact on success. */
   walletName?: string
-  /** UI-only output choice; submission remains the direct withdrawal path in this draft. */
+  /** Output choice: DAI burns straight to the recipient; anything else routes through oxide's
+   *  swap escrow (see `submitSponsoredWithdrawal`). */
   receiveAsset: WithdrawalReceiveAsset
   onClose: () => void
   onDone: (record: WithdrawalRecord) => void
@@ -153,6 +151,7 @@ export function WithdrawToWalletModal({
           setStage(s)
         },
         walletName,
+        receiveAsset,
       )
       // The sponsored send resolves only after the L2 receipt, so submitted == L2 mined here;
       // duration spans confirm → mine (the prove-phase split rides tx_timing, flow "withdraw").

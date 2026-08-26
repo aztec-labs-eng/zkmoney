@@ -9,7 +9,7 @@
  */
 
 import type { WithdrawalPhase } from "@obsidion/core/types"
-import type { QueueStatus } from "@obsidion/sdk"
+import type { QueueStatus, SwapOnWithdrawOutput } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
 
 /**
@@ -90,8 +90,30 @@ export interface WithdrawalRecord {
    */
   droppedBurn?: boolean
 
-  /** Destination L1 address (checksummed). */
+  /**
+   * Destination L1 address (checksummed). For a swap-on-withdraw this is where the SWAP OUTPUT
+   * lands; the burn itself pays `swapEscrow`.
+   */
   recipient: Address
+
+  /** Swap-on-withdraw output asset. Absent on direct withdrawals, where all `swap*` fields are unset. */
+  swapOutput?: SwapOnWithdrawOutput
+
+  /** The counterfactual SwapEscrow the burn pays into — the on-chain release recipient. */
+  swapEscrow?: Address
+
+  /**
+   * Wallet randomness the escrow address commits to. With `recipient`, `swapOutput` and
+   * `swapRelayerTip` it rebuilds the factory `deploy` args — the only recovery handle if the
+   * L1-operation broadcast has to be re-sent. Written BEFORE the burn signs.
+   */
+  swapNonce?: Hex
+
+  /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
+  swapRelayerTip?: string
+
+  /** L2 tx hash of the L1-operation broadcast; absent means the escrow may need a re-broadcast. */
+  swapBroadcastTxHash?: Hash
 
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string

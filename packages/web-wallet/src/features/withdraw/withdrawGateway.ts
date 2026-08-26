@@ -11,16 +11,31 @@
  * originates no contract call. Boot is memoized per page load and re-armed by
  * `useWithdrawals` whenever a wallet is available.
  */
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import type { Address } from "viem"
-import { createPublicClient } from "viem"
-import { WITHDRAW_PROCESSOR_TIP } from "@obsidion/core/constants"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { Address, Hash } from "viem"
+import { createPublicClient, parseUnits } from "viem"
 import {
+  DEFAULT_DECIMALS,
+  SWAP_ON_WITHDRAW_RELAYER_TIP,
+  WITHDRAW_PROCESSOR_TIP,
+} from "@obsidion/core/constants"
+import {
+  buildClaimSponsorPayload,
+  claimFpcSponsoredFee,
   ContractService,
+  ensureContractRegisteredInPXE,
+  getSipaBroadcasterArtifact,
   L1WithdrawalFinalizationReader,
   nextOperationId,
+  planSwapOnWithdraw,
+  SIPABroadcasterContract,
+  swapBroadcastCall,
+  type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
+  type SwapOnWithdrawPlan,
   type TokenService,
 } from "@obsidion/sdk"
 import {
@@ -32,11 +47,12 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { getConfig, l1Transport } from "../../config/env"
-import { getOxideTuple } from "../../config/oxideTuple"
+import { getOxideTuple, requireTupleField } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { maybeRefuelFpc } from "../fees/fpcRefuel"
 import { claimSponsorContext, noteSubscribed } from "../onboarding/accountSetup"
 import { runUserFlow } from "../provingGate"
+import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Progress stages the modal's proving view renders. */
 export type WithdrawStage = "building" | "proving" | "submitting"
@@ -110,10 +126,26 @@ export function submitSponsoredWithdrawal(
   amountDisplay: string,
   onStage: (stage: WithdrawStage) => void,
   recipientAlias?: string,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
 ): Promise<WithdrawalRecord> {
   return runUserFlow(() =>
-    submitSponsoredWithdrawalFlow(deps, recipient, amountDisplay, onStage, recipientAlias),
+    submitSponsoredWithdrawalFlow(
+      deps,
+      recipient,
+      amountDisplay,
+      onStage,
+      recipientAlias,
+      receiveAsset,
+    ),
   )
+}
+
+/** Everything the swap leg needs beyond the plan, resolved from the manifest tuple up front. */
+interface SwapLeg {
+  plan: SwapOnWithdrawPlan
+  swapEscrowFactory: Address
+  dai: Address
+  broadcaster: string
 }
 
 async function submitSponsoredWithdrawalFlow(
@@ -123,6 +155,7 @@ async function submitSponsoredWithdrawalFlow(
   onStage: (stage: WithdrawStage) => void,
   /** User label for the recipient; shown by the sheet and the activity row. */
   recipientAlias?: string,
+  receiveAsset: WithdrawalReceiveAsset = "DAI",
 ): Promise<WithdrawalRecord> {
   const store = getWithdrawalStore()
   await store.load()
@@ -130,7 +163,9 @@ async function submitSponsoredWithdrawalFlow(
 
   // Re-screen at the commit point, before any record or burn exists: oxide's relayer enforces
   // the same policy at batching time, where a blocked recipient means a burned-but-never-
-  // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed.
+  // finalized withdrawal. A screener throw (verdict unknown) also aborts — fail closed. For a
+  // swap withdrawal the burn recipient is a fresh counterfactual escrow, so this screen on the
+  // swap-output recipient is the only meaningful one.
   const verdict = await deps.screener.screen(recipient)
   if (!verdict.compliant) {
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
@@ -140,6 +175,30 @@ async function submitSponsoredWithdrawalFlow(
   const sponsor = await claimSponsorContext(deps)
   const operationId = nextOperationId("withdraw")
   const localId = newWithdrawalLocalId()
+
+  // A non-DAI output burns to oxide's counterfactual SwapEscrow instead of the recipient. The
+  // plan (escrow address + the args it commits to) must exist before the record does: the nonce
+  // in the record is the only recovery handle if the broadcast below never lands.
+  const swapOutput = receiveAsset === "DAI" ? undefined : receiveAsset
+  let swap: SwapLeg | undefined
+  if (swapOutput) {
+    const tuple = await getOxideTuple(getConfig())
+    const swapEscrowFactory = requireTupleField(tuple, "swapEscrowFactory") as Address
+    swap = {
+      plan: planSwapOnWithdraw({
+        swapEscrowFactory,
+        output: swapOutput,
+        l1Recipient: recipient,
+        amount: parseUnits(amountDisplay, DEFAULT_DECIMALS),
+        processorTip: WITHDRAW_PROCESSOR_TIP,
+        proverTip: 0n,
+        relayerTip: SWAP_ON_WITHDRAW_RELAYER_TIP,
+      }),
+      swapEscrowFactory,
+      dai: requireTupleField(tuple, "token") as Address,
+      broadcaster: requireTupleField(tuple, "l2SipaBroadcaster"),
+    }
+  }
 
   await store.create({
     localId,
@@ -151,12 +210,20 @@ async function submitSponsoredWithdrawalFlow(
     tokenSymbol: token.symbol,
     phase: "submitting",
     startTime: Date.now(),
+    ...(swap
+      ? {
+          swapOutput,
+          swapEscrow: swap.plan.escrow,
+          swapNonce: swap.plan.escrowArgs.nonce,
+          swapRelayerTip: swap.plan.escrowArgs.relayerTip.toString(),
+        }
+      : {}),
   })
 
   try {
     onStage("proving")
     const result = await deps.tokenService.exitToL1PrivateSponsored(
-      EthAddress.fromString(recipient),
+      EthAddress.fromString(swap ? swap.plan.escrow : recipient),
       amountDisplay,
       sponsor,
       { operationId, userAccount: deps.account },
@@ -164,13 +231,31 @@ async function submitSponsoredWithdrawalFlow(
     if (sponsor.subscribe) noteSubscribed(deps.account, sponsor.fpcAddress)
     maybeRefuelFpc(deps)
     onStage("submitting")
-    const mined = await store.markMined(
+    let mined = await store.markMined(
       localId,
       result.txHash,
       result.blockNumber,
       result.amount.toString(),
       WITHDRAW_PROCESSOR_TIP.toString(),
     )
+    if (swap) {
+      // The broadcast is what tells relayers the escrow exists. It rides its own sponsored tx
+      // (the ClaimFPC batch is at its 4-call cap with a withdrawal aboard) AFTER the burn: a
+      // failure here parks the funds at the escrow — recoverable from the record's swap fields —
+      // while the reverse order could broadcast a withdrawal that never happens.
+      try {
+        const broadcastTxHash = await sponsorSwapBroadcast(deps, sponsor, swap)
+        const latest = store.get(localId) ?? mined
+        mined = await store.patch(localId, {
+          phase: latest.phase,
+          swapBroadcastTxHash: broadcastTxHash,
+        })
+      } catch (err) {
+        // The burn already mined, so the record must survive: the withdrawal itself is fine and
+        // the swap stays executable once the escrow's deploy args are re-broadcast.
+        console.error("swap-on-withdraw: L1-operation broadcast failed — re-broadcast needed", err)
+      }
+    }
     const tracker = await ensureWithdrawalTracker(deps.wallet)
     await tracker?.watch(mined)
     return mined
@@ -182,4 +267,50 @@ async function submitSponsoredWithdrawalFlow(
     else await store.patch(localId, { phase: "failed", error: message }).catch(() => {})
     throw err
   }
+}
+
+/**
+ * Sponsor the L2 broadcast that tells relayers to deploy the swap escrow and run the swap once
+ * the withdrawal lands. Same ClaimFPC rail as the SIPA broadcast in `sipaGateway`, minus the
+ * subscribe leg: the burn tx just before this one consumed any pending subscription claim, so
+ * this always rides plain `sponsor`. The call itself is permissionless — no authwit, no TEE leg.
+ */
+async function sponsorSwapBroadcast(
+  deps: WithdrawDeps,
+  sponsor: ClaimSponsorContext,
+  swap: SwapLeg,
+): Promise<Hash | undefined> {
+  const wallet = deps.wallet
+  const user = deps.account.getAddress()
+  const address = AztecAddress.fromStringUnsafe(swap.broadcaster)
+  const artifact = await getSipaBroadcasterArtifact()
+  // Withdraw is reachable without the deposit feature's SIPA-discovery boot, so the broadcaster
+  // may not be in this PXE yet.
+  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, address, () =>
+    Promise.resolve(artifact),
+  )
+  const broadcaster = SIPABroadcasterContract.at(address, artifact as never, wallet as never)
+  const interaction = swapBroadcastCall(broadcaster, swap.plan, {
+    swapEscrowFactory: swap.swapEscrowFactory,
+    dai: swap.dai,
+  })
+  const broadcastCall = (await interaction.request()).calls[0]!
+  const innerCalls = [broadcastCall]
+  const payload = await buildClaimSponsorPayload({
+    fpcAddress: sponsor.fpcAddress,
+    fpcArtifact: sponsor.fpcArtifact,
+    policy: sponsor.policy,
+    user,
+    innerCalls,
+    // The broadcast matches by address or the `ByAny` entry — no class witness needed.
+    classWitnesses: [],
+  })
+  const sent = await wallet.sendTx(payload, {
+    from: NO_FROM,
+    sendMessagesAs: user,
+    additionalScopes: [user],
+    fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
+  })
+  const receipt = (sent as { receipt?: { txHash?: { toString(): string } } }).receipt
+  return receipt?.txHash?.toString() as Hash | undefined
 }
