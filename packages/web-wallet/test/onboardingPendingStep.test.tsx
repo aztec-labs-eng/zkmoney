@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   getAuthService: vi.fn(),
   realNavigation: false,
   useRealLandingStep: false,
+  asked: true,
   aztec: { obsidionWallet: { wallet: true } },
   config: {
     network: "testnet",
@@ -66,7 +67,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     setObsidionAccount: h.setObsidionAccount,
   }),
   useAztecContext: () => h.aztec,
-  useConfigValue: () => ({ value: true, setValue: vi.fn() }),
+  useConfigValue: () => ({ value: h.asked, setValue: vi.fn() }),
 }))
 vi.mock("../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/config/env")>()),
@@ -151,7 +152,12 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("../src/features/onboarding/AnalyticsConsentModal", () => ({
-  AnalyticsConsentModal: () => null,
+  AnalyticsConsentModal: ({ onChoose }: { onChoose: (granted: boolean) => void }) => (
+    <div>
+      <button onClick={() => onChoose(true)}>Share anonymous data</button>
+      <button onClick={() => onChoose(false)}>No thanks</button>
+    </div>
+  ),
 }))
 vi.mock("../src/features/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
@@ -400,6 +406,7 @@ beforeEach(async () => {
   await getPendingStore().load()
   h.realNavigation = false
   h.useRealLandingStep = false
+  h.asked = true
   h.getClaimStatus.mockResolvedValue("reserved")
   h.tuple = { registry: "0x00000000000000000000000000000000000000e4" }
   h.createAccount.mockResolvedValue(fakeAccount)
@@ -882,6 +889,31 @@ describe("signup modals — chained create-then-claim (ULT-667)", () => {
       await new Promise((resolve) => setTimeout(resolve, 1_600))
     })
     await click("Let's go!")
+    expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
+  it("Let's go! asks for analytics consent before entering the wallet", async () => {
+    h.asked = false
+    h.claimTag.mockResolvedValue({
+      kind: "custody",
+      confirmed: false,
+      oxideAccount: ACCOUNT,
+      claim: CLAIM,
+    })
+    await render("/claim/taga")
+    await click("landing-signin")
+    await clickDeposit()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_600))
+    })
+    await click("Let's go!")
+    expect(h.navigate).not.toHaveBeenCalled()
+    await click("Share anonymous data")
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(h.fireEvent).toHaveBeenCalledWith("onboarding_started", { has_claim_link: true })
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 

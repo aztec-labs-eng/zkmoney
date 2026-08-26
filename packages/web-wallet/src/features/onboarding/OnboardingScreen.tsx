@@ -1127,6 +1127,7 @@ export function OnboardingScreen({
         void (async () => {
           await setConsent(granted)
           await setAsked(true)
+          fireEvent("onboarding_started", { has_claim_link: !!routeHandle })
           intoWallet()
         })()
       }}

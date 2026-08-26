@@ -196,11 +196,13 @@ export async function revealedDepositAddress(page: Page, timeoutMs = 600_000): P
  *
  * Returns the account's L2 address from the persisted identity.
  */
-export async function onboard(page: Page, handle: string, flowTimeout: number): Promise<string> {
+export async function onboard(
+  page: Page,
+  handle: string,
+  flowTimeout: number,
+  opts?: { consent?: "grant" | "decline" },
+): Promise<string> {
   await page.goto(`/claim/${handle}`)
-  // Analytics consent is a <dialog showModal()> — until dismissed the invitation page is inert
-  // and Unlock access never becomes clickable.
-  await page.getByRole("button", { name: "No thanks" }).click()
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   // The claim-link handle prefills the input; Unlock access adopts it directly and the claim
   // status is a real Registry read. It opens the register dialog with the deposit terms.
@@ -220,10 +222,17 @@ export async function onboard(page: Page, handle: string, flowTimeout: number): 
   await fundRegistrationDeposit(depositAddress)
   // The deposit covers the quote, so entry is instant — before the relayer's sweep.
   await expect(page.getByTestId("all-set")).toBeVisible({ timeout: 600_000 })
-  // Onboarding carousel: two Next slides, then "Let's go!" lands home while the sweep confirms.
+  // Onboarding carousel: two Next slides, then "Let's go!" opens the analytics consent
+  // prompt — the last gate before Home. Decline by default so other specs send nothing.
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /^Next/ }).click()
   await page.getByRole("button", { name: /Let's go!/ }).click()
+  await expect(page.getByRole("heading", { name: "Help improve zk.money" })).toBeVisible()
+  await page
+    .getByRole("button", {
+      name: (opts?.consent ?? "decline") === "grant" ? "Share anonymous data" : "No thanks",
+    })
+    .click()
   await expect(page.getByText("Balance", { exact: true })).toBeVisible({ timeout: flowTimeout })
   const address = await page.evaluate(
     () => JSON.parse(localStorage.getItem("webwallet.identity")!).address as string,
