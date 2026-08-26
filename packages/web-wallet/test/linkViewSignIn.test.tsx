@@ -282,6 +282,29 @@ describe("LinkViewScreen sign-in", () => {
     expect(cta()).toBeNull()
   })
 
+  it("keeps the signup page after this mount writes an identity", async () => {
+    identity = null
+    creatorRow = null
+    await render()
+    identity = { handle: "alice", address: "0xself" }
+    accountState.obsidionAccount = account
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={[`/link#${FRAGMENT}`]}>
+          <LinkViewScreen />
+        </MemoryRouter>,
+      )
+    })
+    expect(container.querySelector("[data-testid=visitor]")).not.toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("hands an onboarded inbound visitor to Home for the claim modal", async () => {
+    creatorRow = null
+    await render()
+    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+  })
+
   it("surfaces an email mismatch as a notify modal — no stack, no Report", async () => {
     linkFlavor = "email"
     accountState.obsidionAccount = account

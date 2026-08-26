@@ -24,6 +24,7 @@ import {
   loadWalletIdentity,
   saveWalletIdentity,
 } from "../identity/walletIdentity"
+import { peekClaimStash } from "../paylink/claimStash"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import {
   buildRetrySignDeps,
@@ -177,6 +178,8 @@ export function OnboardingScreen({
   const next = useNextRoute()
   // Omit empty `next` so a direct /claim visit doesn't write `{ next: undefined }` into history.
   const go = (to: string) => navigate(to, { replace: true, ...(next ? { state: { next } } : {}) })
+  // A stashed inbound paylink claims on Home (ClaimLinkModal), not on /link's split layout.
+  const intoWallet = () => go(peekClaimStash() ? "/" : next ?? "/")
 
   // Any open record lands on the pending step, whether or not its op reached the bundler: the tag
   // is unconfirmed either way, and this step is where web offers the retry, the status check, and
@@ -683,7 +686,7 @@ export function OnboardingScreen({
     })
     // All navigations in this screen replace: onboarding panes must never be back targets once in
     // the wallet (useBack pops history), and a pushed /enter hop would keep /claim behind it.
-    go(next ?? "/")
+    intoWallet()
   }
 
   /** Back to the invitation page, dropping a `/claim/:handle` pin so the input is editable. */
@@ -756,7 +759,8 @@ export function OnboardingScreen({
     }
     if (latest?.phase === "confirmed") {
       const identity = loadWalletIdentity()
-      go(identity && identity.handle === latest.tag ? next ?? "/" : "/enter")
+      if (identity && identity.handle === latest.tag) intoWallet()
+      else go("/enter")
       return true
     }
     return false
@@ -932,7 +936,7 @@ export function OnboardingScreen({
     }
     const timer = setTimeout(() => {
       const identity = loadWalletIdentity()
-      if (identity && identity.handle === record.tag) go(next ?? "/")
+      if (identity && identity.handle === record.tag) intoWallet()
       else go("/enter")
     }, CONFIRM_SETTLE_MS)
     return () => clearTimeout(timer)
@@ -951,7 +955,7 @@ export function OnboardingScreen({
    * over the page they arrived on. Everything the gate would have covered has already run, so a
    * grant here starts reporting from the wallet onward, not from onboarding.
    */
-  const finishOnboarding = () => (asked ? go(next ?? "/") : setConsentPending(true))
+  const finishOnboarding = () => (asked ? intoWallet() : setConsentPending(true))
 
   // "All set!" holds briefly, then the carousel — except embedded surfaces (the /request pane),
   // which return straight to their flow instead of hijacking it with the carousel. Either way the
@@ -1123,7 +1127,7 @@ export function OnboardingScreen({
         void (async () => {
           await setConsent(granted)
           await setAsked(true)
-          go(next ?? "/")
+          intoWallet()
         })()
       }}
     />
