@@ -182,15 +182,20 @@ export async function manualRegistrationSweep(
       `Sweep transaction ${hash} failed. A relayer may have swept this deposit first, or the deposit is below the registration total. Check the amounts and try again.`,
     )
   }
-  await getPendingStore().upsert(record.account, { sweepTxHash: hash })
-  // The deposit rail tracks this SIPA too (the registration seeder feeds it). Stamp its
-  // "submitted" marker so the stuck-sweep affordance clears on both surfaces; re-read the phase —
-  // a sync pass may have advanced it while the receipt was awaited.
-  const rail = SIPADepositStore.get(webStorage)
-  await rail.load()
-  const deposit = rail.get(record.sipaAddress as Address)
-  if (deposit) {
-    await rail.upsert(deposit.sipaAddress, { phase: deposit.phase, sweepTxHash: hash })
+  // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
+  // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
+  // clears the stuck-sweep affordance on the deposit surface too; the phase is re-read because a
+  // sync pass may have advanced it while the receipt was awaited.
+  try {
+    await getPendingStore().upsert(record.account, { sweepTxHash: hash })
+    const rail = SIPADepositStore.get(webStorage)
+    await rail.load()
+    const deposit = rail.get(record.sipaAddress as Address)
+    if (deposit) {
+      await rail.upsert(deposit.sipaAddress, { phase: deposit.phase, sweepTxHash: hash })
+    }
+  } catch (err) {
+    console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
   }
   return hash
 }

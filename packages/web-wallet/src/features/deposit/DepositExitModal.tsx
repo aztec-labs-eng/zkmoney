@@ -10,12 +10,7 @@
  */
 import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
-import {
-  depositAmounts,
-  useAztecContext,
-  type PendingRegistrationRecord,
-  type SIPADepositRecord,
-} from "@obsidion/front-core"
+import { depositAmounts, useAztecContext, type SIPADepositRecord } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,
@@ -31,7 +26,11 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1TxUrl, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
 import { reusePasskeyAccount } from "../onboarding/oxideOnboarding"
-import { manualRegistrationSweep, registrationRecordForSipa } from "../onboarding/registrationSweep"
+import {
+  canManualRegistrationSweep,
+  manualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../onboarding/registrationSweep"
 import { useL1Wallet } from "./l1Wallet"
 import { recoverDeposit, type L1ExitStage, type RecoveryReason } from "./sipaRecovery"
 import { selfSweep } from "./sipaSweep"
@@ -90,8 +89,7 @@ export function DepositExitModal({
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { obsidionWallet } = useAztecContext()
   const { copied, copy } = useCopy()
-  // A registration SIPA only moves via the registration sweep — the plain sweep's address parity
-  // check fails by construction — so the sweep action routes on this.
+  // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ.
   const registration = registrationRecordForSipa(record.sipaAddress)
 
   const [destination, setDestination] = useState("")
@@ -124,8 +122,16 @@ export function DepositExitModal({
       onStage: setStage,
     }
     // One passkey assertion recovers the keys the registration sweep re-derives and signs with.
-    const runRegistrationSweep = async (reg: PendingRegistrationRecord) => {
+    // The registration is re-read at submit: the detection tick can settle it (swept, failed_taken)
+    // while the sheet is open, and a stale record would sign a doomed sweep.
+    const runRegistrationSweep = async () => {
       if (!obsidionWallet) throw new Error("The wallet is still starting. Try again in a moment.")
+      const reg = registrationRecordForSipa(record.sipaAddress)
+      if (!reg || !canManualRegistrationSweep(reg)) {
+        throw new Error(
+          "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
+        )
+      }
       const keys = await reusePasskeyAccount(obsidionWallet, reg.l2Address)
       return manualRegistrationSweep(reg, { keys, ...opts })
     }
@@ -134,7 +140,7 @@ export function DepositExitModal({
         next === "recover"
           ? await recoverDeposit(record, opts)
           : registration
-          ? await runRegistrationSweep(registration)
+          ? await runRegistrationSweep()
           : await selfSweep(record, opts)
       setTxHash(hash)
       setPhase("done")

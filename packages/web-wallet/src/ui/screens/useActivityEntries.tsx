@@ -99,8 +99,8 @@ function depositExitOffer(record: SIPADepositRecord): {
   title: string
 } | null {
   const reason = recoveryReasonFor(record)
-  // A registration SIPA only moves via the registration sweep (its create2 binds the registration
-  // intent), so the offer follows the pending registration's own gate on the rail's stuck clock.
+  // A registration-backed deposit follows the registration's own gate on the rail's stuck clock;
+  // see registrationRecordForSipa for why the plain sweep can never move one.
   const registration = registrationRecordForSipa(record.sipaAddress)
   const canSweep = registration
     ? isStuckSweep(record) && canManualRegistrationSweep(registration)
