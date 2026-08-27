@@ -671,7 +671,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
           timestamp: oxideTuple.timestamp,
         },
         ...buildManifestSlice({
-          accountFactory,
           classIds,
           addresses,
           claimFpcMeta: {

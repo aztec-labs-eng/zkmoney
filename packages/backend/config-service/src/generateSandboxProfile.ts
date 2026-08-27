@@ -53,7 +53,8 @@ const CONTRACTS: Record<string, { instance: boolean; boot: boolean }> = {
 const SKIPPED_ENVELOPE_ENTRIES: ReadonlySet<string> = new Set([
   // Deploy-time operator account — no wallet ContractName, so the snapshot would drop it anyway.
   "adminAccount",
-  // Handled separately below — the one L1 entry, schema-shaped differently.
+  // Oxide's contract: clients read it from the manifest tuple, never from the profile. A legacy
+  // envelope that still carries the entry is skipped, not copied.
   "accountFactory",
 ])
 
@@ -216,13 +217,6 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     if (SKIPPED_ENVELOPE_ENTRIES.has(key) || key in CONTRACTS) continue
     warn(`sandbox profile: envelope contract "${key}" has no profile entry`)
   }
-
-  // The factory is a version contract like any other; the schema requires it L1-shaped, non-zero.
-  const factory = envelope.contracts.accountFactory
-  if (!factory || "classId" in factory) {
-    throw new Error("envelope carries no L1 accountFactory entry")
-  }
-  contracts.accountFactory = { address: factory.address }
 
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   const document = {

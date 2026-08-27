@@ -25,9 +25,6 @@
         "expectedEntryTimestamp": "1970-01-01T00:00:00Z"
       },
       "contracts": {
-        "accountFactory": {
-          "address": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
-        },
         "adminAccount": {
           "address": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
           "classId": "0x07075a1272394d6813efa5e40be8f56ad5ee9cf6d151ed6bdbd10f4f5143e71e"

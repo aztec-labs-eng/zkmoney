@@ -45,7 +45,6 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
 const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes * 2, "0")
 const CLASS = (n: number) => hex(n, 32)
 const L2 = (n: number) => hex(0xa0 + n, 32)
-const FACTORY = hex(0xf1, 20)
 
 const CLASS_IDS: Record<string, string> = {
   adminAccount: CLASS(1),
@@ -61,7 +60,6 @@ const CLASS_IDS: Record<string, string> = {
 const POLICY_MANIFEST = { version: 1, depth: 6, root: "0x0a", entries: [] }
 
 const testnetInput = (overrides: Partial<ManifestSliceInput> = {}): ManifestSliceInput => ({
-  accountFactory: FACTORY,
   classIds: CLASS_IDS,
   addresses: {
     adminAccount: L2(1),
@@ -115,7 +113,6 @@ describe("manifest slice", () => {
   it("emits addresses, class ids and ClaimFPC's flat meta for a testnet deployment", () => {
     expect(buildManifestSlice(testnetInput())).toEqual({
       contracts: {
-        accountFactory: { address: FACTORY },
         adminAccount: { address: L2(1), classId: CLASS(1) },
         sponsorFPC: { address: L2(2), classId: CLASS(2) },
         oidcKeyRegistry: { address: L2(4), classId: CLASS(4) },
@@ -234,7 +231,7 @@ describe("manifest envelope", () => {
       gitSha: "a".repeat(40),
       oxide,
     })
-    expect(written.contracts.accountFactory).toEqual({ address: FACTORY })
+    expect(written.contracts.accountFactory).toBeUndefined()
     expect(written.vkeys.zkJwtVkeyHash).toEqual(hex(0x2e, 32))
   })
 

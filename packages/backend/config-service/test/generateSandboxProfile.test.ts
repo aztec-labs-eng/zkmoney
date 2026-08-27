@@ -208,9 +208,9 @@ describe("sandbox profile document", () => {
     }
   })
 
-  it("takes the L1 factory from the envelope", async () => {
+  it("skips a legacy envelope's accountFactory — the profile never carries oxide's contract", async () => {
     const factory = liveVersion(await build()).contracts.accountFactory
-    expect(factory).toEqual({ address: ACCOUNT_FACTORY })
+    expect(factory).toBeUndefined()
   })
 
   it("carries the envelope's vkeys, matching what the fleet compiled", async () => {
@@ -332,10 +332,11 @@ describe("failure modes", () => {
     await expect(build({ envelope: noHash })).rejects.toThrow(/claimFpc\.meta/)
   })
 
-  it("fails when the envelope carries no L1 accountFactory", async () => {
+  it("accepts an envelope without an accountFactory entry", async () => {
     const envelope = envelopeDoc()
     delete envelope.contracts.accountFactory
-    await expect(build({ envelope })).rejects.toThrow(/accountFactory/)
+    const version = liveVersion(await build({ envelope }))
+    expect(version.contracts.accountFactory).toBeUndefined()
   })
 
   it("fails on a malformed manifest", async () => {
