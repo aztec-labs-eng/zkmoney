@@ -70,6 +70,33 @@ export function getRequestBroadcaster(): RequestBroadcaster | null {
   return sender ? new RequestBroadcaster(sender) : null
 }
 
+// ── Free-form text chat (U14) ────────────────────────────────────────────────
+
+/** One plain-text DM message, normalized for the contact chat. */
+export interface XmtpTextMessage {
+  id: string
+  sentAtMs: number
+  direction: "incoming" | "outgoing"
+  text: string
+}
+
+/** Text-chat surface of the leader client (WebXmtpClient implements it). */
+export interface XmtpChatPort {
+  sendText(peerAddress: string, text: string): Promise<string>
+  textHistoryWith(peerAddress: string): Promise<XmtpTextMessage[]>
+}
+
+/** The leader client's text-chat surface, or null while this tab is not the leader
+ *  (or the registered sender doesn't speak text — e.g. a test fake). */
+export function getXmtpChat(): XmtpChatPort | null {
+  const sender = xmtpSender as Partial<XmtpChatPort> | null
+  return sender &&
+    typeof sender.sendText === "function" &&
+    typeof sender.textHistoryWith === "function"
+    ? (sender as XmtpChatPort)
+    : null
+}
+
 // ── Capability probe ─────────────────────────────────────────────────────────
 
 /** Can this browser run the client at all (Worker + WASM + OPFS + Web Locks)? Fails closed. */

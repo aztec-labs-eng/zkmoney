@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import {
   ContactStorage,
@@ -39,11 +39,20 @@ import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { MessagingBanner } from "../../platform/xmtp/MessagingBanner"
 import {
   getRequestBroadcaster,
+  getXmtpChat,
   getXmtpInboxState,
+  getXmtpUiState,
   subscribeXmtpInboxState,
+  subscribeXmtpUiState,
 } from "../../platform/xmtp/xmtpLifecycle"
 import emptyArt from "../../assets/contacts/empty-txns.webp"
-import { ChatBubble } from "./ChatBubble"
+import { ChatBubble, TextBubble } from "./ChatBubble"
+import {
+  dateLabelOf,
+  mergeContactChat,
+  textChatMessageOf,
+  type TextChatMessage,
+} from "./textChat"
 import { DepositDetailModal } from "../../ui/screens/DepositDetailModal"
 import { TxDetailModal } from "../../ui/screens/TxDetailModal"
 import { WithdrawalDetailModal } from "../../ui/screens/WithdrawalDetailModal"
@@ -96,11 +105,16 @@ export function ContactDetailScreen() {
     amount: string
   }>()
   const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
+  const xmtpState = useSyncExternalStore(subscribeXmtpUiState, getXmtpUiState)
+  const [textItems, setTextItems] = useState<TextChatMessage[]>([])
+  const [peerXmtp, setPeerXmtp] = useState<string | null>(null)
+  const [draft, setDraft] = useState("")
+  const [sendingText, setSendingText] = useState(false)
   const chatBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = chatBody.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [messages])
+  }, [messages, textItems])
 
   useEffect(() => {
     let cancelled = false
@@ -152,6 +166,56 @@ export function ContactDetailScreen() {
       unsubWithdrawals()
     }
   }, [entry])
+
+  // Text layer: resolve the peer's XMTP binding once, then read the DM's plain-text history from
+  // the leader client on a light interval — the per-chat *view* refresh, mirroring mobile's
+  // useXmtpConversation. App-wide payment ingestion stays with the streaming inbox driver.
+  useEffect(() => {
+    if (!entry?.tag || entry.addressKind === "ethereum-l1") return
+    let cancelled = false
+    resolveXmtpAddress(entry.tag)
+      .then((address) => {
+        if (!cancelled) setPeerXmtp(address)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [entry])
+
+  const refreshTexts = useCallback(async () => {
+    const chat = getXmtpChat()
+    if (!chat || !peerXmtp) return
+    try {
+      const history = await chat.textHistoryWith(peerXmtp)
+      setTextItems(history.map(textChatMessageOf))
+    } catch (err) {
+      console.warn("[ContactDetail] text history refresh failed", err)
+    }
+  }, [peerXmtp])
+
+  useEffect(() => {
+    if (!peerXmtp || xmtpState !== "leader") return
+    void refreshTexts()
+    const interval = setInterval(() => void refreshTexts(), 5_000)
+    return () => clearInterval(interval)
+  }, [peerXmtp, xmtpState, refreshTexts])
+
+  const sendTextMessage = async () => {
+    const chat = getXmtpChat()
+    const text = draft.trim()
+    if (!chat || !peerXmtp || !text || sendingText) return
+    setSendingText(true)
+    try {
+      await chat.sendText(peerXmtp, text)
+      setDraft("")
+      await refreshTexts()
+    } catch (err) {
+      showReportableError(err, "contact:message-send")
+    } finally {
+      setSendingText(false)
+    }
+  }
 
   const remove = async () => {
     if (!entry) return
@@ -311,6 +375,8 @@ export function ContactDetailScreen() {
   const parsedAmount = Number.parseFloat(requestAmount)
   const validRequestAmount = Number.isFinite(parsedAmount) && parsedAmount > 0
   const inlineCard = confirmingDelete || renaming || requesting
+  const chatItems = mergeContactChat(messages, textItems)
+  const canText = payable && Boolean(peerXmtp) && xmtpState === "leader"
   return (
     <div className="ww-panel">
       <div className="ww-chat__head">
@@ -367,7 +433,7 @@ export function ContactDetailScreen() {
         </div>
       )}
 
-      {messages.length === 0 ? (
+      {chatItems.length === 0 ? (
         <div className="ww-empty">
           <img src={emptyArt} alt="" width={118} height={121} />
           <GradientText size={18} weight={700}>
@@ -379,21 +445,52 @@ export function ContactDetailScreen() {
         </div>
       ) : (
         <div className="ww-chat__body" ref={chatBody}>
-          {messages.map((m, i) => (
-            <Fragment key={`${m.id}-${i}`}>
-              {(i === 0 || messages[i - 1].dateLabel !== m.dateLabel) && (
-                <div className="ww-chat__date">{m.dateLabel}</div>
+          {chatItems.map((item, i) => (
+            <Fragment key={item.kind === "text" ? item.id : `${item.message.id}-${i}`}>
+              {(i === 0 || dateLabelOf(chatItems[i - 1]) !== dateLabelOf(item)) && (
+                <div className="ww-chat__date">{dateLabelOf(item)}</div>
               )}
-              <ChatBubble
-                message={m}
-                leftName={avatarKey}
-                rightName={ownHandle}
-                actions={requestActions(m)}
-                onOpen={() => openMessage(m)}
-              />
+              {item.kind === "text" ? (
+                <TextBubble item={item} leftName={avatarKey} rightName={ownHandle} />
+              ) : (
+                <ChatBubble
+                  message={item.message}
+                  leftName={avatarKey}
+                  rightName={ownHandle}
+                  actions={requestActions(item.message)}
+                  onOpen={() => openMessage(item.message)}
+                />
+              )}
             </Fragment>
           ))}
         </div>
+      )}
+
+      {canText && !inlineCard && (
+        <form
+          className="ww-chat__composer"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void sendTextMessage()
+          }}
+        >
+          <input
+            className="ww-chat__composer-input"
+            placeholder={`Message @${handle}`}
+            aria-label="Message"
+            maxLength={1000}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="zkm-btn-reset zkm-pressable ww-chat__composer-send"
+            aria-label="Send message"
+            disabled={!draft.trim() || sendingText}
+          >
+            {sendingText ? <Spinner size={16} /> : <Icon name="send" size={18} color="#fff" />}
+          </button>
+        </form>
       )}
 
       <div className="ww-chat__foot">

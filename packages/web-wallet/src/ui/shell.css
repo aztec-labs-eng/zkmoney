@@ -2155,6 +2155,50 @@
 .ww-shell .ww-bubble__btn[data-primary] {
   background: var(--gradient-brand);
 }
+.ww-bubble__text {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ww-chat__composer {
+  display: flex;
+  gap: 12px;
+  padding: 16px 40px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.ww-chat__composer-input {
+  flex: 1;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+.ww-chat__composer-input::placeholder {
+  color: var(--text-secondary);
+}
+.ww-shell .ww-chat__composer-send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  background: var(--gradient-brand);
+}
+.ww-shell .ww-chat__composer-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ww-chat__composer + .ww-chat__foot {
+  border-top: none;
+  padding-top: 16px;
+}
 .ww-chat__foot {
   display: flex;
   gap: 12px;

@@ -46,6 +46,8 @@ export interface ChatMessage {
   /** Block-explorer URL for the message's tx hash. Unset when `id` isn't an
    * on-chain tx hash (requests, paylinks, SIPA deposits keyed by address). */
   explorerUrl?: string
+  /** Epoch ms of the underlying record — the merge key for interleaving with XMTP text messages. */
+  timestamp?: number
 }
 
 /** Chat-header identity. Structurally identical to mobile's SwiftUI `NativeContactPayload`. */
@@ -157,7 +159,7 @@ export function buildChatMessages(
     }
 
     messages.sort((a, b) => a._ts - b._ts)
-    return messages.map(({ _ts: _, ...rest }) => rest)
+    return messages.map(({ _ts, ...rest }) => ({ ...rest, timestamp: _ts }))
   }
 
   const renderedTxHashes = new Set<string>()
@@ -257,7 +259,7 @@ export function buildChatMessages(
   }
 
   messages.sort((a, b) => a._ts - b._ts)
-  return messages.map(({ _ts: _, ...rest }) => rest)
+  return messages.map(({ _ts, ...rest }) => ({ ...rest, timestamp: _ts }))
 }
 
 function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {

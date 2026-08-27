@@ -1,6 +1,30 @@
 import type { ChatMessage } from "@obsidion/front-core"
 import { GradientInitialAvatar, Icon, Spinner, avatarColors } from "@obsidion/web-ds"
 import { bubbleViewOf } from "./contactChat"
+import type { TextChatMessage } from "./textChat"
+
+/** Plain-text XMTP message bubble. No detail sheet — the text is the whole record. */
+export function TextBubble({
+  item,
+  leftName,
+  rightName,
+}: {
+  item: TextChatMessage
+  leftName: string
+  rightName: string
+}) {
+  const side = item.direction === "outgoing" ? "right" : "left"
+  const avatarName = side === "right" ? rightName : leftName
+  return (
+    <div className="ww-chat__row" data-side={side}>
+      <GradientInitialAvatar name={avatarName} colors={avatarColors(avatarName)} size={40} />
+      <div className="ww-bubble" data-side={side}>
+        <span className="ww-bubble__text">{item.text}</span>
+        <span className="ww-bubble__time">{item.timeLabel}</span>
+      </div>
+    </div>
+  )
+}
 
 /** Amount bubble for the contact payments chat: counterparty avatar + glass bubble, left (incoming)
  *  or right (outgoing). The body is the control that opens the message's detail sheet; `actions`

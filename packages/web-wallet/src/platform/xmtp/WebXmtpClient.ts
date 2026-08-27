@@ -47,6 +47,7 @@ import {
   webSendTransferCodec,
   webXmtpCodecs,
 } from "./codecs"
+import type { XmtpChatPort, XmtpTextMessage } from "./xmtpLifecycle"
 
 /** Legacy unkeyed cache; ignored for warm start, dropped after a successful create. */
 export const XMTP_INBOX_ID_STORAGE_KEY = "xmtp.v2.inboxId"
@@ -119,7 +120,7 @@ async function warmStart(
   return undefined
 }
 
-export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
+export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, XmtpChatPort {
   private constructor(
     private readonly client: NativeClient,
     /** This identity's XMTP (Ethereum-format) address. */
@@ -247,6 +248,33 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     return this.sendEncoded(peerAddress, webSendTransferCodec, content)
   }
 
+  /** Free-form chat message via the SDK's built-in text codec; resolves to the XMTP message id. */
+  async sendText(peerAddress: string, text: string): Promise<string> {
+    const dm = await this.dmWith(peerAddress)
+    return dm.sendText(text)
+  }
+
+  /** Sync the DM with `peerAddress` and return its full plain-text history, oldest first. */
+  async textHistoryWith(peerAddress: string): Promise<XmtpTextMessage[]> {
+    const dm = await this.dmWith(peerAddress)
+    await dm.sync()
+    const messages = await dm.messages({ direction: SortDirection.Ascending })
+    const myInboxId = this.client.inboxId
+    const items: XmtpTextMessage[] = []
+    for (const m of messages) {
+      const t = m.contentType
+      if (`${t.authorityId}/${t.typeId}` !== "xmtp.org/text") continue
+      if (typeof m.content !== "string") continue
+      items.push({
+        id: m.id,
+        sentAtMs: Number(m.sentAtNs / 1_000_000n),
+        direction: myInboxId && m.senderInboxId === myInboxId ? "outgoing" : "incoming",
+        text: m.content,
+      })
+    }
+    return items
+  }
+
   async sendRequest(peerAddress: string, content: AztecPaymentRequestContent): Promise<string> {
     return this.sendEncoded(peerAddress, webPaymentRequestCodec, content)
   }
@@ -274,13 +302,18 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender {
     codec: { encode(content: T): unknown; shouldPush(content: T): boolean },
     content: T,
   ): Promise<string> {
-    const dm = await this.client.conversations.createDmWithIdentifier({
-      identifier: peerAddress,
-      identifierKind: IdentifierKind.Ethereum,
-    })
+    const dm = await this.dmWith(peerAddress)
     const encoded = codec.encode(content)
     return dm.send(encoded as Parameters<typeof dm.send>[0], {
       shouldPush: codec.shouldPush(content),
+    })
+  }
+
+  /** Find-or-create the DM with an Ethereum-identified peer. */
+  private dmWith(peerAddress: string) {
+    return this.client.conversations.createDmWithIdentifier({
+      identifier: peerAddress,
+      identifierKind: IdentifierKind.Ethereum,
     })
   }
 
