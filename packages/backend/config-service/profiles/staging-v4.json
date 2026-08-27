@@ -1,0 +1,60 @@
+{
+  "profileId": "staging-v4",
+  "network": "testnet",
+  "publishedAt": "2026-08-11T00:00:00Z",
+  "shared": {
+    "l1ChainId": 11155111,
+    "xmtpEnv": "dev",
+    "rollupVersion": "4127419662"
+  },
+  "current": "0.0.2",
+  "versions": {
+    "0.0.2": {
+      "schemaVersion": "1",
+      "gitSha": "0000000000000000000000000000000000000000",
+      "deployedAt": "2026-08-11T00:00:00Z",
+      "nodeUrl": "https://v4.testnet.rpc.aztec-labs.com",
+      "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+      "accountServiceUrl": "https://account.staging.zk.money",
+      "zkmoneyApiUrl": "https://api.staging.zk.money/v1/usage",
+      "paylinkDomain": "https://paylink.test.zk.money",
+      "oxide": {
+        "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
+        "stack": "v4",
+        "expectedGitSha": "6e97c0bc0207ab0334734ac941165f3c76479d9b",
+        "expectedEntryTimestamp": "1970-01-01T00:00:00Z"
+      },
+      "contracts": {
+        "adminAccount": {
+          "address": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
+          "classId": "0x07075a1272394d6813efa5e40be8f56ad5ee9cf6d151ed6bdbd10f4f5143e71e"
+        },
+        "sponsorFPC": {
+          "address": "0x0076525ad675835a0b4a4e405a7baa3ddc034247b1cde9c6222a9c47b1e5ac6b",
+          "classId": "0x21d02a9f6b79a7185f3301a54b742a1e1a9df6f399af2a587e1e787e88488c55"
+        },
+        "obsidionFPC": {
+          "address": "0x16b7d6ca8f7e01b9c3543e7263bc20071939de3554ce3010832ce1b2d899bdbe",
+          "classId": "0x149c47bd2ded27af3ea42e03ba05a832bf6f532306485e0d6878886aa7897d5d"
+        },
+        "oidcKeyRegistry": {
+          "address": "0x2b14f1e88c3027b0c9829c8a992120e21b46afc3cfaef9634d7052cf0502495d",
+          "classId": "0x1a1d189d6a3b354e206ddf6b9b5dedcabafbcf79c1a7070bb4aa4759cc5c43a6"
+        },
+        "passwordFPC": {
+          "address": "0x08f6d9e9309820d17e5a6cdd1d1c6fb28be139ac407c810fb08ee2547e21ac8e",
+          "classId": "0x05cd01cfd3ccb25e65e804da59f6aeb0c73eaaac572750689f0f29d3584e595e"
+        },
+        "paylinkDirect": {
+          "classId": "0x22cf7fd4505a6faba9d12b908e5c1c5361ff9f7d1d1655cab84137b8f4685816"
+        },
+        "paylinkEmail": {
+          "classId": "0x1ae1a4fe8853fad1ce52d72a6e3da4449c54370a5a2fadddfbd5f70ce4396fc6"
+        },
+        "alphaAccount": {
+          "classId": "0x1a292ff22477bff6c8b83f30c0ea210681e3f1a0367a51c2d4bfb117eeaf4fdb"
+        }
+      }
+    }
+  }
+}

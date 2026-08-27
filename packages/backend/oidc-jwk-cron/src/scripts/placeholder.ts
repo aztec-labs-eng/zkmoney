@@ -1,7 +1,8 @@
 // Shared boot for the one-shot operator scripts: wallet + admin account + a ContractService
-// resolving THIS tier's addresses, plus fee options. Mirrors jwk-cron's resolution — NETWORK
-// picks the network, AZTEC_NODE_URL/ADDRESS_REGISTRY_URL point at the tier, and off-sandbox
-// txs pay via the PasswordFPC (never the drainable SponsorFPC).
+// resolving THIS tier's addresses, plus fee options. Resolution is jwk-cron's own — the same
+// profile document, through the same resolveProfileBoot — so a script can never act on a
+// different tier than the cron it operates on. Off-sandbox txs pay via the PasswordFPC (never
+// the drainable SponsorFPC).
 import { Fr } from "@aztec/aztec.js/fields"
 import type { Account } from "@aztec/aztec.js/account"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -16,7 +17,8 @@ import {
   PasswordFPCPaymentMethod,
   createNode,
 } from "@obsidion/sdk"
-import { AZTEC_NODE_URL, NETWORK } from "../utils/constants.js"
+import { NETWORK } from "../utils/constants.js"
+import { profileBootEnv, resolveProfileBoot } from "../profileBoot.js"
 import { resolvePasswordFpc } from "../../../src/fpc/resolvePasswordFpc.js"
 import { assertFpcPassword } from "../../../src/secrets/assertFpcPassword.js"
 import { getDeployAdminAccount } from "../../../src/adminAccount.js"
@@ -36,10 +38,12 @@ export async function placeholder(): Promise<Placeholder> {
     throw new Error("ADMIN_SECRET_KEY environment variable is required")
   }
 
+  const boot = await resolveProfileBoot(profileBootEnv(process.env, NETWORK))
   const network = NETWORK as Network
-  console.log(`Network: ${network}, node: ${AZTEC_NODE_URL}`)
+  const nodeUrl = boot.nodeUrl
+  console.log(`Network: ${network}, node: ${nodeUrl}`)
 
-  const node = createNode(AZTEC_NODE_URL, process.env.AZTEC_NODE_API_KEY)
+  const node = createNode(nodeUrl, process.env.AZTEC_NODE_API_KEY)
   const wallet = await ObsidionWalletBackend.create(node, {
     proverEnabled: network !== Network.SANDBOX,
   })
@@ -53,19 +57,10 @@ export async function placeholder(): Promise<Placeholder> {
 
   ContractService.resetInstance()
 
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    network,
-    {
-      useHardcodedArtifact: true,
-    },
-    // Tier registry URL. Without it ContractService falls back to the @obsidion/core constants
-    // default and resolves the WRONG tier's contracts.
-    process.env.ADDRESS_REGISTRY_URL,
-  )
-  await contractService.fetchAddressesForRegistry()
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
+    source: "profile",
+    config: boot.snapshot,
+  })
 
   let sendOptions: SendInteractionOptions | undefined
   if (network !== Network.SANDBOX) {

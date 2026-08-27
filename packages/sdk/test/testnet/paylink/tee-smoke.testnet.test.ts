@@ -12,6 +12,8 @@
  *
  * Run (operator only — needs a funded creator + the testnet TEE env):
  *   RUN_PAYLINK_TEE_SMOKE=1 \
+ *     OXIDE_MANIFEST_URL=https://<oxide-env-registry>/staging.json \
+ *     OXIDE_VERSION=v5 \
  *     TESTNET_BRIDGE_RELAYER_URL=https://<oxide-relayer-url> \
  *     TESTNET_L1_RPC_URL=https://<testnet-L1-rpc> \
  *     pnpm --prefix packages/sdk exec vitest run \
@@ -100,7 +102,8 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
 
     const contractService = (await import("../../../src/index.js")).ContractService.getInstance()
     const resolved = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    if (!resolved) throw new Error("[tee-smoke] assertedToken not resolvable from address registry")
+    if (!resolved)
+      throw new Error("[tee-smoke] assertedToken not resolvable through the oxide overlay")
     token = resolved
 
     creatorToken = await TokenService.create(

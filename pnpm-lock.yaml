@@ -32,6 +32,9 @@ importers:
       '@aws-sdk/client-kms':
         specifier: ^3.620.0
         version: 3.1063.0
+      '@aws-sdk/client-s3':
+        specifier: ^3.620.0
+        version: 3.1063.0
       '@aws-sdk/client-ssm':
         specifier: ^3.620.0
         version: 3.1063.0
@@ -159,6 +162,9 @@ importers:
       '@aws-sdk/client-kms':
         specifier: ^3.658.0
         version: 3.1063.0
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -212,37 +218,6 @@ importers:
         specifier: ^3.0.0
         version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
-  packages/backend/address-registry:
-    dependencies:
-      '@obsidion/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@types/node':
-        specifier: ^18.7.23
-        version: 18.19.130
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      express:
-        specifier: ^4.21.2
-        version: 4.22.2
-      ts-node:
-        specifier: 10.9.1
-        version: 10.9.1(@swc/core@1.15.40)(@types/node@18.19.130)(typescript@5.7.3)
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
-    devDependencies:
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
-      tsx:
-        specifier: ^4.19.3
-        version: 4.22.4
-      vitest:
-        specifier: ^2.1.9
-        version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@18.19.130)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
-
   packages/backend/config-service:
     dependencies:
       '@aws-sdk/client-cloudfront':
@@ -251,6 +226,12 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.658.0
         version: 3.1063.0
+      '@aztec/stdlib':
+        specifier: v5.2.0
+        version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -294,6 +275,9 @@ importers:
       '@aztec/stdlib':
         specifier: v5.2.0
         version: 5.2.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -316,6 +300,9 @@ importers:
       '@types/node-cron':
         specifier: ^3.0.11
         version: 3.0.11
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/backend/zkmoney-api:
     dependencies:
@@ -392,6 +379,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../../config-client
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
@@ -453,6 +443,25 @@ importers:
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)
+
+  packages/config-client:
+    dependencies:
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/contracts:
     dependencies:
@@ -1086,6 +1095,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -1135,6 +1147,9 @@ importers:
       vite-plugin-node-polyfills:
         specifier: ^0.24.0
         version: 0.24.0(rollup@4.61.1)(vite@6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
+      vitest:
+        specifier: ^3.2.6
+        version: 3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@18.19.130)(jiti@1.21.7)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
 
   packages/web-faucet:
     dependencies:
@@ -1202,6 +1217,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
+      '@obsidion/config-client':
+        specifier: workspace:*
+        version: link:../config-client
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -20148,6 +20166,14 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@22.19.20)(lightningcss@1.33.0)(terser@5.50.0)
 
+  '@vitest/mocker@3.2.6(vite@6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))':
+    dependencies:
+      '@vitest/spy': 3.2.6
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+
   '@vitest/mocker@3.2.6(vite@6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))':
     dependencies:
       '@vitest/spy': 3.2.6
@@ -29935,6 +29961,27 @@ snapshots:
       - supports-color
       - terser
 
+  vite-node@3.2.4(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
+    dependencies:
+      cac: 6.7.14
+      debug: 4.4.3
+      es-module-lexer: 1.7.0
+      pathe: 2.0.3
+      vite: 6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+    transitivePeerDependencies:
+      - '@types/node'
+      - jiti
+      - less
+      - lightningcss
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+      - tsx
+      - yaml
+
   vite-node@3.2.4(@types/node@18.19.130)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
     dependencies:
       cac: 6.7.14
@@ -30219,6 +30266,50 @@ snapshots:
       - sugarss
       - supports-color
       - terser
+
+  vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@18.19.130)(jiti@1.21.7)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
+    dependencies:
+      '@types/chai': 5.2.3
+      '@vitest/expect': 3.2.6
+      '@vitest/mocker': 3.2.6(vite@6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
+      '@vitest/pretty-format': 3.2.6
+      '@vitest/runner': 3.2.6
+      '@vitest/snapshot': 3.2.6
+      '@vitest/spy': 3.2.6
+      '@vitest/utils': 3.2.6
+      chai: 5.3.3
+      debug: 4.4.3
+      expect-type: 1.3.0
+      magic-string: 0.30.21
+      pathe: 2.0.3
+      picomatch: 4.0.4
+      std-env: 3.10.0
+      tinybench: 2.9.0
+      tinyexec: 0.3.2
+      tinyglobby: 0.2.17
+      tinypool: 1.1.1
+      tinyrainbow: 2.0.0
+      vite: 6.4.3(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+      vite-node: 3.2.4(@types/node@18.19.130)(jiti@1.21.7)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@edge-runtime/vm': 3.2.0
+      '@types/debug': 4.1.13
+      '@types/node': 18.19.130
+      jsdom: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+    transitivePeerDependencies:
+      - jiti
+      - less
+      - lightningcss
+      - msw
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+      - tsx
+      - yaml
 
   vitest@3.2.6(@edge-runtime/vm@3.2.0)(@types/debug@4.1.13)(@types/node@22.19.20)(jiti@2.7.0)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4):
     dependencies:

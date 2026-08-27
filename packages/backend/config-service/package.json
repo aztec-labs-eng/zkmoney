@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/config-service",
+  "name": "@obsidion/config-service-host",
   "version": "1.0.0",
   "type": "module",
   "private": true,
@@ -9,13 +9,16 @@
     "start": "tsx src/serve.ts",
     "dev": "tsx watch src/serve.ts",
     "validate": "tsx src/validate.ts",
+    "generate:sandbox": "tsx src/generateSandboxProfile.ts",
     "publish:profile": "tsx src/publish.ts",
-    "pretest": "pnpm --filter @obsidion/core build",
+    "pretest": "pnpm --filter @obsidion/config-client build",
     "test": "vitest run"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.658.0",
     "@aws-sdk/client-s3": "^3.658.0",
+    "@aztec/stdlib": "v5.2.0",
+    "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "cors": "^2.8.5",
     "express": "^4.21.2",

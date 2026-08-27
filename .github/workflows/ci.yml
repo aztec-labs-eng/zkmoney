@@ -39,7 +39,6 @@ jobs:
       desktop:   ${{ steps.filter.outputs.desktop }}
       desktop_download_page: ${{ steps.filter.outputs.desktop_download_page }}
       mobile:    ${{ steps.filter.outputs.mobile }}
-      drift_vk:  ${{ steps.filter.outputs.drift_vk }}
       drift_pay: ${{ steps.filter.outputs.drift_pay }}
       backend:   ${{ steps.filter.outputs.backend }}
       launch_campaign: ${{ steps.filter.outputs.launch_campaign }}
@@ -48,6 +47,7 @@ jobs:
       sbx_sdk:            ${{ steps.filter.outputs.sbx_sdk }}
       sbx_fpc:            ${{ steps.filter.outputs.sbx_fpc }}
       sbx_front_core:     ${{ steps.filter.outputs.sbx_front_core }}
+      sbx_profile_consumers: ${{ steps.filter.outputs.sbx_profile_consumers }}
       sbx_web_wallet:     ${{ steps.filter.outputs.sbx_web_wallet }}
       sbx_e2e:            ${{ steps.filter.outputs.sbx_e2e }}
     steps:
@@ -66,8 +66,7 @@ jobs:
             await detect({ github, context, core });
 
   # ── Stage 2: Unit + isolation tests ───────────────────────────────────────
-  # Covers: address-registry, zkmoney-api, @obsidion/core isolation,
-  #         mobile wallet vitest.
+  # Covers: zkmoney-api, @obsidion/core isolation, mobile wallet vitest.
   unit-tests:
     name: Unit Tests
     needs: detect
@@ -101,7 +100,7 @@ jobs:
 
   # ── Stage 2: Full sandbox integration suite ────────────────────────────────
   # Most expensive job (~45 min). One input per job: only sdk-tests, fpc-helpers
-  # and web-wallet-e2e start a sandbox, and the other three are there for the
+  # and web-wallet-e2e start a sandbox, and the other four are there for the
   # contract artifact and the sdk build chain, so they gate on far less.
   sandbox-tests:
     name: Sandbox Tests
@@ -111,6 +110,7 @@ jobs:
       needs.detect.outputs.sbx_sdk == 'true' ||
       needs.detect.outputs.sbx_fpc == 'true' ||
       needs.detect.outputs.sbx_front_core == 'true' ||
+      needs.detect.outputs.sbx_profile_consumers == 'true' ||
       needs.detect.outputs.sbx_web_wallet == 'true' ||
       needs.detect.outputs.sbx_e2e == 'true'
     uses: ./.github/workflows/ci-sandbox.yml
@@ -119,21 +119,19 @@ jobs:
       run_sdk:            ${{ needs.detect.outputs.sbx_sdk == 'true' }}
       run_fpc:            ${{ needs.detect.outputs.sbx_fpc == 'true' }}
       run_front_core:     ${{ needs.detect.outputs.sbx_front_core == 'true' }}
+      run_profile_consumers: ${{ needs.detect.outputs.sbx_profile_consumers == 'true' }}
       run_web_wallet:     ${{ needs.detect.outputs.sbx_web_wallet == 'true' }}
       run_e2e:            ${{ needs.detect.outputs.sbx_e2e == 'true' }}
     secrets:
       OXIDE_SUBMODULE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
 
-  # ── Stage 2: Drift guards (VK + paylink freshness) ─────────────────────────
+  # ── Stage 2: Drift guards (paylink freshness) ──────────────────────────────
   drift-guards:
     name: Drift Guards
     needs: detect
-    if: |
-      needs.detect.outputs.drift_vk == 'true' ||
-      needs.detect.outputs.drift_pay == 'true'
+    if: needs.detect.outputs.drift_pay == 'true'
     uses: ./.github/workflows/ci-drift-guards.yml
     with:
-      run_vk: ${{ needs.detect.outputs.drift_vk == 'true' }}
       run_paylink: ${{ needs.detect.outputs.drift_pay == 'true' }}
 
   # ── Stage 2: Terraform fmt/validate + the staging plan ────────────────────

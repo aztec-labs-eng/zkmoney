@@ -2,7 +2,7 @@
 # The registry address is baked into every paylink at deposit, so a redeployed registry would
 # strand existing unclaimed links while the JWK cron syncs keys only to the new address; add_aud
 # on the live instance is the only safe path. Gated by the `staging` GH environment, same as
-# deploy-contracts-staging.yml (the deploy admin is the registry operator).
+# the deploy workflows (the deploy admin is the registry operator).
 
 name: Add OIDC aud (staging)
 
@@ -89,8 +89,24 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: bash scripts/build_contracts.sh
 
+      - name: Check the profile pair is configured
+        # An unset repo variable becomes an empty env var, and the resolver would then report the
+        # variable as "required" without saying the workflow never set it.
+        run: |
+          test -n "${{ vars.STAGING_CONFIG_PROFILE_URL }}" || {
+            echo "::error::repository variable STAGING_CONFIG_PROFILE_URL is not set — seed it from the app root's config_service_profiles_base_url output plus staging-v5.json"; exit 1; }
+          test -n "${{ vars.STAGING_CONFIG_EXPECTED_PROFILE_ID }}" || {
+            echo "::error::repository variable STAGING_CONFIG_EXPECTED_PROFILE_ID is not set — it is the literal profile id this tier accepts"; exit 1; }
+
       - name: Build workspace packages
-        run: pnpm --filter @obsidion/sdk build
+        # Sequential, not one recursive --filter: both chains reach @obsidion/core (config-client
+        # directly, sdk through contracts) and each starts with `rm -rf dist`, so run concurrently
+        # one can delete core's output while the other is reading or writing it.
+        # config-client is here because it publishes only dist/ and `pnpm exec tsx` does not
+        # trigger its prebuild.
+        run: |
+          pnpm --filter @obsidion/sdk build
+          pnpm --filter @obsidion/config-client build
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -104,8 +120,6 @@ jobs:
             /obsidion/staging/common/ ADMIN_SECRET_KEY
             # add_aud pays via the PasswordFPC off-sandbox — never the drainable SponsorFPC.
             /obsidion/staging/common/ FPC_PASSWORD
-            # Without this the script resolves the WRONG tier's OidcKeyRegistry.
-            /obsidion/staging/common/ ADDRESS_REGISTRY_URL
           OPTIONAL_PARAMS: |
             /obsidion/staging/common/ AZTEC_NODE_API_KEY | a gateway-fronted node rejects every call with 403
         run: .github/scripts/fetch-deploy-params.sh
@@ -114,5 +128,9 @@ jobs:
         working-directory: packages/backend/oidc-jwk-cron
         env:
           NETWORK: testnet
+          # The identity pair is what stops this resolving another tier's OidcKeyRegistry: network
+          # catches the wrong chain, profileId the wrong profile on the right chain.
+          CONFIG_PROFILE_URL: ${{ vars.STAGING_CONFIG_PROFILE_URL }}
+          CONFIG_EXPECTED_PROFILE_ID: ${{ vars.STAGING_CONFIG_EXPECTED_PROFILE_ID }}
           AUD: ${{ inputs.aud }}
         run: pnpm exec tsx src/scripts/update_aud.ts "${AUD}"
