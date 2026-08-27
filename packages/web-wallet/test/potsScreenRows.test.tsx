@@ -46,26 +46,38 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/constants")>()),
   tokenDecimalsForNetwork: () => DECIMALS,
 }))
-vi.mock("@obsidion/front-core", () => ({
-  RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
-  GroupLedgerStore: {
-    get: () => ({
-      list: async (groupId: string) => ledgers.byGroup[groupId] ?? emptyLedger,
-      subscribe: () => () => {},
-    }),
-  },
-  // The real arithmetic is front-core's; the rows only have to read it back.
-  groupNets: (expenses: { payerTag: string; amount: bigint }[], roster: string[]) =>
-    roster.map((tag) => {
-      const paid = expenses.filter((e) => e.payerTag === tag).reduce((sum, e) => sum + e.amount, 0n)
-      const owed =
-        expenses.reduce((sum, e) => sum + e.amount, 0n) / BigInt(Math.max(roster.length, 1))
-      return { tag, paid, owed, settled: 0n, net: paid - owed }
-    }),
-  potKindOf: (v: { potKind?: string } | null) => (v?.potKind === "group" ? "group" : "pot"),
-  sanitizePotName: (v: unknown) =>
-    typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
-}))
+vi.mock("@obsidion/front-core", async () => {
+  const actual = await vi.importActual<typeof import("@obsidion/front-core")>(
+    "@obsidion/front-core",
+  )
+  return {
+    RequestStorage: { get: () => ({ list: async () => requests.rows, subscribe: () => () => {} }) },
+    GroupLedgerStore: {
+      get: () => ({
+        list: async (groupId: string) => ledgers.byGroup[groupId] ?? emptyLedger,
+        subscribe: () => () => {},
+      }),
+    },
+    // The real arithmetic is front-core's; the rows only have to read it back.
+    groupNets: (expenses: { payerTag: string; amount: bigint }[], roster: string[]) =>
+      roster.map((tag) => {
+        const paid = expenses
+          .filter((e) => e.payerTag === tag)
+          .reduce((sum, e) => sum + e.amount, 0n)
+        const owed =
+          expenses.reduce((sum, e) => sum + e.amount, 0n) / BigInt(Math.max(roster.length, 1))
+        return { tag, paid, owed, settled: 0n, net: paid - owed }
+      }),
+    potKindOf: (v: { potKind?: string } | null) => (v?.potKind === "group" ? "group" : "pot"),
+    sanitizePotName: (v: unknown) =>
+      typeof v === "string" && v.trim() !== "" ? v.trim() : undefined,
+    money: actual.money,
+    parsePotInviteRequestId: actual.parsePotInviteRequestId,
+    parsePotLinkRequestId: actual.parsePotLinkRequestId,
+    potInviteRequestId: actual.potInviteRequestId,
+    potLinkRequestId: actual.potLinkRequestId,
+  }
+})
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))

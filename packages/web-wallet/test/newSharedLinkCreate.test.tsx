@@ -15,12 +15,26 @@ const created = {
   flavor: "split",
 }
 const createSplitLink = vi.fn(async (..._args: unknown[]) => created)
+/** What the announce reports back per member, keyed by tag; anything unnamed comes back delivered. */
+const inviteResults: { byTag: Record<string, { delivered: boolean; reason?: string }> } = {
+  byTag: {},
+}
+const sendPotInvites = vi.fn(
+  async (_draftId: string, members: { tag: string; name: string }[], ..._rest: unknown[]) =>
+    members.map((m) => ({
+      tag: m.tag,
+      name: m.name,
+      ...(inviteResults.byTag[m.tag] ?? { delivered: true }),
+    })),
+)
 
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => vi.fn(),
 }))
 vi.mock("@aztec/stdlib/aztec-address", () => ({ AztecAddress: { fromStringUnsafe: () => ({}) } }))
+// Stated rather than re-exported: the real module reaches @obsidion/sdk, which this suite mocks
+// down to a single export.
 vi.mock("@obsidion/front-core", () => ({
   getActiveNetworkId: () => "net",
   POT_NAME_MAX_BYTES: 48,
@@ -39,6 +53,14 @@ vi.mock("@obsidion/front-core", () => ({
   },
   useBalance: () => ({ walletAsset: { balance: 100 }, walletBalance: "100", assetsLoaded: true }),
   useContactsDirectory: () => ({ contacts: [], refresh: async () => {} }),
+  potInviteRequestId: (draftId: string, tag: string) => `pot-invite-${draftId}-${tag}`,
+  potLinkRequestId: (draftId: string) => `pot-link-${draftId}`,
+  parsePotInviteRequestId: (id: string) => {
+    const match = /^pot-invite-([0-9]+-[a-z0-9]+)-(.+)$/.exec(id)
+    return match ? { draftId: match[1]!, tag: match[2]! } : null
+  },
+  parsePotLinkRequestId: (id: string) =>
+    id.startsWith("pot-link-") ? id.slice("pot-link-".length) || null : null,
 }))
 vi.mock("@obsidion/sdk", () => ({ decodePotPubkey: () => ({}) }))
 vi.mock("@obsidion/web-ds", () => ({
@@ -92,11 +114,14 @@ vi.mock("../src/features/paylink/sponsoredPaylink", () => ({ hasPendingDeposits:
 vi.mock("../src/features/paylink/linkRecords", () => ({ rememberLink: vi.fn() }))
 vi.mock("../src/features/paylink/splitLink", () => ({ createSplitLink }))
 vi.mock("../src/features/paylink/splitShare", () => ({
-  sendPotInvites: vi.fn(),
+  sendPotInvites,
   sharePotWithMembers: vi.fn(),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
-  usePaylinkDeps: () => ({ account: { getAddress: () => ({ toString: () => "0xa" }) } }),
+  usePaylinkDeps: () => ({
+    account: { getAddress: () => ({ toString: () => "0xa" }) },
+    tokenService: { tokenAddress: { toString: () => "0xtoken" } },
+  }),
 }))
 vi.mock("../src/ui/screens/PotsScreen", () => ({ PotsScreen: () => null }))
 vi.mock("../src/ui/PayModalChrome", () => ({
@@ -133,6 +158,18 @@ describe("NewSplitLinkScreen", () => {
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!
+
+  /** The waiting-roster row for one member, addressed by the name it leads with. */
+  const rowFor = (who: string) =>
+    [...container.querySelectorAll(".ww-pot-row")].find((row) =>
+      row.querySelector(".ww-pot-row__who")?.textContent?.includes(who),
+    )
+
+  // The Remove control is an icon button with an aria-label; the resend is the one carrying text.
+  const resendFor = (who: string) =>
+    [...(rowFor(who)?.querySelectorAll("button") ?? [])].find(
+      (b) => !b.getAttribute("aria-label")?.startsWith("Remove"),
+    )
   const stepper = (label: string) =>
     container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
 
@@ -143,6 +180,8 @@ describe("NewSplitLinkScreen", () => {
     localStorage.clear()
     requestRows.rows = []
     createSplitLink.mockClear()
+    sendPotInvites.mockClear()
+    inviteResults.byTag = {}
   })
 
   afterEach(async () => {
@@ -225,6 +264,61 @@ describe("NewSplitLinkScreen", () => {
       expect(roster.memberTags).toEqual(["creator", "bob"])
       // The draft's name rides through to the created link.
       expect(roster.name).toBe("Ski trip")
+    })
+
+    it("offers Resend to anyone outstanding, whatever the first send reported", async () => {
+      seedDraft()
+      requestRows.rows = [joinRow("bob", false), joinRow("carol", false)]
+      await render()
+      // Neither send failed. A delivery can still not arrive, so the action is offered anyway.
+      expect(resendFor("Bob")?.textContent).toBe("Resend")
+      expect(resendFor("Carol")?.textContent).toBe("Resend")
+    })
+
+    it("never offers Resend to a member who has joined", async () => {
+      seedDraft()
+      requestRows.rows = [joinRow("bob", true), joinRow("carol", false)]
+      await render()
+      expect(rowFor("Bob")?.textContent).toContain("Joined")
+      expect(resendFor("Bob")).toBeUndefined()
+      expect(resendFor("Carol")).toBeDefined()
+    })
+
+    it("re-announces the same invite and reports what came back", async () => {
+      seedDraft()
+      requestRows.rows = [joinRow("bob", false)]
+      await render()
+      inviteResults.byTag.bob = { delivered: false, reason: "failed" }
+      await act(async () => resendFor("Bob")!.click())
+
+      expect(sendPotInvites).toHaveBeenCalledTimes(1)
+      expect(sendPotInvites.mock.calls[0]![0]).toBe(DRAFT_ID)
+      expect(sendPotInvites.mock.calls[0]![1]).toEqual([
+        { tag: "bob", name: "Bob", address: "0xb" },
+      ])
+      expect(rowFor("Bob")?.textContent).toContain("Not delivered")
+    })
+
+    it("names the stale-binding case rather than blaming the send", async () => {
+      seedDraft()
+      requestRows.rows = [joinRow("bob", false)]
+      await render()
+      inviteResults.byTag.bob = { delivered: false, reason: "unreachable" }
+      await act(async () => resendFor("Bob")!.click())
+
+      expect(rowFor("Bob")?.textContent).toContain("No messaging address")
+    })
+
+    it("disables Resend after one, so an impatient second tap cannot double it", async () => {
+      seedDraft()
+      requestRows.rows = [joinRow("bob", false)]
+      await render()
+      await act(async () => resendFor("Bob")!.click())
+
+      expect(resendFor("Bob")?.textContent).toBe("Sent")
+      expect(resendFor("Bob")?.disabled).toBe(true)
+      await act(async () => resendFor("Bob")!.click())
+      expect(sendPotInvites).toHaveBeenCalledTimes(1)
     })
 
     it("carries no warning when everyone joined", async () => {

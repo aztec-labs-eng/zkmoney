@@ -57,6 +57,12 @@ vi.mock("@obsidion/core/constants", async (importOriginal) => ({
   tokenDecimalsForNetwork: () => DECIMALS,
 }))
 // The arithmetic is front-core's and covered there; the screen only has to read it back.
+/** The XMTP announce a resend goes through, and the bindings it resolves against. */
+const announce = vi.fn(async (..._args: unknown[]) => ({ status: "sent" }))
+const broadcaster: { value: { announce: typeof announce } | null } = { value: { announce } }
+const xmtpAddresses: { byTag: Record<string, string> } = { byTag: {} }
+const addIfAbsent = vi.fn(async (..._args: unknown[]) => ({ inserted: false }))
+
 vi.mock("@obsidion/front-core", async () => {
   const actual = await vi.importActual<typeof import("@obsidion/front-core")>(
     "@obsidion/front-core",
@@ -67,10 +73,27 @@ vi.mock("@obsidion/front-core", async () => {
     groupNets: actual.groupNets,
     parseEscrowAmount: actual.parseEscrowAmount,
     sanitizeExpenseDescription: actual.sanitizeExpenseDescription,
-    RequestStorage: { get: () => ({ list: async () => [], subscribe: () => () => {} }) },
+    sanitizePotName: actual.sanitizePotName,
+    POT_NAME_MAX_BYTES: actual.POT_NAME_MAX_BYTES,
+    money: actual.money,
+    parsePotInviteRequestId: actual.parsePotInviteRequestId,
+    parsePotLinkRequestId: actual.parsePotLinkRequestId,
+    potInviteRequestId: actual.potInviteRequestId,
+    potLinkRequestId: actual.potLinkRequestId,
+    RequestStorage: {
+      get: () => ({ list: async () => [], subscribe: () => () => {}, addIfAbsent }),
+    },
     useContactsDirectory: () => ({ contacts: [] }),
+    getActiveNetworkId: () => "net",
+    resolveAssetConstants: () => ({ DAI: { symbol: "zkUSD", decimals: 6 } }),
   }
 })
+vi.mock("../src/platform/xmtp/xmtpLifecycle", () => ({
+  getRequestBroadcaster: () => broadcaster.value,
+}))
+vi.mock("../src/features/contacts/requestActions", () => ({
+  resolveXmtpAddress: async (tag: string) => xmtpAddresses.byTag[tag] ?? null,
+}))
 vi.mock("../src/config/env", () => ({
   getConfig: () => ({ splitLinksEnabled: true, network: "sandbox" }),
 }))
@@ -83,7 +106,10 @@ vi.mock("../src/features/contacts/contactPay", () => ({
   sendToContact: (...args: unknown[]) => sendToContact(...(args as [])),
 }))
 vi.mock("../src/features/paylink/usePaylinkDeps", () => ({
-  usePaylinkDeps: () => ({ account: { getAddress: () => ({ toString: () => "0xme" }) } }),
+  usePaylinkDeps: () => ({
+    account: { getAddress: () => ({ toString: () => "0xme" }) },
+    tokenService: { tokenAddress: { toString: () => "0xtoken" } },
+  }),
 }))
 vi.mock("../src/features/group/groupSync", () => ({ syncGroupsFromRequests: () => groups.rows }))
 vi.mock("../src/features/group/groupActions", () => ({
@@ -158,6 +184,26 @@ describe("GroupScreen", () => {
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!
 
+  /** The waiting-roster row for one member, addressed by the label it leads with. */
+  const rowFor = (who: string) =>
+    [...container.querySelectorAll(".ww-pot-row")].find((row) =>
+      row.querySelector(".ww-pot-row__who")?.textContent?.includes(who),
+    )
+
+  const resendFor = (who: string) => rowFor(who)?.querySelector("button") ?? undefined
+
+  /** A group where only the viewer has delivered a signing key. */
+  const waitingOn = async (tags: string[]) => {
+    localStorage.clear()
+    rememberGroup(localStorage, {
+      groupId: GROUP_ID,
+      name: "Ski trip",
+      members: [{ tag: "me", signerPubkey: PUBKEY }, ...tags.map((tag) => ({ tag }))],
+      role: "created",
+    })
+    await render()
+  }
+
   beforeEach(() => {
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -170,6 +216,10 @@ describe("GroupScreen", () => {
     proposeSettlement.mockClear()
     announceSettledEdge.mockClear()
     sendToContact.mockClear()
+    announce.mockClear()
+    addIfAbsent.mockClear()
+    broadcaster.value = { announce }
+    xmtpAddresses.byTag = {}
     ledgerState.view = ledger()
     roundState.value = undefined
     groups.rows = []
@@ -391,15 +441,66 @@ describe("GroupScreen", () => {
   })
 
   it("names the members whose entries cannot be verified yet", async () => {
-    // A merge never forgets a key, so the roster without them starts from an empty index.
-    localStorage.clear()
-    rememberGroup(localStorage, {
-      groupId: GROUP_ID,
-      name: "Ski trip",
-      members: [{ tag: "me", signerPubkey: PUBKEY }, { tag: "alice" }, { tag: "bob" }],
-      role: "created",
+    await waitingOn(["alice", "bob"])
+    expect(container.textContent).toContain("Waiting on 2 members to join")
+    expect(container.textContent).toContain("@alice")
+    expect(container.textContent).toContain("@bob")
+  })
+
+  describe("resending an invite", () => {
+    it("offers it to every member still outstanding, whatever the first send reported", async () => {
+      await waitingOn(["alice", "bob"])
+      expect(resendFor("@alice")).toBeDefined()
+      expect(resendFor("@bob")).toBeDefined()
+      expect(resendFor("@alice")?.disabled).toBe(false)
     })
-    await render()
-    expect(container.textContent).toContain("Waiting on @alice, @bob to join")
+
+    it("never offers it to a member who has joined", async () => {
+      await waitingOn(["alice"])
+      expect(rowFor("@me")).toBeUndefined()
+    })
+
+    it("re-announces the same invite rather than minting a second row", async () => {
+      await waitingOn(["alice"])
+      xmtpAddresses.byTag.alice = "0xalice"
+      await act(async () => resendFor("@alice")!.click())
+
+      expect(announce).toHaveBeenCalledTimes(1)
+      expect(announce.mock.calls[0]![0]).toMatchObject({
+        requestId: `pot-invite-${GROUP_ID}-alice`,
+        invite: "split-pot",
+        potKind: "group",
+      })
+      // The row write is addIfAbsent, so a resend can only ever re-announce.
+      expect(addIfAbsent).toHaveBeenCalledTimes(1)
+    })
+
+    it("says so when the resend also fails", async () => {
+      await waitingOn(["alice"])
+      xmtpAddresses.byTag.alice = "0xalice"
+      announce.mockResolvedValueOnce({ status: "failed" })
+      await act(async () => resendFor("@alice")!.click())
+
+      expect(rowFor("@alice")?.textContent).toContain("Not delivered")
+    })
+
+    it("names the stale-binding case rather than blaming the send", async () => {
+      await waitingOn(["alice"])
+      await act(async () => resendFor("@alice")!.click())
+
+      expect(announce).not.toHaveBeenCalled()
+      expect(rowFor("@alice")?.textContent).toContain("No messaging address")
+    })
+
+    it("disables the action after one, so an impatient second tap cannot double it", async () => {
+      await waitingOn(["alice"])
+      xmtpAddresses.byTag.alice = "0xalice"
+      await act(async () => resendFor("@alice")!.click())
+
+      expect(resendFor("@alice")?.disabled).toBe(true)
+      expect(resendFor("@alice")?.textContent).toBe("Sent")
+      await act(async () => resendFor("@alice")!.click())
+      expect(announce).toHaveBeenCalledTimes(1)
+    })
   })
 })

@@ -1,6 +1,10 @@
 /**
  * Side-effect-only mount for in-app notifications: registers the shared producers (bridge,
- * transfer-receive, paylink-claimed, reorg) and runs the reorg monitor while the tab is visible.
+ * transfer-receive, paylink-claimed, reorg, and the pot/group lifecycle) and runs the reorg monitor
+ * while the tab is visible.
+ *
+ * The pot and group producers read stores this layer owns the index for, so their roster, name and
+ * viewer-tag readers are supplied here.
  */
 
 import { useEffect } from "react"
@@ -9,19 +13,31 @@ import {
   AppNotificationStore,
   BridgeNotificationProducer,
   EncryptedStorageAdapter,
+  GroupLedgerNotificationProducer,
+  GroupLedgerStore,
   NotificationProducerRegistry,
   PaylinkClaimedNotificationProducer,
+  PotInviteNotificationProducer,
+  PotSignatureNotificationProducer,
+  PotSignatureStore,
   ReorgNotificationProducer,
+  RequestStorage,
   SIPADepositStore,
   TransactionStorage,
   TransferReceiveNotificationProducer,
   TxRaceStorage,
   createReorgMonitor,
+  normalizeTag,
   useAztecContext,
 } from "@obsidion/front-core"
+import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
+import { getConfig } from "../../config/env"
 import { getAuthService } from "../../platform/auth/useAuthenticator"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
+import { listGroups } from "../group/groupStore"
+import { loadWalletIdentity } from "../identity/walletIdentity"
+import { knownPotContexts } from "../paylink/potRoster"
 import { getWithdrawalStore } from "../withdraw/withdrawGateway"
 
 export function NotificationsMount(): null {
@@ -48,6 +64,37 @@ export function NotificationsMount(): null {
       PaylinkClaimedNotificationProducer.getOrCreate({ notificationStore, accountTransactions }),
     )
     producers.register(ReorgNotificationProducer.getOrCreate({ notificationStore }))
+    if (getConfig().splitLinksEnabled) {
+      const myTag = () => normalizeTag(loadWalletIdentity()?.handle ?? "")
+      producers.register(
+        PotInviteNotificationProducer.getOrCreate({
+          notificationStore,
+          requests: RequestStorage.get(webStorage),
+          myTag,
+        }),
+      )
+      producers.register(
+        GroupLedgerNotificationProducer.getOrCreate({
+          notificationStore,
+          ledger: GroupLedgerStore.get(webStorage),
+          groups: async () =>
+            listGroups(localStorage).map((g) => ({
+              groupId: g.groupId,
+              ...(g.name ? { name: g.name } : {}),
+            })),
+          myTag,
+          decimals: () => tokenDecimalsForNetwork(getConfig().network),
+        }),
+      )
+      producers.register(
+        PotSignatureNotificationProducer.getOrCreate({
+          notificationStore,
+          signatures: PotSignatureStore.get(webStorage),
+          pots: () => knownPotContexts(localStorage),
+          myTag,
+        }),
+      )
+    }
     producers.start()
     return () => producers.stop()
   }, [])

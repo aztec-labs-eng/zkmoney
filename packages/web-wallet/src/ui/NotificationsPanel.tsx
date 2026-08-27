@@ -32,6 +32,13 @@ const ICON: Record<string, string> = {
   "lock.shield": "lock-shield",
   "arrow.uturn.backward": "reply",
   "person.crop.circle.badge.plus": "user-follow",
+  "envelope": "mail",
+  "person.badge.plus": "user-follow",
+  "person.badge.minus": "user-unfollow",
+  "plus.circle": "plus",
+  "minus.circle": "minus",
+  "arrow.left.arrow.right": "payments-arrows",
+  "signature": "pencil",
 }
 
 export interface NotificationRoute {
@@ -40,7 +47,10 @@ export interface NotificationRoute {
   state?: Record<string, string>
 }
 
-/** Where a row tap lands: a mutual add opens the contact, everything else the matching activity detail. */
+/**
+ * Where a row tap lands: a mutual add opens the contact, a pot or group its own surface, everything
+ * else the matching activity detail.
+ */
 export function notificationRoute(entry: AppNotificationEntry): NotificationRoute | null {
   const t = entry.target as {
     type: string
@@ -48,9 +58,22 @@ export function notificationRoute(entry: AppNotificationEntry): NotificationRout
     bridgeKind?: string
     sourceId?: string
     contactId?: string
+    requestId?: string
+    fragment?: string
+    groupId?: string
   }
   if (t.type === "contact.added") {
     return t.contactId ? { to: `/contacts/${encodeURIComponent(t.contactId)}` } : null
+  }
+  if (t.type === "pot.invite") {
+    return t.requestId ? { to: `/pots/invite#${t.requestId}` } : null
+  }
+  // A pot with no link yet is still a draft, so its activity opens the list it sits in.
+  if (t.type === "pot.activity") {
+    return { to: t.fragment ? `/pots/pot#${t.fragment}` : "/pots" }
+  }
+  if (t.type === "group.activity") {
+    return t.groupId ? { to: `/groups#${t.groupId}` } : null
   }
   const notice = `${entry.title} — ${entry.description}`
   if (t.type === "bridge.txDetail" && t.sourceId) {

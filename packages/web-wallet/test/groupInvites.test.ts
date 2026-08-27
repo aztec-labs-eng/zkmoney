@@ -98,6 +98,43 @@ describe("sendGroupInvites", () => {
   })
 })
 
+describe("resending a group invite", () => {
+  it("narrows to the named member and re-announces the invite that already exists", async () => {
+    const { deps, announce, addIfAbsent } = makeDeps()
+    await sendGroupInvites(group(), deps)
+    announce.mockClear()
+    addIfAbsent.mockClear()
+    addIfAbsent.mockResolvedValue({ inserted: false })
+
+    const outcomes = await sendGroupInvites(group(), deps, ["alice"])
+    expect(outcomes.map((o) => o.tag)).toEqual(["alice"])
+    expect(announce).toHaveBeenCalledTimes(1)
+    // Same request id as the first send: the recipient sees one invite, announced twice.
+    expect(announce.mock.calls[0]![0].requestId).toBe("pot-invite-1700000000-ab12cd-alice")
+    expect(addIfAbsent).toHaveBeenCalledTimes(1)
+  })
+
+  it("never resends to the creator, even when named", async () => {
+    const { deps, announce } = makeDeps()
+    expect(await sendGroupInvites(group(), deps, ["me"])).toEqual([])
+    expect(announce).not.toHaveBeenCalled()
+  })
+
+  it("names the unresolvable member rather than reporting a generic failure", async () => {
+    const { deps, announce } = makeDeps()
+    const unresolvable = { ...deps, resolveXmtpAddress: async () => null }
+    const [outcome] = await sendGroupInvites(group(), unresolvable, ["alice"])
+    expect(outcome).toMatchObject({ tag: "alice", delivered: false, reason: "unreachable" })
+    expect(announce).not.toHaveBeenCalled()
+  })
+
+  it("reports a refused announce as a plain failure", async () => {
+    const { deps } = makeDeps(async () => ({ status: "failed", reason: "x" }))
+    const [outcome] = await sendGroupInvites(group(), deps, ["alice"])
+    expect(outcome).toMatchObject({ delivered: false, reason: "failed" })
+  })
+})
+
 describe("announceGroupRoster", () => {
   it("re-states the roster under the group's own row id", async () => {
     const { deps, announce } = makeDeps()

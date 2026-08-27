@@ -70,6 +70,45 @@ describe("sendPotInvites", () => {
     expect(outcomes.every((o) => !o.delivered)).toBe(true)
     expect(addIfAbsent).toHaveBeenCalledTimes(2)
   })
+
+  it("names the unresolvable member rather than reporting a generic failure", async () => {
+    const { deps, announceMock } = makeDeps()
+    const outcomes = await sendPotInvites("d1", members, 3, {
+      ...deps,
+      resolveXmtpAddress: async (tag: string) => (tag === "alice" ? null : `xmtp-${tag}`),
+    })
+    expect(outcomes[0]).toEqual({
+      tag: "alice",
+      name: "Alice",
+      delivered: false,
+      reason: "unreachable",
+    })
+    expect(outcomes[1]!.delivered).toBe(true)
+    // Nothing is sent to an address that does not exist.
+    expect(announceMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports a refused announce as a plain failure", async () => {
+    const { deps } = makeDeps(vi.fn(async () => ({ status: "failed", reason: "x" })))
+    const outcomes = await sendPotInvites("d1", [members[0]!], 2, deps)
+    expect(outcomes[0]).toMatchObject({ delivered: false, reason: "failed" })
+  })
+
+  it("re-announces on a resend rather than minting a second row", async () => {
+    const { deps, announceMock, addIfAbsent } = makeDeps()
+    await sendPotInvites("d1", [members[0]!], 2, deps)
+    addIfAbsent.mockResolvedValueOnce({ inserted: false })
+    await sendPotInvites("d1", [members[0]!], 2, deps)
+
+    // Same request id both times: the recipient sees one invite, announced twice.
+    expect(announceMock).toHaveBeenCalledTimes(2)
+    expect(announceMock.mock.calls.every((c) => c[0].requestId === "pot-invite-d1-alice")).toBe(
+      true,
+    )
+    expect(
+      addIfAbsent.mock.calls.every((c) => (c[0] as { id: string }).id === "pot-invite-d1-alice"),
+    ).toBe(true)
+  })
 })
 
 describe("sharePotWithMembers", () => {

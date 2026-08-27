@@ -1,0 +1,272 @@
+import { describe, it, expect, afterEach } from "vitest"
+
+import {
+  AppNotificationStore,
+  GroupLedgerNotificationProducer,
+  type GroupExpense,
+  type GroupLedgerView,
+  type GroupSettledEdge,
+  type GroupSettlementRound,
+  type IStorageAdapter,
+} from "../../../src/index.js"
+
+class InMemoryStorage implements IStorageAdapter {
+  store = new Map<string, string>()
+  async getItem(key: string) {
+    return this.store.get(key) ?? null
+  }
+  async setItem(key: string, value: string) {
+    this.store.set(key, value)
+  }
+  async removeItem(key: string) {
+    this.store.delete(key)
+  }
+  async clear() {
+    this.store.clear()
+  }
+}
+
+const NOW = 1_700_000_000_000
+const GROUP = "1699999999999-abc123"
+const DECIMALS = 6
+const $ = (whole: number) => BigInt(whole) * 10n ** BigInt(DECIMALS)
+
+function expense(overrides: Partial<GroupExpense> & Pick<GroupExpense, "id">): GroupExpense {
+  return {
+    groupId: GROUP,
+    payerTag: "bob",
+    description: "Dinner",
+    amount: $(60),
+    between: ["me", "bob"],
+    splitKind: "equal",
+    recordedAt: NOW - 60_000,
+    recordedBy: "bob",
+    signature: "0xsig",
+    ...overrides,
+  }
+}
+
+function emptyView(): GroupLedgerView {
+  return { expenses: [], voided: [], voids: [], rounds: [], settled: [], malformed: 0 }
+}
+
+function build(view: Partial<GroupLedgerView>, myTag = "me", name: string | null = "Ski trip") {
+  let listeners: ((groupId: string) => void)[] = []
+  const store = new AppNotificationStore(new InMemoryStorage())
+  const ledger = {
+    list: async () => ({ ...emptyView(), ...view }),
+    subscribe: (listener: (groupId: string) => void) => {
+      listeners.push(listener)
+      return () => {
+        listeners = listeners.filter((l) => l !== listener)
+      }
+    },
+  }
+  const producer = new GroupLedgerNotificationProducer({
+    notificationStore: store,
+    ledger,
+    groups: async () => [{ groupId: GROUP, ...(name ? { name } : {}) }],
+    myTag: () => myTag,
+    decimals: () => DECIMALS,
+    now: () => NOW,
+  })
+  return { store, producer, notify: () => listeners.forEach((l) => l(GROUP.toLowerCase())) }
+}
+
+async function run(setup: ReturnType<typeof build>) {
+  setup.producer.start()
+  await setup.producer.flush()
+  setup.producer.stop()
+  return setup.store.list()
+}
+
+afterEach(() => {
+  GroupLedgerNotificationProducer.resetForTests()
+})
+
+describe("GroupLedgerNotificationProducer", () => {
+  it("mints for a cost another member recorded", async () => {
+    const list = await run(build({ expenses: [expense({ id: "e1" })] }))
+
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe("Cost added")
+    expect(list[0].description).toBe("@bob added $60 to Ski trip")
+    expect(list[0].target).toEqual({ type: "group.activity", groupId: GROUP })
+    expect(list[0].severity).toBe("info")
+  })
+
+  it("stays silent for the viewer's own cost", async () => {
+    const list = await run(build({ expenses: [expense({ id: "e1", recordedBy: "@ME" })] }))
+    expect(list).toHaveLength(0)
+  })
+
+  it("mints when another member retracts a cost", async () => {
+    const voided = expense({ id: "e1", amount: $(20) })
+    const list = await run(
+      build({
+        voided: [voided],
+        voids: [
+          { groupId: GROUP, expenseId: "e1", recordedBy: "bob", signature: "0xv", voidedAt: NOW },
+        ],
+      }),
+    )
+
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe("Cost removed")
+    expect(list[0].description).toBe("@bob removed $20 from Ski trip")
+  })
+
+  it("stays silent when the viewer retracts their own cost", async () => {
+    const voided = expense({ id: "e1", recordedBy: "me" })
+    const list = await run(
+      build({
+        voided: [voided],
+        voids: [
+          { groupId: GROUP, expenseId: "e1", recordedBy: "me", signature: "0xv", voidedAt: NOW },
+        ],
+      }),
+    )
+    expect(list).toHaveLength(0)
+  })
+
+  it("mints one notification for a round however many of its edges touch the viewer", async () => {
+    const round: GroupSettlementRound = {
+      groupId: GROUP,
+      round: "r1",
+      edges: [
+        { fromTag: "me", toTag: "alice", amount: $(15) },
+        { fromTag: "me", toTag: "carol", amount: $(5) },
+        { fromTag: "bob", toTag: "me", amount: $(4) },
+      ],
+      proposedBy: "alice",
+      proposedAt: NOW - 30_000,
+      signature: "0xr",
+    }
+    const list = await run(build({ rounds: [round] }))
+
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe("Settle up")
+    expect(list[0].description).toBe("You owe $20 across 2 payments in Ski trip")
+  })
+
+  it("names the counterparty when the viewer owes exactly one member", async () => {
+    const round: GroupSettlementRound = {
+      groupId: GROUP,
+      round: "r1",
+      edges: [{ fromTag: "me", toTag: "alice", amount: $(15) }],
+      proposedBy: "alice",
+      proposedAt: NOW - 30_000,
+      signature: "0xr",
+    }
+    expect((await run(build({ rounds: [round] })))[0].description).toBe(
+      "You owe @alice $15 in Ski trip",
+    )
+  })
+
+  it("stays silent for a round the viewer proposed, and for one that does not touch them", async () => {
+    const mine: GroupSettlementRound = {
+      groupId: GROUP,
+      round: "r1",
+      edges: [{ fromTag: "bob", toTag: "me", amount: $(9) }],
+      proposedBy: "@Me",
+      proposedAt: NOW,
+      signature: "0xr",
+    }
+    const elsewhere: GroupSettlementRound = {
+      groupId: GROUP,
+      round: "r2",
+      edges: [{ fromTag: "bob", toTag: "alice", amount: $(9) }],
+      proposedBy: "alice",
+      proposedAt: NOW,
+      signature: "0xr",
+    }
+    expect(await run(build({ rounds: [mine, elsewhere] }))).toHaveLength(0)
+  })
+
+  it("mints a success when a settlement edge is paid to the viewer", async () => {
+    const edge: GroupSettledEdge = {
+      groupId: GROUP,
+      fromTag: "bob",
+      toTag: "me",
+      amount: $(50),
+      txHash: "0xtx",
+      round: "r1",
+      settledAt: NOW - 1000,
+    }
+    const list = await run(build({ settled: [edge] }))
+
+    expect(list).toHaveLength(1)
+    expect(list[0].title).toBe("Payment received")
+    expect(list[0].description).toBe("@bob paid you $50 in Ski trip")
+    expect(list[0].severity).toBe("success")
+  })
+
+  it("stays silent for a settlement the viewer paid, and for one between other members", async () => {
+    const paidByMe: GroupSettledEdge = {
+      groupId: GROUP,
+      fromTag: "me",
+      toTag: "alice",
+      amount: $(15),
+      txHash: "0xa",
+      round: "r1",
+      settledAt: NOW,
+    }
+    const elsewhere: GroupSettledEdge = {
+      groupId: GROUP,
+      fromTag: "bob",
+      toTag: "alice",
+      amount: $(7),
+      txHash: "0xb",
+      round: "r1",
+      settledAt: NOW,
+    }
+    expect(await run(build({ settled: [paidByMe, elsewhere] }))).toHaveLength(0)
+  })
+
+  it("dedups across re-ingests — the ledger re-reads on every sync", async () => {
+    const setup = build({ expenses: [expense({ id: "e1" })] })
+    setup.producer.start()
+    await setup.producer.flush()
+    setup.notify()
+    setup.notify()
+    setup.notify()
+    await setup.producer.flush()
+    setup.producer.stop()
+
+    expect(setup.store.list()).toHaveLength(1)
+  })
+
+  it("picks up a cost that landed while the app was closed", async () => {
+    const list = await run(
+      build({ expenses: [expense({ id: "e1", recordedAt: NOW - 3 * 24 * 60 * 60 * 1000 })] }),
+    )
+    expect(list).toHaveLength(1)
+  })
+
+  it("ignores ledger rows older than the activity window", async () => {
+    const list = await run(
+      build({ expenses: [expense({ id: "e1", recordedAt: NOW - 8 * 24 * 60 * 60 * 1000 })] }),
+    )
+    expect(list).toHaveLength(0)
+  })
+
+  it("summarises a freshly synced backlog instead of a wall of rows", async () => {
+    const backlog = Array.from({ length: 25 }, (_, i) =>
+      expense({ id: `e${i}`, recordedAt: NOW - i * 1000 }),
+    )
+    const list = await run(build({ expenses: backlog }))
+
+    expect(list).toHaveLength(1)
+    expect(list[0].description).toBe("25 new costs in Ski trip")
+  })
+
+  it("falls back to a generic name for an unnamed group", async () => {
+    const list = await run(build({ expenses: [expense({ id: "e1" })] }, "me", null))
+    expect(list[0].description).toBe("@bob added $60 to your group")
+  })
+
+  it("stays silent while the viewer's own tag is unknown", async () => {
+    const list = await run(build({ expenses: [expense({ id: "e1" })] }, ""))
+    expect(list).toHaveLength(0)
+  })
+})

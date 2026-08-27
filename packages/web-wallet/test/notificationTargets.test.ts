@@ -63,6 +63,22 @@ describe("notification target -> activity detail", () => {
     expect(notificationRoute(entry({ type: "contact.added" }))).toBeNull()
   })
 
+  it("opens a pot or group notice on its own surface", () => {
+    expect(
+      notificationRoute(entry({ type: "pot.invite", requestId: "pot-invite-1-a-bob" })),
+    ).toEqual({ to: "/pots/invite#pot-invite-1-a-bob" })
+    expect(notificationRoute(entry({ type: "pot.activity", fragment: "frag-1" }))).toEqual({
+      to: "/pots/pot#frag-1",
+    })
+    // A pot still in draft has no fragment to open, so the list is the honest destination.
+    expect(notificationRoute(entry({ type: "pot.activity" }))).toEqual({ to: "/pots" })
+    expect(notificationRoute(entry({ type: "group.activity", groupId: "1-abc" }))).toEqual({
+      to: "/groups#1-abc",
+    })
+    expect(notificationRoute(entry({ type: "pot.invite" }))).toBeNull()
+    expect(notificationRoute(entry({ type: "group.activity" }))).toBeNull()
+  })
+
   it("finds the bridge row, matching SIPA addresses case-insensitively", () => {
     expect(findBridgeItem(items, { openWithdrawalId: "w1" })?.kind).toBe("bridge.withdrawal")
     expect(findBridgeItem(items, { openDepositAddress: SIPA.toLowerCase() })?.kind).toBe(

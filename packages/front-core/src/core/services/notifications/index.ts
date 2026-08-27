@@ -16,6 +16,9 @@ export type {
   PaylinkClaimedNotificationTarget,
   ReorgNotificationTarget,
   ContactAddedNotificationTarget,
+  PotInviteNotificationTarget,
+  PotActivityNotificationTarget,
+  GroupActivityNotificationTarget,
 } from "./AppNotificationStore"
 export { NotificationProducerRegistry, SnapshotNotificationProducer } from "./NotificationProducer"
 export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
@@ -41,3 +44,21 @@ export {
   CONTACT_ADDED_PRODUCER_ID,
   contactAddedNotificationInput,
 } from "./contactAddedNotification"
+export {
+  MAX_ROWS_PER_DRAIN,
+  POT_ACTIVITY_WINDOW_MS,
+  bucketBy,
+  mintBatch,
+} from "./potNotificationBatch"
+export { PotInviteNotificationProducer } from "./PotInviteNotificationProducer"
+export type { PotInviteNotificationProducerOptions } from "./PotInviteNotificationProducer"
+export { GroupLedgerNotificationProducer } from "./GroupLedgerNotificationProducer"
+export type {
+  GroupLedgerNotificationProducerOptions,
+  GroupNotificationContext,
+} from "./GroupLedgerNotificationProducer"
+export { PotSignatureNotificationProducer } from "./PotSignatureNotificationProducer"
+export type {
+  PotSignatureNotificationProducerOptions,
+  PotNotificationContext,
+} from "./PotSignatureNotificationProducer"

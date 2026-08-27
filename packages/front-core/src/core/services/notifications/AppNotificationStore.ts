@@ -45,12 +45,33 @@ export type ContactAddedNotificationTarget = {
   contactId: string
 }
 
+/** An invitation still waiting on an answer. `requestId` is the `RequestStorage` row id. */
+export type PotInviteNotificationTarget = {
+  type: "pot.invite"
+  requestId: string
+}
+
+/** A created pot, addressed by the link fragment that reconstructs it. */
+export type PotActivityNotificationTarget = {
+  type: "pot.activity"
+  fragment: string
+}
+
+/** A group, addressed by the local group id its ledger is keyed on. */
+export type GroupActivityNotificationTarget = {
+  type: "group.activity"
+  groupId: string
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
   | TransferNotificationTarget
   | PaylinkClaimedNotificationTarget
   | ReorgNotificationTarget
   | ContactAddedNotificationTarget
+  | PotInviteNotificationTarget
+  | PotActivityNotificationTarget
+  | GroupActivityNotificationTarget
   | {
       type: string
       [key: string]: unknown
