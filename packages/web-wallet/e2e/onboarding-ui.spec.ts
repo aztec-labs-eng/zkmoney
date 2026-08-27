@@ -10,7 +10,7 @@ test("invitation page gates Unlock access on a valid handle", async ({ page }) =
   await expect(page.getByRole("heading", { name: "You're in!" })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText("EARLY ACCESS")).toBeVisible()
 
-  const input = page.getByRole("textbox", { name: "Your X handle" })
+  const input = page.getByRole("textbox", { name: "Your handle" })
   const unlock = page.getByRole("button", { name: /Unlock access/ })
   await expect(page.getByText("Create your zk.money account")).toBeVisible()
   await expect(unlock).toBeDisabled()
@@ -53,9 +53,12 @@ test("a browser without passkey support is detected and explained", async ({ pag
   const handle = `np${Date.now().toString(36)}`
   await page.goto(`/claim/${handle}`)
   await page.getByRole("button", { name: "No thanks" }).click()
-  // Test-mode X session adopts the handle and opens the Create Account modal.
+  // Unlock access adopts the typed handle directly and opens the deposit terms, where the
+  // ceremony would start — so that is where the capability check has to bite.
   await page.getByRole("button", { name: /Unlock access/ }).click()
-  await expect(page.getByText(`Welcome @${handle}`)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: `Register @${handle}` })).toBeVisible({
+    timeout: 30_000,
+  })
   await expect(page.getByText(/This browser doesn't support passkeys/)).toBeVisible()
-  await expect(page.getByRole("button", { name: "Create account" })).toBeDisabled()
+  await expect(page.getByRole("button", { name: /^Deposit/ })).toBeDisabled()
 })

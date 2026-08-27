@@ -24,9 +24,6 @@ import { RecordStorage } from "../bridge/RecordStorage"
 export type PendingRegistrationPhase =
   | "awaiting_deposit" // SIPA derived + NameClaim obtained + broadcast; waiting for the sender's L1 deposit
   | "funded" // a deposit at/above the registration floor was seen at the SIPA; waiting for the relayer sweep
-  // 4337 optimistic-claim rail (the web onboarding flow; oxideRegistrationLegacy machine):
-  | "claiming" // record stamped before the first backend call; no op signed yet — the legacy tick re-drives a crash here through its re-sign branch
-  | "submitted" // an op was signed and its POST attempted; the attempt/hash fields say how far it got
   | "confirmed" // Registry resolves the name to our account. Terminal.
   | "failed_taken" // name race lost to another claimant. Terminal.
   | "failed_terminal" // abandoned, or a terminal failure. Terminal.
@@ -38,13 +35,6 @@ export type RegistrationUiState = "none" | "pending" | "escalated" | "failed"
 export interface PendingRegistrationR1Key {
   qx: Hex
   qy: Hex
-}
-
-/** 4337 rail: locally-derived op hash stamped BEFORE every bundle POST — the pollable bookmark for a lost response. */
-export interface PendingRegistrationAttempt {
-  userOpHash: Hex
-  /** ms epoch of the POST attempt; drives the submit window while the attempt is outstanding. */
-  attemptedAt: number
 }
 
 export interface PendingRegistrationRecord {
@@ -61,15 +51,15 @@ export interface PendingRegistrationRecord {
   /** Chain the session started on; a tick under a different chain no-ops. */
   l1ChainId: number
 
-  // ── registration SIPA custody (deposit rail; absent on a 4337-rail record) ──
+  // ── registration SIPA custody ──────────────────────────────────────────
   /** The registration SIPA a sender funds — the deposit address whose sweep registers the name. */
-  sipaAddress?: string
+  sipaAddress: string
   /** The allowlisted fee beneficiary committed into the SIPA address and the consent signature. */
-  beneficiaryId?: number
+  beneficiaryId: number
   /** The fee token the deposit must be paid in (`AccountRegistry.FEE_TOKEN`). */
-  depositToken?: Hex
+  depositToken: Hex
   /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
-  broadcast?: boolean
+  broadcast: boolean
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number
   /** The L1 transfer that funded the SIPA (self-initiated deposits only; a third-party's is invisible). */
@@ -78,18 +68,6 @@ export interface PendingRegistrationRecord {
   sweptAt?: number
   /** The deploy-and-sweep tx that registered the name. */
   sweepTxHash?: Hex
-
-  // ── 4337 rail bookmarks (the legacy optimistic-claim machine; absent on a deposit-rail record) ──
-  /** While present, THE active poll target — takes precedence over the promoted hash. */
-  attempt?: PendingRegistrationAttempt
-  /** Server-custody hash: only ever set by an accepted/duplicate promotion, never blanked. */
-  userOpHash?: Hex
-  /** ms epoch a successful receipt was seen — the non-terminal confirming marker. */
-  receiptConfirmedAt?: number
-  /** A hash whose receipt came back success:false — poll-target selection skips it. */
-  receiptFailedHash?: Hex
-  /** ms epoch of the accepted bundle POST (custody established). */
-  submittedAt?: number
 
   phase: PendingRegistrationPhase
   /** ms epoch before which resume must not re-run mutating calls (server Retry-After / backoff floor). */
@@ -146,17 +124,22 @@ type UpdatedListener = (record: PendingRegistrationRecord) => void
 type ListChangedListener = (records: PendingRegistrationRecord[]) => void
 
 /**
- * Storage can hold records written against an older schema that carried the NameClaim and an
- * FPC-setup flag. Terminal records are never pruned and `upsert` spreads the stored object, so both
- * keys are dropped as a record comes off storage — `NameClaimStore` owns the claim. The 4337
- * userOp/receipt bookmarks are LIVE fields of that rail's records and are kept.
+ * Storage can hold records written against the retired 4337 schema (NameClaim + userOp/receipt
+ * bookmarks). Terminal records are never pruned and `upsert` spreads the stored object, so those
+ * dead keys are dropped as a record comes off storage.
  */
 function stripLegacyKeys(record: PendingRegistrationRecord): PendingRegistrationRecord {
-  const { claim, l2SetupComplete, ...rest } = record as PendingRegistrationRecord & {
-    claim?: unknown
-    l2SetupComplete?: unknown
-  }
-  return rest
+  const {
+    claim,
+    l2SetupComplete,
+    attempt,
+    userOpHash,
+    receiptConfirmedAt,
+    receiptFailedHash,
+    submittedAt,
+    ...rest
+  } = record as PendingRegistrationRecord & Record<string, unknown>
+  return rest as PendingRegistrationRecord
 }
 
 export class PendingRegistrationStore {
@@ -248,11 +231,6 @@ export class PendingRegistrationStore {
 
     if (TERMINAL_PHASES.has(next.phase)) {
       if (!next.endTime) next.endTime = Date.now()
-      // 4337 rail: in-flight bookmarks are meaningless on a closed record; the promoted hash and
-      // submittedAt stay as diagnostics.
-      delete next.attempt
-      delete next.receiptConfirmedAt
-      delete next.receiptFailedHash
     }
 
     return this.store.setRecord(key, next)

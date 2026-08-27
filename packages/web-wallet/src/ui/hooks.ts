@@ -47,6 +47,37 @@ export function useAsyncAction() {
 }
 
 /**
+ * Put `text` on the clipboard. The async Clipboard API exists only in secure contexts (https or
+ * localhost); a dev server reached over plain http by another host has none, so the legacy
+ * selection-based copy, which still works inside a click, is the fallback.
+ */
+export async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fall through to the selection-based copy.
+  }
+  const area = document.createElement("textarea")
+  area.value = text
+  area.setAttribute("readonly", "")
+  area.style.position = "fixed"
+  area.style.opacity = "0"
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try {
+    ok = document.execCommand("copy")
+  } catch {
+    ok = false
+  }
+  area.remove()
+  return ok
+}
+
+/**
  * Proving-outcome signals for a screen with a long-running in-flight phase. While `active`:
  * page teardown (tab close, hard navigation) fires `proving_abandoned` via the keepalive POST,
  * and an in-app unmount (route change) fires `proving_cancelled`. A tx that completes or fails
@@ -86,11 +117,7 @@ export function useCopy() {
   // recoverable: swallow it so it cannot reach the global unhandled-rejection handler and
   // surface as a crash dialog. The unchanged label is the signal nothing was copied.
   const copy = useCallback(async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      return false
-    }
+    if (!(await writeClipboard(text))) return false
     setCopied(true)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopied(false), 2000)

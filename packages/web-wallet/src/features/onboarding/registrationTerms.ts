@@ -1,0 +1,206 @@
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { parseAbi, type Address } from "viem"
+import { Network, REGISTRATION_FEE, REGISTRATION_MIN } from "@obsidion/core/constants"
+import type { WebWalletConfig } from "../../config/env"
+import { readDepositFee } from "@obsidion/sdk"
+import { getOxideTuple, l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+
+/**
+ * What a fresh NameClaim told the user about their reservation: the deadline and whether the
+ * campaign waived the fee. The claim itself is never persisted (it is re-requestable), but these
+ * two facts drive copy after a reload — the pending step's deadline and the in-wallet reminder —
+ * so they live under their own key, one per registration account.
+ */
+export interface RegistrationTerms {
+  /** The registration's L1 account (the pending-record key). */
+  account: string
+  tag: string
+  /** NameClaim deadline, unix seconds. */
+  deadline: number
+  feeWaived: boolean
+  /** The deposit seen at the SIPA, base units as a decimal string; the sweep empties the address
+   *  so the feed keeps the number from here. */
+  depositAmount?: string
+}
+
+const TERMS_KEY = "webwallet.registration.terms"
+const listeners = new Set<() => void>()
+
+export function saveRegistrationTerms(terms: RegistrationTerms): void {
+  localStorage.setItem(TERMS_KEY, JSON.stringify(terms))
+  listeners.forEach((fn) => fn())
+}
+
+export function loadRegistrationTerms(account?: string): RegistrationTerms | null {
+  const raw = localStorage.getItem(TERMS_KEY)
+  if (!raw) return null
+  try {
+    const terms = JSON.parse(raw) as RegistrationTerms
+    if (account && terms.account.toLowerCase() !== account.toLowerCase()) return null
+    return terms
+  } catch {
+    return null
+  }
+}
+
+/** Stamp the deposit the L1 watcher saw onto the account's terms (a missing terms record gets a bare one). */
+export function recordRegistrationDeposit(account: string, tag: string, amount: bigint): void {
+  const terms = loadRegistrationTerms(account) ?? { account, tag, deadline: 0, feeWaived: false }
+  if (terms.depositAmount === amount.toString()) return
+  saveRegistrationTerms({ ...terms, depositAmount: amount.toString() })
+}
+
+export function clearRegistrationTerms(): void {
+  localStorage.removeItem(TERMS_KEY)
+  listeners.forEach((fn) => fn())
+}
+
+const subscribeTerms = (onChange: () => void) => {
+  listeners.add(onChange)
+  return () => {
+    listeners.delete(onChange)
+  }
+}
+
+export function useRegistrationTerms(account?: string): RegistrationTerms | null {
+  const raw = useSyncExternalStore(subscribeTerms, () => localStorage.getItem(TERMS_KEY))
+  return raw === null ? null : loadRegistrationTerms(account)
+}
+
+/**
+ * The gross a registration deposit is credited against: the live balance while the address still
+ * holds it, else the summed on-chain funding (all tranches), with the stamped terms amount only as
+ * the pre-read fallback. A single funding tranche must never stand in for a topped-up total — the
+ * credit projection subtracts the fee from this, so a short gross would misreport the credit as the
+ * first tranche instead of the whole deposit.
+ */
+export function registrationDepositGross(live: bigint, fundedTotal: bigint, stamped: bigint): bigint {
+  if (live > 0n) return live
+  return fundedTotal > stamped ? fundedTotal : stamped
+}
+
+/** The deposit floor and fee, in the fee token's base units. */
+export interface RegistrationAmounts {
+  minimum: bigint
+  fee: bigint
+}
+
+function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
+  if (!raw) return fallback
+  try {
+    return BigInt(raw)
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * The quote shown before (or without) a chain read: `VITE_REGISTRATION_MIN` / `VITE_REGISTRATION_FEE`
+ * in base units, else `@obsidion/core/constants`. The same two names, in the same units, configure
+ * the campaign site's quote, which is how the two stay aligned.
+ */
+export function quotedRegistrationAmounts(): RegistrationAmounts {
+  return {
+    minimum: bigintEnv(import.meta.env.VITE_REGISTRATION_MIN, REGISTRATION_MIN),
+    fee: bigintEnv(import.meta.env.VITE_REGISTRATION_FEE, REGISTRATION_FEE),
+  }
+}
+
+/** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
+export function depositChainLabel(config: WebWalletConfig): string {
+  return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
+}
+
+const REGISTRY_PARAMS_ABI = parseAbi([
+  "function REGISTRATION_MIN() view returns (uint256)",
+  "function REGISTRATION_FEE() view returns (uint256)",
+])
+
+/** The deployment's on-chain floor + fee (`AccountRegistry` immutables), the amounts a deposit must cover. */
+export async function readRegistrationAmounts(
+  config: WebWalletConfig,
+): Promise<RegistrationAmounts> {
+  const tuple = await getOxideTuple(config)
+  const address = requireTupleField(tuple, "registry") as Address
+  const client = l1PublicClient(config)
+  const [minimum, fee] = await Promise.all([
+    client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),
+    client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_FEE" }),
+  ])
+  return { minimum, fee }
+}
+
+/**
+ * The amounts to show. The quote shows immediately; the registry's immutables are what a deposit
+ * must actually cover, so a configured (non-zero) deployment wins once read, and a quote that
+ * disagrees with it is flagged as a config bug. A deployment left at zero (sandbox) keeps the quote.
+ */
+export function useRegistrationAmounts(
+  config: WebWalletConfig,
+  enabled = true,
+): RegistrationAmounts {
+  const [amounts, setAmounts] = useState<RegistrationAmounts>(quotedRegistrationAmounts)
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    readRegistrationAmounts(config)
+      .then((read) => {
+        if (read.minimum === 0n && read.fee === 0n) return
+        const quote = quotedRegistrationAmounts()
+        if (read.minimum !== quote.minimum || read.fee !== quote.fee) {
+          console.warn(
+            `registration amounts on-chain (min ${read.minimum}, fee ${read.fee}) differ from ` +
+              `the quote (min ${quote.minimum}, fee ${quote.fee}); update VITE_REGISTRATION_* / ` +
+              "@obsidion/core constants (and the campaign's mirror) to match the deployment",
+          )
+        }
+        if (live) setAmounts(read)
+      })
+      .catch((err) => console.warn("registration amounts read failed; showing defaults", err))
+    return () => {
+      live = false
+    }
+    // Keyed on the deployment, not the config object: callers may build it per render.
+  }, [enabled, config.network, config.l1RpcUrl])
+  return amounts
+}
+
+/**
+ * The bridge's per-token deposit fee (the sweep skim), read from the DepositFeeStore; 0n until the
+ * read lands. What a registration deposit credits is gross minus the registration fee minus this.
+ */
+export function useDepositSkim(config: WebWalletConfig, token: string | undefined): bigint {
+  const [skim, setSkim] = useState(0n)
+  useEffect(() => {
+    if (!token) return
+    let live = true
+    getOxideTuple(config)
+      .then((tuple) =>
+        readDepositFee(
+          l1PublicClient(config),
+          requireTupleField(tuple, "depositFeeStore") as Address,
+          token as Address,
+        ),
+      )
+      .then((fee) => {
+        if (live) setSkim(fee)
+      })
+      .catch((err) => console.warn("deposit skim read failed", err))
+    return () => {
+      live = false
+    }
+  }, [token, config.network, config.l1RpcUrl])
+  return skim
+}
+
+/** "3 days", "5 hours", "40 minutes" left until `deadlineMs`, or "" once it has passed. */
+export function formatRemaining(deadlineMs: number, nowMs: number): string {
+  const left = deadlineMs - nowMs
+  if (left <= 0) return ""
+  const minutes = Math.ceil(left / 60_000)
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`
+  const hours = Math.round(left / 3_600_000)
+  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"}`
+  const days = Math.round(left / 86_400_000)
+  return `${days} day${days === 1 ? "" : "s"}`
+}

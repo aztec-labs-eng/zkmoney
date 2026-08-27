@@ -203,6 +203,16 @@ else
   nohup "$HERE/start-servers-sandbox.sh" "${SERVER_ARGS[@]}" > "$LOG_DIR/servers.log" 2>&1 &
   wait_http http://localhost:8082/health 60 || { echo "address-registry did not come up (see $LOG_DIR/servers.log)"; exit 1; }
   wait_http http://localhost:5060/health 60 || { echo "account-service did not come up (see $LOG_DIR/servers.log)"; exit 1; }
+  # The launcher backgrounds the relayer behind a minutes-long runtime build. The deposit-flow
+  # e2e needs a live sweeper, so block until its built binary is actually running.
+  RELAYER_BIN="$REPO_ROOT/packages/backend/oxide-relayer/runtime/yarn-project/oxide-relayer/dest/bin/oxide-relayer.js"
+  say "waiting for the oxide relayer (runtime build on first run)"
+  relayer_ok=0
+  for _ in $(seq 1 150); do
+    if pgrep -f "$RELAYER_BIN" > /dev/null 2>&1; then relayer_ok=1; break; fi
+    sleep 5
+  done
+  [ "$relayer_ok" = 1 ] || { echo "oxide relayer did not start (see $LOG_DIR/servers.log)"; exit 1; }
 fi
 
 # ── 5a. Analytics ingest (zkmoney-api on 5090 + its dockerized postgres) ─────
