@@ -36,6 +36,7 @@ on:
       - packages/design-system/**
       - packages/sdk/**
       - packages/core/**
+      - packages/config-client/**
       - packages/proving-progress/**
       - packages/contracts/**
       - pnpm-lock.yaml
@@ -188,10 +189,13 @@ jobs:
       - name: Install Foundry
         run: .github/scripts/install-foundry.sh
 
-      # web-wallet resolves @obsidion/{core,sdk,front-core} from built dist (only
-      # @obsidion/web-ds is aliased to source), so build the front-core chain first.
+      # web-wallet resolves @obsidion/{config-client,core,sdk,front-core} from built dist (only
+      # @obsidion/web-ds is aliased to source), so build the front-core chain first. The leaf
+      # goes first: its build rebuilds @obsidion/core's dist, which the chain then consumes.
       - name: Build @obsidion deps
-        run: pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
+        run: |
+          pnpm --filter @obsidion/config-client build
+          pnpm --filter @obsidion/sdk build && pnpm --filter @obsidion/front-core build
 
       # Vite exposes ambient VITE_*-prefixed process env with priority over .env files, so the
       # step env IS the baked config.
