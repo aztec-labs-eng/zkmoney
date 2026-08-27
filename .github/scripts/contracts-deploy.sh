@@ -9,12 +9,9 @@
 # exactly this reason. Splitting it across jobs is what used to strand a deploy mid-way.
 #
 # Usage: contracts-deploy.sh <target> [--slot <version>] [--dry-run]
-#        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params, and (on
-#        mainnet) the factory resolution, then stop — proves the deploy CAN start before anything
+#        contracts-deploy.sh <target> --preflight   resolve facts, slot, deploy params, and the
+#        oxide manifest's accountFactory, then stop — proves the deploy CAN start before anything
 #        upstream mutates (all deploy's gate)
-#        contracts-deploy.sh <target> --provision-factory   mainnet-only, armed fresh-factory
-#        provisioning: same credential prologue, then the resolver CLI in provision mode, then
-#        exit — no deploy follows in this run
 #
 # The deploy CLI also inherits the profile handoff, set by `deployctl all deploy`:
 #   MANIFEST_SLICE_PATH   absolute path for the deployment manifest's contracts envelope
@@ -28,13 +25,12 @@ cd "${HERE}/../.."
 
 TARGET="${1:?target required}"
 shift
-slot="" dry_run=false preflight=false provision_factory=false
+slot="" dry_run=false preflight=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slot="${2:?--slot needs a value}"; shift 2 ;;
     --dry-run) dry_run=true; shift ;;
     --preflight) preflight=true; shift ;;
-    --provision-factory) provision_factory=true; shift ;;
     *) echo "unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -46,8 +42,7 @@ NETWORK="$(jq -r .network "${TARGET_FILE}")"
 AWS_REGION="$(jq -r .awsRegion "${TARGET_FILE}")"
 export AWS_REGION
 
-# Provision mode deploys one L1 contract and exits — it needs no Noir artifacts.
-[ "${provision_factory}" = true ] || [ -d packages/contracts/src/artifacts/target ] ||
+[ -d packages/contracts/src/artifacts/target ] ||
   { echo "no compiled contract artifacts — run scripts/build_contracts.sh first" >&2; exit 1; }
 
 # The bucket persists ONLY the bridge-claim resume state now; its frozen addresses/* objects
@@ -87,32 +82,22 @@ while IFS= read -r kv; do
 done < "${env_file}"
 rm -f "${env_file}"
 
-# Mainnet's account factory is ours — oxide's manifest publishes zero there — and ClaimFPC binds
-# it IMMUTABLY, so it is resolved here, where the L1 creds and store facts live: the resolver CLI
-# fetches the previous published profile over the deploy role, validates on-chain, and persists an
-# identity-bound resolution the deploy consumes without re-deciding. It runs before --preflight
-# returns, so a missing factory source fails the gate instead of stranding a half-deployed tier;
-# the resolver logs the address plainly so the operator can read it back off the log.
-[ "${provision_factory}" != true ] || [ "${NETWORK}" = mainnet ] ||
-  { echo "--provision-factory is mainnet-only" >&2; exit 1; }
-if [ "${NETWORK}" = mainnet ]; then
-  export CONFIG_PROFILE_ID="${TARGET}-${MANIFEST_AZTEC_VERSION:?MANIFEST_AZTEC_VERSION unset — the factory resolver derives the profile id from it}"
-  { read -r CONFIG_STORE_BUCKET; } < <(
-    "${HERE}/read-ssm-facts.sh" "${TARGET}" config-service/bucket
-  )
-  export CONFIG_STORE_BUCKET
-  if [ "${provision_factory}" = true ]; then
-    (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts --mode provision)
-    exit 0
-  fi
-  export FACTORY_RESOLUTION_PATH="${FACTORY_RESOLUTION_PATH:-${PWD}/packages/backend/.deploy-state/${NETWORK}/factory-resolution.json}"
-  r_args=(--mode resolve)
-  [ "${dry_run}" != true ] || r_args+=(--dry-run)
-  (cd packages/backend && pnpm exec tsx scripts/resolveMainnetFactory.ts "${r_args[@]}")
+# Pin the deploy's tuple to the stack the manifest records. Must precede the factory gate: the
+# gate selects the manifest version by OXIDE_VERSION, and CI supplies only OXIDE_STACK. Divergent
+# values would validate and deploy one tuple while the publisher asserts the other — after the
+# contract mutations — so disagreement is rejected here, at no-cost time.
+if [ -n "${OXIDE_STACK:-}" ]; then
+  [ -z "${OXIDE_VERSION:-}" ] || [ "${OXIDE_VERSION}" = "${OXIDE_STACK}" ] ||
+    { echo "OXIDE_VERSION (${OXIDE_VERSION}) and OXIDE_STACK (${OXIDE_STACK}) disagree — unset one" >&2; exit 1; }
+  export OXIDE_VERSION="${OXIDE_STACK}"
 fi
 
-# Mainnet has no baked oxide profile; pin the deploy's tuple to the stack the manifest records.
-[ -z "${OXIDE_STACK:-}" ] || export OXIDE_VERSION="${OXIDE_VERSION:-${OXIDE_STACK}}"
+# The account factory is oxide's on every network and ClaimFPC binds it immutably, so a manifest
+# without one fails HERE — before --preflight returns, i.e. before `deployctl all` mutates
+# anything. Mainnet publishes a zero placeholder until oxide ships their ERC-4337 stack there.
+# Keyed on the network, not env presence: on a remote-manifest tier a missing OXIDE_MANIFEST_URL
+# must fail the gate loudly, never skip it. Sandbox generates its manifest locally at deploy time.
+[ "${NETWORK}" = sandbox ] || "${HERE}/check-manifest-factory.sh"
 
 [ "${preflight}" != true ] ||
   { echo "contracts preflight ok (slot ${SLOT}, deploy params present)"; exit 0; }
