@@ -56,6 +56,10 @@ concurrency:
 env:
   AZTEC_VERSION: 5.2.0 # must match pnpm-lock.yaml
   AWS_REGION: eu-west-2
+  # profiles/<id>.json is COMMITTED source (tests and publishPublicChecks read it), so the run's
+  # composed document goes to gitignored scratch instead — landing an artifact on the tracked file
+  # would trip deployctl's clean-worktree refusal.
+  MANIFEST_DIR: .deploy-state/profiles
 
 jobs:
   # Ungated and credential-free, so both refusals land BEFORE anyone approves the environment.
@@ -137,7 +141,7 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -296,7 +300,7 @@ jobs:
         if: inputs.infra
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
 
       - name: Deploy contract graph + compose slice
         env:
@@ -308,7 +312,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: profile-contracts
-          path: packages/backend/config-service/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
+          path: .deploy-state/profiles/${{ inputs.target }}-${{ vars.MANIFEST_AZTEC_VERSION }}.json
           retention-days: 1
           if-no-files-found: error
 
@@ -436,12 +440,12 @@ jobs:
         if: inputs.contracts
         with:
           name: profile-contracts
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
       - uses: actions/download-artifact@v4
         if: ${{ !inputs.contracts && inputs.infra }}
         with:
           name: profile-infra
-          path: packages/backend/config-service/profiles
+          path: .deploy-state/profiles
 
       # Only slice layers write the store; a backend- or wallet-only run leaves the profile
       # document untouched.
