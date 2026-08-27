@@ -62,7 +62,6 @@ export interface ContractServiceOptions {
   onL1AddressesLoaded?: (addresses: {
     token: string
     portal: string
-    factory: string
     resolver: string
   }) => void
 }
@@ -112,9 +111,6 @@ export interface ContractServiceConfig {
   network: Network
   /** Keyed by ContractName, so profile keys are translated on the way in, never passed through raw. */
   contracts: Partial<Record<ContractName, ContractServiceConfigEntry>>
-  l1: {
-    factory: string
-  }
   oxide: OxideEnvProfile | null
 }
 

@@ -230,7 +230,7 @@ export class ContractService {
         ...(entry.meta === undefined ? {} : { meta: cloneMeta(name, entry.meta) }),
       }
     }
-    return { ...config, contracts, l1: { ...config.l1 }, oxide: config.oxide && { ...config.oxide } }
+    return { ...config, contracts, oxide: config.oxide && { ...config.oxide } }
   }
 
   private static addressesOf(
@@ -479,18 +479,18 @@ export class ContractService {
   }
 
   /**
-   * Get L1 contract addresses (token, portal, factory, resolver) for the current network.
+   * Get L1 contract addresses (token, portal, resolver) for the current network.
    * `token`/`portal` are oxide-owned: when an oxide tuple resolves they come
-   * from the manifest (read-time overlay). `factory` is obsidion-owned, absent
-   * from the manifest, and comes from the config snapshot. No tuple (manifest
-   * down with no cache) → the raw pre-overlay values, whole-source — except
-   * mainnet, which fails closed when those raw values are the empty
-   * placeholders (no valid deployment to boot against).
+   * from the manifest (read-time overlay). The account factory is oxide-owned
+   * too and read from the tuple directly by its consumers — it is not part of
+   * this snapshot. No tuple (manifest down with no cache) → the raw
+   * pre-overlay values, whole-source — except mainnet, which fails closed when
+   * those raw values are the empty placeholders (no valid deployment to boot
+   * against).
    */
   public async getL1Addresses(): Promise<{
     token: string
     portal: string
-    factory: string
     resolver: string
   }> {
     const { l1, tuple } = await this.sameGeneration(async () => ({
@@ -510,7 +510,6 @@ export class ContractService {
     return {
       token: tuple.token,
       portal: tuple.portal,
-      factory: l1.factory,
       resolver: l1.resolver,
     }
   }
@@ -523,14 +522,13 @@ export class ContractService {
   public async getRegistryL1Addresses(): Promise<{
     token: string
     portal: string
-    factory: string
     resolver: string
   }> {
-    // A profile carries only the obsidion-owned factory: `token`/`portal` come from the oxide
-    // manifest, and no profile field supplies `resolver`. They stay empty here, so getL1Addresses
-    // overlays the first two from a tuple and its mainnet guard rejects a read with no tuple.
+    // A profile carries no L1 addresses: `token`/`portal` come from the oxide manifest, and no
+    // profile field supplies `resolver`. They stay empty here, so getL1Addresses overlays the
+    // first two from a tuple and its mainnet guard rejects a read with no tuple.
     if (this.config) {
-      return { token: "", portal: "", factory: this.config.l1.factory, resolver: "" }
+      return { token: "", portal: "", resolver: "" }
     }
     throw new Error(
       `No L1 addresses found for network "${this.network}" — a local ledger states none`,

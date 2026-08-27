@@ -184,7 +184,6 @@ describe("ContractService", () => {
     const config: ContractServiceConfig = {
       network: Network.MAINNET,
       contracts: {},
-      l1: { factory: "0x" + "fa".repeat(20) },
       oxide: { manifestUrl: oxideUrl, version: "v4", expectedGitSha: PROD_SHA },
     }
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.MAINNET)
@@ -196,7 +195,6 @@ describe("ContractService", () => {
     const l1 = await service.getL1Addresses()
     expect(l1.token).toBe(prodManifest.shared.token)
     expect(l1.portal).toBe(prodManifest.versions.v4.current.portal)
-    expect(l1.factory).toBe(config.l1.factory)
     service.getOxideClient()?.dispose()
   })
 

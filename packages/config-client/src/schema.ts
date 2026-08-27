@@ -117,8 +117,8 @@ const versionSchema = z.strictObject({
     expectedEntryTimestamp: isoInstantMs,
   }),
   /**
-   * Both layers, one map; obsidion's only L1 entry is `accountFactory`. Key sets differ per
-   * version by design — a version predating a contract omits it.
+   * Both layers, one map. Key sets differ per version by design — a version predating a
+   * contract omits it. The OxideAccountFactory is oxide's and lives in their manifest, not here.
    */
   contracts: z.record(contractName, contractEntry),
   /**
@@ -252,24 +252,6 @@ export const configProfileSchema = baseSchema.check((ctx) => {
           path: ["versions", id, "contracts", name, "address"],
         })
       }
-    }
-    // The factory is deployed on every tier and onboarding needs it, so absence is a broken
-    // document, not an old version. The map doesn't bind names to layers — state the layer here.
-    const factory = version.contracts.accountFactory
-    if (!factory || isL2ContractEntry(factory)) {
-      ctx.issues.push({
-        code: "custom",
-        message: `version "${id}" must carry an L1 accountFactory entry ({ address })`,
-        input: factory,
-        path: ["versions", id, "contracts", "accountFactory"],
-      })
-    } else if (/^0x0{40}$/i.test(factory.address)) {
-      ctx.issues.push({
-        code: "custom",
-        message: `version "${id}" accountFactory is the zero address`,
-        input: factory.address,
-        path: ["versions", id, "contracts", "accountFactory", "address"],
-      })
     }
     // Omitting the pin would degrade the mainnet same-sha gate to schema-only; the 40-zero sha
     // stays the sentinel and fails closed at the manifest gate, not here.

@@ -26,7 +26,6 @@ const hex = (n: number, bytes: number) => "0x" + n.toString(16).padStart(bytes *
 const l2 = (n: number) => hex(n, 32)
 const l1 = (n: number) => hex(n, 20)
 
-const FACTORY = l1(0xfac)
 const SPONSOR = l2(0x51)
 const CLAIM = l2(0x52)
 const POLICY = { maxFeeBps: 30 }
@@ -56,7 +55,6 @@ function makeConfig(overrides: Partial<ContractServiceConfig> = {}): ContractSer
       },
       [DEFAULT_CONTRACTS.paylinkDirect]: { classId: l2(3) },
     },
-    l1: { factory: FACTORY },
     oxide: null,
     ...overrides,
   }
@@ -106,7 +104,6 @@ describe("ContractService profile mode — reads", () => {
     )
     const all = (await service.getContractAddresses()).map((a) => a.toString())
     expect(all).toEqual([SPONSOR, CLAIM])
-    expect((await service.getL1Addresses()).factory).toBe(FACTORY)
   })
 
   it("leaves a class-only contract addressless rather than inventing one", async () => {
@@ -126,12 +123,11 @@ describe("ContractService profile mode — reads", () => {
     expect(await service.getArtifactHashForContract(DEFAULT_CONTRACTS.sponsorFPC)).toBeUndefined()
   })
 
-  it("degrades getRegistryL1Addresses to the factory instead of throwing", async () => {
+  it("degrades getRegistryL1Addresses to empty values instead of throwing", async () => {
     const { service } = makeService(makeConfig())
     expect(await service.getRegistryL1Addresses()).toEqual({
       token: "",
       portal: "",
-      factory: FACTORY,
       resolver: "",
     })
   })
@@ -612,23 +608,6 @@ describe("ContractService.applyConfig", () => {
     expect((await read)?.toString()).toBe(MANIFEST_L2_TOKEN)
   })
 
-  it("never pairs one config's L1 factory with another's manifest values", async () => {
-    const start = makeConfig({ oxide: null })
-    const { service } = makeService(start, { fetchFunction: manifestFetch })
-    service.registerContractWithAddress = vi.fn(async () => {})
-
-    const movedFactory = l1(0xfeed)
-    const next = makeConfig({ oxide: OXIDE })
-    next.l1.factory = movedFactory
-
-    const applied = service.applyConfig(next)
-    const read = service.getL1Addresses()
-    await applied
-
-    const l1Addresses = await read
-    expect(l1Addresses.factory).toBe(movedFactory)
-  })
-
   it("never pairs one config's policy manifest with another's address", async () => {
     const start = makeConfig()
     const { service } = makeService(start)
@@ -679,13 +658,11 @@ describe("ContractService.applyConfig", () => {
     const { service } = makeService(original)
 
     original.contracts[DEFAULT_CONTRACTS.sponsorFPC]!.address = l2(0xdecafb)
-    original.l1.factory = l1(0xbad)
     ;(original.contracts[DEFAULT_CONTRACTS.claimFpc]!.meta!.policyManifest as typeof POLICY).maxFeeBps = 9999
 
     expect((await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString()).toBe(
       SPONSOR,
     )
-    expect((await service.getRegistryL1Addresses()).factory).toBe(FACTORY)
     const meta = await service.getRegistryContractMetadata(DEFAULT_CONTRACTS.claimFpc)
     expect(meta?.policyManifest).toEqual(POLICY)
   })

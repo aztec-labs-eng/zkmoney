@@ -254,29 +254,25 @@ describe("contracts map", () => {
     const doc = stagingDoc()
     const version = doc.versions["0.0.2"]
 
-    expect(version.contracts.accountFactory).toEqual({
+    expect(version.contracts.stealthPortal).toEqual({
       address: expect.stringMatching(/^0x[0-9a-fA-F]{40}$/),
     })
     expect(() => parseConfigProfile(doc)).not.toThrow()
 
-    version.contracts.accountFactory.classId = `0x${"1".repeat(64)}`
+    version.contracts.stealthPortal.classId = `0x${"1".repeat(64)}`
     expect(() => parseConfigProfile(doc)).toThrow()
   })
 
-  it("requires an L1 accountFactory on every version, and refuses a zero one", () => {
-    // The map does not bind names to layers, so the document rule does. Without it a deployment
-    // could omit the factory, or supply it class-shaped, and still publish.
-    const missing = stagingDoc()
-    delete missing.versions["0.0.2"].contracts.accountFactory
-    expect(() => parseConfigProfile(missing)).toThrow(/accountFactory/)
+  it("tolerates versions with and without an accountFactory entry", () => {
+    // The factory is oxide's and lives in their manifest; a legacy document that still carries
+    // the entry parses identically — the field is ignored, not rejected.
+    const without = stagingDoc()
+    delete without.versions["0.0.2"].contracts.accountFactory
+    expect(() => parseConfigProfile(without)).not.toThrow()
 
-    const wrongLayer = stagingDoc()
-    wrongLayer.versions["0.0.2"].contracts.accountFactory = { classId: `0x${"2".repeat(64)}` }
-    expect(() => parseConfigProfile(wrongLayer)).toThrow(/accountFactory/)
-
-    const zero = stagingDoc()
-    zero.versions["0.0.2"].contracts.accountFactory = { address: `0x${"0".repeat(40)}` }
-    expect(() => parseConfigProfile(zero)).toThrow(/zero address/)
+    const legacy = stagingDoc()
+    legacy.versions["0.0.2"].contracts.accountFactory = { address: `0x${"4".repeat(40)}` }
+    expect(() => parseConfigProfile(legacy)).not.toThrow()
   })
 
   it("rejects a version with no contracts", () => {
