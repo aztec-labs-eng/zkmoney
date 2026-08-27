@@ -138,12 +138,15 @@ export async function runResolve(
     )
   }
 
-  const resolved = await resolveAccountFactory({
-    profile,
-    profileId,
-    client: l1Client(network, opts.l1RpcUrl),
-    network,
-  })
+  // No profile → nothing to validate, so no L1 client is demanded — `none` needs no RPC.
+  const resolved: FactoryResolution = profile
+    ? await resolveAccountFactory({
+        profile,
+        profileId,
+        client: l1Client(network, opts.l1RpcUrl),
+        network,
+      })
+    : { kind: "none", network, profileId }
   const persisted: FactoryResolution = {
     ...resolved,
     sourceCommit,
