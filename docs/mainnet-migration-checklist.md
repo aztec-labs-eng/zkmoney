@@ -55,16 +55,26 @@ and the operator-side deploys remain.
   filled into the `.env.mainnet.example` templates (Design B, env-supplied).
 - **`prod.json` field coverage** — the live manifest carries a **numeric `rollupVersion`**,
   `registry`, `pool`, `depositFeeStore`, `resolverGatewayUrl`, `l2SipaBroadcaster`, and
-  `token`/`portal`/`l2Token`. `accountFactory`/`entryPoint`/`ensDomain` are zero/empty **by
-  design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain`
-  (`zk.money`) and reads the self-deployed factory from the config profile, so the mainnet prod-schema
-  gate does NOT require those three. It DOES require every other field present and **non-zero**, so
-  a broken/partial manifest fails closed at boot rather than mid-flow. `resolverProofVerifier` is
-  parsed but has no live consumer.
-- **OxideAccountFactory** — deployed by the operator runbook (#629), NOT oxide-supplied. Its address
-  is published in the profile document's `accountFactory`; onboarding reads it from there and
-  every deploying op's `initCode` targets it (sponsorship + bundling are Pimlico-hosted — no
-  OxidePaymaster on mainnet).
+  `token`/`portal`/`l2Token`. `entryPoint`/`ensDomain` are zero/empty **by design**: the app
+  hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and
+  `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the
+  prod-schema gate does NOT require those three (a pre-ship prod.json still parses), while every
+  factory consumer demands the field non-zero and fails loudly meanwhile. The gate DOES require
+  every other field present and **non-zero**, so a broken/partial manifest fails closed at boot
+  rather than mid-flow. `resolverProofVerifier` is parsed but has no live consumer.
+- **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
+  stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
+  the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it
+  turns real (sponsorship + bundling are Pimlico-hosted — no OxidePaymaster on mainnet). Unblock
+  day, three named items:
+  1. **Verify the hardcoded `MAINNET_ENTRY_POINT` / `MAINNET_ENS_DOMAIN` overlay constants against
+     oxide's shipped stack** — the factory implies which EntryPoint their ERC-4337 stack targets,
+     and a torn factory/entryPoint pair fails signups with no loud gate.
+  2. **If any ClaimFPC is already configured against an obsidion-provisioned factory**, a
+     coordinated ClaimFPC redeploy (new salt from oxide + FPCFunderDAI redeploy) must precede the
+     manifest value going live — ClaimFPC binds the factory immutably at `configure`.
+  3. **Standing watch-item:** an oxide factory roll between obsidion deploys silently breaks
+     sponsored onboarding until the next deploy run fails loudly on the divergence.
 - **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
   fails closed on more than one resolver candidate (anti-squatter). If oxide designates a canonical
   mainnet resolver owner, provide it and thread it through the mainnet resolver-selection policy.
@@ -118,7 +128,8 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
 
 - Common: `NETWORK=mainnet`, `NODE_URL_MAINNET`, `L1_RPC_URL_MAINNET`, `L1_CHAIN_ID=1`
 - account-service: the profile triple (`CONFIG_PROFILE_URL`, `CONFIG_EXPECTED_PROFILE_ID=prod-v5`,
-  `NETWORK=mainnet` — chain id, registry and factory come from the document + oxide manifest),
+  `NETWORK=mainnet` — chain id and registry come from the document + oxide manifest; the service
+  consumes no factory),
   `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
 - oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
@@ -144,8 +155,8 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
 `initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
-boot. (The self-deployed OxideAccountFactory is a separate onboarding blocker — it must be
-published in the profile document's `accountFactory`, or onboarding fails closed.)
+boot. (The manifest `accountFactory` is a separate onboarding blocker — oxide must ship it in
+their mainnet manifest, or onboarding fails closed; see the §1 gate.)
 
 - **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
   wallet-side arm.

@@ -174,8 +174,8 @@ round-trips that file through S3.
 ### Deployment Record
 
 When the pipeline supplies `MANIFEST_SLICE_PATH` + `DEPLOY_SOURCE_COMMIT`, the run emits its
-manifest-slice envelope — per-contract address + class id, the ClaimFPC config meta, the L1
-factory, and the zkJWT vkey hash — which the profile publish composes into the config document
+manifest-slice envelope — per-contract address + class id, the ClaimFPC config meta, and the
+zkJWT vkey hash — which the profile publish composes into the config document
 clients boot from. Without the pair the run is chain-only: deterministic addresses plus the
 on-chain inventory are the record.
 

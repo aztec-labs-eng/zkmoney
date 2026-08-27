@@ -255,9 +255,8 @@ store into the shell, never paste them inline or into a shared log.
 
 > **The Registry and RegistrationController are not SSM values** — the service resolves those and
 > the chain id from its config profile and the oxide manifest that profile points at, on every
-> tier. Pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters may still exist in SSM; they
-> are unread, and deleting them is optional hygiene gated on no pre-profile image ever rolling
-> back.
+> tier. The pre-profile `OXIDE_ACCOUNT_{REGISTRY,FACTORY}` parameters are dead — nothing reads
+> them; delete them (a one-off operator action).
 >
 > **A resolved controller makes the standard schedule mandatory.** `config.ts` refuses to boot
 > with `ACCOUNT_REGISTRATION_{FEE,MIN}` unset once the manifest carries a `RegistrationController`
