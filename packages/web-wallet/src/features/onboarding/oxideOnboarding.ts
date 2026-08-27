@@ -35,6 +35,7 @@ import {
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
+import { resolveBeneficiaryId } from "./registrationTerms"
 import { getPendingStore } from "./webRegistration"
 import { createWebRegistrationBroadcaster } from "./webRegistrationBroadcast"
 import {
@@ -298,7 +299,7 @@ async function registrationSessionDeps(
     masterSecret: keys.secretKey,
     l2Address: keys.account.getAddress().toString() as Hex,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
+    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
@@ -367,7 +368,7 @@ export async function buildRetrySignDeps(
   return {
     masterSecret: keys.secretKey,
     accountService: accountServiceFor(config, keys),
-    beneficiaryId: Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
+    beneficiaryId: await resolveBeneficiaryId(config, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
       env,
