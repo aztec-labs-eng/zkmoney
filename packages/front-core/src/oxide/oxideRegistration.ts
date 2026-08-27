@@ -255,6 +255,9 @@ export interface PendingRegistrationStoreLike {
 export interface RegistrationDepositReader {
   /** ERC-20 transfers of `token` into `sipa` (bounded window). */
   readFunding(sipa: Address, token: Address): Promise<{ amount: bigint; txHash: Hex }[]>
+  /** `sipa`'s held `token` balance. Transfers are a bounded log scan and miss a deposit whose log
+   *  falls outside the window or is dropped by the RPC; the balance cannot be missed that way. */
+  readBalance(sipa: Address, token: Address): Promise<bigint>
   /** `Sweep` events on `sipa`. */
   readSweeps(sipa: Address): Promise<{ txHash: Hex }[]>
   /** The floor `account`'s deposit must clear in `token` base units: the signed terms' min + fee
@@ -689,6 +692,12 @@ async function resumeTickBody(
     const custodial =
       record.fundedAt !== undefined || record.sweptAt !== undefined || record.fundingTxHash !== undefined
     if (custodial) return backoff(RESUME_TRANSIENT_RETRY_MS)
+    // Those flags are written by deposit detection, which only ever polls the record's CURRENT
+    // SIPA — so a deposit sent to the address this record is about to be dropped for leaves no
+    // trace on it, and the record reads as clean. Ask the chain before discarding: money at the
+    // old address makes the record custodial no matter what the flags say.
+    const held = await deposits.readBalance(record.sipaAddress as Address, env.feeToken as Address).catch(() => 0n)
+    if (held > 0n) return backoff(RESUME_TRANSIENT_RETRY_MS)
     await pendingStore.remove(account).catch(() => {})
     return "failed"
   }
