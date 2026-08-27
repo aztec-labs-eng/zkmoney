@@ -13,7 +13,8 @@
  *   --l1ChainId           L1 chain ID (default per network)
  *   --adminSecretKey      Admin account secret key (hex; default: ADMIN_SECRET_KEY env)
  *   --registryPath        Path to deployed-contracts.json
- *   --dryRun              Print the resolved deploy params and exit before any network calls
+ *   --dryRun              Print the resolved deploy params and the derived ClaimFPC beneficiary,
+ *                         then exit before any tx
  *   -h, --help            Show help
  *
  * There is no contract scoping and no force flag: the run always walks the whole step graph and
@@ -39,6 +40,10 @@
 import { parseArgs } from "node:util"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
+import {
+  previewClaimFpcBeneficiary,
+  type ClaimFpcBeneficiaryPreview,
+} from "../src/claimFpcCounterfactual.js"
 import { Network } from "@obsidion/sdk"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
@@ -73,9 +78,11 @@ Options:
   --l1ChainId <id>            L1 chain ID (default per network)
   --adminSecretKey <key>      Admin account secret key (hex)
   --registryPath <path>       Path to deployed-contracts.json
-  --dryRun                    Print the resolved deploy params and exit before any
-                              network calls or contract deployments. Use to verify
-                              workflow inputs before a real apply.
+  --dryRun                    Print the resolved deploy params and the ClaimFPC
+                              beneficiary address a real run would deploy to, then
+                              exit before any tx. Needs the claim_fpc artifact and
+                              CLAIM_FPC_PASSWORD, and reads the oxide manifest, so a
+                              drifted artifact or password fails here.
   -h, --help                  Show this help message
 
 The run always walks the whole step graph; the on-chain inventory decides what deploys.
@@ -101,6 +108,18 @@ async function main() {
     console.log("=".repeat(60))
     console.log("DRY RUN — no contracts will be deployed.")
     console.log("=".repeat(60))
+    // Derived first, but reported after the params: a divergence fails the run, and the params it
+    // diverged under are what the operator needs on the log when it does.
+    let claimFpcBeneficiary: ClaimFpcBeneficiaryPreview | undefined
+    let beneficiaryError: unknown
+    try {
+      claimFpcBeneficiary = await previewClaimFpcBeneficiary({
+        network,
+        registryPath: values.registryPath,
+      })
+    } catch (error) {
+      beneficiaryError = error
+    }
     console.log(
       JSON.stringify(
         {
@@ -116,11 +135,21 @@ async function main() {
             network === Network.MAINNET ? process.env.OXIDE_ACCOUNT_FACTORY : undefined,
           // Secrets intentionally redacted.
           adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
+          // The address oxide's FPCFunder deposits to: derived here from the local claim_fpc
+          // artifact and CLAIM_FPC_PASSWORD at oxide's salt, which is what fixes it.
+          claimFpcBeneficiary: claimFpcBeneficiary ?? null,
         },
         null,
         2,
       ),
     )
+    if (beneficiaryError) {
+      console.error(
+        "\n❌ Could not derive the ClaimFPC beneficiary:",
+        beneficiaryError instanceof Error ? beneficiaryError.message : beneficiaryError,
+      )
+      process.exit(1)
+    }
     process.exit(0)
   }
 

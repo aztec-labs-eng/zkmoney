@@ -60,8 +60,6 @@ import {
   SUPPORTED_OIDC_ISSUERS,
   processAud,
   processIssuer,
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
   getAppAttestCertChainVkeyHash,
   getAppAttestRootCaHash,
   getSipaBroadcasterArtifact,
@@ -70,7 +68,6 @@ import {
   AZTEC_NODE_URL,
   AZTEC_NODE_API_KEY,
   L1_CHAIN_ID,
-  SANDBOX_CLAIM_FPC_PASSWORD,
   TESTNET_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
@@ -95,7 +92,7 @@ import {
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "./manifestSlice.js"
-import { resolveClaimFpcPin } from "./claimFpcPin.js"
+import { resolveClaimFpcCounterfactual, resolveClaimFpcPassword } from "./claimFpcCounterfactual.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import {
   DEFAULT_REGISTRY_PATH,
@@ -358,10 +355,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
   // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
   const registryDir = dirname(env.registryPath)
-  const claimFpcPassword =
-    isSandbox && !process.env.CLAIM_FPC_PASSWORD
-      ? SANDBOX_CLAIM_FPC_PASSWORD
-      : assertFpcPassword(process.env.CLAIM_FPC_PASSWORD, "CLAIM_FPC_PASSWORD")
+  const claimFpcPassword = resolveClaimFpcPassword(network)
   const {
     tuple: oxideTuple,
     manifestUrl: oxideManifestUrl,
@@ -420,24 +414,18 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       }),
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
-  const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
-
-  // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying anywhere
-  // else would fund nothing. Rederiving from the salt and comparing catches an artifact or password
-  // that drifted from what oxide seeded.
-  const claimFpcPin = resolveClaimFpcPin(network, oxideTuple)
-  const claimFpcSalt = Fr.fromHexString(claimFpcPin.salt)
-  const claimFpcCounterfactual = await getClaimFpcInstance(
-    claimFpcArtifact,
-    claimFpcPwHash,
-    claimFpcSalt,
-  )
-  if (claimFpcCounterfactual.address.toString() !== claimFpcPin.address) {
-    throw new Error(
-      `ClaimFPC counterfactual ${claimFpcCounterfactual.address.toString()} diverges from the ` +
-        `${network} address ${claimFpcPin.address} (${claimFpcPin.source}, salt ${claimFpcPin.salt})`,
-    )
-  }
+  // Oxide's manifest carries the salt AND the address its FPCFunder deposits to, so this refuses
+  // anything off that address — `--dryRun` derives it the same way, before any tx.
+  const {
+    salt: claimFpcSalt,
+    passwordHash: claimFpcPwHash,
+    instance: claimFpcCounterfactual,
+  } = await resolveClaimFpcCounterfactual({
+    network,
+    tuple: oxideTuple,
+    artifact: claimFpcArtifact,
+    password: claimFpcPassword,
+  })
 
   // PublicChecks: the canonical instance, required by paylink claim and other public-kernel paths.
   const publicChecks = await getStandardPublicChecks()

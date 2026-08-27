@@ -13,8 +13,6 @@ import {
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
   PasswordFPCContract,
-  claimFpcPasswordHash,
-  getClaimFpcInstance,
 } from "@obsidion/sdk"
 import { Network } from "@obsidion/core/constants"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -34,7 +32,7 @@ import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { resolveClaimFpcPin } from "../claimFpcPin.js"
+import { resolveClaimFpcCounterfactual } from "../claimFpcCounterfactual.js"
 
 const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
@@ -318,22 +316,15 @@ export class FPCDeployer {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc)
 
-    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to; deploying
-    // anywhere else would fund nothing. Rederiving from the salt and comparing catches an artifact
-    // or password that drifted from what oxide seeded.
-    const pin = resolveClaimFpcPin(network, oxideTuple)
-    const salt = Fr.fromHexString(pin.salt)
-
-    const passwordHash = await claimFpcPasswordHash(password)
-    const counterfactual = await getClaimFpcInstance(artifact, passwordHash, salt)
+    // Oxide's manifest carries the salt AND the address its FPCFunder deposits to, so the shared
+    // derivation refuses anything off that address before this deploys.
+    const { salt, passwordHash, instance: counterfactual } = await resolveClaimFpcCounterfactual({
+      network,
+      tuple: oxideTuple,
+      artifact,
+      password,
+    })
     const fpcAddress = counterfactual.address
-
-    if (fpcAddress.toString() !== pin.address) {
-      throw new Error(
-        `ClaimFPC counterfactual ${fpcAddress.toString()} diverges from the ${network} ` +
-          `address ${pin.address} (${pin.source}, salt ${pin.salt})`,
-      )
-    }
 
     const sendOptions = deployOptions || { from: deployerAddress }
 
