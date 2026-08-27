@@ -14,6 +14,7 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
+import type { InviteFailure } from "../paylink/inviteResend"
 import { potInviteRequestId, potLinkRequestId } from "../paylink/potDraft"
 import { groupManifestUrl, manifestUrlFits } from "./groupManifest"
 import { rosterTags, type GroupMember, type GroupRecord } from "./groupStore"
@@ -22,6 +23,8 @@ export interface GroupInviteOutcome {
   tag: string
   name: string
   delivered: boolean
+  /** Only on a failure. `unreachable` names the stale-binding case rather than blaming the send. */
+  reason?: InviteFailure
 }
 
 export interface GroupXmtpDeps {
@@ -76,13 +79,21 @@ function note(kindWord: string, memberCount: number, name?: string): string {
   return `${head} (${memberCount} members)`
 }
 
-/** Invite everyone but the creator, persisting one outgoing row each so joins have a row to flip. */
+/**
+ * Invite everyone but the creator, persisting one outgoing row each so joins have a row to flip.
+ * `only` narrows it to named members, which is what a resend uses: the row is `addIfAbsent` and the
+ * request id is derived from the group, so re-running it re-announces rather than doubling.
+ */
 export async function sendGroupInvites(
   group: GroupRecord,
   deps: GroupXmtpDeps,
+  only?: string[],
 ): Promise<GroupInviteOutcome[]> {
   const url = manifestUrl(group, deps)
-  const targets = group.members.filter((m) => m.tag !== deps.requesterTag)
+  const wanted = only && new Set(only.map((tag) => tag.toLowerCase()))
+  const targets = group.members.filter(
+    (m) => m.tag !== deps.requesterTag && (!wanted || wanted.has(m.tag.toLowerCase())),
+  )
   return Promise.all(
     targets.map(async (member) => {
       await deps.store
@@ -90,10 +101,16 @@ export async function sendGroupInvites(
           inviteRow(group.groupId, member, deps.networkId, deps.token.decimals, group.name),
         )
         .catch(() => {})
-      if (!deps.broadcaster) return { tag: member.tag, name: label(member), delivered: false }
+      if (!deps.broadcaster) {
+        return { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
+      }
       try {
+        const xmtpAddress = await deps.resolveXmtpAddress(member.tag)
+        if (!xmtpAddress) {
+          return { tag: member.tag, name: label(member), delivered: false, reason: "unreachable" }
+        }
         const result = await deps.broadcaster.announce({
-          recipientXmtpAddress: await deps.resolveXmtpAddress(member.tag),
+          recipientXmtpAddress: xmtpAddress,
           requestId: potInviteRequestId(group.groupId, member.tag),
           requesterTag: deps.requesterTag,
           amountAtomic: "0",
@@ -105,9 +122,11 @@ export async function sendGroupInvites(
           potName: group.name,
           ...(url ? { link: url } : {}),
         })
-        return { tag: member.tag, name: label(member), delivered: result.status === "sent" }
+        return result.status === "sent"
+          ? { tag: member.tag, name: label(member), delivered: true }
+          : { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
       } catch {
-        return { tag: member.tag, name: label(member), delivered: false }
+        return { tag: member.tag, name: label(member), delivered: false, reason: "failed" }
       }
     }),
   )
@@ -148,6 +167,34 @@ export async function announceGroupRoster(
       }
     }),
   )
+}
+
+/**
+ * The XMTP legs' dependencies as this browser can supply them, or `null` while the identity, the
+ * token or the network is not yet known. One builder so the sync mount and the group screen send on
+ * exactly the same terms.
+ */
+export function groupXmtpDeps(input: {
+  tokenAddress: string | undefined
+  requesterTag: string | undefined
+  networkId: string | null | undefined
+  token: { symbol?: string; decimals: number }
+  broadcaster: Pick<RequestBroadcaster, "announce"> | null
+  resolveXmtpAddress(tag: string): Promise<string | null>
+  store: Pick<RequestStorage, "addIfAbsent">
+  origin: string
+}): GroupXmtpDeps | null {
+  const { tokenAddress, requesterTag, networkId } = input
+  if (!tokenAddress || !requesterTag || !networkId) return null
+  return {
+    broadcaster: input.broadcaster,
+    resolveXmtpAddress: input.resolveXmtpAddress,
+    requesterTag,
+    networkId,
+    token: { address: tokenAddress, symbol: input.token.symbol, decimals: input.token.decimals },
+    store: input.store,
+    origin: input.origin,
+  }
 }
 
 /** Members whose signing key has not reached this device — nobody can verify their entries yet. */

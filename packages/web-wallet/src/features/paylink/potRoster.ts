@@ -20,6 +20,7 @@ import {
 import {
   ContactStorage,
   type Contact,
+  type PotNotificationContext,
   type PotRoster,
   type PotRosterResolver,
   type PotSenderBindingResolver,
@@ -85,6 +86,26 @@ export function createPotRosterResolver(storage: DraftStorage): PotRosterResolve
       return null
     },
   }
+}
+
+/** Every split link this browser holds, paired with the escrow its signatures are keyed on. */
+export async function knownPotContexts(storage: DraftStorage): Promise<PotNotificationContext[]> {
+  const pots: PotNotificationContext[] = []
+  for (const record of listLinkRecords(storage)) {
+    if (record.flavor !== "split") continue
+    try {
+      const params = decodeSplitFragment(record.fragment)
+      const address = await paylinkEscrowAddress(record.fragment, params)
+      pots.push({
+        potAddress: address.toString(),
+        fragment: record.fragment,
+        ...(record.name ? { name: record.name } : {}),
+      })
+    } catch {
+      // A stale or foreign fragment never blocks the others.
+    }
+  }
+  return pots
 }
 
 export async function chainBinding(wallet: ObsidionWallet): Promise<{ chainId: Fr; version: Fr }> {

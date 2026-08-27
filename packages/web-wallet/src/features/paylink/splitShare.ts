@@ -14,12 +14,15 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { PaymentRequest, RequestBroadcaster, RequestStorage } from "@obsidion/front-core"
+import type { InviteFailure } from "./inviteResend"
 import { potInviteRequestId, potLinkRequestId, type PotDraftMember } from "./potDraft"
 
 export interface PotShareOutcome {
   tag: string
   name: string
   delivered: boolean
+  /** Only on a failure. `unreachable` names the stale-binding case rather than blaming the send. */
+  reason?: InviteFailure
 }
 
 export interface PotXmtpDeps {
@@ -92,9 +95,14 @@ export async function sendPotInvites(
           newPotInviteRow(draftId, member, deps.networkId, deps.token.decimals, mode, potName),
         )
         .catch(() => {})
-      if (!deps.broadcaster) return { tag: member.tag, name: member.name, delivered: false }
+      if (!deps.broadcaster) {
+        return { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
+      }
       try {
         const xmtpAddress = await deps.resolveXmtpAddress(member.tag)
+        if (!xmtpAddress) {
+          return { tag: member.tag, name: member.name, delivered: false, reason: "unreachable" }
+        }
         const result = await deps.broadcaster.announce({
           recipientXmtpAddress: xmtpAddress,
           requestId: potInviteRequestId(draftId, member.tag),
@@ -108,9 +116,11 @@ export async function sendPotInvites(
           potKind: "pot",
           potName,
         })
-        return { tag: member.tag, name: member.name, delivered: result.status === "sent" }
+        return result.status === "sent"
+          ? { tag: member.tag, name: member.name, delivered: true }
+          : { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
       } catch {
-        return { tag: member.tag, name: member.name, delivered: false }
+        return { tag: member.tag, name: member.name, delivered: false, reason: "failed" }
       }
     }),
   )

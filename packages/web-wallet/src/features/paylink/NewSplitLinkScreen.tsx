@@ -35,6 +35,7 @@ import { ownPotSigningPubkey, resolveXmtpAddress } from "../contacts/requestActi
 import type { CreateStage, PaymentLink } from "./types"
 import { hasPendingDeposits } from "./sponsoredPaylink"
 import { rememberLink } from "./linkRecords"
+import { inviteRowState, useInviteResend, type InviteDelivery } from "./inviteResend"
 import { createSplitLink } from "./splitLink"
 import {
   clampPotName,
@@ -57,6 +58,12 @@ import { PayModalChrome } from "../../ui/PayModalChrome"
 import { StageProgress } from "../../ui/StageProgress"
 import { useBack, useCopy } from "../../ui/hooks"
 import { usd } from "../../ui/format"
+
+/** One place decides how an announce outcome reads as a delivery, so every call site agrees. */
+const deliveryOf = (outcome: PotShareOutcome): InviteDelivery => ({
+  delivered: outcome.delivered,
+  ...(outcome.reason ? { reason: outcome.reason } : {}),
+})
 
 type Phase = "details" | "waiting" | "confirm" | "proving" | "success"
 
@@ -119,9 +126,10 @@ export function NewSplitLinkScreen() {
   const [stage, setStage] = useState<CreateStage>()
   const [link, setLink] = useState<PaymentLink>()
   const [shareOutcomes, setShareOutcomes] = useState<PotShareOutcome[]>()
-  // tag → delivered, from the last invite announce per member. False renders "Not delivered" +
-  // Resend — without it a skipped/failed XMTP send is indistinguishable from a delivered one.
-  const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, boolean>>({})
+  // tag → what the last announce reported. A reported failure gets the louder treatment; Resend is
+  // offered to everyone still outstanding, because a send that reported "sent" can still not arrive.
+  const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, InviteDelivery>>({})
+  const resend = useInviteResend()
   const [busy, setBusy] = useState(false)
   const { copied, copy } = useCopy()
   const { copied: inviteCopied, copy: copyInvite } = useCopy()
@@ -256,7 +264,7 @@ export function NewSplitLinkScreen() {
         next.mode,
         next.name,
       )
-      setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, o.delivered])))
+      setInviteOutcomes(Object.fromEntries(outcomes.map((o) => [o.tag, deliveryOf(o)])))
     }
     setBusy(false)
     setPhase("waiting")
@@ -273,7 +281,7 @@ export function NewSplitLinkScreen() {
       draftNow.mode,
       sanitizePotName(draftNow.name),
     )
-    if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: outcome.delivered }))
+    if (outcome) setInviteOutcomes((prev) => ({ ...prev, [outcome.tag]: deliveryOf(outcome) }))
   }
 
   const inviteMore = async (row: ContactRow) => {
@@ -668,31 +676,34 @@ export function NewSplitLinkScreen() {
                       <span className="ww-pot-row__who">You</span>
                       <span className="ww-pot-row__status">Creator</span>
                     </div>
-                    {draft.members.map((m) =>
-                      memberRow(
+                    {draft.members.map((m) => {
+                      const row = inviteRowState({
+                        joined: joined(m.tag),
+                        joinLabel: joinLabel(m.tag),
+                        delivery: inviteOutcomes[m.tag],
+                        resend: resend.stateFor(m.tag),
+                      })
+                      return memberRow(
                         m.name,
                         m.tag,
                         <span className="ww-pot-row__status">
-                          {inviteOutcomes[m.tag] === false && !joined(m.tag) ? (
-                            <>
-                              <span data-tone="pink">Not delivered</span>
-                              <button
-                                type="button"
-                                className="zkm-btn-reset zkm-pressable ww-pot-row__action"
-                                onClick={() => void inviteOne(draft, m)}
-                              >
-                                Resend
-                              </button>
-                            </>
-                          ) : (
-                            <span data-tone={joined(m.tag) ? "green" : undefined}>
-                              {joinLabel(m.tag)}
-                            </span>
+                          <span data-tone={row.tone ?? (joined(m.tag) ? "green" : undefined)}>
+                            {row.label}
+                          </span>
+                          {row.canResend && (
+                            <button
+                              type="button"
+                              className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                              disabled={row.resendDisabled}
+                              onClick={() => void resend.run(m.tag, () => inviteOne(draft, m))}
+                            >
+                              {row.resendLabel}
+                            </button>
                           )}
                           {removeButton(m.name, () => void removeMember(m))}
                         </span>,
-                      ),
-                    )}
+                      )
+                    })}
                     {linkJoiners.map((r) =>
                       memberRow(
                         r.contactTag,

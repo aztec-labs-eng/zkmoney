@@ -10,7 +10,7 @@
  * A group has none of this: it is a shared ledger with no contract, so it exists the moment it is
  * named. Only the invite-rail row ids are shared, so both flavors' joins flip the same rows.
  */
-import { POT_NAME_MAX_BYTES, sanitizePotName } from "@obsidion/front-core"
+import { POT_NAME_MAX_BYTES, potInviteRequestId, sanitizePotName } from "@obsidion/front-core"
 import type { ContactRow, PaymentRequest } from "@obsidion/front-core"
 import type { SplitPayoutMode } from "@obsidion/core/types"
 import type { DraftStorage } from "./linkRecords"
@@ -51,34 +51,14 @@ export function isSplitPayoutMode(value: unknown): value is SplitPayoutMode {
   return value === "multisig" || value === "creator-only"
 }
 
-/** The outgoing RequestStorage row id for one member's invitation — the accept/decline join key.
- *  A group reuses it with its own id, so one join path serves both flavors. */
-export function potInviteRequestId(draftId: string, tag: string): string {
-  return `pot-invite-${draftId}-${tag}`
-}
-
-const INVITE_ROW_PREFIX = "pot-invite-"
-const LINK_ROW_PREFIX = "pot-link-"
-
-/** The row id the created pot's own message lands under, so a member can pair it with the invite
- *  it fulfils and show one row instead of two. */
-export function potLinkRequestId(draftId: string): string {
-  return `${LINK_ROW_PREFIX}${draftId}`
-}
-
-/** Splits an invite row id back into its parts. A draft id is always `<digits>-<base36>`, so the
- *  rest is the tag, dashes and all. Fail-closed. */
-export function parsePotInviteRequestId(id: string): { draftId: string; tag: string } | null {
-  if (!id.startsWith(INVITE_ROW_PREFIX)) return null
-  const rest = id.slice(INVITE_ROW_PREFIX.length)
-  const match = /^([0-9]+-[a-z0-9]+)-(.+)$/.exec(rest)
-  return match ? { draftId: match[1]!, tag: match[2]! } : null
-}
-
-/** The draft id a created pot's message belongs to, or null when the row is not one. */
-export function parsePotLinkRequestId(id: string): string | null {
-  return id.startsWith(LINK_ROW_PREFIX) ? id.slice(LINK_ROW_PREFIX.length) || null : null
-}
+/** The invite-rail row ids, defined alongside the stores that hold them. Re-exported so every
+ *  caller on this side keeps one import for the draft. */
+export {
+  parsePotInviteRequestId,
+  parsePotLinkRequestId,
+  potInviteRequestId,
+  potLinkRequestId,
+} from "@obsidion/front-core"
 
 /** Rows created by invite-link joins for this draft: accepted invite rows whose tag is not one of
  * the contact invites. */
@@ -87,7 +67,7 @@ export function linkJoinerRows(
   draftId: string,
   contactTags: string[],
 ): PaymentRequest[] {
-  const prefix = `${INVITE_ROW_PREFIX}${draftId}-`
+  const prefix = potInviteRequestId(draftId, "")
   const known = new Set(contactTags.map((t) => t.toLowerCase()))
   return rows.filter(
     (r) =>

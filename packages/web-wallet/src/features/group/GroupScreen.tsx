@@ -4,8 +4,10 @@ import { formatUnits } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   expenseShares,
+  getActiveNetworkId,
   groupNets,
   RequestStorage,
+  resolveAssetConstants,
   useContactsDirectory,
   type GroupExpense,
   type GroupLedgerView,
@@ -14,10 +16,13 @@ import {
 import { Card, PrimaryGradientButton, ScreenNavBar } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { getConfig } from "../../config/env"
+import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { useBack } from "../../ui/hooks"
 import { sendToContact } from "../contacts/contactPay"
+import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
+import { inviteRowState, useInviteResend, type InviteDelivery } from "../paylink/inviteResend"
 import { AddCostModal } from "./AddCostModal"
 import { balanceRows, expenseShareLine, heroPosition, money, settlementRows } from "./balanceRows"
 import type { UnsignedExpense } from "./expenseForm"
@@ -31,7 +36,7 @@ import {
 } from "./groupActions"
 import { parseGroupManifest } from "./groupManifest"
 import { loadGroup, memberLabel, normalizeTag, rememberGroup, type GroupRecord } from "./groupStore"
-import { unverifiableMembers } from "./groupInvites"
+import { groupXmtpDeps, sendGroupInvites, unverifiableMembers } from "./groupInvites"
 import { syncGroupsFromRequests } from "./groupSync"
 
 type Busy = "add" | "void" | "settle" | "pay" | undefined
@@ -86,6 +91,10 @@ export function GroupScreen() {
   const [busy, setBusy] = useState<Busy>()
   const [tab, setTab] = useState<Tab>("costs")
   const [adding, setAdding] = useState(false)
+  // tag → what this member's last resend reported. Absent until one is tried: the original invite
+  // went out from the create screen, and its outcome does not survive to here.
+  const [inviteOutcomes, setInviteOutcomes] = useState<Record<string, InviteDelivery>>({})
+  const resend = useInviteResend()
 
   const readLedger = useCallback(() => {
     void ledgerStore()
@@ -171,6 +180,34 @@ export function GroupScreen() {
   const spent = ledger.expenses.reduce((sum, e) => sum + e.amount, 0n)
   const square = !!nets && nets.every((n) => n.net === 0n)
 
+  /** Re-announce one member's existing invitation. `addIfAbsent` keeps the row single. */
+  const resendInvite = async (tag: string) => {
+    const xmtp = groupXmtpDeps({
+      tokenAddress: deps?.tokenService?.tokenAddress?.toString(),
+      requesterTag: loadWalletIdentity()?.handle,
+      networkId: getActiveNetworkId(),
+      token: resolveAssetConstants(getConfig().network).DAI,
+      broadcaster: getRequestBroadcaster(),
+      resolveXmtpAddress,
+      store: RequestStorage.get(),
+      origin: location.origin,
+    })
+    if (!xmtp) {
+      setInviteOutcomes((prev) => ({ ...prev, [tag]: { delivered: false, reason: "failed" } }))
+      return
+    }
+    const [outcome] = await sendGroupInvites(group, xmtp, [tag])
+    if (outcome) {
+      setInviteOutcomes((prev) => ({
+        ...prev,
+        [tag]: {
+          delivered: outcome.delivered,
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+        },
+      }))
+    }
+  }
+
   const payEdge = (edge: { toTag: string; amount: bigint }, roundId: string) =>
     run(
       "pay",
@@ -227,10 +264,38 @@ export function GroupScreen() {
       </div>
 
       {missingKeys.length > 0 && (
-        <span className="ww-pot-hint" style={{ display: "block", marginTop: 12 }}>
-          Waiting on {missingKeys.map((t) => `@${t}`).join(", ")} to join. Nothing they add counts
-          until they do.
-        </span>
+        <Card radius={16} padding={16} style={{ marginTop: 16 }}>
+          <span className="ww-pot-hint" style={{ display: "block" }}>
+            Waiting on {plural(missingKeys.length, "member")} to join. Nothing they add counts until
+            they do.
+          </span>
+          <div className="ww-pay__summary" style={{ marginTop: 12 }}>
+            {missingKeys.map((tag) => {
+              const row = inviteRowState({
+                joined: false,
+                joinLabel: "Invited",
+                delivery: inviteOutcomes[tag],
+                resend: resend.stateFor(tag),
+              })
+              return (
+                <div key={tag} className="ww-pot-row">
+                  <span className="ww-pot-row__who">{label(tag)}</span>
+                  <span className="ww-pot-row__status">
+                    <span data-tone={row.tone}>{row.label}</span>
+                    <button
+                      type="button"
+                      className="zkm-btn-reset zkm-pressable ww-pot-row__action"
+                      disabled={row.resendDisabled}
+                      onClick={() => void resend.run(tag, () => resendInvite(tag))}
+                    >
+                      {row.resendLabel}
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
       )}
 
       {netsError && (

@@ -19,7 +19,7 @@ import { getRequestBroadcaster } from "../../platform/xmtp/xmtpLifecycle"
 import { resolveXmtpAddress } from "../contacts/requestActions"
 import { loadWalletIdentity } from "../identity/walletIdentity"
 import { usePaylinkDeps } from "../paylink/usePaylinkDeps"
-import { announceGroupRoster, type GroupXmtpDeps } from "./groupInvites"
+import { announceGroupRoster, groupXmtpDeps, type GroupXmtpDeps } from "./groupInvites"
 import { encodeGroupManifest } from "./groupManifest"
 import { applyGroupJoins, syncGroupsFromRequests } from "./groupSync"
 
@@ -32,21 +32,17 @@ export function GroupSyncMount(): null {
 
   useEffect(() => {
     if (!getConfig().splitLinksEnabled) return
-    const xmtpDeps = (): GroupXmtpDeps | null => {
-      const requesterTag = loadWalletIdentity()?.handle
-      const networkId = getActiveNetworkId()
-      if (!requesterTag || !tokenAddress || !networkId) return null
-      const asset = resolveAssetConstants(getConfig().network).DAI
-      return {
+    const xmtpDeps = (): GroupXmtpDeps | null =>
+      groupXmtpDeps({
+        tokenAddress,
+        requesterTag: loadWalletIdentity()?.handle,
+        networkId: getActiveNetworkId(),
+        token: resolveAssetConstants(getConfig().network).DAI,
         broadcaster: getRequestBroadcaster(),
         resolveXmtpAddress,
-        requesterTag,
-        networkId,
-        token: { address: tokenAddress, symbol: asset.symbol, decimals: asset.decimals },
         store: RequestStorage.get(),
         origin: location.origin,
-      }
-    }
+      })
 
     const sync = async () => {
       const rows = await RequestStorage.get()

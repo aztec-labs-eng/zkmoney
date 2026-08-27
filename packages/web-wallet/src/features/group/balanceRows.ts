@@ -6,8 +6,10 @@
  * owing. A member at exactly zero is settled up, which is a state worth naming rather than showing
  * as "owed $0.00".
  */
-import { formatUnits } from "viem"
+import { money } from "@obsidion/front-core"
 import type { MemberNet, Settlement } from "@obsidion/front-core"
+
+export { money }
 
 export interface BalanceRow {
   tag: string
@@ -29,11 +31,6 @@ export interface SettlementRow {
   direction?: "owe" | "owed"
   paid: boolean
   txHash?: string
-}
-
-export function money(atomic: bigint, decimals: number): string {
-  const value = atomic < 0n ? -atomic : atomic
-  return `$${formatUnits(value, decimals)}`
 }
 
 /**
