@@ -23,15 +23,17 @@ import type { SwapOnWithdrawOutput, SwapOnWithdrawQuote } from "./swapOnWithdraw
  *
  * Port of oxide-client's `buildSwapOnWithdraw` over the wallet's own SIPABroadcaster binding —
  * the vendored original imports `@oxide/noir-contracts.js`, which the wallet build excludes
- * (see `scripts/build-oxide-tee.mjs`). Unlike the original, the two halves ride two L2 txs here:
- * the ClaimFPC's sponsored batch is at its fixed 4-call capacity with a withdrawal aboard, so the
- * broadcast is sponsored separately (see `withdrawGateway` in web-wallet).
+ * (see `scripts/build-oxide-tee.mjs`). Like the original, both halves ride ONE L2 tx: the
+ * broadcast joins the sponsored burn batch as a TEE-unsigned call — `[authorize_intents,
+ * withdraw, broadcast, publish_da]` fills `MAX_SPONSORED_CALLS` exactly (see `withdrawGateway`
+ * in web-wallet).
  */
 export interface SwapOnWithdrawPlan {
   /** The counterfactual escrow the withdrawal must burn to. */
   escrow: Address
-  /** The values the escrow address commits to. Persist them with the withdrawal record: they are
-   *  the only way to rebuild the factory `deploy` call if the broadcast has to be re-sent. */
+  /** The values the escrow address commits to. Persist them with the withdrawal record: they
+   *  rebuild the factory `deploy` call if the broadcast ever has to be re-sent by hand (relayers
+   *  only retain its calldata for the submitted→finalized window). */
   escrowArgs: SwapEscrowArgs
   /** `SwapEscrowFactory.deploy(escrowArgs)` calldata — the broadcast payload. */
   deployCalldata: Hex

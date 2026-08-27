@@ -112,9 +112,6 @@ export interface WithdrawalRecord {
   /** DAI tip the escrow pays the relayer that runs the swap (bigint serialized as string). */
   swapRelayerTip?: string
 
-  /** L2 tx hash of the L1-operation broadcast; absent means the escrow may need a re-broadcast. */
-  swapBroadcastTxHash?: Hash
-
   /** Optional user-provided label; becomes the linked-wallet display name when set. */
   recipientAlias?: string
 
