@@ -6,12 +6,15 @@ status: Draft
 
 # Registration by deposit
 
-A name is registered by depositing to a SIPA whose address commits to the name, its owner, and the
-owner's consent signature. The user obtains a domain-owner NameClaim at signup from a server that
-rate limits and blocks reserved names. When the SIPA carries a registration, its sweep enforces the
-minimum, sends the fee to the FPC pool, deploys the owner's 4337 account, consumes the claim, writes
-the registry entry, and bridges the rest. The claim lands on-chain in the `NameClaimed` event, so
-sponsored fee payment and witness recovery work as today. The X OAuth gate and Pimlico are removed.
+Name registration is the first SIPA intent; the generic primitive it rides on is specified in
+[sipa-intents.md](./sipa-intents.md). The SIPA's `intentHash` commits to the registration record and
+the owner's consent, its executor is `RegistrationSIPA`, its intent data is `registrationData`, and
+its fee is the Routing fee. The user obtains a domain-owner NameClaim at signup from a server that
+rate limits and blocks reserved names. When the SIPA is swept, `RegistrationSIPA` enforces the
+minimum, deploys the owner's 4337 account, consumes the claim, and writes the registry entry; the
+base then routes the fee to the FPC pool and bridges the rest. The claim lands on-chain in the
+`NameClaimed` event, so sponsored fee payment and witness recovery work as today. The X OAuth gate
+and Pimlico are removed.
 
 ## Motivation
 
@@ -39,8 +42,9 @@ sponsored fee payment and witness recovery work as today. The X OAuth gate and P
    name.
 2. It requests the NameClaim and shows the deposit address with the minimum and fee.
 3. It broadcasts the SIPA to relayers via `broadcast_sipa`.
-4. When funds land, a relayer verifies the deposit on-chain and sweeps in one multicall: account
-   deploy, floor, fee to beneficiary, claim consumption, registry write, bridge.
+4. When funds land, a relayer verifies the deposit on-chain and calls the generic `sweep`:
+   `RegistrationSIPA` deploys the account, enforces the floor, consumes the claim, and writes the
+   registry entry, and the base routes the fee to the beneficiary and bridges the rest.
 5. The first L2 transfer claims the deposit and subscribes against the NameClaim, as today.
 
 ## Campaign
@@ -60,103 +64,89 @@ Users create accounts during the campaign, so the passkey ceremony moves into th
 
 ## Specification
 
-The key words MUST, SHOULD, and MAY follow RFC 2119. The change surface is one SIPA implementation,
-one registry, one permissionless router, a ClaimFPC config roll, and one claim
-server. The pool, the portals, `SIPAFactory`, `OxideAccountFactory`, the EntryPoint, the enclave, and
-the ClaimFPC circuit are untouched.
+The key words MUST, SHOULD, and MAY follow RFC 2119. The SIPA primitive, its `sweep`, the single
+broadcast, and the intent-agnostic relayer are the generic intent machinery of
+[sipa-intents.md](./sipa-intents.md); this spec covers only the registration intent that rides on it.
+The registration-specific change surface is the `RegistrationSIPA` executor, the registry's
+`register`, one permissionless router, a ClaimFPC config roll, and one claim server.
+`OxideAccountFactory`, the EntryPoint, the enclave, and the ClaimFPC circuit are untouched; what the
+new intent implementations mean for the pool, the portals, and the broadcaster class id is covered in
+sipa-intents.md.
 
-### SIPA
+### RegistrationSIPA, the intent
 
-`SIPA.Args` gains one field:
+Registration is the first intent on the generic SIPA of [sipa-intents.md](./sipa-intents.md). The
+SIPA commits to a single `intentHash`, and the implementation address is the intent type, here
+`RegistrationSIPA`. The `intentHash` commitment, the `sweep(token, relayer, subsidyManager, intentData,
+proofs)` ABI, the commit-reveal, and the implementation allowlist all live in that spec and are not
+restated here. Registration supplies two things to that machinery: its `intentData` and its `proofs`.
 
-```
-bytes32 registration  // 0 for a plain deposit; else keccak256(registrationData)
-```
+`registrationData` is the `intentData`: the **full** record the registry will write, plus the
+fee-beneficiary choice and the deposit's L2 recipient. Its exact encoding (the `RegistrationRecord`,
+which also carries `recipientCommitment`) is defined in sipa-intents.md. It carries the routing keys
+(the account public key, `l2Address`, `resolver`) so the name resolves for inbound payments the moment
+it is registered, with no follow-up L1 writes, and the `beneficiaryId` the client selected from the
+allowlist. Because the whole record is committed in the `intentHash`, any variant is a different SIPA
+address the payer never funded.
 
-`registrationData` is the **full** record the registry will write, plus the fee-beneficiary choice:
-`abi.encode(nameHash, owner, publicKey, l2Address, resolver, rollupVersion, beneficiaryId)`. It carries
-the routing keys (`publicKey`, `l2Address`, `resolver`) so the name resolves for inbound payments the
-moment it is registered, with no follow-up L1 writes, and the `beneficiaryId` the client selected from
-the allowlist. `consentSig` is an ECDSA signature by the owner's bootstrap key over
-`keccak256(registrationData, chainId, registryAddress)` — it binds every routing field, the beneficiary
-choice, the chain, and this registry, so it cannot be replayed across registries or chains and a
-relayer can substitute neither the routing keys nor the beneficiary. Because the whole record is
-committed in `registration`, any variant is a different SIPA address the payer never funded.
+The `proofs` are `(consentSig, domainAuth, feeWaiver)`. `consentSig` is an ECDSA signature by the
+owner's bootstrap key over `keccak256(registrationData, chainId, registryAddress)`: it binds every
+routing field, the beneficiary choice, the chain, and this registry, so it cannot be replayed across
+registries or chains and a relayer can substitute neither the routing keys nor the beneficiary.
+`domainAuth` is the NameClaim and `feeWaiver` is the optional free-name waiver (empty if none). Both
+stay out of the `intentHash` on purpose: they carry nonces and deadlines and may be re-issued, and a
+re-issue must not change the deposit address.
 
-`sweep` keeps its three arguments and gains four more:
-
-```
-sweep(token, relayer, subsidyManager, registrationData, consentSig, domainAuth, feeWaiver)
-```
-
-The relayer passes the new values from the broadcast payload. `registrationData` must hash to the
-SIPA's `registration` arg. `domainAuth` is the NameClaim and `feeWaiver` is the optional free-name
-waiver (empty if none) — both kept out of that hash on purpose: they carry nonces/deadlines and may be
-re-issued, and a re-issue must not change the deposit address.
-
-Any SIPA whose `registration` is 0 behaves as today. On a nonzero `registration`, the three-argument
-`sweep` MUST revert — the registration overload is the only way to sweep a registration SIPA, so a
-front-runner cannot mark it `swept` with a plain sweep and permanently brick the name. That overload
-MUST call `RegistrationTerms.register(token, balance, registrationData, proofs)` with
-`proofs = (consentSig, domainAuth, feeWaiver)`, which enforces the fee token, floor, beneficiary, and waiver
-and writes the name through the registry, then move the returned `REGISTRATION_FEE` to the beneficiary and
-forward the remaining balance through the pool's `relayedDeposit`, the same call a plain sweep makes.
+`RegistrationSIPA._execute` verifies these proofs, the fee token, and the floor, writes the registry
+record, deploys the 4337 account, and returns the `Routing` the base settles: `REGISTRATION_FEE` to
+the beneficiary, the remainder to the owner. It moves no tokens itself; the fee transfer and the
+bridge are the base's, per sipa-intents.md. There is no plain-versus-registration overload and no
+three-argument sweep to guard: every SIPA sweeps through the one `sweep`, and a deposit that carries
+no registration is simply a different intent (`DepositSIPA`).
 
 ### Registry
 
-New deployment. The registry is payment-agnostic: the payment terms (`FEE_TOKEN`, `REGISTRATION_MIN`,
-`REGISTRATION_FEE`, the beneficiary allowlist, the floor, the fee transfer, and the fee waiver) live in a
-dedicated `RegistrationTerms` contract the registry blesses. Splitting them out lets the fee schedule change
-by deploying a new `RegistrationTerms` and calling `setRegistrationTerms` (domain-owner gated), with no
-registry redeploy and no name re-pin. `FEE_TOKEN` MUST be the funder's input token, DAI on mainnet, since
-`FPCFunderDAI` only ever consumes DAI; a fee in any other token would sit in the funder forever. So
-registration deposits are DAI-only on mainnet (`RegistrationTerms` rejects any `token != FEE_TOKEN`, the
-USDC/USDT the pool would otherwise swap for a plain deposit).
+New deployment. `FEE_TOKEN`, `REGISTRATION_MIN`, and `REGISTRATION_FEE` are constants; the beneficiary
+allowlist is operator-curated (see Fee beneficiary). `FEE_TOKEN` MUST be the funder's input token, DAI
+on mainnet, since `FPCFunderDAI` only ever consumes DAI; a fee in any other token would sit in the
+funder forever. So registration deposits are DAI-only on mainnet (the `token == FEE_TOKEN` check
+rejects the USDC/USDT the pool would otherwise swap for a plain deposit). `register` runs inside
+`RegistrationSIPA._execute`, moves no tokens, and returns the `Routing` the base settles. It MUST:
 
-`RegistrationTerms.register(token, balance, registrationData, proofs)` MUST:
-
-1. Authenticate the caller as a registry-deployed registration SIPA clone (re-derive its address against
-   the registry's `registrationSIPAImplementation`) and verify `registrationData` hashes to its committed
-   `intentHash`, so a name is never claimed without a real funded deposit.
-2. Revert unless `token == FEE_TOKEN`, so a deposit in another portaled token cannot buy a registration.
-3. Consume the fee waiver if present, computing the fee: zero when waived, else `REGISTRATION_FEE`.
-4. Revert if `balance` is below `REGISTRATION_MIN + fee`, so the fee never consumes what `relayedDeposit`
-   must bridge.
-5. Revert unless `registrationData`'s `beneficiaryId` is allowlisted, then route `REGISTRATION_FEE` to that
-   beneficiary through the returned `Routing`; the SIPA base performs the transfer.
-6. Call the registry's `writeRegistration`, then return the `Routing` the base applies.
-
-`writeRegistration(registrationData, consentSig, domainAuth)` MUST:
-
-1. Revert unless `msg.sender == RegistrationTerms`, the blessed terms address; nothing else may write a
+1. Authenticate the caller as the blessed `RegistrationSIPA` implementation (sipa-intents.md's
+   allowlist gates this; the base has already checked `registrationData` against the `intentHash`).
+2. Revert unless `token == FEE_TOKEN`, so a deposit in another portaled token cannot buy a
    registration.
-2. Verify `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a key whose
-   `predictAccountAddress` equals `owner`.
-3. Revert unless `domainAuth`'s `nameHash` equals `registrationData`'s, then consume `domainAuth` as
-   `_consumeDomainAuth`: deadline, nonce burn, domain-owner signature, and the `NameClaimed` event carrying
-   it, on-chain forever.
-4. Revert if `nameHash` already exists here.
-5. Write the full record (`nameHash → { owner, publicKey, l2Address, resolver, rollupVersion }`) from the
-   signed `registrationData`, so the name resolves immediately.
-6. Deploy the owner's 4337 account through the factory if it has no code yet, so it is live for its XMTP
-   binding and later account ops.
+3. Verify `consentSig` over `keccak256(registrationData, chainId, registryAddress)` recovers to a key
+   whose `predictAccountAddress` equals `owner`.
+4. Revert unless `domainAuth`'s `nameHash` equals `registrationData`'s, so a claim for one name
+   cannot register another.
+5. Revert if the balance is below `REGISTRATION_MIN + REGISTRATION_FEE + minBridge`, so the fee never
+   consumes what the base must bridge.
+6. Revert unless `registrationData`'s `beneficiaryId` is allowlisted, then name that beneficiary as
+   the `Routing` fee recipient for `REGISTRATION_FEE` (the base moves it; `register` does not).
+7. Revert if `nameHash` already exists here.
+8. Consume `domainAuth` as today's `_consumeDomainAuth`: deadline, nonce burn, domain-owner
+   signature, and the `NameClaimed` event carrying it, on-chain forever.
+9. Write the full record (owner, the account public key, `l2Address`, `resolver`, `rollupVersion`)
+   keyed by `nameHash` from the signed `registrationData`, so the name resolves immediately.
+10. Deploy the owner's 4337 account through the factory if it has no code yet, so it is live for its
+    XMTP binding and later account ops, and return the `Routing` (fee to the beneficiary, remainder to
+    the owner) for the base to move.
 
-The registry moves no fee and checks no floor or beneficiary; those are `RegistrationTerms`'s job.
-
-A free registration carries an operator-signed fee waiver over `(nameHash, owner)`, a separate signature from
-`domainAuth`, since a flag cannot ride the NameClaim (that struct is verified in ClaimFPC's circuit). The
-waiver is verified by `RegistrationTerms` against its own EIP-712 domain; the NameClaim domain stays on the
-registry. When the waiver is present and valid, `RegistrationTerms` neither requires nor routes the fee; the
-floor and bridge still apply, so the user deposits their own minimum and lands funded, just fee-free. Waiver
-issuance is server policy.
+A free registration carries an operator-signed fee waiver over `(nameHash, owner)`, a separate
+signature from `domainAuth`, since a flag cannot ride the NameClaim (that struct is verified in
+ClaimFPC's circuit). When the waiver is present and valid, `register` drops `REGISTRATION_FEE` from
+the floor and returns a `Routing` with no fee; the floor and bridge still apply, so the user deposits
+their own minimum and lands funded, just fee-free. Waiver issuance is server policy.
 
 Renames use the same paid path.
 
 ### Router
 
-A permissionless helper for self-custody deposits: it pulls the tokens, deploys the SIPA clone, and
-sweeps in one transaction with the caller as relayer. It holds no authority; the registry re-verifies
-everything. EIP-7702 batching can replace it.
+A permissionless helper for self-custody deposits: it pulls the tokens, deploys the `RegistrationSIPA`
+clone through the registry, and sweeps in one transaction with the caller as relayer. It holds no
+authority; the registry re-verifies everything. EIP-7702 batching can replace it.
 
 ### Claim server
 
@@ -181,31 +171,32 @@ payment.
 
 ### Relayers
 
-The existing relayers do this. A registration SIPA is published through `broadcast_sipa` like any
-self-broadcast SIPA, and the relayers watching published SIPAs sweep it, passing `registrationData`
-and `domainAuth` from the payload. A relayer MUST verify the deposit on-chain before submitting, so a
-junk broadcast costs one RPC read, and SHOULD simulate the sweep. Every invalid-claim variant reverts
-in `register`: a forged or expired claim, a mismatched name, a burned nonce, a wrong fee token. The
-broadcast is discovery only and the registry is the sole authority, so a bad broadcast can never
-register anything, only waste a relayer's RPC. The relayer SHOULD submit through private order flow.
-`sweep` stays permissionless, so anyone can serve it.
+Nothing about the relayer is registration-specific: registration rides the single broadcast and the
+intent-agnostic relayer of [sipa-intents.md](./sipa-intents.md). The relayer sweeps a published SIPA
+by passing the opaque intent payload (here `registrationData` plus the `(consentSig, domainAuth,
+feeWaiver)` proofs) to the generic `sweep`; it never decodes the intent. A relayer MUST verify the
+deposit on-chain before submitting, so a junk broadcast costs one RPC read, and SHOULD simulate the
+sweep. Every invalid-claim variant reverts in `register`: a forged or expired claim, a mismatched
+name, a burned nonce, a wrong fee token. The broadcast is discovery only and the registry is the sole
+authority, so a bad broadcast can never register anything, only waste a relayer's RPC. The relayer
+SHOULD submit through private order flow. `sweep` stays permissionless, so anyone can serve it.
 
 ### Fee beneficiary
 
-`RegistrationTerms` holds an operator-curated allowlist of beneficiaries, the FPC funders that swap to Fee
+The registry holds an operator-curated allowlist of beneficiaries, the FPC funders that swap to Fee
 Juice and bridge to L2. Each registration selects one by `beneficiaryId`, which is part of
-`registrationData`, so it is committed to the SIPA address and bound by `consentSig`: the client picks the
-beneficiary and a relayer cannot swap it. `RegistrationTerms` reverts on an id that is not allowlisted, then
-routes the fee to the selected funder (fee to funder to L2).
+`registrationData`, so it is committed via the `intentHash` and bound by `consentSig`: the client
+picks the beneficiary and a relayer cannot swap it. `register` reverts on an id that is not
+allowlisted and names it as the `Routing` fee recipient; the base moves the fee straight to the
+selected funder, fee to funder to L2.
 
-There is no per-day rate. It was the one redundant part: the funder already meters its own conversion to Fee
-Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling the token transfer in front of it
-bought nothing. The allowlist and the per-registration selection stay: the operator adds a beneficiary with
-`RegistrationTerms.addBeneficiary(funder)`, gated by the registry's domain owner (one operator across both
-contracts) and add-only so a committed id is never bricked. On an FPC roll the operator adds the new funder
-and new registrations select it, with no registry redeploy; on a fee-schedule change the operator can
-instead deploy a fresh `RegistrationTerms` and re-point the registry. Every listed beneficiary is a real
-funder, so a mis-selection funds the wrong FPC at worst, never an arbitrary address.
+There is no per-day rate. It was the one redundant part: the funder already meters
+its own conversion to Fee Juice (`MIN_FUNDABLE_BALANCE` plus a permissionless bounty), so throttling
+the token transfer in front of it bought nothing. The allowlist and the per-registration selection
+stay: the operator adds a beneficiary with `addBeneficiary(funder)` (`onlyDomainOwner`, add-only so a
+committed id is never bricked), and on an FPC roll the new funder is added and new registrations select
+it, no registry redeploy. Every listed beneficiary is a real funder, so a mis-selection funds the
+wrong FPC at worst, never an arbitrary address.
 
 ### ClaimFPC
 
@@ -224,8 +215,10 @@ claim server. The 4337 account, the EntryPoint, and a minimal operator relay rem
 
 ## Backwards Compatibility
 
-- Plain deposits are unchanged; relayers gain the six-argument sweep and the three-argument path is
-  untouched except that it reverts on a registration SIPA.
+- Plain deposits become the deposit intent (`DepositSIPA`), behavior-identical to today's plain
+  forward and proven so by the equivalence gate in [sipa-intents.md](./sipa-intents.md). There is no
+  plain-versus-registration overload: every SIPA sweeps through the one `sweep` and the intent type is
+  the implementation.
 - The `NameClaimed` event keeps its format, so witness recovery is untouched.
 - The release deploys a new registry, which starts empty. Everyone registers on it through the deposit
   flow; existing zk.money users get their names free through the campaign waiver, and their names are

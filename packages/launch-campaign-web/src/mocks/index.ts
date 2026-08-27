@@ -14,7 +14,7 @@ export const ROLE_LABELS: Record<RoleId, string> = {
 }
 
 export interface WaitlistUser {
-  /** X handle without the @. */
+  /** The picked name, without the @ (registration-fee.md Campaign). */
   handle: string
   /** Payment tag, derived from the handle. */
   tag: string
@@ -25,19 +25,12 @@ export interface WaitlistUser {
   inviteCountShareOnX: number
 }
 
-/**
- * Backend-decided admission state of a joined user. "granted" swaps the queue hub for the
- * "You're in!" screen; "denied" has no designed state yet (ULT-560 forbids a rejection screen)
- * and renders the queue hub unchanged.
- */
-export type QueueStatus = "queued" | "granted" | "denied"
-
 export interface QueueStats {
   position: number
   /** Spots moved up today ("+X spots today!"). */
   deltaToday: number
   estimatedWaitDays: number
-  /** Rolling 24h count of X OAuth join completions (landing page counter). */
+  /** Rolling 24h count of join completions (landing page counter). */
   joined24h: number
 }
 

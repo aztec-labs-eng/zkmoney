@@ -5,6 +5,7 @@ import { BackButton, Modal } from "../components/Modal"
 import { saveContactEmail } from "../auth"
 import { enableWebPush, isWebPushSupported } from "../push"
 import { useApp } from "../state/app"
+import { useInvalidateAdmission } from "../state/useAdmission"
 
 type Step = "main" | "email" | "thanks"
 type EmailError = null | "empty" | "invalid" | "failed"
@@ -22,6 +23,7 @@ export function NotificationsFlow() {
   const [error, setError] = useState<EmailError>(null)
   const [pushState, setPushState] = useState<"idle" | "enabled" | "denied" | "retry">("idle")
   const [saving, setSaving] = useState(false)
+  const invalidateAdmission = useInvalidateAdmission()
   // No push row where push can never work (iOS browser tabs, legacy browsers): prompting there
   // auto-denies without user input, so email is the only option shown.
   const pushSupported = isWebPushSupported()
@@ -31,8 +33,10 @@ export function NotificationsFlow() {
   // granted shows "Try again"; only an explicit denial locks the button.
   const enablePush = async () => {
     const result = await enableWebPush()
-    if (result === "enabled") setPushState("enabled")
-    else if (result === "denied") setPushState("denied")
+    if (result === "enabled") {
+      setPushState("enabled")
+      void invalidateAdmission()
+    } else if (result === "denied") setPushState("denied")
     else if (result === "unavailable") setPushState("retry")
     else setPushState("idle")
   }
@@ -50,6 +54,7 @@ export function NotificationsFlow() {
     setSaving(true)
     try {
       await saveContactEmail(email.trim())
+      void invalidateAdmission()
       setStep("thanks")
     } catch {
       setError("failed")

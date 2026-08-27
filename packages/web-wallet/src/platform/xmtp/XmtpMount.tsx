@@ -175,7 +175,8 @@ async function mountReceivePipeline(
     ownXmtpAddress: client.xmtpAddress,
     currentAccount: async () => {
       const identity = loadWalletIdentity()
-      if (!identity) return null
+      // Nameless accounts have no messaging identity yet: XMTP rows key on the tag.
+      if (!identity?.handle) return null
       // rollupId is the rollup address published at boot; the driver stamps received rows with it.
       return { tag: identity.handle, l2Address: identity.address, rollupId: getActiveNetworkId()! }
     },

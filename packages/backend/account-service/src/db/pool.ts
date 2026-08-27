@@ -58,7 +58,7 @@ function poolConfig(max: number): pg.PoolConfig {
   }
 }
 
-/** The ledger pool: App-Attest counters, claim ledger, sponsorship quota. */
+/** The ledger pool: the claim ledger and the name-policy tables. */
 export function createPool(): pg.Pool {
   return new Pool(poolConfig(LEDGER_POOL_MAX))
 }

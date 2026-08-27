@@ -203,12 +203,13 @@
   text-align: inherit;
 }
 
-/* Press feedback matching ScaleButtonStyle (scale 0.9, opacity 0.7, spring). */
+/* Press feedback: slight shrink + dim. Subtle so a press on a wide row cannot pull edge
+   content out from under the pointer before release. */
 .zkm-pressable {
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
 }
 .zkm-pressable:active {
-  transform: scale(0.9);
+  transform: scale(0.97);
   opacity: 0.7;
 }
 

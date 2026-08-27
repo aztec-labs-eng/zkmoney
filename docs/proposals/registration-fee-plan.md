@@ -6,6 +6,12 @@ status: Draft
 
 # Registration by deposit — implementation plan
 
+> **Superseded in part by the generic-intent rebuild.** The anchor is now [sipa-intents.md](./sipa-intents.md); [registration-fee.md](./registration-fee.md) reframes registration as the first SIPA intent. The claim-server, campaign, and fee tracks below still stand; the SIPA-shape and broadcast tracks do not.
+>
+> **Superseded:** the SIPA `registration` arg and sweep overload (A2/A3), D3a's broadcast-note extension, D2's "add the registration word" client derivation, B1's A-series vendoring framing, the H1 3-arg-revert security item, and the A6/Cutover L1 deploy steps.
+>
+> **Survives:** all of Track C, all of Track E, the B0/A1 beneficiary allowlist, A4 Router, A5 waiver, and D1/D3/D4 (minus the D3a coupling). The body below is kept as historical delivery detail until a rebuilt plan lands.
+
 Delivery plan for [registration-fee.md](./registration-fee.md), as a series of small stacked PRs across two repos (`../oxide` L1 contracts, then `obsidion-wallet` backend + client). Each PR is independently reviewable and ordered by dependency. File cites are from a direct read of both repos.
 
 ## Repos and flow

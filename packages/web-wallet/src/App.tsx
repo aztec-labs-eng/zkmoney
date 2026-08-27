@@ -25,14 +25,13 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
+import { hasWalletEntry } from "./features/identity/admission"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewSplitLinkScreen } from "./features/paylink/NewSplitLinkScreen"
@@ -208,13 +207,16 @@ function SipaDepositsMount() {
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require an entered identity (a name is NOT required — nameless
+ * accounts are prompted to register from Home), waitlist admission (granted, or
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
+ * refresh the key is memory-lost, so UnlockGate holds the surface behind a
+ * passkey re-assert. Visitors failing the first two go to /claim, whose steps
+ * (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
@@ -280,11 +282,10 @@ export function App() {
               <PxeBootProvider>
                 <BrowserRouter>
                   <Routes>
-                    {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
-                popup that only relays the code to its opener, so booting a PXE there would be a
-                multi-second stall for a window about to close. */}
-                    <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-                    {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+                    {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                PXE gate on purpose: it renders in a popup that only relays the token to its
+                opener, so booting a PXE there would be a multi-second stall for a window about to
+                close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
                       {/* `/links…` URLs forward to the Groups & Links surface with their fragment

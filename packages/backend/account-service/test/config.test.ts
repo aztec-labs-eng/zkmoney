@@ -2,12 +2,8 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { loadConfig } from "../src/config.js"
 
-const ADDR = {
-  registry: "0x1111111111111111111111111111111111111111",
-  factory: "0x2222222222222222222222222222222222222222",
-  paymaster: "0x3333333333333333333333333333333333333333",
-}
-const RAW_KEY = "0x" + "1".repeat(64)
+const ADDR = { registry: "0x1111111111111111111111111111111111111111" }
+const KMS_ARN = "arn:aws:kms:us-east-1:0:key/domain"
 
 const ORIGINAL_ENV = { ...process.env }
 
@@ -18,30 +14,27 @@ function clearAccountEnv() {
     if (
       k.startsWith("OXIDE_ACCOUNT_") ||
       k.startsWith("ACCOUNT_") ||
+      k === "OXIDE_REGISTRATION_CONTROLLER" ||
       k === "ENABLED_SERVICES" ||
       k === "IS_TEST_MODE" ||
       k === "ALLOW_RAW_KEYS" ||
-      k === "ALLOW_TEST_MODE" ||
-      k === "ALLOW_QUOTA_DISABLED"
+      k === "ALLOW_TEST_MODE"
     ) {
       delete process.env[k]
     }
   }
 }
 
-// A live-dev (Sepolia) environment on Pimlico — the production-shaped happy path:
-// no raw keys, no funded EOAs, not IS_TEST_MODE.
-function setDevLivePimlicoEnv() {
+// A live-dev (Sepolia) environment — the production-shaped happy path: no raw keys, not
+// IS_TEST_MODE.
+function setDevLiveEnv() {
   clearAccountEnv()
   Object.assign(process.env, {
-    ENABLED_SERVICES: "domain,paymaster,bundler",
+    ENABLED_SERVICES: "domain",
     IS_TEST_MODE: "false",
     OXIDE_ACCOUNT_CHAIN_ID: "11155111",
     OXIDE_ACCOUNT_REGISTRY: ADDR.registry,
-    OXIDE_ACCOUNT_L1_RPC_URL: "https://sepolia.example/rpc",
-    OXIDE_ACCOUNT_FACTORY: ADDR.factory,
-    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN: "arn:aws:kms:us-east-1:0:key/domain",
-    OXIDE_ACCOUNT_PIMLICO_API_KEY: "pim_test_key",
+    OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN: KMS_ARN,
     ACCOUNT_RATE_LIMIT_PEPPER: "test-pepper",
   })
 }
@@ -52,185 +45,99 @@ afterEach(() => {
 })
 
 describe("loadConfig — accepted credentials", () => {
-  it("accepts App Attest alone by default, so adding X never loosens an existing tier", () => {
-    setDevLivePimlicoEnv()
-    expect(loadConfig().acceptedCredentials).toEqual(["app-attest"])
-    expect(loadConfig().xAuth).toBeUndefined()
-  })
-
-  it("loads the X config when the mint service and the accepting credential are both set", () => {
-    setDevLivePimlicoEnv()
-    process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
-    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
-    process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
-    process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
-    process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
-    process.env.OXIDE_ACCOUNT_ENS_DOMAIN = "oxidestaging.eth"
-
-    const config = loadConfig()
-    expect(config.acceptedCredentials).toEqual(["app-attest", "x-session"])
-    expect(config.xAuth?.clientId).toBe("cid")
-    // Sized to outlive one onboarding burst plus a retry, not to persist.
-    expect(config.xAuth?.sessionTtlSeconds).toBe(900)
-    // The Sybil price defaults ON; a tier opts out with 0, not in.
-    expect(config.xAuth?.minAccountAgeDays).toBe(365)
-    expect(config.ensDomain).toBe("oxidestaging.eth")
-
-    process.env.OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = "0"
-    expect(loadConfig().xAuth?.minAccountAgeDays).toBe(0)
-    process.env.OXIDE_ACCOUNT_X_MIN_ACCOUNT_AGE_DAYS = "-1"
-    expect(() => loadConfig()).toThrow(/non-negative/)
-  })
-
-  it("refuses xauth without the wire ENS domain — the binding is minted into the session", () => {
-    setDevLivePimlicoEnv()
-    process.env.ENABLED_SERVICES = "domain,paymaster,bundler,xauth"
-    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
-    process.env.OXIDE_ACCOUNT_X_CLIENT_ID = "cid"
-    process.env.OXIDE_ACCOUNT_X_CLIENT_SECRET = "secret"
-    process.env.OXIDE_ACCOUNT_X_REDIRECT_URI = "https://wallet.example/auth/x/callback"
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_ENS_DOMAIN is required/)
-  })
-
-  it("refuses accepting x-session without the service that mints it (browsers would only see 401s)", () => {
-    setDevLivePimlicoEnv()
-    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
-    expect(() => loadConfig()).toThrow(/must be set together/)
-  })
-
-  it("refuses minting sessions nothing accepts", () => {
-    setDevLivePimlicoEnv()
-    process.env.ENABLED_SERVICES = "domain,xauth"
-    expect(() => loadConfig()).toThrow(/must be set together/)
+  it("accepts bootstrap-key alone by default (the only credential this tier supports)", () => {
+    setDevLiveEnv()
+    expect(loadConfig().acceptedCredentials).toEqual(["bootstrap-key"])
   })
 
   it("refuses an unknown credential name", () => {
-    setDevLivePimlicoEnv()
-    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,web-authn"
+    setDevLiveEnv()
+    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest"
     expect(() => loadConfig()).toThrow(/unknown credential/)
   })
 
-  it("requires the X client credentials once x-session is accepted", () => {
-    setDevLivePimlicoEnv()
-    process.env.ENABLED_SERVICES = "domain,xauth"
-    process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS = "app-attest,x-session"
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_X_CLIENT_ID is required/)
+  it("refuses an unknown sub-service name — paymaster/bundler/xauth no longer exist", () => {
+    setDevLiveEnv()
+    process.env.ENABLED_SERVICES = "domain,paymaster"
+    expect(() => loadConfig()).toThrow(/unknown sub-service/)
   })
 })
 
-describe("loadConfig — live-dev a1 stack", () => {
-  it("builds the Pimlico config (URL keyed by chain + api key) from a Sepolia environment", () => {
-    setDevLivePimlicoEnv()
+describe("loadConfig — registration terms", () => {
+  it("defaults the reduced cap to 0 (disabled), so a tier must opt IN to reduced-schedule grants", () => {
+    setDevLiveEnv()
+    expect(loadConfig().reducedTermsMax).toBe(0)
+  })
+
+  it("takes an explicit cap (env stays ACCOUNT_FREE_WAIVER_MAX for deploy compatibility)", () => {
+    setDevLiveEnv()
+    process.env.ACCOUNT_FREE_WAIVER_MAX = "500"
+    expect(loadConfig().reducedTermsMax).toBe(500)
+  })
+
+  it("leaves terms issuance off without OXIDE_REGISTRATION_CONTROLLER, schedules defaulting to 0", () => {
+    setDevLiveEnv()
+    const config = loadConfig()
+    expect(config.registrationController).toBeUndefined()
+    expect(config.registrationFee).toBe(0n)
+    expect(config.registrationMin).toBe(0n)
+    expect(config.waivedFee).toBe(0n)
+    expect(config.waivedMin).toBe(0n)
+  })
+
+  it("with a terms contract set, requires the standard schedule and parses all four amounts", () => {
+    setDevLiveEnv()
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
+    expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_FEE/)
+    process.env.ACCOUNT_REGISTRATION_FEE = "1000000000000000000"
+    expect(() => loadConfig()).toThrow(/ACCOUNT_REGISTRATION_MIN/)
+    process.env.ACCOUNT_REGISTRATION_MIN = "10000000000000000000"
+    process.env.ACCOUNT_WAIVED_REGISTRATION_FEE = "0"
+    process.env.ACCOUNT_WAIVED_REGISTRATION_MIN = "0"
+    const config = loadConfig()
+    expect(config.registrationController).toBe(`0x${"44".repeat(20)}`)
+    expect(config.registrationFee).toBe(1_000_000_000_000_000_000n)
+    expect(config.registrationMin).toBe(10_000_000_000_000_000_000n)
+    expect(config.waivedFee).toBe(0n)
+    expect(config.waivedMin).toBe(0n)
+  })
+
+  it("refuses a negative or non-integer amount", () => {
+    setDevLiveEnv()
+    process.env.OXIDE_REGISTRATION_CONTROLLER = `0x${"44".repeat(20)}`
+    process.env.ACCOUNT_REGISTRATION_FEE = "-1"
+    process.env.ACCOUNT_REGISTRATION_MIN = "10"
+    expect(() => loadConfig()).toThrow(/non-negative/)
+    process.env.ACCOUNT_REGISTRATION_FEE = "1.5"
+    expect(() => loadConfig()).toThrow(/base-10 integer/)
+  })
+})
+
+describe("loadConfig — domain signer", () => {
+  it("builds a live-dev config off a KMS key, no a1 fields left to populate", () => {
+    setDevLiveEnv()
     const config = loadConfig()
     expect(config.chainId).toBe(11155111n)
-    expect(config.enabledServices).toEqual(["domain", "paymaster", "bundler"])
+    expect(config.enabledServices).toEqual(["domain"])
     expect(config.IS_TEST_MODE).toBe(false)
-    expect(config.factory).toBe(ADDR.factory)
-    expect(config.pimlico?.url).toBe("https://api.pimlico.io/v2/11155111/rpc?apikey=pim_test_key")
-    expect(config.pimlico?.sponsorshipPolicyId).toBeUndefined()
-    // Pimlico mode needs no self-mode keys or paymaster.
-    expect(config.paymaster).toBeUndefined()
-    expect(config.paymasterSignerPrivateKey).toBeUndefined()
-    expect(config.bundlerPrivateKey).toBeUndefined()
+    expect(config.domainOwnerKmsKeyArn).toBe(KMS_ARN)
+    expect(config.domainOwnerPrivateKey).toBeUndefined()
   })
 
-  it("carries the sponsorship policy id when set", () => {
-    setDevLivePimlicoEnv()
-    process.env.OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID = "sp_test_policy"
-    expect(loadConfig().pimlico?.sponsorshipPolicyId).toBe("sp_test_policy")
+  it("requires exactly one of a raw domainOwner key or a KMS arn", () => {
+    setDevLiveEnv()
+    delete process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_KMS_KEY_ARN
+    expect(() => loadConfig()).toThrow(/exactly one of/)
   })
 
-  it("without the Pimlico key, self mode requires the paymaster + raw signer keys", () => {
-    setDevLivePimlicoEnv()
-    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_PAYMASTER/)
+  it("wires an L1 RPC URL through for the domain signer's chain clock when configured", () => {
+    setDevLiveEnv()
+    process.env.OXIDE_ACCOUNT_L1_RPC_URL = "https://sepolia.example/rpc"
+    expect(loadConfig().l1RpcUrl).toBe("https://sepolia.example/rpc")
   })
 
-  it("refuses a raw self-mode key outside IS_TEST_MODE without ALLOW_RAW_KEYS", () => {
-    setDevLivePimlicoEnv()
-    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
-    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR.paymaster
-    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = RAW_KEY
-    expect(() => loadConfig()).toThrow(/refusing a raw/)
-  })
-
-  it("permits the raw self-mode keys with the explicit ALLOW_RAW_KEYS override", () => {
-    setDevLivePimlicoEnv()
-    delete process.env.OXIDE_ACCOUNT_PIMLICO_API_KEY
-    process.env.OXIDE_ACCOUNT_PAYMASTER = ADDR.paymaster
-    process.env.OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY = RAW_KEY
-    process.env.OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY = RAW_KEY
-    process.env.ALLOW_RAW_KEYS = "true"
-    const config = loadConfig()
-    expect(config.pimlico).toBeUndefined()
-    expect(config.paymaster).toBe(ADDR.paymaster)
-    expect(config.paymasterSignerPrivateKey).toBe(RAW_KEY)
-    expect(config.bundlerPrivateKey).toBe(RAW_KEY)
-  })
-
-  it("refuses IS_TEST_MODE with OXIDE_ACCOUNT_CHAIN_ID unset (the 31337 default would bypass auth)", () => {
-    setDevLivePimlicoEnv()
-    process.env.IS_TEST_MODE = "true"
-    delete process.env.OXIDE_ACCOUNT_CHAIN_ID
-    expect(() => loadConfig()).toThrow(/OXIDE_ACCOUNT_CHAIN_ID unset/)
-  })
-
-  it("refuses a zero-address operator contract (fails the operator boot loudly)", () => {
-    setDevLivePimlicoEnv()
-    process.env.OXIDE_ACCOUNT_FACTORY = `0x${"0".repeat(40)}`
-    expect(() => loadConfig()).toThrow(/non-zero 0x-prefixed 20-byte address/)
-  })
-})
-
-describe("loadConfig — sponsorship quota", () => {
-  it("defaults to 5 sponsored ops per 24h, so an operator who sets nothing is still bounded", () => {
-    setDevLivePimlicoEnv()
-    const config = loadConfig()
-    expect(config.sponsorshipQuotaMax).toBe(5)
-    expect(config.sponsorshipQuotaWindowSeconds).toBe(86_400)
-  })
-
-  it("takes explicit values", () => {
-    setDevLivePimlicoEnv()
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "12"
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS = "3600"
-    const config = loadConfig()
-    expect(config.sponsorshipQuotaMax).toBe(12)
-    expect(config.sponsorshipQuotaWindowSeconds).toBe(3600)
-  })
-
-  it("refuses max=0 on a live chain without an explicit override", () => {
-    setDevLivePimlicoEnv()
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
-    expect(() => loadConfig()).toThrow(/ALLOW_QUOTA_DISABLED/)
-  })
-
-  it("allows max=0 under an explicit override", () => {
-    setDevLivePimlicoEnv()
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
-    process.env.ALLOW_QUOTA_DISABLED = "true"
-    expect(loadConfig().sponsorshipQuotaMax).toBe(0)
-  })
-
-  it("allows max=0 on a local dev chain, where there is nothing to drain", () => {
-    setDevLivePimlicoEnv()
-    process.env.OXIDE_ACCOUNT_CHAIN_ID = "31337"
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "0"
-    expect(loadConfig().sponsorshipQuotaMax).toBe(0)
-  })
-
-  it("refuses a negative or non-numeric max rather than reading it as unlimited", () => {
-    setDevLivePimlicoEnv()
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "-1"
-    expect(() => loadConfig()).toThrow(/non-negative integer/)
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_MAX = "many"
-    expect(() => loadConfig()).toThrow(/non-negative integer/)
-  })
-
-  it("refuses a zero window, which would collapse the quota outside the guarded disable path", () => {
-    setDevLivePimlicoEnv()
-    process.env.ACCOUNT_SPONSORSHIP_QUOTA_WINDOW_SECONDS = "0"
-    expect(() => loadConfig()).toThrow(/positive integer/)
+  it("leaves l1RpcUrl unset when not configured — the signer falls back to wall time", () => {
+    setDevLiveEnv()
+    expect(loadConfig().l1RpcUrl).toBeUndefined()
   })
 })

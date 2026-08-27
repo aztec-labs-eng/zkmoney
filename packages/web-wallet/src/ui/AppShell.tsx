@@ -221,10 +221,19 @@ export function SidebarLayout() {
                   className="zkm-btn-reset ww-account"
                   onClick={() => navigate("/settings")}
                 >
-                  <GradientInitialAvatar name={identity.handle} size={40} ringed />
+                  <GradientInitialAvatar name={identity.handle ?? identity.address} size={40} ringed />
                   <span className="ww-account__meta">
-                    <span>@{identity.handle}</span>
-                    <span>.zk.money</span>
+                    {identity.handle ? (
+                      <>
+                        <span>@{identity.handle}</span>
+                        <span>.zk.money</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{`${identity.address.slice(0, 8)}…`}</span>
+                        <span>no name yet</span>
+                      </>
+                    )}
                   </span>
                 </button>
               )}

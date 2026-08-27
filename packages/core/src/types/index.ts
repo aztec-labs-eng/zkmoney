@@ -142,6 +142,10 @@ export interface OxideEnvTuple {
    */
   sipaFactory?: string
   depositFeeStore?: string
+  /** The blessed RegistrationController — the payment-policy contract holding the registration
+   *  schedule immutables and verifying SignedTerms; absent on pre-split pins, where the schedule
+   *  lives on the registry itself. */
+  registrationController?: string
   resolverProofVerifier?: string
   resolverGatewayUrl?: string
   pool?: string
@@ -452,6 +456,8 @@ export type {
 // ── Generation stack (migration seam) ────────────────────────────────
 // Version-agnostic contract each generation's adapter implements.
 export type { GenerationStack, FrozenNotesEnumeration } from "./generationStack.js"
+
+export type { RegistrationRecord, K1PointArg } from "./registration.js"
 
 // ── Local config ─────────────────────────────────────────────────────
 // Declared next to LOCAL_CONFIG_DEFAULTS in ./constants; re-exported here so

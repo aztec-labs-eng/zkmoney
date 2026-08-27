@@ -43,6 +43,7 @@ import {
   buildAccountBatchCall,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
+  buildSipaBroadcast,
   chainEpochDay,
   claimFpcSponsoredFee,
   computeIntentsOnlySignatureHash,
@@ -575,7 +576,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     const stealth = deriveStealthKey(keys.msk)
     const selfResolver = new SipaSelfResolver(stealth.scalar, resolver.resolverPublicKey)
     const user = keys.account.getAddress()
-    const { sipaAddress: address, resolution } = await selfResolver.resolveAddress({
+    const { sipaAddress: address, sipaArgs, intent, resolution } = await selfResolver.resolveAddress({
       user,
       day,
       nonce,
@@ -585,7 +586,17 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       depositFeeStore: resolver.depositFeeStore,
       rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     })
-    return { address, nonce: resolution.nonce, resolution, resolver, selfResolver, stealth, user }
+    return {
+      address,
+      nonce: resolution.nonce,
+      resolution,
+      resolver,
+      selfResolver,
+      stealth,
+      user,
+      intent,
+      implementation: sipaArgs.implementation,
+    }
   }
 
   /**
@@ -653,7 +664,7 @@ class RealSipaDepositGateway implements SipaDepositGateway {
     onStage?: (stage: DepositStage) => void,
   ): Promise<void> {
     const { day } = entry
-    const { address, resolution, resolver, user } = await this.deriveSipa(
+    const { address, resolution, resolver, user, intent, implementation } = await this.deriveSipa(
       wallet,
       tuple,
       keys,
@@ -686,16 +697,16 @@ class RealSipaDepositGateway implements SipaDepositGateway {
       wallet as never,
     )
     const broadcastCall = (
-      await broadcasterContract.methods
-        .broadcast_sipa(
-          user,
-          resolution.messageSecret,
-          resolution.recoveryAddress,
-          EthAddress.fromString(resolver.depositPool),
-          EthAddress.fromString(resolver.depositFeeStore),
-          SELF_BROADCAST_RESWEEPABLE,
-        )
-        .request()
+      await buildSipaBroadcast(broadcasterContract, {
+        recipient: user,
+        sharedSecretSalt: resolution.messageSecret,
+        implementation: EthAddress.fromString(implementation),
+        recoveryAddress: resolution.recoveryAddress,
+        depositPool: EthAddress.fromString(resolver.depositPool),
+        depositFeeStore: EthAddress.fromString(resolver.depositFeeStore),
+        resweepable: SELF_BROADCAST_RESWEEPABLE,
+        intent,
+      }).request()
     ).calls[0]!
 
     // A first-ever broadcast folds the deferred subscription — and the account setup when the
