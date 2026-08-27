@@ -607,13 +607,7 @@ async function deploySharedContracts(c: {
     walletClient,
     publicClient,
   )
-  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
-    walletClient,
-    publicClient,
-    verifier,
-    privateKeyToAccount(c.domainOwnerKey).address,
-  )
-  const depositFeeStore = await deployDepositFeeStore(extendedClient)
+  // The DAI test token doubles as the registry fee token, so it deploys before the registry.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
@@ -624,6 +618,36 @@ async function deploySharedContracts(c: {
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
+  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    verifier,
+    domainOwner.address,
+    accountFactory,
+    // Beneficiary id 0 — the sdk live-relayer e2e pins the sandbox registry's id 0 to the domain owner.
+    domainOwner.address,
+    token,
+    BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", String(10n * ONE_TOKEN))),
+    BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", String(ONE_TOKEN))),
+  )
+  // Id 1 — the default the clients select (SANDBOX_REGISTRATION_BENEFICIARY_ID): the sandbox
+  // stand-in for the first real FPC funder. addBeneficiary is domain-owner gated.
+  const domainOwnerWallet = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
+  const addBeneficiaryHash = await domainOwnerWallet.writeContract({
+    account: domainOwner,
+    chain: foundry,
+    address: registry,
+    abi: AccountRegistryAbi,
+    functionName: "addBeneficiary",
+    args: [deployer.address],
+  })
+  await publicClient.waitForTransactionReceipt({ hash: addBeneficiaryHash })
+  const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
@@ -834,6 +858,8 @@ async function deployLocalOxideSandbox(params: {
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
+    // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
+    fpcFunder: ZERO_L1,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
     rollupVersion: String(nodeInfo.rollupVersion),
@@ -1003,6 +1029,8 @@ deployment and only writes config from those supplied addresses.`)
           depositSubsidyManager: outputs.subsidyManager,
           withdrawalSubsidyManager: outputs.withdrawalSubsidyManager,
           operationExecutor: outputs.operationExecutor,
+          // Relayer manifest requires fpcFunder; the sandbox portal uses a zero funder.
+          fpcFunder: "0x0000000000000000000000000000000000000000",
           l2Token: outputs.l2Token,
           l2SipaBroadcaster: outputs.l2SipaBroadcaster,
           enclaveUrl,
