@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { Network } from "@obsidion/core/constants"
-import { resolveProfileConfig, selectAccountFactory } from "../src/profileBoot.js"
-import { configProfile, PROFILE_ACCOUNT_FACTORY, routedFetch } from "./fixtures/configProfile.js"
+import { resolveProfileConfig } from "../src/profileBoot.js"
+import { configProfile, routedFetch } from "./fixtures/configProfile.js"
 import { MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
 
 const PROFILE_URL = "https://config.example/profiles/staging-v5.json"
@@ -17,14 +16,24 @@ const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
 describe("resolveProfileConfig", () => {
-  it("takes registry and factory from the manifest and chain id from the profile", async () => {
+  it("takes registry and controller from the manifest and chain id from the profile", async () => {
     const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
 
     expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
-    expect(config.factory).toBe(MANIFEST_SHARED.accountFactory)
-    expect(config.ensDomain).toBe(MANIFEST_SHARED.ensDomain)
+    expect(config.registrationController).toBe(MANIFEST_SHARED.registrationController)
     expect(config.chainId).toBe(11155111n)
     expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
+  })
+
+  it.each([
+    ["absent", undefined],
+    ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
+  ])("leaves the controller unset when the manifest's is %s", async (_label, value) => {
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(configProfile(), oxideManifest({ shared: { registrationController: value } })),
+    })
+
+    expect(config.registrationController).toBeUndefined()
   })
 
   it("carries provenance, including a manifest gitSha nothing else could recover", async () => {
@@ -66,7 +75,7 @@ describe("resolveProfileConfig — refusals", () => {
     },
   )
 
-  it("resolves mainnet like any tier — the factory from the profile's L1 entry", async () => {
+  it("resolves mainnet like any tier", async () => {
     const profile = configProfile({ top: { network: "mainnet" }, shared: { l1ChainId: 1 } })
     const manifest = oxideManifest({ shared: { chainId: "1" } })
 
@@ -75,9 +84,7 @@ describe("resolveProfileConfig — refusals", () => {
     })
 
     expect(config.chainId).toBe(1n)
-    expect(config.factory).toBe(PROFILE_ACCOUNT_FACTORY)
-    // prod.json leaves ensDomain zero by design; the constant overlay supplies it.
-    expect(config.ensDomain).toBe("zk.money")
+    expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
   })
 
   it("refuses a mainnet manifest off the profile's pinned sha", async () => {
@@ -115,9 +122,6 @@ describe("resolveProfileConfig — refusals", () => {
   it.each([
     ["registry", { accountRegistry: undefined }, /registry/],
     ["a zero registry", { accountRegistry: `0x${"0".repeat(40)}` }, /registry/],
-    ["accountFactory", { accountFactory: undefined }, /accountFactory/],
-    ["a zero accountFactory", { accountFactory: `0x${"0".repeat(40)}` }, /accountFactory/],
-    ["ensDomain", { ensDomain: undefined }, /ensDomain/],
   ])("refuses a manifest missing %s, naming the field", async (_label, shared, pattern) => {
     await expect(
       resolveProfileConfig(env(), {
@@ -145,24 +149,5 @@ describe("resolveProfileConfig — refusals", () => {
     await expect(
       resolveProfileConfig(env({ CONFIG_VERSION: "0.0.9" }), { fetchImpl: bothDocuments() }),
     ).rejects.toThrow(/version "0.0.9" is not in profile/)
-  })
-})
-
-describe("selectAccountFactory", () => {
-  const version = configProfile().versions["0.0.2"]
-  const tuple = { accountFactory: MANIFEST_SHARED.accountFactory } as never
-
-  it("takes oxide's factory off mainnet", () => {
-    // The two fixtures differ on purpose: this assertion can only pass for one rule.
-    expect(MANIFEST_SHARED.accountFactory).not.toBe(PROFILE_ACCOUNT_FACTORY)
-    expect(selectAccountFactory({ network: Network.TESTNET, tuple, version })).toBe(
-      MANIFEST_SHARED.accountFactory,
-    )
-  })
-
-  it("takes the profile's factory on mainnet", () => {
-    expect(selectAccountFactory({ network: Network.MAINNET, tuple, version })).toBe(
-      PROFILE_ACCOUNT_FACTORY,
-    )
   })
 })

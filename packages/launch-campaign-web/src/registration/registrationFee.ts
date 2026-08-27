@@ -1,0 +1,53 @@
+/**
+ * Registration deposit terms shown on the "Deposit for instant access" row (registration-fee.md
+ * Campaign). The AUTHORITATIVE amounts are on-chain immutables (`AccountRegistry.REGISTRATION_MIN` /
+ * `REGISTRATION_FEE`) the wallet reads at deposit time; this standalone site can't read the chain, so
+ * it shows the deployment's configured quote (`VITE_REGISTRATION_*`) and otherwise falls back to the
+ * values mirrored from `@obsidion/core/constants` — both 0 until a registry deploy sets real amounts,
+ * so the row simply omits the amount until then.
+ */
+
+import { formatUnits } from "viem"
+
+// Byte-for-byte `@obsidion/core/constants` (0 placeholders today; mainnet carries real DAI amounts).
+// Mirrored, not imported, so this standalone package pulls none of core's @aztec peer-dep tree.
+const CORE_REGISTRATION_MIN = 0n
+const CORE_REGISTRATION_FEE = 0n
+
+function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
+  if (!raw) return fallback
+  try {
+    return BigInt(raw)
+  } catch {
+    return fallback
+  }
+}
+
+/** `AccountRegistry.REGISTRATION_MIN`, in the fee token's base units. */
+export const REGISTRATION_MIN = bigintEnv(
+  import.meta.env.VITE_REGISTRATION_MIN,
+  CORE_REGISTRATION_MIN,
+)
+/** `AccountRegistry.REGISTRATION_FEE`, in the fee token's base units. */
+export const REGISTRATION_FEE = bigintEnv(
+  import.meta.env.VITE_REGISTRATION_FEE,
+  CORE_REGISTRATION_FEE,
+)
+
+/** Fee token the deposit is quoted in — DAI on mainnet (registration-fee.md §Registry). */
+export const REGISTRATION_TOKEN_SYMBOL = import.meta.env.VITE_REGISTRATION_TOKEN_SYMBOL || "DAI"
+export const REGISTRATION_TOKEN_DECIMALS = Number(
+  import.meta.env.VITE_REGISTRATION_TOKEN_DECIMALS || 18,
+)
+
+/** What a deposit must cover to register instantly: floor + fee, in the token's base units. */
+export const REGISTRATION_DEPOSIT_TOTAL = REGISTRATION_MIN + REGISTRATION_FEE
+
+/** "Deposit 25 DAI" once amounts are configured; null while the total is still 0 (nothing to quote). */
+export function depositAmountLabel(): string | null {
+  if (REGISTRATION_DEPOSIT_TOTAL <= 0n) return null
+  return `Deposit ${formatUnits(
+    REGISTRATION_DEPOSIT_TOTAL,
+    REGISTRATION_TOKEN_DECIMALS,
+  )} ${REGISTRATION_TOKEN_SYMBOL}`
+}

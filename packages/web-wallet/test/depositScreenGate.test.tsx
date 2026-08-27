@@ -35,7 +35,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   useContractServiceContext: () => contracts,
 }))
 // One instance, like the real singleton — the screen keys effects off the gateway identity.
-const gateway = { depositAddress }
+// Auto-show only fires on a pool hit; null keeps these tests on the click path.
+const pooledDepositAddress = vi.fn<() => Promise<{ address: string; name: string } | null>>(
+  async () => null,
+)
+const gateway = { depositAddress, pooledDepositAddress }
 vi.mock("../src/features/deposit/sipaGateway", () => ({ getSipaDepositGateway: () => gateway }))
 vi.mock("../src/features/deposit/loadDepositFacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/features/deposit/loadDepositFacts")>()),
@@ -102,7 +106,11 @@ describe("DepositScreen — claiming gate", () => {
         nameHash: `0x${"77".repeat(32)}` as Hex,
         l2Address: L2_ADDRESS,
         l1ChainId: 11155111,
-        phase: "submitted",
+        sipaAddress: `0x${"5a".repeat(20)}`,
+        beneficiaryId: 0,
+        depositToken: `0x${"bb".repeat(20)}` as Hex,
+        broadcast: true,
+        phase: "awaiting_deposit",
         retries: 0,
         startTime: Date.now(),
       },
@@ -122,8 +130,19 @@ describe("DepositScreen — claiming gate", () => {
       )
     })
 
+  /** First visit opens the privacy disclaimer in front of generate / copy / QR. */
+  const dismissDisclaimer = () =>
+    act(async () => {
+      const gotIt = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Got it!",
+      )
+      gotIt?.click()
+    })
+
   beforeEach(() => {
     vi.clearAllMocks()
+    // clearAllMocks keeps implementations; pin the default so a per-test pool hit cannot leak.
+    pooledDepositAddress.mockImplementation(async () => null)
     l1.account = null
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -162,6 +181,29 @@ describe("DepositScreen — claiming gate", () => {
     expect(container.textContent).toContain("0xdeadbeef")
   })
 
+  it("auto-shows a pooled address on open — no click — but never while the tag is unconfirmed", async () => {
+    const store = await seedPendingClaim()
+    pooledDepositAddress.mockImplementation(async () => ({
+      address: "0xp001ed",
+      name: "alice.oxide.eth",
+    }))
+    await render()
+
+    // The claiming gate holds for the free path too: an unconfirmed name gets no address at all.
+    expect(container.textContent).toContain("still being claimed")
+    expect(pooledDepositAddress).not.toHaveBeenCalled()
+
+    await act(async () => {
+      applyIdentityOutcome("confirmed")
+      await store.close(ACCOUNT, "confirmed")
+    })
+
+    // A pool hit costs nothing, so the address appears without the Generate click — and the
+    // expensive path was never touched.
+    expect(container.textContent).toContain("0xp001ed")
+    expect(depositAddress).not.toHaveBeenCalled()
+  })
+
   it("stays shut after a boot that found no record to settle the pending identity", async () => {
     // Fail closed: a missing record is not evidence the name was won, and this screen is where
     // that difference costs a derivation and a broadcast.
@@ -179,6 +221,7 @@ describe("DepositScreen — claiming gate", () => {
     localStorage.clear()
     saveWalletIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     await render()
+    await dismissDisclaimer()
 
     const generate = [...container.querySelectorAll("button")].find(
       (b) => b.textContent === "Generate",

@@ -25,14 +25,13 @@ import { isDemoMode } from "./dev/demoFlag"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
+import { hasWalletEntry } from "./features/identity/admission"
 import { loadOnboardedIdentity } from "./features/identity/walletIdentity"
 import { runBootDetection, startDetectionLoop } from "./features/onboarding/webRegistration"
 import { UnlockGate } from "./features/identity/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen"
-import { X_CALLBACK_PATH } from "./features/onboarding/oxideOnboarding"
 import { GOOGLE_CALLBACK_PATH, GoogleCallbackScreen } from "./features/paylink/googleAuth"
-import { XCallbackScreen } from "./features/onboarding/XCallbackScreen"
 import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen"
 import { NewRequestLinkScreen } from "./features/requests/NewRequestLinkScreen"
@@ -44,11 +43,12 @@ import { SendScreen } from "./features/contacts/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
-import { MyCodeScreen } from "./features/contacts/MyCodeScreen"
 import { hasConnectStash, stashInboundConnect } from "./features/contacts/connectReceive"
 import { WithdrawScreen } from "./features/withdraw/WithdrawScreen"
 import { useAuthenticator } from "./platform/auth/useAuthenticator"
 import { XmtpMount } from "./platform/xmtp/XmtpMount"
+import { NotificationsMount } from "./features/notifications/NotificationsMount"
+import { PaylinkClaimMount } from "./features/notifications/PaylinkClaimMount"
 import { useSipaDeposits } from "./features/deposit/useSipaDeposits"
 import { BrowserContractServiceStorage } from "./platform/contracts/BrowserContractServiceStorage"
 import { contactsWriteLock, requestsWriteLock } from "./platform/storage/contactsLock"
@@ -59,6 +59,7 @@ import { WagmiProvider } from "wagmi"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
 import "@rainbow-me/rainbowkit/styles.css"
+import "./features/deposit/rainbowkit.css"
 import { rainbowkitTheme, wagmiConfig } from "./features/deposit/wagmi"
 
 const queryClient = new QueryClient()
@@ -79,7 +80,7 @@ function createAppServices() {
   // Construct the ContactStorage singleton first so it carries the cross-tab write lock and the
   // storage-event invalidation seam; ObsidionCoreProvider's later get() reuses this instance.
   ContactStorage.get(storageAdapter, contactsWriteLock)
-  // Per-device ledger of minted handshake codes (my-code); screens reuse via get(). Shares the
+  // Per-device ledger of minted handshake codes (Share @tag); screens reuse via get(). Shares the
   // contacts-write lock (distinct storage keys, one mutex) so two tabs' writes serialize.
   IssuedConnectStorage.get(storageAdapter, undefined, contactsWriteLock)
   // Outbox of connect-backs awaiting the U9 XMTP flusher; the /connect confirm enqueues here.
@@ -197,13 +198,16 @@ function SipaDepositsMount() {
 }
 
 /**
- * Wallet routes require a claimed identity — visitors without one go to
- * /claim — and an unlocked MSK: after a refresh the key is memory-lost, so
- * UnlockGate holds the surface behind a passkey re-assert.
+ * Wallet routes require an entered identity (a name is NOT required — nameless
+ * accounts are prompted to register from Home), waitlist admission (granted, or
+ * a confirmed registration — the paid queue-skip), and an unlocked MSK: after a
+ * refresh the key is memory-lost, so UnlockGate holds the surface behind a
+ * passkey re-assert. Visitors failing the first two go to /claim, whose steps
+ * (invite, pending-deposit) are the right surface for both.
  */
 function WalletGate() {
   const location = useLocation()
-  if (!loadOnboardedIdentity()) return <Navigate to="/claim" replace />
+  if (!loadOnboardedIdentity() || !hasWalletEntry()) return <Navigate to="/claim" replace />
   // A stashed inbound connect replays once the gates pass — e.g. after onboarding routed
   // away from /connect. The stash is consume-once, so this fires at most one redirect.
   if (location.pathname !== "/connect" && hasConnectStash()) {
@@ -214,6 +218,8 @@ function WalletGate() {
       {/* Unlocked only: the lock/visibility-scoped XMTP client + stage-2 inbox. Demo mode has no
           network identity to register, so it renders the seeded stores as-is. */}
       {!isDemoMode() && <XmtpMount />}
+      <NotificationsMount />
+      {!isDemoMode() && <PaylinkClaimMount />}
       {/* The SIPA sync loop runs on every wallet route, so an open deposit sheet advances anywhere. */}
       <SipaDepositsMount />
       <Outlet />
@@ -261,11 +267,10 @@ export function App({ boot }: { boot: WebBootConfig }) {
               <PxeBootProvider>
                 <BrowserRouter>
                   <Routes>
-                    {/* X's OAuth redirect. Outside AppShell AND the PXE gate on purpose: it renders in a
-                popup that only relays the code to its opener, so booting a PXE there would be a
-                multi-second stall for a window about to close. */}
-                    <Route path={X_CALLBACK_PATH} element={<XCallbackScreen />} />
-                    {/* Google's OAuth redirect (email-locked paylink claims) — same popup-relay shape. */}
+                    {/* Google's OAuth redirect (email-locked paylink claims) — outside AppShell AND the
+                PXE gate on purpose: it renders in a popup that only relays the token to its
+                opener, so booting a PXE there would be a multi-second stall for a window about to
+                close. */}
                     <Route path={GOOGLE_CALLBACK_PATH} element={<GoogleCallbackScreen />} />
                     <Route element={<AppShell />}>
                       {/* Payment-request link entry. The page itself sits outside AccountGate so
@@ -304,7 +309,6 @@ export function App({ boot }: { boot: WebBootConfig }) {
                               <Route path="receive" element={<ReceiveScreen />} />
                               <Route path="send" element={<SendScreen />} />
                               <Route path="contacts" element={<ContactsScreen />} />
-                              <Route path="contacts/my-code" element={<MyCodeScreen />} />
                               <Route path="connect" element={<ConnectReceiveScreen />} />
                               <Route path="contacts/:idOrTag" element={<ContactDetailScreen />} />
                               <Route

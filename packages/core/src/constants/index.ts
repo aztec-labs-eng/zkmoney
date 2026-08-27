@@ -220,7 +220,7 @@ export const DEFAULT_FPC_REFUEL_THRESHOLD = 100n * 10n ** 18n
 
 /** Fixed sandbox configure-password (sandbox chains are disposable; its hash is baked into the
  * pinned sandbox address below). Other tiers hold theirs in SSM (`deploy/CLAIM_FPC_PASSWORD`). */
-export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password"
+export const SANDBOX_CLAIM_FPC_PASSWORD = "sandbox-claim-fpc-password-4"
 
 /**
  * ClaimFPC flat per-batch gas caps, per dimension — the budget an OPEN sponsorship policy runs on.
@@ -261,8 +261,8 @@ export const CLAIM_FPC_ADDRESS_PINS: Partial<
 > = {
   [Network.SANDBOX]: {
     salt: CLAIM_FPC_SALT_V3,
-    passwordHash: "0x228c6e38025dec30f8a4bf6971f00e3b50ba6a604cca1dfcdeb8cb18ae2e4701",
-    address: "0x0c358c0bb95f3a421f2dd1ce172690810cb66a93eebcf8384850e09d18c74127",
+    passwordHash: "0x25f049a9a0822bed12e1ebee30d3d36497e7c6fe5befbd4075f5fc5a04ef22fa",
+    address: "0x1a86dafa91013f24d460463ffd5ec73a5452b51d7b82362d8e1affcd9fe3e14b",
   },
   // The staging tier's (its CLAIM_FPC_PASSWORD in SSM hashes to this). On v4 because oxide moved
   // the staging AccountRegistry + OxideAccountFactory, and the eligibility constants ClaimFPC
@@ -311,6 +311,28 @@ export const WALLET_TOKEN_SYMBOL = "DAI"
  * tip reverts with "tips exceed amount". Flat rather than proportional at oxide's request.
  */
 export const WITHDRAW_PROCESSOR_TIP = 100_000_000_000_000_000n
+
+// ── Registration by deposit ──────────────────────────────────────────
+// registration-fee.md §Registry / §Fee beneficiary. Mirrors PR #1181
+// (feat/registration-core-types) — reconcile with it on merge.
+
+/**
+ * Client-quote defaults for the registration floor + fee, in the fee token's base units. The
+ * AUTHORITATIVE values are the claim server's signed terms, then the RegistrationController's
+ * immutable schedule read on-chain; these constants only answer before those resolve or when they
+ * fail. Held to the campaign spec: activation deposit $10 minimum plus a $5 tag fee — the $15
+ * unearned activation total — with an earned tag signing the fee away (the $10 minimum stays).
+ */
+export const REGISTRATION_MIN = 10n * 10n ** 18n
+export const REGISTRATION_FEE = 5n * 10n ** 18n
+
+/**
+ * The fee beneficiary (FPC funder) the client selects by default, an index into the Registry's
+ * add-only `beneficiaries` allowlist. Id 0 is the domain owner seeded at construction; id 1 is the
+ * first real funder the operator adds via `addBeneficiary`. Committed into the SIPA address and the
+ * consent signature, so it cannot be swapped by a relayer. Overridable per deployment.
+ */
+export const SANDBOX_REGISTRATION_BENEFICIARY_ID = 1n
 
 // ── Local config ─────────────────────────────────────────────────────
 
@@ -430,10 +452,13 @@ export const MAINNET_ENS_DOMAIN = "zk.money"
 // Default ports for backend services. Each service composes
 // `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
 // override stays authoritative. `as const` gives consumers literal
-// types (e.g. `5060` not `number`).
+// types (e.g. `8060` not `number`).
+//
+// accountService avoids 5060/5061 (SIP): those are on the WHATWG "bad ports"
+// blocklist, so browsers AND undici `fetch` refuse them outright.
 
 export const SERVICE_PORTS = {
-  accountService: 5060,
+  accountService: 8060,
   zkmoneyApi: 5070,
   configService: 8083,
 } as const

@@ -188,8 +188,8 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
           token,
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86_400),
-        masterSecret: Fr.random(),
-      },
+          masterSecret: Fr.random(),
+        },
         DEFAULT_CONTRACTS.paylinkDirect,
         {
           profile: false,
@@ -263,7 +263,7 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
         {
           profile: false,
           // operationId + kind tag this op so the benchmark sample is recorded
-          // as the "paylink-claim" flow (its phases.sync = cold-claim sync time).
+          // as the "paylink-claim" flow.
           operationId: nextOperationId("paylink-claim"),
           kind: "paylink-claim",
           // Cold claim pays its own fee via the claimer's PasswordFPC method.
@@ -276,10 +276,6 @@ describe.skipIf(skip)("direct paylink TEE smoke — testnet de-risk gate", () =>
       await claim.txHash
       await claim.txPromise
 
-      // Cold-claim sync timing — the reason this gate exists. phases.sync is the
-      // entry syncPXE span on the cold claimer's PXE; the other phases are
-      // sim / TEE-enclave / witgen / proving. Recorded only because
-      // OBSIDION_TX_TIMING_BENCH + operationId are set above.
       const createSample = benchmarkSamples.find((s) => s.flow === "paylink-create")
       const claimSample = benchmarkSamples.find((s) => s.flow === "paylink-claim")
       console.log("[tee-smoke] create phases:", JSON.stringify(createSample?.phases))

@@ -1,20 +1,15 @@
 /**
  * Boot config from the profile: fetch, verify identity, resolve the version, follow its oxide
- * pointer for the a1 L1 surface. Env and fetch injected — testable without the database, signers
- * or Express app. Resolution happens ONCE, at boot: an oxide roll or version cutover strands
- * onboarding until the service restarts, and the boot log makes that a one-line diagnosis.
+ * pointer for the L1 contracts the claim server signs against. Env and fetch injected — testable
+ * without the database, signers or Express app. Resolution happens ONCE, at boot: an oxide roll or
+ * version cutover strands registration until the service restarts, and the boot log makes that a
+ * one-line diagnosis.
  */
 
-import {
-  fetchConfigProfile,
-  isL2ContractEntry,
-  resolveVersion,
-  type ConfigProfile,
-  type ConfigVersion,
-} from "@obsidion/config-client"
+import { fetchConfigProfile, resolveVersion } from "@obsidion/config-client"
+import type { ConfigProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
-import { requireNonZeroL1Address } from "@obsidion/core/oxide"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import type { Address } from "viem"
 
 import { loadOxideManifest } from "./oxideManifest.js"
@@ -43,8 +38,8 @@ export interface ResolvedProfileConfig {
   chainId: bigint
   l1RpcUrl: string
   registry: Address
-  factory: Address
-  ensDomain: string
+  /** Absent (or zero — oxide's placeholder convention) on a manifest deployed pre-controller. */
+  registrationController?: Address
   provenance: ProfileProvenance
 }
 
@@ -52,28 +47,6 @@ function required(env: ProfileBootEnv, key: keyof ProfileBootEnv): string {
   const value = env[key]
   if (!value) throw new Error(`account-service: ${key} is required — refusing to start`)
   return value
-}
-
-/**
- * Which factory a deploying op's initCode must target, mirroring the client's rule: off mainnet
- * the wallet predicts against oxide's manifest factory, on mainnet against the profile's — using
- * the profile's value everywhere would put this service on a different factory than the wallet,
- * which the op allowlist then rejects on every signup. Exported so the rule is testable directly.
- */
-export function selectAccountFactory(args: {
-  network: Network
-  tuple: OxideEnvTuple
-  version: ConfigVersion
-}): Address {
-  if (args.network === Network.MAINNET) {
-    const entry = args.version.contracts.accountFactory
-    // accountFactory is L1-shaped; the L2 arm has no address to take.
-    if (!entry || isL2ContractEntry(entry)) {
-      throw new Error("account-service: profile has no L1 accountFactory entry")
-    }
-    return requireNonZeroL1Address(entry.address, "profile accountFactory") as Address
-  }
-  return requireNonZeroL1Address(args.tuple.accountFactory, "accountFactory") as Address
 }
 
 function assertIdentity(profile: ConfigProfile, env: ProfileBootEnv, profileUrl: string): void {
@@ -134,18 +107,16 @@ export async function resolveProfileConfig(
 
   // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
-  const factory = selectAccountFactory({ network, tuple, version })
-  const ensDomain = tuple.ensDomain
-  if (!ensDomain) {
-    throw new Error("account-service: oxide manifest has no ensDomain")
-  }
+  const registrationController =
+    tuple.registrationController && !isAllZeroHex(tuple.registrationController)
+      ? (tuple.registrationController as Address)
+      : undefined
 
   return Object.freeze({
     chainId: profileChainId,
     l1RpcUrl: version.l1RpcUrl,
     registry,
-    factory,
-    ensDomain,
+    registrationController,
     provenance: Object.freeze({
       profileId: profile.profileId,
       versionId,

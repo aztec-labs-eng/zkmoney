@@ -144,7 +144,7 @@ echo "== state db tag: $DEPLOYMENT_TAG =="
 MODES="${OXIDE_RELAYER_MODES:-deposits}"
 ARGS=(run
   --deployment-env-manifest "$ENV_REGISTRY_URL" --version "${OXIDE_VERSION:-v4}"
-  --l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
+  --read-l1-rpc "${L1_RPC_URL:-http://localhost:8545}"
   --aztec-node "${AZTEC_NODE_URL:-http://localhost:8080}"
   --modes "$MODES"
   --signer env --private-key-env L1_PRIVATE_KEY

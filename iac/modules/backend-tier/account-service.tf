@@ -201,7 +201,7 @@ resource "terraform_data" "account_service_profile_contract" {
   lifecycle {
     precondition {
       condition     = !var.enable_account_service_profile || var.enable_config_service
-      error_message = "enable_account_service_profile requires enable_config_service: account-service reads its chain id, L1 RPC, Registry, factory and ENS domain from a config profile served by that store."
+      error_message = "enable_account_service_profile requires enable_config_service: account-service reads its chain id, L1 RPC, Registry and RegistrationController from a config profile served by that store."
     }
   }
 }

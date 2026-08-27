@@ -114,7 +114,7 @@ Not all packages require forking. We use these criteria to decide:
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
 | `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [bb-rn-js.md](bb-rn-js.md)                 |
-| `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./PXE.md) |
+| `pxe`            | No    | Consumed straight from upstream npm            | [PXE.md](./PXE.md) |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [circuit-simulator.md](circuit-simulator.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [native-prover.md](native-prover.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [sqlite-store.md](sqlite-store.md)               |
@@ -146,10 +146,6 @@ These implement upstream interfaces without forking—injected into PXE at runti
 | Package                            | Upstream            | Documentation                         |
 | ---------------------------------- | ------------------- | ------------------------------------- |
 | [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](FOUNDATION.md) |
-
-`@aztec/pxe` is consumed straight from upstream npm; proving-progress emits live in
-`@obsidion/aztec-react-native-prover`, `ObsidionWallet.sendTx`, and `ProvenTx.send`. See
-[PXE.md](./PXE.md) for the externalization rationale.
 
 ### Wrapper Packages
 
@@ -309,7 +305,8 @@ See [metro-polyfills.md](metro-polyfills.md) for detailed documentation.
 | [FOUNDATION.md](FOUNDATION.md)                   | Foundation fork details                    |
 | [sign-in-with-google.md](sign-in-with-google.md)     | Native Google Sign-In setup for iOS        |
 | [circuit-simulator.md](circuit-simulator.md)                     | Simulator fork and ACVMRNSimulator         |
-| [PXE.md](./PXE.md)                                 | Upstream PXE consumption + externalized proving-progress |
+| [PXE.md](./PXE.md)                                 | Upstream PXE consumption and mobile injection |
+| [proving-progress.md](proving-progress.md)         | Where each proving stage is emitted        |
 | [native-prover.md](native-prover.md)                           | React Native prover implementation         |
 | [sqlite-store.md](sqlite-store.md)                             | SQLite store implementation                |
 | [acvm_rn_js.md](acvm_rn_js.md)                         | ACVM JSI native module                     |

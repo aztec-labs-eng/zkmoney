@@ -24,8 +24,8 @@ export interface PendingConnectBack {
   uuid: string
   /** The sharer's XMTP (Ethereum-format) address — the send target. */
   peerXmtp: string
-  /** The connect-back wire content (version + uuid). */
-  content: { version: number; uuid: string }
+  /** The connect-back wire content (version + uuid + optional claimed tag). */
+  content: { version: number; uuid: string; tag?: string }
   /** How many send attempts have been made (capped by the flusher). */
   attempts: number
   /** Epoch ms at first enqueue; drives prune-on-load. */
@@ -231,7 +231,7 @@ export class PendingConnectBackStorage {
 export interface ConnectBackSender {
   sendConnectBack(
     peerXmtp: string,
-    content: { version: number; uuid: string },
+    content: { version: number; uuid: string; tag?: string },
   ): Promise<{ ok: boolean }>
 }
 

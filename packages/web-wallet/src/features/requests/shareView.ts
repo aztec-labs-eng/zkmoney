@@ -21,17 +21,18 @@ export function requestShareStatus(request: PaymentRequest, now: number): ShareS
     return { label: "Declined", badgeStyle: "cancelled", active: false }
   if (request.expiresAt != null && now > request.expiresAt)
     return { label: "Expired", badgeStyle: "failed", active: false }
-  return { label: "Unclaimed", badgeStyle: "awaitingClaim", active: true }
+  // "Unpaid" is the word the activity row uses for the same link — one vocabulary for one object.
+  return { label: "Unpaid", badgeStyle: "awaitingClaim", active: true }
 }
 
-/** "7 days remaining" / "Expired", or null for a link with no expiry. Days round up, so a
- * freshly minted 7-day link reads "7 days remaining" for its whole first day. */
+/** "7 days" / "Expired", or null for a link with no expiry. Days round up, so a
+ * freshly minted 7-day link reads "7 days" for its whole first day. */
 export function linkExpiryLabel(expiresAt: number | undefined, now: number): string | null {
   if (expiresAt == null) return null
   const remaining = expiresAt - now
   if (remaining <= 0) return "Expired"
   const days = Math.ceil(remaining / MS_PER_DAY)
-  return days === 1 ? "1 day remaining" : `${days} days remaining`
+  return days === 1 ? "1 day" : `${days} days`
 }
 
 /** Compact display form of a share URL — host only, path elided. */

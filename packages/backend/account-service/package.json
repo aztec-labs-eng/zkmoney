@@ -10,21 +10,15 @@
     "test": "vitest run",
     "pretest:ts": "node ../../../scripts/build-oxide-tee.mjs",
     "test:ts": "vitest run",
-    "pretest:e2e": "node ../../../scripts/build-oxide-tee.mjs",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "pretest:load": "node ../../../scripts/build-oxide-tee.mjs",
-    "test:load": "vitest run --config vitest.load.config.ts",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.658.0",
-    "@noble/curves": "^1.9.0",
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
-    "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -35,7 +29,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@peculiar/x509": "^1.12.3",
+    "@noble/curves": "^1.9.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.19.6",

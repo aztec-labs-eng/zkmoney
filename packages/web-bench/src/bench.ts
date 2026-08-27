@@ -42,8 +42,6 @@ export async function initBench(boot: BenchBootConfig): Promise<BenchContext> {
   console.log("[bench] initializing...")
 
   const node = createNode(boot.nodeUrl, AZTEC_NODE_API_KEY)
-  // PXE fork defaults to WASM prover + WASM simulator in the bundle entrypoint.
-  // See packages/pxe/src/entrypoints/client/bundle/utils.ts.
   const wallet = await ObsidionWallet.create(node, { proverEnabled: true })
 
   // Reset ContractService singleton in case of a hot reload — then seed it from the profile
@@ -113,7 +111,7 @@ async function attachAccount(ctx: BenchContext, stored: StoredAccount): Promise<
 
 /**
  * Stage 3b: The actual benchmark — a private→private transfer paid via our
- * sponsorFPC. Per-kernel proving timings are logged by the PXE fork to the
+ * sponsorFPC. Per-kernel proving timings are logged by the PXE to the
  * browser console.
  *
  * NOTE: the previous `runFaucet` stage has been removed in U7 — the bridge's

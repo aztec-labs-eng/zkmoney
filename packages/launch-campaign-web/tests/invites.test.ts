@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { generatePrivateKey } from "viem/accounts"
 import {
   INVITE_CODE_ALPHABET,
   INVITE_CODE_RE,
@@ -11,12 +12,7 @@ import {
 import middleware, { inviteDomainRewrite } from "../middleware"
 import { attributeSignUp, generateInviteCode } from "../src/api/invites"
 import { createOgImageService, type OgImageService } from "../src/api/og-image"
-import {
-  createTestBackend,
-  mockXOAuth,
-  signInWithMockedX,
-  type TestBackend,
-} from "./helpers"
+import { createTestBackend, signInWithSiwe, testSigner, type TestBackend } from "./helpers"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -37,15 +33,31 @@ async function myLinks(backend: TestBackend, cookie: string): Promise<LinkInfo[]
   return links.map((link) => ({ ...link, code: link.url.split("/").pop() ?? "" }))
 }
 
-async function signIn(
+/** Signs in a distinct campaign identity (a fresh key per call, like a different visitor) via
+ * siwe, carrying `extraCookies` (the invite attribution cookie) on the sign-in request itself —
+ * the sign-up hook reads it from there, the same way a browser's cookie jar would. */
+async function signIn(backend: TestBackend, extraCookies?: string): Promise<string> {
+  const jar = await signInWithSiwe(backend, testSigner(generatePrivateKey()), { extraCookies })
+  return jar.header()
+}
+
+/** Signs in, then picks a name via update-user — the campaign's reserve flow does this once the
+ * claim server clears the name; a siwe sign-up alone carries no handle yet. */
+async function signInAndPickName(
   backend: TestBackend,
-  user: { id: string; username: string; name: string } | undefined = undefined,
+  handle: string,
   extraCookies?: string,
 ): Promise<string> {
-  mockXOAuth(user ? { user } : {})
-  const jar = await signInWithMockedX(backend, { extraCookies })
-  vi.unstubAllGlobals()
-  return jar.header()
+  const cookie = await signIn(backend, extraCookies)
+  const res = await backend.handler(
+    new Request(`${backend.baseURL}/api/auth/update-user`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ handle }),
+    }),
+  )
+  expect(res.status).toBe(200)
+  return cookie
 }
 
 describe("generateInviteCode", () => {
@@ -148,11 +160,7 @@ describe("sign-up attribution", () => {
       (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.GENERAL_INVITE,
     )!
 
-    await signIn(
-      backend,
-      { id: "9000000000000000001", username: "friendo", name: "Friend O" },
-      `${INVITE_COOKIE_NAME}=${general.code}`,
-    )
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${general.code}`)
 
     const users = backend.db.database
       .prepare(
@@ -161,7 +169,7 @@ describe("sign-up attribution", () => {
       )
       .all() as {
       id: string
-      handle: string
+      handle: string | null
       referred_by_invite_code: string | null
       invite_count_general: number
       invite_count_share_on_x: number
@@ -169,7 +177,8 @@ describe("sign-up attribution", () => {
     expect(users).toHaveLength(2)
     const [inviter, invited] = users
     expect(inviter.referred_by_invite_code).toBeNull()
-    expect(invited.handle).toBe("friendo")
+    // A siwe sign-up carries no handle yet — the reserve flow sets it later via update-user.
+    expect(invited.handle).toBeNull()
     expect(invited.referred_by_invite_code).toBe(general.code)
 
     // The sign-up tallies onto the inviter's counter for the link's source type; the new user
@@ -194,7 +203,7 @@ describe("sign-up attribution", () => {
         user_id: inviter.id,
         type_id: "invite-signup",
         invited_user_id: invited.id,
-        invited_user_handle: "friendo",
+        invited_user_handle: null,
       },
     ])
 
@@ -208,11 +217,7 @@ describe("sign-up attribution", () => {
     const shareTag = (await myLinks(backend, inviterCookie)).find(
       (l) => l.sourceType === INVITE_LINK_SOURCE_TYPE.SHARE_TAG_ON_X,
     )!
-    await signIn(
-      backend,
-      { id: "9000000000000000003", username: "xfriend", name: "X Friend" },
-      `${INVITE_COOKIE_NAME}=${shareTag.code}`,
-    )
+    await signIn(backend, `${INVITE_COOKIE_NAME}=${shareTag.code}`)
     const counts = backend.db.database
       .prepare(
         'SELECT invite_count_general, invite_count_share_on_x FROM "user" WHERE id = ?',
@@ -226,9 +231,11 @@ describe("sign-up attribution", () => {
     const inviterCookie = await signIn(backend)
     const [link] = await myLinks(backend, inviterCookie)
 
-    const friend = { id: "9000000000000000002", username: "again", name: "Again" }
-    await signIn(backend, friend, `${INVITE_COOKIE_NAME}=${link.code}`)
-    await signIn(backend, friend, `${INVITE_COOKIE_NAME}=${link.code}`)
+    // The SAME signer both times — a returning visitor re-authenticating, not a new one.
+    const friend = testSigner(generatePrivateKey())
+    const extraCookies = `${INVITE_COOKIE_NAME}=${link.code}`
+    await signInWithSiwe(backend, friend, { extraCookies })
+    await signInWithSiwe(backend, friend, { extraCookies })
 
     const counts = backend.db.database
       .prepare(
@@ -282,7 +289,11 @@ describe("OG card wiring", () => {
       publicUrl: (key) => `https://cards.example/${key}`,
     }
     const backend = await createTestBackend("http://localhost:3000", { og })
-    const cookie = await signIn(backend)
+    // A siwe sign-up carries no handle yet; picking a name (update-user) is what the campaign's
+    // reserve flow does, and /api/invites/mine is what notices the still-missing card and
+    // (re)triggers background generation with the now-current handle.
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    await myLinks(backend, cookie)
 
     // Generation runs off-request; wait for the key to land on the links.
     await vi.waitFor(() => {
@@ -327,7 +338,8 @@ describe("dev disk store", () => {
       og,
       campaign: { ogImagesDir: dir },
     })
-    const cookie = await signIn(backend)
+    const cookie = await signInAndPickName(backend, "goosetavo")
+    await myLinks(backend, cookie)
 
     await vi.waitFor(async () => {
       const links = await myLinks(backend, cookie)
@@ -421,7 +433,7 @@ describe("basic auth skips shared-invite surfaces", () => {
     for (const url of [
       "https://zk.money/",
       "https://zk.money/invite/not-a-code",
-      "https://zk.money/api/rewards",
+      "https://zk.money/api/admission",
     ]) {
       const res = middleware(new Request(url))
       expect(res?.status).toBe(401)

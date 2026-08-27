@@ -190,12 +190,14 @@ describe("injectedWalletChannel", () => {
     const waitForTransactionReceipt = vi.fn(async () => ({ status: "reverted" }))
     l1Clients.getL1Clients.mockResolvedValue({
       walletClient: { sendTransaction },
-      publicClient: { waitForTransactionReceipt },
       account: WALLET,
       chain,
     })
     const stages: L1ExitStage[] = []
-    const channel = await injectedWalletChannel(config, { onStage: (s) => stages.push(s) })
+    const channel = await injectedWalletChannel(config, {
+      onStage: (s) => stages.push(s),
+      readClient: { waitForTransactionReceipt } as never,
+    })
 
     expect(channel.target).toBe(WALLET)
     await expect(channel.sendTransaction(SIPA, "0xdeadbeef")).resolves.toBe(HASH)
@@ -213,13 +215,17 @@ describe("injectedWalletChannel", () => {
   it("confirms a successful receipt", async () => {
     l1Clients.getL1Clients.mockResolvedValue({
       walletClient: { sendTransaction: vi.fn(async () => HASH) },
-      publicClient: { waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })) },
       account: WALLET,
       chain: { id: 11155111 },
     })
-    const channel = await injectedWalletChannel(config, { from: WALLET })
+    const channel = await injectedWalletChannel(config, {
+      from: WALLET,
+      readClient: {
+        waitForTransactionReceipt: vi.fn(async () => ({ status: "success" })),
+      } as never,
+    })
     await expect(channel.waitForReceipt(HASH)).resolves.toBe(true)
-    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, "http://l1", WALLET)
+    expect(l1Clients.getL1Clients).toHaveBeenCalledWith(11155111, WALLET)
   })
 })
 

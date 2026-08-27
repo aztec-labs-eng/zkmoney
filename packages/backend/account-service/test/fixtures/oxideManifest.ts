@@ -25,6 +25,7 @@ export const MANIFEST_SHARED = {
   paymaster: "0xc7a7ced6f500ba064429ee2d592bde08ad500ff9",
   entryPoint: "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
   ensDomain: "oxidestaging.eth",
+  registrationController: "0x5555555555555555555555555555555555555555",
   resolverGatewayUrl: "https://resolver.staging.example/gateway",
   resolverProofVerifier: "0x3333333333333333333333333333333333333333",
 }

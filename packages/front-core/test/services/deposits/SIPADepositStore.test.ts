@@ -4,6 +4,7 @@ import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAd
 import { resetSingleton } from "../../__test-helpers__/resetSingleton"
 import {
   SIPADepositStore,
+  isUnfundedSipaDeposit,
   type SIPADepositPhase,
   type SIPADepositRecord,
 } from "../../../src/core/services/deposits/SIPADepositStore"
@@ -171,5 +172,31 @@ describe("SIPADepositStore", () => {
       expect(store.get(SIPA_ADDR)?.phase).toBe("claimed")
       expect(store.get(SIPA_ADDR)?.endTime).toBeGreaterThan(0)
     })
+  })
+})
+
+describe("isUnfundedSipaDeposit", () => {
+  const record = (patch: Partial<SIPADepositRecord>): SIPADepositRecord =>
+    ({
+      ...makeFallback(),
+      sipaAddress: SIPA_ADDR,
+      amount: "0",
+      phase: "broadcast",
+      ...patch,
+    } as SIPADepositRecord)
+
+  it("hides a broadcast address nobody paid", () => {
+    expect(isUnfundedSipaDeposit(record({}))).toBe(true)
+    expect(isUnfundedSipaDeposit(record({ phase: "resolved" }))).toBe(true)
+  })
+
+  it("shows anything with evidence funds arrived", () => {
+    expect(isUnfundedSipaDeposit(record({ amount: "5" }))).toBe(false)
+    expect(isUnfundedSipaDeposit(record({ phase: "sweeping" }))).toBe(false)
+    expect(isUnfundedSipaDeposit(record({ phase: "claimed", amount: "5" }))).toBe(false)
+    // A sweep landed but the claim keeps failing: the phase never advances, and hiding it would
+    // hide real money sitting on L1.
+    expect(isUnfundedSipaDeposit(record({ sweepTxHash: "0xfeed" as `0x${string}` }))).toBe(false)
+    expect(isUnfundedSipaDeposit(record({ inboxIndex: "7" }))).toBe(false)
   })
 })

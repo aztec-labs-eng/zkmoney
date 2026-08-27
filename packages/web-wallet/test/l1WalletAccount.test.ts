@@ -35,12 +35,12 @@ afterEach(() => {
 describe("getL1Clients", () => {
   it("signs with the app's selection when the wallet still permits it", async () => {
     injectWallet([FIRST, SECOND])
-    expect((await getL1Clients(CHAIN_ID, undefined, SECOND)).account.toLowerCase()).toBe(SECOND)
+    expect((await getL1Clients(CHAIN_ID, SECOND)).account.toLowerCase()).toBe(SECOND)
   })
 
   it("refuses a selection the wallet has revoked instead of paying someone else", async () => {
     injectWallet([FIRST, SECOND])
-    await expect(getL1Clients(CHAIN_ID, undefined, REVOKED)).rejects.toThrow(/no longer connected/)
+    await expect(getL1Clients(CHAIN_ID, REVOKED)).rejects.toThrow(/no longer connected/)
   })
 
   it("takes the wallet's first account only when nothing was selected", async () => {

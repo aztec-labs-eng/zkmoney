@@ -11,7 +11,7 @@ Sandbox-only. No testnet, no mainnet wiring.
 We want a clean apples-to-apples number for an in-browser ObsidionAccount transfer, so we
 can compare it against the mobile (native JSI) prover. The app runs a full in-browser PXE
 with the WASM prover enabled and a multi-threaded barretenberg build. Per-kernel proving
-timings are logged by the PXE fork (`pxe:bb:wasm:bundle`) straight to the DevTools console.
+timings are logged by `@aztec/pxe` (`pxe:bb:wasm:bundle`) straight to the DevTools console.
 
 Out of scope: stats/averaging (it's one-shot — re-click to re-run), on-page log panel, or
 any UI beyond three buttons.
@@ -20,8 +20,8 @@ any UI beyond three buttons.
 
 - Node >= 20.10.0, pnpm 9.14.4
 - `aztec` CLI >= 4.1.0-rc.4 (check with `aztec --version`)
-- Workspace deps built: `@obsidion/sdk`, `@obsidion/contracts`, `@aztec/pxe` (our fork).
-  The root `pnpm install` plus SDK/PXE/contracts builds handle this; CI builds
+- Workspace deps built: `@obsidion/sdk`, `@obsidion/contracts`.
+  The root `pnpm install` plus SDK/contracts builds handle this; CI builds
   them in the usual order.
 
 ## First-time setup
@@ -90,7 +90,7 @@ The node URL and every contract address come from the sandbox config profile at 
 ## How the WASM prover is wired
 
 - `ObsidionWallet.create(node, { proverEnabled: true })` — enables proving.
-- The PXE fork's `client/bundle` entrypoint defaults to `BBBundlePrivateKernelProver` +
+- `@aztec/pxe`'s `client/bundle` entrypoint defaults to `BBBundlePrivateKernelProver` +
   `WASMSimulator` when no prover is injected, so no manual wiring is needed.
 - `vite.config.ts` sets `Cross-Origin-Opener-Policy: same-origin` +
   `Cross-Origin-Embedder-Policy: require-corp`, which enables `SharedArrayBuffer` →

@@ -17,22 +17,26 @@ export function accountServiceSandboxEnv(values: {
   port: string
   configServiceBaseUrl: string
   l1RpcUrl: string
-  paymaster: string
   domainOwnerPrivateKey: string
-  paymasterSignerPrivateKey: string
-  bundlerPrivateKey: string
+  /** Set when the sandbox manifest carries a RegistrationController: the standard SignedTerms
+   *  schedule is then required at boot (no silent-free fallback). */
+  registrationTerms?: { min: string; fee: string }
 }): Record<string, string> {
   return {
-    ENABLED_SERVICES: "domain,paymaster,bundler",
+    // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
+    ENABLED_SERVICES: "domain",
     IS_TEST_MODE: "true",
     PORT: values.port,
     CONFIG_PROFILE_URL: `${values.configServiceBaseUrl}/profiles/sandbox.json`,
     CONFIG_EXPECTED_PROFILE_ID: "sandbox",
     NETWORK: "sandbox",
     OXIDE_ACCOUNT_L1_RPC_URL: values.l1RpcUrl,
-    OXIDE_ACCOUNT_PAYMASTER: values.paymaster,
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: values.domainOwnerPrivateKey,
-    OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY: values.paymasterSignerPrivateKey,
-    OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY: values.bundlerPrivateKey,
+    ...(values.registrationTerms
+      ? {
+          ACCOUNT_REGISTRATION_MIN: values.registrationTerms.min,
+          ACCOUNT_REGISTRATION_FEE: values.registrationTerms.fee,
+        }
+      : {}),
   }
 }

@@ -117,7 +117,7 @@ export default function App() {
         <p className="text-sm text-neutral-400 mt-1">
           Benchmarks WASM proving of an Aztec transaction through ObsidionAccount + Obsidion token,
           paid via custom sponsorFPC. Per-kernel timings are printed to the DevTools console by the
-          PXE fork.
+          PXE.
         </p>
       </header>
 

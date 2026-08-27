@@ -34,6 +34,7 @@ import {
   TagValidationError,
   type RegistryTagResolution,
 } from "@obsidion/front-core/dist/core/services/RegistryTagResolver.js"
+import { createClaimedTagVerifier } from "@obsidion/front-core/dist/xmtp/tagForwardResolver.js"
 import type { Network } from "@obsidion/sdk"
 import type { AztecWallet } from "../aztec.ts"
 import type { ResolvedConfig } from "../config.ts"
@@ -171,10 +172,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
 
   const connectBackReceiver = new ConnectBackReceiver(
     issuedConnects,
-    // Reverse resolution is retired network-wide: connect-back senders are added
-    // handle-only as pending-handshake rows (same as web).
-    { resolveByXmtp: async () => null },
     { addOrMergeContact: (entry) => contacts.addOrMergeContact(entry) },
+    createClaimedTagVerifier(resolveTag),
     receiverLogger,
   )
 

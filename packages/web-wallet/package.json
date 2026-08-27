@@ -29,6 +29,7 @@
     "@obsidion/config-client": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@obsidion/web-ds": "workspace:*",
     "@rainbow-me/rainbowkit": "^2.2.11",

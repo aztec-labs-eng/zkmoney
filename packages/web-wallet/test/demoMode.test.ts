@@ -489,11 +489,9 @@ describe("activity scenario", () => {
 
   it("seeds a deposit for every phase and exit affordance the feed can show", async () => {
     await seed("activity")
-    const { SIPADepositStore, depositAmounts, isSettledSipaPhase } = await import(
-      "@obsidion/front-core"
-    )
+    const { SIPADepositStore, depositAmounts, isSettledSipaPhase, isUnfundedSipaDeposit } =
+      await import("@obsidion/front-core")
     const { WebStorageAdapter } = await import("../src/platform/storage/WebStorageAdapter")
-    const { isUnfundedSipaDeposit } = await import("../src/ui/screens/activityView")
     const { recoveryReasonFor } = await import("../src/features/deposit/sipaRecovery")
     const { canSelfSweep } = await import("../src/features/deposit/sipaSweep")
     const { TX_AMOUNT_CAP } = await import("@obsidion/sdk")
@@ -872,7 +870,12 @@ describe("withdrawal self-finalize", () => {
     const record = store.list().find((r) => r.localId === "wdraw_demo_7")!
 
     const stages: string[] = []
-    const base = await injectedWalletChannel(getConfig(), { onStage: (s) => stages.push(s) })
+    // viem's HTTP transport cannot run under jsdom, so the receipt poll reads through the
+    // injected demo wallet rather than the app's RPC.
+    const base = await injectedWalletChannel(getConfig(), {
+      onStage: (s) => stages.push(s),
+      readClient: createPublicClient({ transport: custom(window.ethereum!) }),
+    })
     const channel = {
       ...base,
       // The demo holds a receipt back so the confirming stage is seen; the test skips that wait.

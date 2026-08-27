@@ -14,6 +14,9 @@ function baseEnv(): NodeJS.ProcessEnv {
     ACCOUNT_RATE_LIMIT_PEPPER: "test-pepper",
     OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY: `0x${"1".repeat(64)}`,
     ALLOW_RAW_KEYS: "true",
+    // The fixture manifest carries a RegistrationController, which makes the standard schedule mandatory.
+    ACCOUNT_REGISTRATION_FEE: "0",
+    ACCOUNT_REGISTRATION_MIN: "0",
   }
 }
 
@@ -101,8 +104,7 @@ describe("configResolvedEvent", () => {
       l1Rpc: expect.stringMatching(/^sepolia\.staging\.example \([0-9a-f]{8}\)$/),
       l1RpcSource: "profile",
       registry: MANIFEST_SHARED.accountRegistry,
-      factory: MANIFEST_SHARED.accountFactory,
-      ensDomain: MANIFEST_SHARED.ensDomain,
+      registrationController: MANIFEST_SHARED.registrationController,
     })
   })
 })

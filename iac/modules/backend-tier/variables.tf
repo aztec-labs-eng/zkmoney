@@ -225,7 +225,7 @@ variable "enable_config_service" {
 }
 
 variable "enable_account_service_profile" {
-  description = "Feed account-service its chain id, L1 RPC, Registry, factory and ENS domain from a config profile instead of the OXIDE_ACCOUNT_* env/SSM values. Requires enable_config_service."
+  description = "Feed account-service its chain id, L1 RPC, Registry and RegistrationController from a config profile instead of the OXIDE_ACCOUNT_* env/SSM values. Requires enable_config_service."
   type        = bool
   default     = false
 }

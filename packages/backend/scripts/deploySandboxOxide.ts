@@ -19,7 +19,12 @@ import {
   SponsoredFPCContract,
   SponsoredFPCContractArtifact,
 } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { CONTRACT_SERVICE_VERSION, DEFAULT_CONTRACTS, SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  CONTRACT_SERVICE_VERSION,
+  DEFAULT_CONTRACTS,
+  SANDBOX_REGISTRATION_BENEFICIARY_ID,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 import { extractOxideEnvTuple } from "@obsidion/core/oxide"
 import { AssertedTokenContract, getHardcodedArtifact } from "@obsidion/contracts"
 import { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } from "@obsidion/sdk"
@@ -33,6 +38,7 @@ import {
   TestERC20Bytecode,
   PoolContract,
   AccountRegistryAbi,
+  RegistrationControllerAbi,
   EntryPointAbi,
   deployDepositFeeStore,
   deployEntryPoint,
@@ -44,6 +50,7 @@ import {
   deployOxidePortal,
   deployPool,
   deployAccountRegistryAndSIPAFactory,
+  deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
   deployDepositSubsidyManager,
   deployWithdrawalSubsidyManager,
@@ -81,6 +88,8 @@ const DEFAULT_DOMAIN_OWNER_KEY =
 const DEFAULT_PAYMASTER_SIGNER_KEY =
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a"
 const DEFAULT_BUNDLER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6"
+/** Stand-in FPC funder seeded as fee beneficiary 1: anvil account 1, unused by any other sandbox role. */
+const DEFAULT_FEE_BENEFICIARY = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SECRET =
   "0x1111111111111111111111111111111111111111111111111111111111111111"
 const DEFAULT_RESOLVER_L2_ACCOUNT_SALT =
@@ -154,6 +163,14 @@ const REQUIRED: RequiredSpec[] = [
     field: "current.operationExecutor",
     pattern: L1_ADDRESS,
   },
+  // Required: registration sweeps resolve the payment policy via registry.registrationController(),
+  // so a sandbox without a blessed controller cannot register at all. An env set that predates the
+  // controller fails the adoption gate and falls back to a fresh deploy.
+  {
+    env: "OXIDE_SANDBOX_REGISTRATION_CONTROLLER",
+    field: "shared.registrationController",
+    pattern: L1_ADDRESS,
+  },
 ]
 
 type OxideSandboxOutputs = {
@@ -176,6 +193,8 @@ type OxideSandboxOutputs = {
   withdrawalSubsidyManager: string
   operationExecutor: string
   fpcFunder: string
+  /** Absent only on a v4 adopt-shared band (deployed pre-controller). */
+  registrationController?: string
   l2Token: string
   l2SipaBroadcaster: string
   rollupVersion: string
@@ -292,13 +311,25 @@ export async function ensureResolverL2AccountDeployed(aztecNodeUrl: string): Pro
   }
   console.log(`Deploying resolver L2 account at ${expected}...`)
   const deployMethod = await manager.getDeployMethod()
-  await deployMethod.send({
-    from: NO_FROM,
-    universalDeploy: true,
-    contractAddressSalt: Fr.fromString(salt),
-    fee: { paymentMethod },
-  })
-  console.log("Resolver L2 account deployed.")
+  try {
+    await deployMethod.send({
+      from: NO_FROM,
+      universalDeploy: true,
+      contractAddressSalt: Fr.fromString(salt),
+      fee: { paymentMethod },
+    })
+    console.log("Resolver L2 account deployed.")
+  } catch (error) {
+    // The resolver account is deterministic (fixed secret+salt). On a shared node it can already be
+    // deployed while the `node.getContract` probe above hasn't observed it, so the redeploy spends an
+    // already-spent deployment nullifier — which itself proves the account exists. Treat as deployed.
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes("Existing nullifier")) {
+      console.log(`Resolver L2 account already deployed at ${expected} (existing nullifier).`)
+      return
+    }
+    throw error
+  }
 }
 
 function envOutputs(): OxideSandboxOutputs {
@@ -317,6 +348,7 @@ function envOutputs(): OxideSandboxOutputs {
     l2Token: required(REQUIRED[11]),
     l2SipaBroadcaster: required(REQUIRED[12]),
     operationExecutor: required(REQUIRED[14]),
+    registrationController: requiredNonZero(REQUIRED[15]),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     nitroValidator: requiredNonZero(REQUIRED[13]),
@@ -608,13 +640,9 @@ async function deploySharedContracts(c: {
     walletClient,
     publicClient,
   )
-  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
-    walletClient,
-    publicClient,
-    verifier,
-    privateKeyToAccount(c.domainOwnerKey).address,
-  )
-  const depositFeeStore = await deployDepositFeeStore(extendedClient)
+  // Deploy the fee token before the registry: the AccountRegistry constructor binds FEE_TOKEN as an
+  // immutable (registration deposits must arrive in it), so it must exist first. Sandbox uses the 18-dp
+  // TestERC20 the L2 AssertedToken mirrors.
   const tokenHash = await walletClient.deployContract({
     account: deployer,
     chain: foundry,
@@ -625,6 +653,48 @@ async function deploySharedContracts(c: {
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const token = tokenReceipt.contractAddress
   if (!token) throw new Error("TestERC20 deployment returned no contract address")
+  // Registration wiring (registration-by-deposit). Beneficiary id 0 is the domain owner; the operator
+  // adds the real FPC funder later via addBeneficiary. Min/fee default to 0 so sandbox registration is
+  // never floor-blocked; override with OXIDE_SANDBOX_REGISTRATION_{MIN,FEE}.
+  const domainOwner = privateKeyToAccount(c.domainOwnerKey)
+  const domainOwnerAddress = domainOwner.address
+  const registrationMin = BigInt(env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"))
+  const registrationFee = BigInt(env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"))
+  const { accountRegistry: registry, sipaFactory } = await deployAccountRegistryAndSIPAFactory(
+    walletClient,
+    publicClient,
+    verifier,
+    domainOwnerAddress,
+    accountFactory,
+  )
+  // Payment policy lives in the RegistrationController; the registry is payment-agnostic until the
+  // domain owner blesses one via setRegistrationController. Registration sweeps resolve it live
+  // (registry.registrationController()), so an unblessed registry cannot register.
+  const registrationController = await deployRegistrationController(
+    walletClient,
+    publicClient,
+    registry,
+    token,
+    registrationMin,
+    registrationFee,
+    domainOwnerAddress,
+  )
+  const domainOwnerClient = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(c.l1RpcUrl),
+  })
+  const blessHash = await domainOwnerClient.writeContract({
+    account: domainOwner,
+    chain: foundry,
+    address: registry,
+    abi: AccountRegistryAbi,
+    functionName: "setRegistrationController",
+    args: [registrationController],
+  })
+  await publicClient.waitForTransactionReceipt({ hash: blessHash })
+  await seedFeeBeneficiary(publicClient, c.l1RpcUrl, domainOwner, registrationController)
+  const depositFeeStore = await deployDepositFeeStore(extendedClient)
   const nitroValidator = await deployMockNitroValidator(extendedClient)
   return {
     token,
@@ -636,7 +706,44 @@ async function deploySharedContracts(c: {
     resolverProofVerifier: verifier,
     zkTranscriptLib,
     nitroValidator: nitroValidator.toString(),
+    registrationController,
   }
+}
+
+/**
+ * Registrations commit to `SANDBOX_REGISTRATION_BENEFICIARY_ID` (1, the first operator-added funder),
+ * but construction seeds only id 0; with a non-zero fee every sweep would revert on the missing
+ * beneficiary. Add it right after deploy (domain-owner gated), asserting it lands on the expected id.
+ * Override the address with OXIDE_SANDBOX_FEE_BENEFICIARY.
+ */
+async function seedFeeBeneficiary(
+  publicClient: ReturnType<typeof createPublicClient>,
+  l1RpcUrl: string,
+  domainOwner: ReturnType<typeof privateKeyToAccount>,
+  registrationController: Address,
+): Promise<void> {
+  const beneficiary = env("OXIDE_SANDBOX_FEE_BENEFICIARY", DEFAULT_FEE_BENEFICIARY) as Address
+  const domainOwnerClient = createWalletClient({
+    account: domainOwner,
+    chain: foundry,
+    transport: http(l1RpcUrl),
+  })
+  const { request, result } = await publicClient.simulateContract({
+    account: domainOwner,
+    address: registrationController,
+    abi: RegistrationControllerAbi,
+    functionName: "addBeneficiary",
+    args: [beneficiary],
+  } as any)
+  const id = BigInt(result as bigint)
+  if (id !== SANDBOX_REGISTRATION_BENEFICIARY_ID) {
+    throw new Error(
+      `fee beneficiary landed on id ${id}, expected ${SANDBOX_REGISTRATION_BENEFICIARY_ID}`,
+    )
+  }
+  const hash = await domainOwnerClient.writeContract(request as any)
+  await publicClient.waitForTransactionReceipt({ hash })
+  console.log(`  Fee beneficiary ${id}: ${beneficiary}`)
 }
 
 async function deployLocalOxideSandbox(params: {
@@ -825,6 +932,7 @@ async function deployLocalOxideSandbox(params: {
     depositFeeStore: shared.depositFeeStore,
     resolverProofVerifier: shared.resolverProofVerifier,
     zkTranscriptLib: shared.zkTranscriptLib,
+    registrationController: shared.registrationController,
     certManager: certManager.toString(),
     nitroValidator: shared.nitroValidator,
     frozenNotesRefundVerifier: frozenNotesRefundVerifier.toString(),
@@ -835,10 +943,7 @@ async function deployLocalOxideSandbox(params: {
     subsidyManager: subsidyManager.toString(),
     withdrawalSubsidyManager: withdrawalSubsidyManager.toString(),
     operationExecutor: operationExecutor.toString(),
-    // The portal is deployed with a zero funder and a zero cut (see the deploy args above), so the
-    // manifest states that rather than an address the chain does not carry. The relayer's manifest
-    // parse hard-requires the field — unlike the subsidy managers, it has no absent-means-zero
-    // default — so omitting it kills the relayer at boot.
+    // Relayer manifest requires fpcFunder; sandbox portal uses a zero funder (see portal deploy above).
     fpcFunder: ZERO_L1,
     l2Token: l2Token.address.toString(),
     l2SipaBroadcaster: l2SipaBroadcaster.address.toString(),
@@ -954,6 +1059,11 @@ deployment and only writes config from those supplied addresses.`)
       ensNode: env("OXIDE_SANDBOX_ENS_NODE"),
       resolverGatewayUrl,
       accountServiceUrl: env("OXIDE_SANDBOX_ACCOUNT_SERVICE_URL", `${hostUrl}:${port(5060)}`),
+      // Omitted (not zero-filled) on a v4 adopt-shared band: clients treat absence as
+      // "no controller" and fall back to their mirrored schedule constants.
+      ...(outputs.registrationController
+        ? { registrationController: outputs.registrationController }
+        : {}),
     },
     versions: {
       [version]: {
@@ -997,16 +1107,19 @@ deployment and only writes config from those supplied addresses.`)
           port: port(5060),
           configServiceBaseUrl: `${hostUrl}:${SERVICE_PORTS.configService}`,
           l1RpcUrl,
-          paymaster: outputs.paymaster,
           domainOwnerPrivateKey: env(
             "OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY",
             DEFAULT_DOMAIN_OWNER_KEY,
           ),
-          paymasterSignerPrivateKey: env(
-            "OXIDE_ACCOUNT_PAYMASTER_SIGNER_PRIVATE_KEY",
-            DEFAULT_PAYMASTER_SIGNER_KEY,
-          ),
-          bundlerPrivateKey: env("OXIDE_ACCOUNT_BUNDLER_PRIVATE_KEY", DEFAULT_BUNDLER_KEY),
+          // The controller itself reaches the service through the sandbox manifest; with one
+          // present the standard SignedTerms schedule is required (no silent-free fallback) —
+          // quote the same min/fee the controller was deployed with.
+          registrationTerms: outputs.registrationController
+            ? {
+                min: env("OXIDE_SANDBOX_REGISTRATION_MIN", "0"),
+                fee: env("OXIDE_SANDBOX_REGISTRATION_FEE", "0"),
+              }
+            : undefined,
         }),
       ),
     )

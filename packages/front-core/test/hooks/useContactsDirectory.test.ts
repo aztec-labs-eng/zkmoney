@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import type { Contact } from "../../src/core"
 
 const mockEntries: { current: Contact[] } = { current: [] }
+const mockListeners = new Set<() => void>()
 
 vi.mock("../../src/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/core")>()
@@ -12,6 +13,10 @@ vi.mock("../../src/core", async (importOriginal) => {
       get: () => ({
         initialize: vi.fn().mockResolvedValue(undefined),
         getEntries: () => Promise.resolve(mockEntries.current),
+        onChange: (listener: () => void) => {
+          mockListeners.add(listener)
+          return () => mockListeners.delete(listener)
+        },
       }),
     },
   }
@@ -121,6 +126,17 @@ describe("contactRowFromEntry", () => {
 describe("useContactsDirectory", () => {
   beforeEach(() => {
     mockEntries.current = []
+    mockListeners.clear()
+  })
+
+  it("picks up a contact written by a background writer", async () => {
+    const { result } = renderHook(() => useContactsDirectory())
+    await waitFor(() => expect(result.current.contacts).toHaveLength(0))
+
+    mockEntries.current = [{ name: "Theo", address: L2_ADDRESS, tag: "theo" }]
+    act(() => mockListeners.forEach((listener) => listener()))
+
+    await waitFor(() => expect(result.current.contacts[0]?.tag).toBe("theo"))
   })
 
   it("loads directory rows and filters out zero-address, tombstoned, and tagless entries", async () => {

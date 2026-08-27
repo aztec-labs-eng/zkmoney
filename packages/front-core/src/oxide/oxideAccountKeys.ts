@@ -22,6 +22,8 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { secp256k1 } from "@noble/curves/secp256k1"
 
+import { consentDigest } from "./oxideRegistrationData"
+
 /** Aztec `Fr` (or any field element); only `.toString()` (0x-hex) is used, matching oxide. */
 export interface FieldLike {
   toString(): string
@@ -57,6 +59,26 @@ function deriveScalar(masterSecret: FieldLike, label: string, order: bigint): bi
 /** The secp256k1 bootstrap EOA that owns the L1 account before the R1 handover and signs the upgrade digest. */
 export function deriveBootstrapKey(masterSecret: FieldLike): PrivateKeyAccount {
   return privateKeyToAccount(bytes32(deriveScalar(masterSecret, "oxide:l1-bootstrap", secp256k1.CURVE.n)))
+}
+
+/**
+ * The registration consent signature: the owner's bootstrap key signs `consentDigest` over the
+ * registration record, the chain, and the registry (registration-fee.md §SIPA). `register()`
+ * recovers this key and requires `FACTORY.predictAccountAddress(key) == record.owner`, so it binds
+ * every routing field and the beneficiary choice to the owner — a relayer can substitute neither.
+ *
+ * A RAW ECDSA signature over the digest (no EIP-191/712 prefix): the contract calls
+ * `ECDSA.recover(consentDigest, consentSig)` on the bare hash. `bootstrap.sign({ hash })` produces
+ * exactly that. Deterministic in the inputs, so a resumed flow re-signs the identical bytes.
+ */
+export async function signRegistrationConsent(
+  masterSecret: FieldLike,
+  registrationData: Hex,
+  chainId: number | bigint,
+  registryAddress: Hex,
+): Promise<Hex> {
+  const bootstrap = deriveBootstrapKey(masterSecret)
+  return bootstrap.sign({ hash: consentDigest(registrationData, chainId, registryAddress) })
 }
 
 /**

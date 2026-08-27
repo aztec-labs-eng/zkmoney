@@ -15,13 +15,13 @@ const crossOriginIsolation = {
   "Cross-Origin-Embedder-Policy": "require-corp",
 }
 
-// account-service listens on 5060 — the SIP port, on every browser's restricted
-// list (net::ERR_UNSAFE_PORT) — so the app reaches it same-origin through this
-// proxy; the mock TEE enclave rides the same pattern (CORS-free same-origin).
-// Production fronts both behind the app origin the same way.
+// The app reaches account-service same-origin through this proxy (CORS-free); the
+// mock TEE enclave rides the same pattern. Production fronts both behind the app
+// origin the same way. account-service listens on 8060 — off the SIP ports 5060/5061,
+// which browsers and undici fetch reject (net::ERR_UNSAFE_PORT / "bad port").
 const backendProxies = {
   "/svc/account": {
-    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
+    target: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:8060",
     changeOrigin: true,
     rewrite: (path: string) => path.replace(/^\/svc\/account/, ""),
   },

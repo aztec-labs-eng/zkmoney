@@ -28,21 +28,6 @@ export async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAdd
   })
 }
 
-/**
- * Register the canonical SponsoredFPC instance in a PXE so
- * {@link getSponsoredFeePaymentMethod} resolves it (it checks `pxe.getContracts()`).
- * Structural PXE param so the mobile PXE fork passes without the nominal
- * `@aztec/pxe` type clash.
- */
-export async function registerSponsoredFPC(pxe: {
-  registerContractClass(artifact: ContractArtifact): Promise<unknown>
-  registerContract(instance: ContractInstanceWithAddress): Promise<unknown>
-}): Promise<void> {
-  const instance = await getSponsoredFPCInstance()
-  await pxe.registerContractClass(await getSponsoredFpcArtifact())
-  await pxe.registerContract(instance)
-}
-
 export async function getSponsoredFPCAddress() {
   return (await getSponsoredFPCInstance()).address
 }
