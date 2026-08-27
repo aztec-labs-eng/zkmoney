@@ -19,7 +19,7 @@
  * salt 0.
  */
 
-import { existsSync, readFileSync } from "fs"
+import { readFileSync } from "fs"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
 import { fileURLToPath } from "url"
@@ -71,6 +71,7 @@ import {
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
+import { requireManifestFactory } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
@@ -94,7 +95,6 @@ import {
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
 import { resolveDeployStateDir } from "./deployStateDir.js"
-import { readFactoryResolution } from "./mainnetFactory.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
@@ -349,34 +349,15 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     stack: oxideStack,
   } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
   const { registry: oxideRegistry } = oxideTuple
-  // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
-  // placeholder — so mainnet's factory is ours. The gate-phase resolver
-  // (scripts/resolveMainnetFactory.ts) decides it and persists an identity-bound resolution;
-  // this run only consumes that file and never re-decides. ClaimFPC binds the value immutably.
-  let accountFactory: string | undefined
-  if (network === Network.MAINNET) {
-    const resolutionPath = process.env.FACTORY_RESOLUTION_PATH
-    if (!resolutionPath || !existsSync(resolutionPath)) {
-      throw new Error(
-        "no mainnet factory resolution found — the deploy preflight runs " +
-          "scripts/resolveMainnetFactory.ts and persists it at FACTORY_RESOLUTION_PATH; " +
-          "run the preflight first",
-      )
-    }
-    accountFactory = readFactoryResolution(readFileSync(resolutionPath, "utf8"), {
-      sourceCommit: options.sourceCommit,
-      runId: process.env.GITHUB_RUN_ID || undefined,
-      profileId: process.env.CONFIG_PROFILE_ID || undefined,
-    }).address
-  } else {
-    accountFactory = oxideTuple.accountFactory
-  }
-  if (!oxideRegistry || !accountFactory) {
+  // Oxide owns the account factory on every network and their manifest is the only source.
+  // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
+  // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
+  if (!oxideRegistry) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory — ClaimFPC cannot bind its eligibility " +
-        "constants without them",
+      "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
     )
   }
+  const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
   // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
   const claimFpcPolicy: ClaimFpcPolicySpec =
