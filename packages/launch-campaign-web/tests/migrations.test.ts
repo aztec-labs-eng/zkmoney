@@ -3,7 +3,7 @@ import { getMigrations } from "better-auth/db/migration"
 import pg from "pg"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { REWARD_ACTION_TYPES } from "../lib/rewards/constants"
-import { authSchemaOptions } from "../src/api/auth"
+import { authSchemaOptions, createCampaignSiwePlugin } from "../src/api/auth"
 import { dbGet, type Db } from "../src/api/db"
 import { dropAllTables, migrate } from "../src/api/migrate"
 
@@ -18,16 +18,20 @@ const ALL_MIGRATIONS = [
   "0008_push.sql",
   "0009_push_receipts.sql",
   "0010_user_points.sql",
+  "0011_wallet_address.sql",
+  "0012_drop_x_profile_fields.sql",
 ]
 
 // Asserts the checked-in SQL files fully produce the schema better-auth
-// expects (core tables plus our additional fields, snake_case mappings
-// included), by re-running its own migration planner over the migrated DB.
+// expects (core tables plus our additional fields, snake_case mappings,
+// and the siwe plugin's walletAddress table included), by re-running its
+// own migration planner over the migrated DB.
 async function expectSchemaComplete(database: pg.Pool | DatabaseSync) {
   const { toBeCreated, toBeAdded } = await getMigrations({
     database,
     ...authSchemaOptions,
     telemetry: { enabled: false },
+    plugins: [createCampaignSiwePlugin("http://localhost:3000")],
   })
   expect(toBeCreated).toHaveLength(0)
   expect(toBeAdded).toHaveLength(0)

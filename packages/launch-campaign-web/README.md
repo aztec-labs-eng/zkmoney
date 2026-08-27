@@ -2,14 +2,16 @@
 
 zk.money waitlist flow front end (ULT-560 and sub-issues ULT-562..566). React + Vite, desktop-first
 (designed at 1280x832). The front end still runs fully on mocks (ULT-453 wires it up); the package
-also ships the campaign backend under `/api` (Sign in with X via Better Auth, see "Backend"
-below).
+also ships the campaign backend under `/api` (a passkey-backed campaign account via Better Auth's
+`siwe` plugin, see "Backend" below — registration-fee.md removed the earlier Sign in with X gate).
+The campaign owns picking and reserving a name (`src/screens/Register.tsx`) and hands off to the
+wallet (`packages/web-wallet`) for the deposit + register step — see "Registration" below.
 
 ```shell
 DEBUG=zkmoney pnpm dev   # vite: the whole stack on localhost:3000 (SPA with HMR + the /api backend in-process)
 pnpm build               # Production front-end build to dist/
 pnpm typecheck           # tsc --noEmit
-pnpm test                # Vitest integration tests (X OAuth mocked, in-memory SQLite)
+pnpm test                # Vitest integration tests (a real signer over the siwe flow, in-memory SQLite)
 pnpm db:migrate          # Apply pending migrations (DATABASE_URL -> Postgres, else local SQLite)
 pnpm build:api-lambda    # Bundle the API Lambda (dist-lambda/api-lambda.zip, consumed by iac/launch-campaign)
 ```
@@ -18,9 +20,8 @@ Run dev with `DEBUG=zkmoney` so the backend's diagnostics (src/api/log.ts; curre
 pipeline: scheduling, the xAI round trip with timing, store writes) show in the terminal. Plain
 `pnpm dev` works too, just silently.
 
-Local development is plain `vite`, nothing else: one process, one port (3000 preferred since the X
-OAuth app registers that localhost callback; a busy port falls back to the next free one, where
-everything but the Sign in with X round trip still works), no second server and no CORS. `@hono/vite-dev-server`
+Local development is plain `vite`, nothing else: one process, one port (3000; a busy port falls
+back to the next free one, where everything still works), no second server and no CORS. `@hono/vite-dev-server`
 mounts the backend (entry `src/api/dev.ts`, which loads `.env` itself) inside the Vite dev server:
 only `/api/*` and `/invite/:code` reach it (an inverted `exclude` regex in `vite.config.ts`), so
 Vite keeps serving the SPA, HMR and modules while API behavior matches production exactly, JSON
@@ -44,13 +45,14 @@ Manager JSON document into `process.env` (`src/api/aws/secrets.ts`); the server 
 Postgres pool, the S3 client, the parsed secrets) is built once per container and reused across
 warm invocations.
 
-**CryptoAdapter.** The X OAuth tokens are encrypted before they reach the `account` table, via
+**CryptoAdapter.** OAuth-provider tokens are encrypted before they reach the `account` table, via
 Better Auth `account` create/update hooks and an injected `CryptoAdapter` (`src/api/crypto.ts`):
 AWS KMS against a rotated customer-managed key in deployed environments (`src/api/aws/kms.ts`;
 Terraform grants the Lambda only `kms:Encrypt`/`kms:Decrypt` on that key), and local AES-256-GCM
 keyed off `BETTER_AUTH_SECRET` in dev/tests. Ciphertexts are scheme-prefixed (`kms.v1.`,
-`local.v1.`) so a decrypt with the wrong adapter fails loudly. Nothing reads the tokens back yet;
-the share-verification job (ULT-453) must decrypt with the same adapter.
+`local.v1.`) so a decrypt with the wrong adapter fails loudly. The siwe sign-in path
+(registration-fee.md) never populates `accessToken`/`refreshToken`, so these hooks currently have
+nothing to encrypt; they stay wired for any OAuth-style provider added later.
 
 **Off-request work.** Serverless has no `waitUntil`: a floated promise freezes when the response
 returns. `BackgroundTasks` (`src/api/invites.ts`) abstracts it: in-process locally, and on Lambda
@@ -61,24 +63,27 @@ lands here.
 
 Routes:
 
-- `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/sign-in/social`
-  (body `{"provider": "twitter", "callbackURL": "/"}`), `GET /api/auth/callback/twitter` (X
-  redirects here), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. OAuth scopes:
-  `users.read tweet.read` (the floor for X's `/2/users/me`) plus `offline.access`, whose stored
-  refresh token lets the share-verification job read the user's posts after the 2h access token
-  expires ("Share your tag" queue jump, ULT-453). `users.email` is excluded: we only collect the handle. Better Auth's
-  required unique account identifier is therefore synthetic (`<x-id>@x.invalid`, in the
+- `/api/auth/*` — Better Auth. The ones the front end uses: `POST /api/auth/siwe/nonce`,
+  `POST /api/auth/siwe/verify` (the campaign account sign-in, `src/registration/campaignAccount.ts`
+  — a locally-held, passkey-derived key signs a Sign-In-with-Ethereum message; no injected wallet,
+  no OAuth redirect), `GET /api/auth/get-session`, `POST /api/auth/sign-out`. No email is
+  collected, so Better Auth's required unique account identifier is synthetic
+  (`<address>@wallet.invalid`, `emailDomainName` in `createCampaignSiwePlugin`, in the
   `sign_in_identifier` column); the `email` column holds the user-entered notification contact
   email (`contactEmail` in the API, set by the "Add your email" modal via
-  `POST /api/auth/update-user`) and stays NULL until then.
+  `POST /api/auth/update-user`) and stays NULL until then. The picked name lands in the `handle`
+  column the same way, once `/api/registration/reserve` clears it (see "Registration" below).
+- `POST /api/registration/reserve` — reserves a name through the claim server
+  (`packages/backend/account-service`), proxied so the browser never dials its port-5060 origin
+  directly (`src/api/registration.ts`).
 - `GET /api/invites/mine`, `GET /invite/:code` — invite links (see "Invite links" below).
 - `GET /api/rewards` (the queue position), `POST /api/actions/:action` — reward actions (see
   "Reward actions" below).
 
 Every JSON response carries only the fields the web app consumes; `get-session` in particular is
 shaped by a `customSession` plugin down to `{ user: { id, name, image, handle,
-inviteCountGeneral, inviteCountShareOnX } }` — the session record (token included), the synthetic
-email, and the X profile snapshot never leave the server.
+inviteCountGeneral, inviteCountShareOnX } }` — the session record (token included) and the
+synthetic email never leave the server.
 
 Sessions are Better Auth defaults: opaque tokens stored in the `session` table and sent in an
 HTTP-only `SameSite=Lax` cookie (`__Secure-` prefixed and `Secure` on https base URLs). No JWT or
@@ -94,17 +99,17 @@ use SQLite via `node:sqlite` (dev: `.data/launch-campaign.sqlite`, auto-migrated
 SQL files under `migrations/{postgres,sqlite}/`, generated with Better Auth's own migration
 compiler (`getMigrations().compileMigrations()`) and applied in filename order by
 `src/api/migrate.ts`, which records applied files in `schema_migrations`. Beyond the Better Auth
-core tables, the user record carries a `handle` column (the X username; the front end derives the
-payment tag from it) and an X profile snapshot captured at account creation by the custom
-`getUserInfo` in `src/api/auth.ts`: verification (`x_verified`, `x_verified_type`,
-`x_identity_verified`, `x_parody`), account facts (`x_created_at`, `x_protected`,
-`x_subscription_type`, bio/location/url/banner), and `public_metrics` counts. Snapshot means
-snapshot: values drift on X afterwards; re-reading needs the stored tokens. The update hook
-rejects client writes to all of these. Column names are snake_case throughout while the API keys
+core tables, the user record carries a `handle` column (the picked name, registration-fee.md
+Campaign; the front end derives the payment tag from it, client-settable via `update-user` once
+`/api/registration/reserve` clears it) and the eligibility/invite-attribution flags the update hook
+rejects client writes to. The `walletAddress` table (Better Auth's `siwe` plugin schema) holds the
+signed-in address; Column names are snake_case throughout while the API keys
 stay camelCase: `authSchemaOptions` in `src/api/auth.ts` holds the mapping (`fields` for better-auth
-core fields, `fieldName` for our additions) and must accompany every `getMigrations` call. Regenerate on Better Auth
-upgrades by adding a new numbered file; `tests/migrations.test.ts` fails if the checked-in schema
-no longer satisfies what Better Auth expects. Postgres is never migrated at runtime: run
+core fields, `fieldName` for our additions) and must accompany every `getMigrations` call —
+`createCampaignSiwePlugin`'s own `schema` option does the same for `walletAddress`. Regenerate on
+Better Auth upgrades by adding a new numbered file; `tests/migrations.test.ts` fails if the
+checked-in schema no longer satisfies what Better Auth expects. Postgres is never migrated at
+runtime: run
 `DATABASE_URL=... pnpm db:migrate` against the deployed database before the first deploy and after
 adding a migration (the CLI prefers `DATABASE_URL_UNPOOLED` when set, as in Neon's Vercel env
 file: the migration advisory lock needs a direct connection, not a transaction-mode pooler).
@@ -119,12 +124,12 @@ Deployed environments read the same variables from the Secrets Manager JSON docu
 Vercel project env var left is `CAMPAIGN_API_ORIGIN` (plus `BASIC_AUTH_*` and
 `INVITE_LINK_BASE_URL` for the middleware, which snapshot per deployment as before). All secrets
 are server-only: nothing here is `VITE_`-prefixed, and `src/api/` is never imported from client
-code. The X developer app must register `<BETTER_AUTH_URL>/api/auth/callback/twitter` as an OAuth
-2.0 redirect URI (for local dev that's `http://localhost:3000/api/auth/callback/twitter`, the vite
-dev origin).
+code. `ACCOUNT_SERVICE_URL` needs no registration anywhere (unlike the removed X OAuth app) — it's
+a plain server-to-server HTTP call to the claim server.
 
 **Tests.** `pnpm test` runs the full sign-in/session/sign-out flow against the real handler stack
-with only X's token and userinfo endpoints stubbed (`tests/helpers.ts`), plus deployed-runtime
+with a real signer over the siwe nonce/verify round trip (`tests/helpers.ts`'s `signInWithSiwe`,
+no stubbing needed — there's no external OAuth provider to fake), plus deployed-runtime
 routing tests (`tests/deployed-routing.test.ts`) that drive the actual Lambda entry with API
 Gateway payload v2 events, confirming `/api/auth/*` and `/api/invites/*` reach the backend through
 the hono/aws-lambda translation (path, query string, cookies) and unknown `/api` routes get the
@@ -132,6 +137,48 @@ API's JSON 404 instead of the SPA. Two opt-ins: point `TEST_DATABASE_URL` at a d
 to cover the Postgres migrations (it drops the Better Auth tables around the run), and point
 `DEPLOYED_URL` (plus `DEPLOYED_BASIC_AUTH=user:pass` if the gate is on) at a real deployment to
 run the routing expectations against it live, through the Vercel rewrite.
+
+## Registration (name pick, reserve, hand off to the wallet)
+
+The campaign owns picking and reserving a name (registration-fee.md Campaign); the wallet
+(`packages/web-wallet`) owns the deposit + register step, since only it can derive the SIPA — that
+needs the wallet's own keys, not this app's reservation credential. `src/screens/Register.tsx` is
+the whole flow: a name field, then one click that creates the campaign account and reserves the
+name.
+
+**Campaign account** (`src/registration/campaignAccount.ts`). A WebAuthn passkey
+(`src/registration/passkeyCeremony.ts`, a verbatim copy of the wallet's own ceremony code — it has
+no Aztec/PXE dependency, so nothing else about the wallet's account stack needs to come along)
+whose PRF output derives a master secret and, from that, a secp256k1 "bootstrap" key
+(`src/registration/campaignKeys.ts`), mirroring `@obsidion/sdk`'s `deriveMskFromPrfOutput` and
+`@obsidion/front-core`'s `deriveBootstrapKey` byte-for-byte in plain `viem` rather than importing
+those packages (this app has none of the wallet's Aztec/PXE dependency tree, and pulling it in for
+one derivation isn't worth the weight). This is **not** the wallet's bootstrap key: it is this app's
+own credential, rooted in its own PRF salt (`CAMPAIGN_MSK_PRF_SALT`, distinct from the wallet's), so
+it never collides with or substitutes for the identity the wallet later derives from its own passkey
+ceremony. The bootstrap key signs the reservation request and, separately, a Sign-In-with-Ethereum
+message that logs the browser into this app's own session (Better Auth's `siwe` plugin, replacing
+Sign in with X) — two different signature shapes over the same key, never confused because the siwe
+message and the account-service preimage look nothing alike.
+
+**Reserving a name** (`src/registration/accountServiceClient.ts`) calls the claim server's
+`/domain/sign` (`packages/backend/account-service`) through this app's own
+`POST /api/registration/reserve` proxy (`src/api/registration.ts` — the browser can't reach
+account-service's port 5060 directly; every browser blocks it outright). The `userAddress` bound to
+the claim is the campaign's own bootstrap EOA, not a predicted OxideAccount: this app never deploys
+or owns the L1 account a real registration would name, and register() doesn't require them to
+match anyway (only the claim's `nameHash` is checked against the registration record on-chain,
+registration-fee.md §Registry) — reserving only needs some valid, honestly-labeled address bound to
+the claim. A successful reservation still returns a real signed `NameClaim` (plus a waiver when the
+"first 500 free" cap has room); the response's blocked/reserved-by-another/rate-limited cases map to
+Register's taken/blocked/retry steps via `isNameBlocked`/`isNameReserved`/`isTransientConflict`/
+`isRateLimited`.
+
+**Hand-off** (`src/registration/handoff.ts`) is a plain deep link, `<wallet origin>/claim/<handle>`
+— the wallet's existing signup wizard (`OnboardingScreen`, `/claim/:handle`), unmodified. The wallet
+mints its own passkey and its own claim there; the campaign's reservation only needs to hold the
+name for the short window (`ACCOUNT_RESERVATION_LEASE_SECONDS`, account-service) it takes the user
+to get there — there is no shared key material to carry across the link, by design.
 
 ## Eligibility
 
@@ -309,14 +356,20 @@ One-time setup:
 ## Screens and flows
 
 - **Landing** (`src/screens/Landing.tsx`): hero + blinking "EARLY ACCESS OPEN" badge + live rolling
-  24h join counter. The CTA runs the real Sign in with X flow (`src/auth.ts`): it fetches the
-  authorization URL from `POST /api/auth/sign-in/social` and redirects to X; the callback returns
-  to `/?joined=1`, which renders a signing-in state while the boot session check in
-  `src/state/app.tsx` fetches the new session, then lands on the verified screen. A cancelled or
-  failed OAuth attempt comes back to `/?join-error=1` and shows the retryable error under the CTA.
-- **Verified** (`src/screens/Verified.tsx`): one-time post-verification prompt. Confetti on entry,
-  live queue position, dynamically generated share card. "Share on X" opens X compose AND hands off
-  to Queue Actions with the Notifications modal open; "Skip" does the same minus the compose.
+  24h join counter. The CTA opens **Register** (below), a modal over the landing page, no redirect.
+- **Register** (`src/screens/Register.tsx`, registration-fee.md Campaign): pick a name, reserve it
+  through the claim server, hand off to the wallet. Submitting creates the campaign account (a
+  passkey-backed identity signed in via Better Auth's `siwe` plugin, replacing Sign in with X — see
+  `src/registration/campaignAccount.ts`) and calls `/api/registration/reserve` on the same click.
+  Outcomes: **reserved** (shows the free-registration badge when the claim server granted a
+  waiver, the live queue position, a "Continue in the wallet" deep link to
+  `packages/web-wallet`'s `/claim/:handle`, and a secondary path into Queue Actions); **taken** /
+  **blocked** (claim-server refusals — try another name); **retry** (a transient 409/429/503 —
+  wait-and-retry, never "taken").
+- **Verified** (`src/screens/Verified.tsx`): one-time post-verification prompt, reached via
+  Register's secondary path. Confetti on entry, live queue position, dynamically generated share
+  card. "Share on X" opens X compose AND hands off to Queue Actions with the Notifications modal
+  open; "Skip" does the same minus the compose.
 - **Queue Actions** (`src/screens/QueueActions.tsx`): live position/delta/wait + four action rows.
   "Past zk.money user" reads "Early access"; the other rows read "Queue jump".
 - **Verify flows** (`src/flows/VerifyFlow.tsx`, ULT-563/564): one component, two flavors. Connect
@@ -344,11 +397,12 @@ integration has to fulfil (real definitions land with ULT-453):
 - `lookupRoles(address, flavor)`, `signToVerify(flavor)` (granted roles come from the sign
   response, never from the client), `enablePushNotifications()` (the email half of the
   notifications modal is real: `saveContactEmail` in `src/auth.ts`)
-- Joining is no longer mocked: the CTA and the joined identity (handle, tag, avatar) come from the
-  real backend session (`src/auth.ts`). The `lcw.joined` localStorage flag remains as a
-  render-instantly cache; the boot session check overrides it in both directions (a live session
-  signs a fresh client in, a dead one sends a stale client back to landing) and is skipped only
-  when the backend is unreachable or a dev `?screen=` jump is active.
+- Joining is no longer mocked: Register's reserve flow and the joined identity (handle, tag,
+  avatar) come from the real backend session (`src/auth.ts`, `src/registration/campaignAccount.ts`).
+  The `lcw.joined` localStorage flag remains as a render-instantly cache; the boot session check
+  overrides it in both directions (a live session signs a fresh client in, a dead one sends a stale
+  client back to landing) and is skipped only when the backend is unreachable or a dev `?screen=`
+  jump is active.
 - Completed-action persistence is client-side localStorage for now. The notifications-modal-seen
   flag MUST move to a server-side field on the user record at integration, otherwise the modal
   reappears on a new device or after a cache clear.

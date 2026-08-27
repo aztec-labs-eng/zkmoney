@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
-import { vi } from "vitest"
+import { privateKeyToAccount, generatePrivateKey } from "viem/accounts"
+import { CAMPAIGN_SIWE_CHAIN_ID, buildSiweMessage } from "../src/registration/siweMessage"
 import { createApiApp } from "../src/api/app"
 import { createAuth, type CampaignContext } from "../src/api/auth"
 import { createLocalCrypto } from "../src/api/crypto"
@@ -31,7 +32,6 @@ export async function createTestBackend(
     db,
     baseURL,
     secret: TEST_SECRET,
-    x: { clientId: "test-x-client-id", clientSecret: "test-x-client-secret" },
     crypto: testCrypto,
     onUserCreated: (user, headers) => handleSignUp(db, og, background, user, headers),
   })
@@ -48,80 +48,6 @@ export async function createTestBackend(
     db: db as TestBackend["db"],
     baseURL,
   }
-}
-
-export const X_USER = {
-  id: "1467726470533754880",
-  name: "Goose Tavo",
-  username: "goosetavo",
-  image: "https://pbs.twimg.example/goose.png",
-  verifiedType: "blue",
-  createdAt: "2020-01-02T03:04:05.000Z",
-  followers: 1234,
-}
-
-/**
- * Stubs global fetch with X's OAuth endpoints (token exchange + userinfo).
- * Everything the backend calls out to during the callback leg lands here;
- * any other URL fails the test. Restore with vi.unstubAllGlobals().
- *
- * Mirrors the granted scopes (users.read tweet.read offline.access): a
- * refresh token is issued and userinfo answers the full user.fields snapshot
- * the custom getUserInfo requests.
- */
-export function mockXOAuth({
-  tokenStatus = 200,
-  user = {},
-}: { tokenStatus?: number; user?: Partial<typeof X_USER> } = {}) {
-  const xUser = { ...X_USER, ...user }
-  const calls: string[] = []
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-    calls.push(url)
-    if (url.startsWith("https://api.x.com/2/oauth2/token")) {
-      if (tokenStatus !== 200) {
-        return Response.json({ error: "invalid_request" }, { status: tokenStatus })
-      }
-      return Response.json({
-        token_type: "bearer",
-        access_token: "x-access-token",
-        refresh_token: "x-refresh-token",
-        expires_in: 7200,
-        scope: "users.read tweet.read offline.access",
-      })
-    }
-    if (url.startsWith("https://api.x.com/2/users/me")) {
-      return Response.json({
-        data: {
-          id: xUser.id,
-          name: xUser.name,
-          username: xUser.username,
-          profile_image_url: xUser.image,
-          verified: true,
-          verified_type: X_USER.verifiedType,
-          is_identity_verified: false,
-          parody: false,
-          subscription_type: "Premium",
-          protected: false,
-          created_at: X_USER.createdAt,
-          description: "goose things",
-          location: "The Pond",
-          url: "https://zk.money",
-          profile_banner_url: "https://pbs.twimg.example/goose-banner.png",
-          public_metrics: {
-            followers_count: X_USER.followers,
-            following_count: 56,
-            tweet_count: 789,
-            listed_count: 3,
-          },
-          verified_followers_count: 42,
-        },
-      })
-    }
-    throw new Error(`unexpected external fetch in test: ${url}`)
-  })
-  return { calls }
 }
 
 /** Minimal cookie jar: accumulates Set-Cookie values into a Cookie header. */
@@ -148,32 +74,55 @@ export class CookieJar {
   }
 }
 
-/** Runs the mocked sign-in round trip and returns the session cookie jar. `extraCookies` rides
- * along on the callback request, the way a browser would send the invite cookie. */
-export async function signInWithMockedX(
+/** A locally-generated key standing in for `campaignAccount.ts`'s passkey-derived one. */
+export function testSigner(privateKey = generatePrivateKey()) {
+  return privateKeyToAccount(privateKey)
+}
+
+/**
+ * Runs the campaign's siwe sign-in round trip (nonce -> sign -> verify) against a real signer, and
+ * returns the session cookie jar — the siwe-flow replacement for the removed `signInWithMockedX`.
+ */
+export async function signInWithSiwe(
   backend: TestBackend,
+  signer = testSigner(),
   { extraCookies }: { extraCookies?: string } = {},
 ): Promise<CookieJar> {
   const jar = new CookieJar()
-  const signIn = await backend.handler(
-    new Request(`${backend.baseURL}/api/auth/sign-in/social`, {
+  const nonceRes = await backend.handler(
+    new Request(`${backend.baseURL}/api/auth/siwe/nonce`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ provider: "twitter", callbackURL: "/" }),
+      body: JSON.stringify({ walletAddress: signer.address, chainId: CAMPAIGN_SIWE_CHAIN_ID }),
     }),
   )
-  if (signIn.status !== 200) throw new Error(`sign-in failed: ${signIn.status}`)
-  jar.store(signIn)
-  const { url } = (await signIn.json()) as { url: string }
-  const state = new URL(url).searchParams.get("state")
+  if (nonceRes.status !== 200) throw new Error(`nonce failed: ${nonceRes.status}`)
+  jar.store(nonceRes)
+  const { nonce } = (await nonceRes.json()) as { nonce: string }
+
+  const message = buildSiweMessage({
+    domain: new URL(backend.baseURL).host,
+    address: signer.address,
+    uri: backend.baseURL,
+    chainId: CAMPAIGN_SIWE_CHAIN_ID,
+    nonce,
+  })
+  const signature = await signer.signMessage({ message })
   const cookie = [jar.header(), extraCookies].filter(Boolean).join("; ")
-  const callback = await backend.handler(
-    new Request(
-      `${backend.baseURL}/api/auth/callback/twitter?state=${state}&code=mock-oauth-code`,
-      { headers: { cookie } },
-    ),
+
+  const verify = await backend.handler(
+    new Request(`${backend.baseURL}/api/auth/siwe/verify`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        message,
+        signature,
+        walletAddress: signer.address,
+        chainId: CAMPAIGN_SIWE_CHAIN_ID,
+      }),
+    }),
   )
-  jar.store(callback)
-  if (callback.status !== 302) throw new Error(`callback failed: ${callback.status}`)
+  if (verify.status !== 200) throw new Error(`verify failed: ${verify.status}`)
+  jar.store(verify)
   return jar
 }
