@@ -16,9 +16,11 @@ import {
   buildRegistrationSelfSweepCall,
   createRegistrationSipaDeriver,
   NameClaimStore,
+  SIPADepositStore,
   signRegistrationConsent,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { getConfig, l1Transport } from "../../config/env"
 import { oxideEnvFor } from "../../config/oxideTuple"
 import { readSipaDeployed, sweepManifestFrom } from "../deposit/sipaSweep"
@@ -32,7 +34,6 @@ import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { getPendingStore } from "./webRegistration"
 import type { OnboardingKeys } from "./oxideOnboarding"
 
-
 /** A registration deposit the user can push through by hand: pending, and not already swept. */
 export function canManualRegistrationSweep(
   record: Pick<PendingRegistrationRecord, "phase" | "sweptAt" | "sweepTxHash">,
@@ -44,6 +45,21 @@ export function canManualRegistrationSweep(
   )
 }
 
+/**
+ * The pending registration behind a rail-tracked SIPA, if this deposit funds a name claim. The
+ * deposit rail's exit surface routes on this: a registration SIPA's create2 binds the registration
+ * intent (registration implementation, non-resweepable), so only the registration sweep can ever
+ * move it — the plain deposit sweep fails its address parity check by construction.
+ */
+export function registrationRecordForSipa(sipaAddress: string): PendingRegistrationRecord | null {
+  const needle = sipaAddress.toLowerCase()
+  return (
+    getPendingStore()
+      .list()
+      .find((r) => r.sipaAddress.toLowerCase() === needle) ?? null
+  )
+}
+
 export interface ManualRegistrationSweepOptions {
   /** Recovered account keys — the caller runs the passkey assertion so the prompt has UI context. */
   keys: Pick<OnboardingKeys, "secretKey">
@@ -51,6 +67,7 @@ export interface ManualRegistrationSweepOptions {
   destination?: Address
   /** Injected-wallet mode: pins the submitting account. */
   from?: Hex
+  onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
 }
 
@@ -166,6 +183,15 @@ export async function manualRegistrationSweep(
     )
   }
   await getPendingStore().upsert(record.account, { sweepTxHash: hash })
+  // The deposit rail tracks this SIPA too (the registration seeder feeds it). Stamp its
+  // "submitted" marker so the stuck-sweep affordance clears on both surfaces; re-read the phase —
+  // a sync pass may have advanced it while the receipt was awaited.
+  const rail = SIPADepositStore.get(webStorage)
+  await rail.load()
+  const deposit = rail.get(record.sipaAddress as Address)
+  if (deposit) {
+    await rail.upsert(deposit.sipaAddress, { phase: deposit.phase, sweepTxHash: hash })
+  }
   return hash
 }
 
@@ -194,6 +220,7 @@ async function registrationSweepChannel(
         ["Network tip to", opts.destination],
       ],
     },
+    onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
   })
 }

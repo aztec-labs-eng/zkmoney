@@ -32,6 +32,11 @@ vi.mock("../src/features/deposit/l1Wallet", () => ({
 }))
 vi.mock("../src/features/deposit/sipaSweep", () => ({ selfSweep: h.selfSweep }))
 vi.mock("../src/features/deposit/sipaRecovery", () => ({ recoverDeposit: vi.fn() }))
+// The sheet reads the wallet for the registration-sweep route; these tests cover plain deposits.
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  useAztecContext: () => ({ obsidionWallet: undefined }),
+}))
 vi.mock("../src/lib/analytics", () => ({
   fireEvent: vi.fn(),
   failureCode: () => "x",

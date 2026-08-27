@@ -30,9 +30,17 @@ import {
 import { declineRequestById, remindRequestById } from "../../features/contacts/requestActions"
 import { RequestDetailModal } from "../../features/contacts/RequestDetailModal"
 import { DepositExitModal } from "../../features/deposit/DepositExitModal"
-import { recoveryReasonFor, type RecoveryReason } from "../../features/deposit/sipaRecovery"
+import {
+  isStuckSweep,
+  recoveryReasonFor,
+  type RecoveryReason,
+} from "../../features/deposit/sipaRecovery"
 import { canSelfSweep } from "../../features/deposit/sipaSweep"
 import { loadWalletIdentity } from "../../features/identity/walletIdentity"
+import {
+  canManualRegistrationSweep,
+  registrationRecordForSipa,
+} from "../../features/onboarding/registrationSweep"
 import {
   registrationTagForSipa,
   useRegistrationDepositEntry,
@@ -91,7 +99,12 @@ function depositExitOffer(record: SIPADepositRecord): {
   title: string
 } | null {
   const reason = recoveryReasonFor(record)
-  const canSweep = canSelfSweep(record)
+  // A registration SIPA only moves via the registration sweep (its create2 binds the registration
+  // intent), so the offer follows the pending registration's own gate on the rail's stuck clock.
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  const canSweep = registration
+    ? isStuckSweep(record) && canManualRegistrationSweep(registration)
+    : canSelfSweep(record)
   if (!reason && !canSweep) return null
   const waiting = reason === "stuck" || canSweep
   return { reason, canSweep, waiting, title: waiting ? "Sweep manually" : "Recover" }
@@ -107,6 +120,8 @@ function depositDetailOffer(record: SIPADepositRecord): ReturnType<typeof deposi
   if (clocked) return clocked
   if (isSettledSipaPhase(record.phase) || record.phase === "recoverable") return null
   if (!record.recipientHash || !record.recoveryAddress) return null
+  const registration = registrationRecordForSipa(record.sipaAddress)
+  if (registration && !canManualRegistrationSweep(registration)) return null
   return { reason: null, canSweep: true, waiting: true, title: "Sweep manually" }
 }
 
