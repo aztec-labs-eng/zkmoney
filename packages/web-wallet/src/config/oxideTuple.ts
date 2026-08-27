@@ -1,5 +1,6 @@
-import { createPublicClient, type PublicClient } from "viem"
+import { createPublicClient, parseAbi, type Address, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { isAllZeroHex } from "@obsidion/core/oxide"
 import {
   fetchSignupResolver,
   loadOxideManifestTuple,
@@ -26,13 +27,49 @@ export function primeOxideTuple(config: WebWalletConfig, tuple: OxideEnvTuple): 
 export function getOxideTuple(config: WebWalletConfig): Promise<OxideEnvTuple> {
   const key = cacheKey(config)
   if (cached?.key !== key) {
-    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network })
+    const tuple = loadOxideManifestTuple({ ...config.oxideProfile, network: config.network }).then(
+      (loaded) => withRegistryController(config, loaded),
+    )
     cached = { key, tuple }
     tuple.catch(() => {
       if (cached?.tuple === tuple) cached = undefined
     })
   }
   return cached.tuple
+}
+
+// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
+// before oxide added the field omits a controller the registry already has blessed; without it the
+// schedule reads fall back to the registry, which no longer holds them. The manifest value wins when
+// present; a zero or failed read leaves the tuple as loaded.
+const REGISTRY_CONTROLLER_ABI = parseAbi([
+  "function registrationController() view returns (address)",
+])
+
+async function withRegistryController(
+  config: WebWalletConfig,
+  tuple: OxideEnvTuple,
+): Promise<OxideEnvTuple> {
+  if (
+    (tuple.registrationController && !isAllZeroHex(tuple.registrationController)) ||
+    !tuple.registry
+  ) {
+    return tuple
+  }
+  try {
+    const controller = await l1PublicClient(config).readContract({
+      address: tuple.registry as Address,
+      abi: REGISTRY_CONTROLLER_ABI,
+      functionName: "registrationController",
+    })
+    return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
+  } catch (err) {
+    console.warn(
+      "registrationController read from the registry failed; manifest tuple used as is",
+      err,
+    )
+    return tuple
+  }
 }
 
 /**

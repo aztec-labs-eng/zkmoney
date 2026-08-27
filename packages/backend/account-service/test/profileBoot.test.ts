@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { resolveProfileConfig } from "../src/profileBoot.js"
 import { configProfile, routedFetch } from "./fixtures/configProfile.js"
 import { MANIFEST_SHARED, oxideManifest } from "./fixtures/oxideManifest.js"
@@ -15,25 +15,98 @@ const env = (overrides: Record<string, string | undefined> = {}) => ({
 const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
+// The registry fallback never dials in tests; each case says what the registry would answer.
+const registryAnswers =
+  (controller: `0x${string}` | undefined) => async (): Promise<`0x${string}` | undefined> =>
+    controller
+const noController = registryAnswers(undefined)
+const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
+
 describe("resolveProfileConfig", () => {
   it("takes registry and controller from the manifest and chain id from the profile", async () => {
-    const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
+    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
+    const config = await resolveProfileConfig(env(), {
+      fetchImpl: bothDocuments(),
+      readRegistrationController,
+    })
 
     expect(config.registry).toBe(MANIFEST_SHARED.accountRegistry)
     expect(config.registrationController).toBe(MANIFEST_SHARED.registrationController)
     expect(config.chainId).toBe(11155111n)
     expect(config.l1RpcUrl).toBe("https://sepolia.staging.example/rpc")
+    expect(config.provenance.registrationControllerSource).toBe("manifest")
+    expect(readRegistrationController).not.toHaveBeenCalled()
   })
 
   it.each([
     ["absent", undefined],
     ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
-  ])("leaves the controller unset when the manifest's is %s", async (_label, value) => {
+  ])(
+    "leaves the controller unset when the manifest's is %s and the registry has none",
+    async (_label, value) => {
+      const config = await resolveProfileConfig(env(), {
+        fetchImpl: bothDocuments(
+          configProfile(),
+          oxideManifest({ shared: { registrationController: value } }),
+        ),
+        readRegistrationController: noController,
+      })
+
+      expect(config.registrationController).toBeUndefined()
+      expect(config.provenance.registrationControllerSource).toBe("none")
+    },
+  )
+
+  it("reads the controller from the registry when the manifest omits it", async () => {
+    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
+    const config = await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: " " }), {
+      fetchImpl: bothDocuments(
+        configProfile(),
+        oxideManifest({ shared: { registrationController: undefined } }),
+      ),
+      readRegistrationController,
+    })
+
+    expect(config.registrationController).toBe(ONCHAIN_CONTROLLER)
+    expect(config.provenance.registrationControllerSource).toBe("registry")
+    // A blank env endpoint counts as unset: the profile's node is dialed.
+    expect(readRegistrationController).toHaveBeenCalledWith(
+      MANIFEST_SHARED.accountRegistry,
+      "https://sepolia.staging.example/rpc",
+      11155111n,
+    )
+  })
+
+  it("dials the env endpoint for the registry read when one is set", async () => {
+    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
+    await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: "https://keyed.example/rpc" }), {
+      fetchImpl: bothDocuments(
+        configProfile(),
+        oxideManifest({ shared: { registrationController: undefined } }),
+      ),
+      readRegistrationController,
+    })
+
+    expect(readRegistrationController).toHaveBeenCalledWith(
+      MANIFEST_SHARED.accountRegistry,
+      "https://keyed.example/rpc",
+      11155111n,
+    )
+  })
+
+  it("boots without terms when the registry read fails", async () => {
     const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(configProfile(), oxideManifest({ shared: { registrationController: value } })),
+      fetchImpl: bothDocuments(
+        configProfile(),
+        oxideManifest({ shared: { registrationController: undefined } }),
+      ),
+      readRegistrationController: async () => {
+        throw new Error("rpc down")
+      },
     })
 
     expect(config.registrationController).toBeUndefined()
+    expect(config.provenance.registrationControllerSource).toBe("none")
   })
 
   it("carries provenance, including a manifest gitSha nothing else could recover", async () => {
@@ -46,6 +119,7 @@ describe("resolveProfileConfig", () => {
       profileUrl: PROFILE_URL,
       manifestUrl: "https://manifest.example/staging.json",
       manifestGitSha: "5e839cdbfedb7cba359c20efa0324d52ab3af184",
+      registrationControllerSource: "manifest",
     })
   })
 
