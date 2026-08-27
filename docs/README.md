@@ -6,7 +6,7 @@ title: zk.money Documentation Index
 
 Read [`DESIGN.md`](../DESIGN.md) first. It is the authoritative system design for the wallet, protocols, package architecture, backend services, CI, infrastructure, and release model. For mobile build and package documentation, start with [`mobile/README.md`](mobile/README.md).
 
-This index covers every tracked human-authored document in `docs/`: the 36 Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
+This index covers every tracked human-authored document in `docs/`: the Markdown files other than this index. Files under `docs/.obsidian/` are editor configuration or plugin metadata, not human-authored docs, and are excluded. This index does not list package-local READMEs, generated design-system documentation, plugin metadata, or top-level scorecards. See [`scorecards/README.md`](../scorecards/README.md) for the scorecards.
 
 Lifecycle labels:
 
@@ -79,7 +79,8 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `contributor` | [`mobile/QUICKSTART.md`](mobile/QUICKSTART.md) | Requirements and steps for initial setup, native builds, CocoaPods, and device launch. |
 | `current` | [`mobile/generations.md`](mobile/generations.md) | Current v4/v5 architecture: separate frozen v4 and active v5 native trees, wrappers, Metro resolution, and boot paths. |
 | `contributor` | [`mobile/FOUNDATION.md`](mobile/FOUNDATION.md) | React Native `@aztec/foundation` fork differences, dependencies, upgrade procedure, and usage. |
-| `contributor` | [`mobile/PXE.md`](mobile/PXE.md) | Use of upstream PXE, proving-progress events from injected components, mobile prover/store/simulator injection, and upgrades. |
+| `contributor` | [`mobile/PXE.md`](mobile/PXE.md) | Use of upstream PXE, mobile prover/store/simulator injection, and upgrades. |
+| `contributor` | [`mobile/proving-progress.md`](mobile/proving-progress.md) | Where each proving stage is emitted (the wallet's `proveTx` boundary and the injected prover), the `ProvingStage` union, perf logs, and package layout. |
 | `contributor` | [`mobile/acvm_rn_js.md`](mobile/acvm_rn_js.md) | Native ACVM JSI module architecture, API, build steps, and performance. |
 | `contributor` | [`mobile/bb-rn-js.md`](mobile/bb-rn-js.md) | Native Barretenberg replacement architecture, API, upstream divergence, integration, build, and performance. |
 | `contributor` | [`mobile/noirc_abi_rn.md`](mobile/noirc_abi_rn.md) | Native Noir ABI JSI module architecture, API, limitations, and build steps. |

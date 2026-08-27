@@ -6,7 +6,6 @@
  */
 
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { syncPXE } from "@obsidion/sdk"
 import { TxHash } from "@aztec/stdlib/tx"
 import type { IStorageAdapter } from "./storages/adapter"
 import { EncryptedStorageAdapter } from "./storages/EncryptedStorageAdapter"
@@ -112,7 +111,7 @@ export function createReorgMonitor({
     // $isWithdrawalSpent. Un-bootstrapped (sandbox / cold manifest) throws into the monitor's
     // guarded catch.
     rerunWithdrawalFinalization: () => WithdrawalTrackingService.get().resumeAll(),
-    kickPxeSync: () => syncPXE(wallet.pxe),
+    kickPxeSync: () => wallet.pxe.sync(),
     isFrozen,
     onOutcome: handleOutcome,
   })
