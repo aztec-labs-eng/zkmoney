@@ -626,7 +626,15 @@ async function resumeTickBody(
     deposits.readSweeps(sipa),
     deposits.floor(record.depositToken as Address, record.account),
   ])
-  const total = funding.reduce((sum, f) => sum + f.amount, 0n)
+  const observed = funding.reduce((sum, f) => sum + f.amount, 0n)
+  // Transfers are a bounded, chunked log scan, so a deposit whose log falls outside the window or
+  // is dropped by the RPC leaves `observed` at zero while the SIPA plainly holds the money. The
+  // balance cannot be missed that way, so it backstops the scan — the same read the relayer sweeps
+  // on. A swept SIPA reads zero either way and correctly stays unfunded.
+  const total =
+    observed > 0n
+      ? observed
+      : await deposits.readBalance(sipa, record.depositToken as Address).catch(() => 0n)
   const funded = total > 0n && total >= floor
   const swept = sweeps.length > 0
 
