@@ -71,7 +71,7 @@ import {
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
-import { requireManifestFactory } from "./accountFactory.js"
+import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
@@ -182,7 +182,7 @@ function padJwkIds(jwkIds: bigint[]): bigint[] {
  * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
  * config would record a fresh configHash beside an instance that does not carry it.
  */
-function assertClaimFpcConfigMatches(
+export function assertClaimFpcConfigMatches(
   intended: Record<string, unknown>,
   onchain: Record<string, unknown>,
   fpcAddress: AztecAddress,
@@ -198,11 +198,20 @@ function assertClaimFpcConfigMatches(
     (key) => normalize(intended[key]) !== normalize(onchain[key]),
   )
   if (drifted.length > 0) {
+    // A factory move is the expected drift shape now that oxide owns the factory: their manifest
+    // moved while this instance stays bound to the old address. Name both and the full roll.
+    const asAddress = (value: unknown) => `0x${normalize(value).toString(16).padStart(40, "0")}`
+    const factoryDetail = drifted.includes("factory_address")
+      ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
+        `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
+        `roll — a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new instance.`
+      : ""
     throw new Error(
       `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
         `(${drifted.join(
           ", ",
-        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt`,
+        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt.` +
+        factoryDetail,
     )
   }
 }
@@ -374,10 +383,14 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
             sipaBroadcaster: await getSipaBroadcasterArtifact(),
           },
         }
+  // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
+  // place, so it is validated on-chain before it can reach the config.
+  const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
+  await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
       policy: claimFpcPolicy,
-      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+      l1: l1Client,
       registry: oxideRegistry as Hex,
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
