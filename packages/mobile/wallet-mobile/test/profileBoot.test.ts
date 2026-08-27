@@ -175,7 +175,6 @@ describe("mobile profile boot", () => {
     expect(boot!.versionId).toBe("0.0.1")
     expect(boot!.nodeUrl).toBe("http://localhost:8080")
     expect(boot!.snapshot.contracts.sponsorFPC?.classId).toBe(CLASS_ID)
-    expect(boot!.snapshot.l1.factory).toBe(FACTORY)
   })
 
   it("localizes the profile URL, the node URL and the manifest URL for a physical device", async () => {

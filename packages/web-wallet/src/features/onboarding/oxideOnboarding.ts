@@ -439,13 +439,7 @@ export async function enterWithPasskey(
   handle?: string,
 ): Promise<EnterResult> {
   const tuple = await getOxideTuple(config)
-  // On mainnet the factory is our self-deployed OxideAccountFactory read from the
-  // published registry (prod.json's is zero); on testnet it stays the manifest's.
-  const accountFactory = await resolveOxideAccountFactory({
-    network: config.network,
-    tuple,
-    getRegistryL1Addresses: () => ContractService.getInstance().getRegistryL1Addresses(),
-  })
+  const accountFactory = resolveOxideAccountFactory({ tuple })
   const registry = requireTupleField(tuple, "registry") as Hex
   const ensDomain = requireTupleField(tuple, "ensDomain")
   const l1 = createOxideL1Reader(l1PublicClient(config))
