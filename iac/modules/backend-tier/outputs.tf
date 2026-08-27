@@ -63,7 +63,7 @@ output "secret_path_prefixes" {
 # ─── Address registry ────────────────────────────────────────────────────────
 
 output "address_registry_bucket" {
-  description = "Address-registry S3 bucket — the contract-deploy workflow uploads addresses/*.json here."
+  description = "Address-registry S3 bucket — frozen addresses/*.json for released pre-profile builds and the v4 exit, plus the deploy's bridge-claim resume state under deploy-state/."
   value       = module.address_registry.bucket_id
 }
 

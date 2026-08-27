@@ -115,7 +115,10 @@ export async function createV4BootWallet(args: V4BootWalletArgs): Promise<Obsidi
     node,
     (wallet as any).pxe,
     args.network,
-    args.contractOptions,
+    // The frozen v4 ContractService gates artifact loading on `useHardcodedArtifact`, which the
+    // canonical one no longer has. Unset it reads as false there, leaving a cold v4 boot with
+    // only its empty PXE cache.
+    { ...args.contractOptions, useHardcodedArtifact: true },
     args.contractOptions.addressRegistryURL,
   )
 

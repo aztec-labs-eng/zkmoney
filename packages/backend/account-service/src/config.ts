@@ -9,7 +9,6 @@
  */
 
 import { SERVICE_PORTS } from "@obsidion/core/constants"
-import { isAllZeroHex } from "@obsidion/core/oxide"
 import type { Address, Hex } from "viem"
 
 export type SubService = "domain"
@@ -76,6 +75,7 @@ export interface AccountServiceConfig {
 
   /** L1 JSON-RPC endpoint for the domain signer's chain-time clock (DomainService.chainNow). Falls back to wall time when unset. */
   l1RpcUrl?: string
+  l1RpcSource?: "env" | "profile"
 
   /** Credentials the gate accepts. Defaults to bootstrap-key, the only kind today. */
   acceptedCredentials: AcceptedCredential[]
@@ -131,13 +131,6 @@ function parseEnabledServices(raw: string | undefined): SubService[] {
   return list.length ? list : ["domain"]
 }
 
-function requireAddress(name: string, v: string | undefined): Address {
-  if (!v || !/^0x[0-9a-fA-F]{40}$/.test(v) || isAllZeroHex(v)) {
-    throw new Error(`${name} must be a non-zero 0x-prefixed 20-byte address (got "${v ?? ""}")`)
-  }
-  return v as Address
-}
-
 /**
  * Operator keys are root keys (§4.7) — a raw private key in the environment is
  * dev/test-only. Production uses a KMS arn; an explicit ALLOW_RAW_KEYS=true is
@@ -181,17 +174,6 @@ const DEV_CHAIN_IDS = new Set<bigint>([31337n])
 function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   if (!isTestMode) return
   if (process.env.ALLOW_TEST_MODE === "true") return
-  // The dev-chain allowlist is only fail-closed when chainId is EXPLICIT: OXIDE_ACCOUNT_CHAIN_ID
-  // defaults to 31337 (the sole allowlisted dev chain), so an operator who sets IS_TEST_MODE=true
-  // but forgets chainId would silently satisfy the allowlist and run the credential bypass on a
-  // deployed service. Require it explicitly under test mode.
-  if (!process.env.OXIDE_ACCOUNT_CHAIN_ID) {
-    throw new Error(
-      "refusing IS_TEST_MODE=true with OXIDE_ACCOUNT_CHAIN_ID unset — it defaults to the dev chain " +
-        "(31337) and would silently satisfy the test-mode allowlist, bypassing the credential gate. " +
-        "Set OXIDE_ACCOUNT_CHAIN_ID explicitly (or ALLOW_TEST_MODE=true to override).",
-    )
-  }
   const nodeEnv = process.env.NODE_ENV
   const deployedTier = !!nodeEnv && nodeEnv !== "test" && nodeEnv !== "development"
   if (!DEV_CHAIN_IDS.has(chainId) || deployedTier) {
@@ -205,13 +187,21 @@ function assertTestModeAllowed(chainId: bigint, isTestMode: boolean): void {
   }
 }
 
-export function loadConfig(): AccountServiceConfig {
+/** The chain-bound half of the config: resolved from the config profile + oxide manifest at boot. */
+export interface ProfileSuppliedConfig {
+  chainId: bigint
+  l1RpcUrl: string
+  registry: Address
+  registrationController?: Address
+}
+
+export function loadConfig(profile: ProfileSuppliedConfig): AccountServiceConfig {
   const enabledServices = parseEnabledServices(process.env.ENABLED_SERVICES)
   const acceptedCredentials = parseAcceptedCredentials(
     process.env.OXIDE_ACCOUNT_ACCEPTED_CREDENTIALS,
   )
   const IS_TEST_MODE = process.env.IS_TEST_MODE === "true"
-  const chainId = BigInt(process.env.OXIDE_ACCOUNT_CHAIN_ID ?? "31337")
+  const chainId = profile.chainId
   assertTestModeAllowed(chainId, IS_TEST_MODE)
 
   const domainOwnerPrivateKey = process.env.OXIDE_ACCOUNT_DOMAIN_OWNER_PRIVATE_KEY as
@@ -227,12 +217,19 @@ export function loadConfig(): AccountServiceConfig {
     )
   }
 
-  const registrationController = process.env.OXIDE_REGISTRATION_CONTROLLER
-    ? requireAddress("OXIDE_REGISTRATION_CONTROLLER", process.env.OXIDE_REGISTRATION_CONTROLLER)
-    : undefined
+  const registrationController = profile.registrationController
   // With a terms contract configured, a forgotten standard schedule must fail loudly at boot —
   // defaulting to 0 would silently sign every registration free.
   const standardFallback = registrationController ? undefined : 0n
+
+  // The ONE value the env wins over the profile on, and the exception is load-bearing: a keyed RPC
+  // endpoint is a credential, which is why it is an SSM SecureString. A profile is served publicly,
+  // so it structurally cannot carry one — its `l1RpcUrl` is a public node by necessity. Letting the
+  // document win would silently move a funded operator off its paid provider onto a shared node on
+  // the first boot. A trimmed-blank env value counts as unset and falls back to the profile — a
+  // deploy pipeline that writes every allowlisted key writes "" for the ones nobody set.
+  const envL1RpcUrl = process.env.OXIDE_ACCOUNT_L1_RPC_URL?.trim()
+  const l1RpcUrl = envL1RpcUrl || profile.l1RpcUrl
 
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.accountService,
@@ -240,7 +237,7 @@ export function loadConfig(): AccountServiceConfig {
     IS_TEST_MODE,
     freeze: process.env.FREEZE === "true",
     chainId,
-    registry: requireAddress("OXIDE_ACCOUNT_REGISTRY", process.env.OXIDE_ACCOUNT_REGISTRY),
+    registry: profile.registry,
     registrationController,
     domainOwnerPrivateKey,
     domainOwnerKmsKeyArn,
@@ -260,7 +257,8 @@ export function loadConfig(): AccountServiceConfig {
     // would silently un-share the counters. Only needed outside test mode, where the limiters
     // are pass-throughs and the store is never constructed.
     rateLimitPepper: IS_TEST_MODE ? "" : requireEnv("ACCOUNT_RATE_LIMIT_PEPPER"),
-    l1RpcUrl: process.env.OXIDE_ACCOUNT_L1_RPC_URL,
+    l1RpcUrl,
+    l1RpcSource: envL1RpcUrl ? "env" : "profile",
     acceptedCredentials,
   }
 }

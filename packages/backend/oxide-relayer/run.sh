@@ -30,7 +30,7 @@
 #   L1_PRIVATE_KEY         required — the relayer EOA key (a local anvil key;
 #                          any key boots with --disable-submission true)
 #   OXIDE_ENV_REGISTRY_URL required — the local sandbox manifest URL/path
-#                          (address-registry's /oxide/sandbox.json); no default,
+#                          (config-service's /oxide/sandbox.json); no default,
 #                          so a missing sandbox manifest fails loudly here
 #   L1_RPC_URL             optional L1 RPC (default: http://localhost:8545)
 #   AZTEC_NODE_URL         optional Aztec node RPC (default: http://localhost:8080)

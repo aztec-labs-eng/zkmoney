@@ -562,7 +562,8 @@ describe("ClaimFPC × AssertedToken TEE (sponsored paylink on the real token)", 
       expect(refundTx).toBeTruthy()
       expect(await creatorBalance()).toBe(balBeforeShort)
     },
-    TIMEOUT,
+    // The first zkJWT fixture of a job pays a cold nargo compile (~5 min on a CI runner).
+    TIMEOUT * 3,
   )
 
   afterAll(() => {

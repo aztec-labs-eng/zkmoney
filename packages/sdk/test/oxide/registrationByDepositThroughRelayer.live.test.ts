@@ -65,7 +65,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 const LIVE = process.env.OXIDE_LIVE_RELAYER_E2E === "1"
 
 const MANIFEST_URL =
-  process.env.OXIDE_SANDBOX_MANIFEST_URL ?? "http://localhost:8082/oxide/sandbox.json"
+  process.env.OXIDE_SANDBOX_MANIFEST_URL ?? "http://localhost:8083/oxide/sandbox.json"
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_RPC = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const VERSION = process.env.OXIDE_VERSION ?? "v4"

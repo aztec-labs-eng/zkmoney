@@ -3,9 +3,7 @@
  *
  * The client is pure HTTP + in-memory state + an optional storage cache tier,
  * so everything here runs offline with an injected fetchFunction. The fixture
- * (`fixtures/manifest.json`) is the CANONICAL manifest fixture — the
- * address-registry sync-script tests read the same file by repo-relative path
- * to assert validator parity, so schema changes here are felt in both suites.
+ * (`fixtures/manifest.json`) is the CANONICAL manifest fixture.
  *
  * Covered invariants (plan U2):
  *   - atomic frozen tuple with stable identity across identical re-fetches

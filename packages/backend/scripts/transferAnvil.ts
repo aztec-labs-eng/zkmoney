@@ -17,7 +17,8 @@ import { foundry } from "viem/chains"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
-const MANIFEST_PATH = process.env.MANIFEST_PATH || resolve(__dirname, "../address-registry/sandbox.json")
+const MANIFEST_PATH =
+  process.env.MANIFEST_PATH || resolve(__dirname, "../config-service/generated/oxide/sandbox.json")
 // Anvil account #0 — the sandbox token owner (same default as fundSipaSandbox.ts).
 const MINTER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex

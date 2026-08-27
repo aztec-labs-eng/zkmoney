@@ -2,9 +2,8 @@
  * Contract deployment on top of the declarative framework at `@aztec/aztec/deploy`.
  *
  * This module owns what the framework does not: network defaults and secrets, the step graph
- * (contracts, fee-juice funding, seeding actions), the address-registry ledger the rest of the
- * system reads, and — when the pipeline hands it a path — the deployment manifest's contracts
- * envelope. Idempotency, dependency ordering, funding, and crash resume live in the framework:
+ * (contracts, fee-juice funding, seeding actions), and — when the pipeline hands it a path — the
+ * deployment manifest's contracts envelope, the profile publisher's input. Idempotency, dependency ordering, funding, and crash resume live in the framework:
  * every address is deterministic in (class id, deployer, salt, initializer args), so an artifact or
  * config change moves the address and the inventory redeploys it on its own. There is no force flag
  * and no contract scoping — a run always walks the whole graph and no-ops whatever is already live.
@@ -23,10 +22,10 @@
 import { readFileSync } from "fs"
 import { createRequire } from "module"
 import { dirname, resolve as resolvePath } from "path"
+import { fileURLToPath } from "url"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
 import type { ContractBase } from "@aztec/aztec.js/contracts"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
@@ -52,7 +51,6 @@ import {
   createNode,
   getHardcodedArtifact,
   SponsorFPCContract,
-  ObsidionFPCContract,
   PasswordFPCContract,
   ClaimFPCContract,
   OidcKeyRegistryContract,
@@ -62,8 +60,6 @@ import {
   processIssuer,
   claimFpcPasswordHash,
   getClaimFpcInstance,
-  getAppAttestCertChainVkeyHash,
-  getAppAttestRootCaHash,
   getSipaBroadcasterArtifact,
 } from "@obsidion/sdk"
 import {
@@ -75,6 +71,7 @@ import {
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import type { ContractName } from "@obsidion/core/types"
+import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import type { Hex } from "viem"
 import {
@@ -92,21 +89,25 @@ import {
   buildManifestSlice,
   manifestArtifacts,
   manifestClassIds,
+  manifestOxideProvenance,
   resolveManifestHandoff,
   writeManifestEnvelope,
 } from "./manifestSlice.js"
 import { resolveClaimFpcPin } from "./claimFpcPin.js"
 import { parseGoogleClientIds } from "./googleClientIds.js"
-import {
-  DEFAULT_REGISTRY_PATH,
-  saveDeploymentProgress,
-  saveL1AccountFactory,
-} from "./registryRecord.js"
+import { resolveDeployStateDir } from "./deployStateDir.js"
 import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
 
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
+const BACKEND_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..")
+const SANDBOX_OXIDE_MANIFEST_PATH = resolvePath(
+  BACKEND_ROOT,
+  "config-service/generated/oxide/sandbox.json",
+)
+const ACCOUNT_SERVICE_SANDBOX_ENV = resolvePath(BACKEND_ROOT, "account-service/.env.sandbox")
+
 const NETWORK_DEFAULTS = {
   sandbox: {
     nodeUrl: AZTEC_NODE_URL,
@@ -182,7 +183,7 @@ function padJwkIds(jwkIds: bigint[]): bigint[] {
  * one cannot be fixed in place — the network's pinned salt (or password) must move. Silently keeping the stale
  * config would record a fresh configHash beside an instance that does not carry it.
  */
-function assertClaimFpcConfigMatches(
+export function assertClaimFpcConfigMatches(
   intended: Record<string, unknown>,
   onchain: Record<string, unknown>,
   fpcAddress: AztecAddress,
@@ -198,11 +199,20 @@ function assertClaimFpcConfigMatches(
     (key) => normalize(intended[key]) !== normalize(onchain[key]),
   )
   if (drifted.length > 0) {
+    // A factory move is the expected drift shape now that oxide owns the factory: their manifest
+    // moved while this instance stays bound to the old address. Name both and the full roll.
+    const asAddress = (value: unknown) => `0x${normalize(value).toString(16).padStart(40, "0")}`
+    const factoryDetail = drifted.includes("factory_address")
+      ? ` The manifest's factory is ${asAddress(intended.factory_address)} but this instance is ` +
+        `bound to ${asAddress(onchain.factory_address)}; a factory move needs a coordinated ` +
+        `roll — a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new instance.`
+      : ""
     throw new Error(
       `ClaimFPC at ${fpcAddress.toString()} is already configured and its config drifted ` +
         `(${drifted.join(
           ", ",
-        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt`,
+        )}) — configure is one-shot, so a new config needs a fresh instance: ask oxide to seed a new ClaimFPC salt.` +
+        factoryDetail,
     )
   }
 }
@@ -212,7 +222,6 @@ interface ResolvedEnv {
   l1RpcUrl: string
   l1ChainId: number
   adminSecretKey: Fr
-  registryPath: string
   l1FunderKey?: Hex
   googleClientIds: string[]
   appleAud: string
@@ -281,20 +290,10 @@ function resolveEnv(options: DeployOptions): ResolvedEnv {
     l1RpcUrl,
     l1ChainId,
     adminSecretKey,
-    registryPath: options.registryPath ?? DEFAULT_REGISTRY_PATH,
     l1FunderKey,
     googleClientIds,
     appleAud: process.env.APPLE_AUD || "xyz.obsidion.mobile",
   }
-}
-
-/** One registry row the output hook writes after every run. */
-interface LedgerEntry {
-  /** Step alias in the spec — also the registry contract-name key. */
-  alias: ContractName
-  artifact: ContractArtifact
-  configHash?: string
-  metadata?: Record<string, unknown>
 }
 
 /**
@@ -319,12 +318,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   console.log(`\n🚀 Deploying to ${network} (slot ${version}, node ${env.nodeUrl})`)
 
-  // Always the locally compiled artifacts (what USE_HARDCODED_ARTIFACT used to select). Every
-  // binding below is by contract name, so the step graph and the slice's class ids cannot come to
-  // disagree about which artifact belongs to which contract.
+  // Always the locally compiled artifacts. Every binding below is by contract name, so the step
+  // graph and the slice's class ids cannot come to disagree about which artifact belongs to which
+  // contract.
   const catalogContracts = [
     DEFAULT_CONTRACTS.sponsorFPC,
-    DEFAULT_CONTRACTS.obsidionFPC,
     DEFAULT_CONTRACTS.passwordFPC,
     DEFAULT_CONTRACTS.claimFpc,
     DEFAULT_CONTRACTS.oidcKeyRegistry,
@@ -340,7 +338,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     ),
   )
   const sponsorFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.sponsorFPC]
-  const obsidionFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.obsidionFPC]
   const passwordFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.passwordFPC]
   const claimFpcArtifact = artifactByContract[DEFAULT_CONTRACTS.claimFpc]
   const oidcKeyRegistryArtifact = artifactByContract[DEFAULT_CONTRACTS.oidcKeyRegistry]
@@ -350,14 +347,8 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
 
   // ─── Pre-spec computation: everything the steps need that is not chain state ───
 
-  const [certChainVkeyHash, certChainRootCaHash] = await Promise.all([
-    getAppAttestCertChainVkeyHash(),
-    getAppAttestRootCaHash(),
-  ])
-
   // ClaimFPC: eligibility constants bound to the live oxide deployment, immutable once configured.
   // The password gates `configure`; sandbox carries no SSM secrets, so a fixed password is fine there.
-  const registryDir = dirname(env.registryPath)
   const claimFpcPassword =
     isSandbox && !process.env.CLAIM_FPC_PASSWORD
       ? SANDBOX_CLAIM_FPC_PASSWORD
@@ -366,31 +357,17 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     tuple: oxideTuple,
     manifestUrl: oxideManifestUrl,
     stack: oxideStack,
-  } = await loadOxideTupleForDeploy(network, resolvePath(registryDir, "sandbox.json"))
+  } = await loadOxideTupleForDeploy(network, SANDBOX_OXIDE_MANIFEST_PATH)
   const { registry: oxideRegistry } = oxideTuple
-  // Oxide ships no ERC-4337 stack on mainnet — their manifest carries `accountFactory` as a zero
-  // placeholder — so mainnet's factory is ours to deploy. `Deploy account factory (mainnet)` is
-  // what deploys it and seeds this parameter; every other network reads the oxide tuple.
-  const accountFactory =
-    network === Network.MAINNET ? process.env.OXIDE_ACCOUNT_FACTORY : oxideTuple.accountFactory
-  if (network === Network.MAINNET) {
-    // Zero is rejected explicitly: it is well-formed, and it is exactly what oxide publishes.
-    const wellFormed = /^0x[0-9a-fA-F]{40}$/.test(accountFactory ?? "")
-    if (!wellFormed || BigInt(accountFactory as string) === 0n) {
-      throw new Error(
-        "OXIDE_ACCOUNT_FACTORY must hold the deployed OxideAccountFactory address on mainnet — " +
-          "ClaimFPC binds the factory and its clone implementation immutably at configure time, " +
-          "so a missing, zero, or malformed value would weld a dead address into a config that " +
-          "cannot be fixed in place",
-      )
-    }
-  }
-  if (!oxideRegistry || !accountFactory) {
+  // Oxide owns the account factory on every network and their manifest is the only source.
+  // Mainnet's manifest carries a zero placeholder until oxide ships their ERC-4337 stack there,
+  // so mainnet deploys refuse here until they do. ClaimFPC binds the value immutably.
+  if (!oxideRegistry) {
     throw new Error(
-      "oxide manifest lacks registry / accountFactory — ClaimFPC cannot bind its eligibility " +
-        "constants without them",
+      "oxide manifest lacks registry — ClaimFPC cannot bind its eligibility constants without it",
     )
   }
+  const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // The sponsorship policy: open today, per-call behind the same constant (claimFpcConfig.ts). A
   // per-call policy names the oxide token and SIPA broadcaster, so it only resolves in that branch.
   const claimFpcPolicy: ClaimFpcPolicySpec =
@@ -407,16 +384,20 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
             sipaBroadcaster: await getSipaBroadcasterArtifact(),
           },
         }
+  // ClaimFPC bakes the factory in immutably at configure; a bad manifest value cannot be fixed in
+  // place, so it is validated on-chain before it can reach the config.
+  const l1Client = createPublicClient({ transport: http(env.l1RpcUrl) })
+  await validateFactoryOnChain(l1Client, accountFactory as Hex, env.l1ChainId)
   const { config: claimFpcConfig, policyManifest: claimFpcPolicyManifest } =
     await buildClaimFpcConfig({
       policy: claimFpcPolicy,
-      l1: createPublicClient({ transport: http(env.l1RpcUrl) }),
+      l1: l1Client,
       registry: oxideRegistry as Hex,
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey: await resolveDomainOwnerPubKey({
         accountServiceUrl: process.env.ACCOUNT_SERVICE_URL,
-        envFile: resolvePath(registryDir, "../account-service/.env.sandbox"),
+        envFile: ACCOUNT_SERVICE_SANDBOX_ENV,
       }),
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
@@ -475,18 +456,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       mode: "publish",
       contract: generated(sponsorFpcArtifact, SponsorFPCContract.at),
       deployer: (r) => r.account("admin"),
-    },
-    "obsidionFPC": {
-      kind: "contract",
-      mode: "publish",
-      contract: generated(obsidionFpcArtifact, ObsidionFPCContract.at),
-      deployer: (r) => r.account("admin"),
-      initializerArgs: (r) => [
-        r.account("admin"),
-        FPC_MAX_FEE,
-        certChainRootCaHash,
-        certChainVkeyHash,
-      ],
     },
     "oidcKeyRegistry": {
       kind: "contract",
@@ -548,14 +517,6 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       done: async (ctx) =>
         (await ctx.wallet.getContractMetadata(publicChecks.instance.address)).isContractPublished,
       dependsOn: ["publicChecks:class"],
-    },
-    "fund:obsidionFPC": {
-      kind: "fund",
-      recipient: (r) => r.contract("obsidionFPC"),
-      threshold: FPC_MIN_BALANCE,
-      amount: FPC_FEE_JUICE_AMOUNT,
-      from: (r) => r.account("admin"),
-      ...l1,
     },
     "fund:claimFpc": {
       kind: "fund",
@@ -652,21 +613,13 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
       : {}),
   }
 
-  // ─── Ledger: what the output hook records in deployed-contracts.json after every run ───
+  // ─── Catalog: the instances this run deploys — the envelope's addresses come from it ───
 
-  const ledger: LedgerEntry[] = [
-    { alias: DEFAULT_CONTRACTS.sponsorFPC, artifact: sponsorFpcArtifact },
-    { alias: DEFAULT_CONTRACTS.obsidionFPC, artifact: obsidionFpcArtifact },
-    { alias: DEFAULT_CONTRACTS.oidcKeyRegistry, artifact: oidcKeyRegistryArtifact },
-    {
-      alias: DEFAULT_CONTRACTS.claimFpc,
-      artifact: claimFpcArtifact,
-      configHash: claimFpcConfigHash,
-      metadata: { policyManifest: claimFpcPolicyManifest },
-    },
-    ...(!isSandbox
-      ? [{ alias: DEFAULT_CONTRACTS.passwordFPC, artifact: passwordFpcArtifact }]
-      : []),
+  const catalog: { alias: string }[] = [
+    { alias: DEFAULT_CONTRACTS.sponsorFPC },
+    { alias: DEFAULT_CONTRACTS.oidcKeyRegistry },
+    { alias: DEFAULT_CONTRACTS.claimFpc },
+    ...(!isSandbox ? [{ alias: DEFAULT_CONTRACTS.passwordFPC }] : []),
   ]
 
   const fees: FeePolicy = isSandbox
@@ -688,7 +641,7 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
     label: `${network}/${version}`,
     salt: slotSalt(version),
     // Per network: the state file only keys on its directory, and one slot exists per network.
-    stateDir: resolvePath(registryDir, ".deploy-state", network),
+    stateDir: resolveDeployStateDir(network),
     accounts: { admin: { secret: env.adminSecretKey, salt: Fr.ZERO } },
     steps,
     fees,
@@ -701,33 +654,11 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
             `counterfactual ${claimFpcCounterfactual.address.toString()}`,
         )
       }
-      const writeOptions: DeployOptions = { network, version, registryPath: env.registryPath }
-      const adminArtifactHash = (await computeArtifactHash(ADMIN_ACCOUNT_ARTIFACT)).toString()
-      saveDeploymentProgress(
-        "adminAccount",
-        ctx.account("admin").toString(),
-        adminArtifactHash,
-        writeOptions,
-      )
-      for (const entry of ledger) {
-        // Deterministic addresses make the stamp sound on every run: a live instance at the
-        // derived address can only carry this artifact (the address commits to the class id).
-        const artifactHash = (await computeArtifactHash(entry.artifact)).toString()
-        saveDeploymentProgress(
-          entry.alias,
-          ctx.contract(entry.alias).toString(),
-          artifactHash,
-          writeOptions,
-          entry.configHash,
-          entry.metadata,
-        )
-      }
-
       if (!manifestHandoff) return
 
       // The profile records only what this run deployed, and pins the oxide entry it read.
       const addresses: Record<string, string> = { adminAccount: ctx.account("admin").toString() }
-      for (const entry of ledger) {
+      for (const entry of catalog) {
         addresses[entry.alias] = ctx.contract(entry.alias).toString()
       }
       const classIds = await manifestClassIds(manifestArtifacts(artifactByContract))
@@ -735,13 +666,12 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
         network,
         slot: version,
         gitSha: manifestHandoff.gitSha,
-        oxide: {
+        oxide: manifestOxideProvenance({
           manifestUrl: oxideManifestUrl,
           stack: oxideStack,
-          timestamp: oxideTuple.timestamp,
-        },
+          tuple: oxideTuple,
+        }),
         ...buildManifestSlice({
-          accountFactory,
           classIds,
           addresses,
           claimFpcMeta: {
@@ -756,15 +686,4 @@ export async function deployContracts(options: DeployOptions): Promise<void> {
   }
 
   await runDeployment(spec)
-
-  // Stamped only after the full graph (ClaimFPC config-match included) succeeds: the ledger's S3
-  // checkpoint is client-visible immediately, so stamping earlier would point clients at a factory
-  // the live ClaimFPC and account-service may not carry if the run fails partway.
-  if (network === Network.MAINNET) {
-    saveL1AccountFactory(accountFactory as string, {
-      network,
-      version,
-      registryPath: env.registryPath,
-    })
-  }
 }

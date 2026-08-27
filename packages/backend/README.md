@@ -56,7 +56,7 @@ L1_RPC_URL_TESTNET=https://eth-sepolia.g.alchemy.com/v2/<key>   # optional; fall
 
 > **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic
 > for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
-> GitHub Actions OIDC role; never commit a real key to `.env` or `deployed-contracts.json`.
+> GitHub Actions OIDC role; never commit a real key to `.env` or any tracked file.
 
 ## Server Operations
 
@@ -64,19 +64,6 @@ L1_RPC_URL_TESTNET=https://eth-sepolia.g.alchemy.com/v2/<key>   # optional; fall
 
 ```bash
 ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
-```
-
-### Deploy to server
-
-```bash
-# Address registry
-rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
-```
-
-### Server tmux sessions
-
-```bash
-tmux a -t address   # Address registry logs
 ```
 
 ### Nginx

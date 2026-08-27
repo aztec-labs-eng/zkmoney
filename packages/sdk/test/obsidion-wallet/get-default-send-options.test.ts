@@ -10,7 +10,7 @@
  *   - OBSIDION_FPC address missing (Branch 1 fallthrough → Branch 2 typed throw)
  *
  * Uses a mock PXE / mock node (no sandbox), mirroring the style of
- * `pending-tx-store-di.test.ts`. The contract address registry is mocked via
+ * `pending-tx-store-di.test.ts`. The contract address store is mocked via
  * `ContractService.getInstance()` substitution.
  */
 import { GasSettings } from "@aztec/stdlib/gas"

@@ -6,15 +6,19 @@
  * run directly. This is what makes it testable by the local-anvil harness.
  *
  * One sub-service: the domain signer, gated by the bootstrap-key credential (registration-fee.md).
+ * Chain-bound config (chain id, Registry, RegistrationController, L1 RPC fallback) comes from the
+ * config profile named by CONFIG_PROFILE_URL (src/profileBoot.ts); the rest is env.
  */
 
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
+import { createHash } from "node:crypto"
 import { pathToFileURL } from "url"
 
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type AccountServiceConfig } from "./src/config.js"
+import { resolveProfileConfig, type ResolvedProfileConfig } from "./src/profileBoot.js"
 import { createLimiterPool, createPool } from "./src/db/pool.js"
 import { PgRateLimitStore } from "./src/gating/PgRateLimitStore.js"
 import { CREDENTIAL_HEADERS, type CredentialVerifier } from "./src/gating/credential.js"
@@ -194,13 +198,62 @@ export async function loadTierSecrets(): Promise<void> {
   }
 }
 
+/**
+ * Host plus a short digest of the whole URL.
+ *
+ * Keyed providers carry the API key in the path or query, and on a deployed tier this URL comes
+ * from SSM — logging it verbatim would publish the credential to CloudWatch on every boot. The host
+ * answers "which provider", and the digest distinguishes two keys on the same host across
+ * deployments without disclosing either.
+ */
+function redactRpcUrl(url: string | undefined): string {
+  if (!url) return "(unset)"
+  const digest = createHash("sha256").update(url).digest("hex").slice(0, 8)
+  try {
+    return `${new URL(url).host} (${digest})`
+  } catch {
+    // Not parseable: never fall back to the raw value.
+    return `(unparseable) (${digest})`
+  }
+}
+
+export function configResolvedEvent(
+  config: AccountServiceConfig,
+  provenance: ResolvedProfileConfig["provenance"],
+) {
+  return {
+    event: "account-service.config.resolved",
+    ...provenance,
+    chainId: config.chainId.toString(),
+    l1Rpc: redactRpcUrl(config.l1RpcUrl),
+    l1RpcSource: config.l1RpcSource,
+    registry: config.registry,
+    registrationController: config.registrationController,
+  }
+}
+
+export async function resolveBootConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  deps: { fetchImpl?: typeof fetch } = {},
+): Promise<{ config: AccountServiceConfig; provenance: ResolvedProfileConfig["provenance"] }> {
+  if (!env.CONFIG_PROFILE_URL) {
+    throw new Error(
+      "CONFIG_PROFILE_URL is required — the account-service boots from a config profile and has " +
+        "no other address source",
+    )
+  }
+  const resolved = await resolveProfileConfig(env, deps)
+  return { config: loadConfig(resolved), provenance: resolved.provenance }
+}
+
 async function main() {
   console.log("=".repeat(60))
   console.log("Obsidion account-service")
   console.log("=".repeat(60))
 
   await loadTierSecrets()
-  const config = loadConfig()
+  const { config, provenance } = await resolveBootConfig()
+  console.log(JSON.stringify(configResolvedEvent(config, provenance)))
   const { app, domainService, shutdown } = await createApp(config)
 
   app.listen(config.port, () => {
@@ -232,9 +285,25 @@ async function main() {
   })
 }
 
+/**
+ * Defence in depth for the boot log. Named sinks are sanitized where they are thrown; this catches
+ * the ones nobody has thought of, because any library that embeds a request URL in an error will
+ * put the keyed SSM endpoint into CloudWatch the first time it fails.
+ */
+export function scrubUrls(text: string): string {
+  // Biased toward confidentiality over fidelity: the run stops only at whitespace, a double quote or a backtick, so a
+  // trailing `)` or `,` is absorbed rather than ending the match. Ending on punctuation is what
+  // leaves `b?key=SECRET` behind when a URL contains a paren or sits inside brackets. `ws`/`wss`
+  // are included because a keyed websocket endpoint is the same credential.
+  return text.replace(/\b(?:https?|wss?):\/\/[^\s"`]+/gi, (url) =>
+    redactRpcUrl(url.replace(/['").,;\]}]+$/, "")),
+  )
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error("Failed to start account-service:", error)
+    const detail = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    console.error("Failed to start account-service:", scrubUrls(detail))
     process.exit(1)
   })
 }

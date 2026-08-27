@@ -74,12 +74,16 @@ function loadProof(): Fr[] {
   return toOnChainCertChainProof(raw)
 }
 
+// Read from disk: obsidion_fpc is excluded from the default contract build, so a module specifier
+// for its artifact would not resolve. Callers build it with `pnpm build-contracts -c obsidion_fpc`.
+const OBSIDION_FPC_ARTIFACT = resolve(
+  __dirname,
+  "../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+)
+
 async function getObsidionFPCArtifact() {
-  const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
-    { with: { type: "json" } }
-  )
-  return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
+  const artifactJson = JSON.parse(readFileSync(OBSIDION_FPC_ARTIFACT, "utf8"))
+  return loadContractArtifact(artifactJson as NoirCompiledContract)
 }
 
 async function loadGrumpkinKey() {
